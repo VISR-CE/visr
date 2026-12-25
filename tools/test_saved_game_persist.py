@@ -402,6 +402,7 @@ typedef int boolean;
 static volatile boolean save_failed;
 static boolean save_failure_told;
 static int checkpoint_failed, in_game, cinematic, paused, players = 1, lines, dialogs;
+/* fake: the probe says when the host's writer has failed */
 static int host_save_checkpoint_failed(void) { return checkpoint_failed; }
 static boolean game_in_progress(void) { return in_game; }
 static boolean cinematic_in_progress(void) { return cinematic; }
@@ -416,13 +417,13 @@ static void display_error_text_deferred(const wchar_t *text, short controller) {
 """
 
 
-def failure_probe(folder, host, main):
+def failure_probe(folder, host, main, more=(), more_stubs=""):
     source = (ROOT / "port/linux/game/saved_game_persist.c").read_text()
-    functions = "\n".join(probe_source.function_in(source, name) for name in (
-        "saved_game_persist_note_failure", "saved_game_persist_update"))
+    functions = more_stubs + "\n".join(probe_source.function_in(source, name) for name in (
+        "saved_game_persist_note_failure", "saved_game_persist_update", *more))
     stubs = ("#define HALO_IOS 1\n" if host else "") + FAILURE_STUBS
     if not host:  # (no host function is defined here: naming one would not link)
-        stubs = stubs.replace("static int host_save_checkpoint_failed(void) { return checkpoint_failed; }\n", "")
+        stubs = "\n".join(line for line in stubs.split("\n") if "int host_save_" not in line)
     binary = compile_probe(folder, stubs + functions + "\nint main(void) {\n    (void)checkpoint_failed;\n" + main
                            + "\n    return 0;\n}\n")
     subprocess.run([str(binary)], check=True)
@@ -463,8 +464,37 @@ def test_a_profile_that_could_not_be_saved_is_told_at_the_main_menu(tmp_path, ho
     assert(dialogs == 1 && !lines);""")
 
 
-def test_save_and_quits_own_dialog_is_the_one_time():
-    """Its failure is told there and then (pause_game_quit_to_main_menu); a file's is for the update to tell."""
-    source = (ROOT / "port/linux/game/saved_game_persist.c").read_text()
-    assert "save_failure_told = TRUE" in probe_source.function_in(source, "saved_game_persist_write_now")
-    assert "save_failed = TRUE" in probe_source.function_in(source, "saved_game_persist_replace_file")
+WRITE_STUBS = r"""
+enum { PERSIST_PATH_SIZE = 1024 };
+static int written;
+static boolean persist_paths(char *session_path, char *target_path) { *session_path = *target_path = 0; return TRUE; }
+static void platform_translate_path(const char *path, char *host_path, unsigned long size) { strncpy(host_path, path, size - 1); }
+/* fake: the probe says whether the disk has room */
+static int host_save_write_now(const char *session, const char *target, const void *image, unsigned int size) {
+    (void)session; (void)target; (void)image; (void)size; return written;
+}
+/* fake: as above */
+static int host_save_replace_file(const char *session, const char *target, const void *data, unsigned int size) {
+    (void)session; (void)target; (void)data; (void)size; return written;
+}
+"""
+
+
+@pytest.mark.parametrize("call, dialogs", [
+    # Save and Quit's failure is told there and then (pause_game_quit_to_main_menu): not again at the menu
+    ('saved_game_persist_write_now("", 1)', 0),
+    ('saved_game_persist_replace_file("u:\\\\blam.sav", "", 1)', 1),
+])
+def test_a_write_that_failed_is_told_by_whoever_has_the_dialog(tmp_path, call, dialogs):
+    failure_probe(tmp_path, True, f"""
+    written = 1;
+    assert({call});
+    saved_game_persist_update(TRUE);
+    assert(!dialogs);
+    written = 0;
+    assert(!{call});
+    saved_game_persist_update(TRUE);
+    assert(dialogs == {dialogs});
+    checkpoint_failed = 1;
+    saved_game_persist_update(TRUE);
+    assert(dialogs == {dialogs});""", ("saved_game_persist_write_now", "saved_game_persist_replace_file"), WRITE_STUBS)
