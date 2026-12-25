@@ -56,6 +56,7 @@ TRIAL = ("campaign-a10", "campaign-d40", "enemies2x-b30", "checkpoint-b30", "coo
 SKIP_CINEMATIC = "visr_cinematic skip"
 SAVE, REVERT = "game_save_totally_unsafe", "game_revert"
 FRAMES_SHOWN = 16
+GAME_LOGS = ("ios-runtime.log", "stderr.log")   # the host's lines, then the game's own
 # the game's own words for a stop: a failed assertion or halt (host_crash.c), a crash line
 HALTS = (re.compile(r"EXCEPTION halt in .*"), re.compile(r"the game halted.*"), re.compile(r"\bCRASH\b.*"))
 
@@ -75,14 +76,19 @@ class Scenario:
     settings: tuple = ()        # (key, value in TOML syntax)
     init: tuple = ()            # init.txt's console commands
     steps: tuple = ()
-    seconds: int = 150          # debug.exit_after: of game time when the clock is fixed, else of real time
+    seconds: int = 150          # of the game's clock (30 ticks each) the scenario plays before it is stopped
     stand_ins: int = 0          # tools/system_link_bots.py machines wanted
     log_needs: tuple = ()       # regular expressions ios-runtime.log must match
 
     @property
+    def wall_seconds(self):
+        """the real time a run may take before it is stopped: loading and the lobby, then the play itself"""
+        return self.seconds * 2 + 120
+
+    @property
     def least_ticks(self):
         """the clock a run must have reached to count as having played"""
-        return self.seconds * TICKS // 3
+        return self.seconds * TICKS
 
 
 def text(value):
@@ -102,18 +108,18 @@ SKIPS = (Step(60, SKIP_CINEMATIC), Step(300, SKIP_CINEMATIC))
 
 def campaign(level, seed):
     return Scenario(f"campaign-{level}", f"{level}: the first two minutes, a scripted player fighting",
-                    settings=FAST + (bot(seed),), init=(f"map_name {level}",), steps=SKIPS)
+                    settings=FAST + (bot(seed),), init=(f"map_name {level}",), steps=SKIPS, seconds=120)
 
 
 def doubled(level, seed):
     return Scenario(f"enemies2x-{level}", f"{level} with every squad twice as large",
                     settings=FAST + (bot(seed), ("debug.enemy_multiplier", "2.0")), init=(f"map_name {level}",),
-                    steps=SKIPS)
+                    steps=SKIPS, seconds=120)
 
 
 def checkpoint(level, seed):
     return Scenario(f"checkpoint-{level}", f"{level}: a checkpoint at 40 s, a revert to it at 70 s",
-                    settings=PACED + (bot(seed),), init=(f"map_name {level}",), seconds=110,
+                    settings=PACED + (bot(seed),), init=(f"map_name {level}",), seconds=100,
                     steps=(Step(60, SKIP_CINEMATIC), Step(40 * TICKS, SAVE), Step(70 * TICKS, REVERT, reverts=True)),
                     log_needs=(r"saved game: ",))
 
@@ -122,7 +128,7 @@ def coop_split(level, seed):
     return Scenario(f"coop-split-{level}", f"{level}: hosted co-op, two players on one machine",
                     settings=(bot(seed), ("debug.network_test", text(f"host:levels\\{level}\\{level}:coop")),
                               ("debug.network_test_players", "2"), ("debug.network_test_start", "10.0")),
-                    seconds=160, log_needs=(r"network test: game 1, co-op", r"network test: starting the game"))
+                    seconds=120, log_needs=(r"network test: game 1, co-op", r"network test: starting the game"))
 
 
 def match(map_name, seed):
@@ -130,7 +136,7 @@ def match(map_name, seed):
                     settings=(bot(seed), ("debug.network_test", text(f"host:{map_name}")),
                               ("debug.network_test_players", str(HOST_PLAYERS)),
                               ("debug.network_test_start", "25.0"), ("debug.network_test_shoot", "5.0")),
-                    seconds=170, stand_ins=MATCH_PLAYERS - HOST_PLAYERS,
+                    seconds=120, stand_ins=MATCH_PLAYERS - HOST_PLAYERS,
                     log_needs=(r"network test: starting the game",))
 
 
@@ -158,7 +164,7 @@ def run_command(scenario, out, port, runner="appkit", maps=None, picture=False):
                 ("debug.null_renderer", "false" if picture else "true"),
                 ("debug.telnet_console", "true"), ("debug.telnet_console_port", str(port))) + scenario.settings
     command = [sys.executable, str(ROOT / "tools/mac_run.py"), "run", "--runner", runner, "--out", str(out),
-               "--exit-after", str(scenario.seconds), "--time-limit", str(scenario.seconds * 3 + 240)]
+               "--exit-after", str(scenario.wall_seconds + 60), "--time-limit", str(scenario.wall_seconds + 180)]
     if maps:
         command += ["--maps", str(maps)]
     for key, value in settings:
@@ -209,18 +215,26 @@ def connect(port, alive, clock, tries=240):
     return None
 
 
-def drive(console, scenario, alive, clock, every=0.25):
-    """Watch the game's clock through its console until the game ends, sending each step at its tick.
-    Returns what was seen: the highest tick, the steps sent, and for a step that reverts whether the clock
-    went back."""
-    seen = {"ticks": 0, "sent": [], "reverted": None}
+def drive(console, scenario, alive, clock, stop, tend=lambda ticks: None, every=0.25):
+    """Watch the game's clock through its console, sending each step at its tick, and stop the game (stop())
+    once it has played the scenario's seconds or, in real time, well past them (the first trial's games, drawing
+    nothing, ran on past debug.exit_after until they were killed). tend(ticks) runs every round, for a helper
+    program. Returns what was seen: the highest tick, the steps sent, for a step that reverts whether the
+    clock went back, and whether the game played to the end or ran out of real time."""
+    seen = {"ticks": 0, "sent": [], "reverted": None, "ended": None}
     pending = list(scenario.steps)
     before_revert = None
+    deadline = clock.now() + scenario.wall_seconds
     while alive():
-        try:
-            tick = consolewin.number(console.query("(game_time)", clock, timeout=2.0, numeric=True))
-        except OSError:
+        tend(seen["ticks"])
+        if seen["ticks"] >= scenario.seconds * TICKS or clock.now() >= deadline:
+            seen["ended"] = "played" if seen["ticks"] >= scenario.seconds * TICKS else "out of time"
+            stop()
             break
+        try:
+            tick = consolewin.number(console.query("(game_time)", clock, timeout=2.0, numeric=True)) if console else None
+        except OSError:
+            console, tick = None, None
         if tick is not None:
             if before_revert is not None and tick < before_revert:
                 seen["reverted"], before_revert = True, None
@@ -230,7 +244,8 @@ def drive(console, scenario, alive, clock, every=0.25):
                 try:
                     console.send(step.line)
                 except OSError:
-                    return seen
+                    console = None
+                    break
                 seen["sent"].append(step.line)
                 if step.reverts:
                     seen["reverted"], before_revert = False, tick
@@ -288,19 +303,19 @@ def backtrace(out, symbols):
 def verdict(scenario, status, out, seen, stand_ins=0, strict=False):
     """(passed, the line's text) for a finished run: mac_run.py's exit status, its result folder and what
     drive() saw"""
-    log_path = out / "ios-runtime.log"
-    log = log_path.read_text(errors="replace") if log_path.is_file() else ""
+    log = "".join((out / name).read_text(errors="replace") for name in GAME_LOGS if (out / name).is_file())
     halted = halt_text(log)
     if halted:
         return False, halted
     if status != 0:
         exited = mac_run.game_exit(log)
-        return False, ("the game never started (no ios-runtime.log)" if not log else
+        return False, ("the game never started (it left no log)" if not log else
                        f"the run failed (mac_run.py status {status}, game exit {exited}) with no halt message")
-    if seen is None:
-        return False, "the script console never answered"
+    if seen["ticks"] == 0:
+        return False, "the script console never gave the game's clock: the level did not start, or no console"
     if seen["ticks"] < scenario.least_ticks:
-        return False, f"the game's clock reached tick {seen['ticks']}, short of {scenario.least_ticks}: it did not play"
+        return False, (f"the game's clock reached tick {seen['ticks']} of {scenario.least_ticks} in "
+                       f"{scenario.wall_seconds} s of real time")
     missing = [step.line for step in scenario.steps if step.line not in seen["sent"]]
     if missing:
         return False, f"never reached the tick to send: {'; '.join(missing)}"
@@ -322,42 +337,65 @@ def verdict(scenario, status, out, seen, stand_ins=0, strict=False):
     return True, note
 
 
+def stop_app(app, run=subprocess.run):
+    """ask the app this run started to quit (it exits cleanly on the signal)"""
+    run(["pkill", "-TERM", "-f", mac_run.native_pattern(app)])
+
+
+class StandIns:
+    """tools/system_link_bots.py beside a hosted match: started once the host may be listening, and started
+    again while the game has not begun if it gave up (a host that is not hosting yet closes the connection)"""
+
+    def __init__(self, machines, seconds, log_path, clock, popen=subprocess.Popen, wait=4.0):
+        self.machines, self.seconds, self.log_path, self.clock, self.popen = machines, seconds, log_path, clock, popen
+        self.process, self.next_try, self.wait, self.starts = None, clock.now() + wait, wait, 0
+
+    def tend(self, ticks):
+        if not self.machines or ticks > 0 or self.clock.now() < self.next_try:
+            return
+        if self.process is None or self.process.poll() is not None:
+            with open(self.log_path, "a") as log:
+                self.process = self.popen(stand_in_command(self.machines, self.seconds), stdout=log,
+                                          stderr=subprocess.STDOUT)
+            self.starts += 1
+        self.next_try = self.clock.now() + self.wait
+
+    def end(self):
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+            self.process.wait()
+
+
 def run_scenario(scenario, out, args, clock):
-    """one launch; (passed, text, backtrace lines, seconds it took)"""
+    """one launch; (passed, text, backtrace lines, seconds it took, what drive() saw)"""
     started = time.monotonic()
     out.mkdir(parents=True, exist_ok=True)
     port = free_port()
     stand_ins = loopback_addresses(scenario.stand_ins) if scenario.stand_ins else 0
+    helper = StandIns(stand_ins, scenario.wall_seconds, out / "stand-ins.log", clock)
     with (out / "mac_run.log").open("w") as log:
         process = subprocess.Popen(run_command(scenario, out, port, args.runner, args.maps, args.picture),
                                    stdout=log, stderr=subprocess.STDOUT)
-        helper = None
         alive = lambda: process.poll() is None  # noqa: E731
         console = connect(port, alive, clock)
-        if console and stand_ins:
-            with (out / "stand-ins.log").open("w") as helper_log:
-                helper = subprocess.Popen(stand_in_command(stand_ins, scenario.seconds), stdout=helper_log,
-                                          stderr=subprocess.STDOUT)
-        seen = drive(console, scenario, alive, clock) if console else None
+        seen = drive(console, scenario, alive, clock, lambda: stop_app(args.app), helper.tend)
+        helper.end()
         try:
-            status = process.wait(scenario.seconds * 3 + 360)
+            status = process.wait(300)
         except subprocess.TimeoutExpired:
             process.kill()
             status = process.wait()
-        if helper:
-            helper.terminate()
-            helper.wait()
     passed, line = verdict(scenario, status, out, seen, stand_ins, args.strict)
     frames = [] if passed else backtrace(out, args.symbols)
-    return passed, line, frames, time.monotonic() - started
+    return passed, line, frames, time.monotonic() - started, seen
 
 
 def result_line(name, passed, line, seconds):
     return f"{'PASS' if passed else 'FAIL'} {name} ({seconds:.0f} s): {line}"
 
 
-def default_symbols(runner):
-    """the build's own table of the game's symbols: the app carries it (guest_symbolicate.py takes the app)"""
+def runner_app(runner):
+    """the app mac_run.py runs for the runner; it also carries the game's symbols (guest_symbolicate.py)"""
     return mac_run.APPKIT_APP if runner == "appkit" else mac_run.native_app_default()
 
 
@@ -385,16 +423,17 @@ def main(arguments=None):
         return 0
     if not args.out:
         parser.error("--out is required")
-    args.symbols = args.symbols or default_symbols(args.runner)
+    args.app = runner_app(args.runner)
+    args.symbols = args.symbols or args.app
     clock = consolewin.RealClock()
     results = []
     for scenario in selected:
-        passed, line, frames, seconds = run_scenario(scenario, args.out / scenario.name, args, clock)
+        passed, line, frames, seconds, seen = run_scenario(scenario, args.out / scenario.name, args, clock)
         print(result_line(scenario.name, passed, line, seconds), flush=True)
         for frame in frames:
             print(f"    {frame}", flush=True)
         results.append({"name": scenario.name, "passed": passed, "text": line, "backtrace": frames,
-                        "seconds": round(seconds, 1)})
+                        "seconds": round(seconds, 1), "seen": seen})
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "soak.json").write_text(json.dumps(results, indent=1) + "\n")
     failed = [result["name"] for result in results if not result["passed"]]

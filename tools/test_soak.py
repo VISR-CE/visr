@@ -24,19 +24,21 @@ class Clock:
 class Game:
     """a script console whose clock advances `rate` ticks per query, ends at `last`, and obeys a revert"""
 
-    def __init__(self, rate=150, last=4000, reverts=True, save_tick=None):
-        self.tick, self.rate, self.last, self.reverts = 0, rate, last, reverts
+    def __init__(self, rate=150, reverts=True, save_tick=None):
+        self.tick, self.rate, self.reverts = 0, rate, reverts
         self.saved = save_tick
-        self.elapsed = 0
         self.sent = []
+        self.stopped = 0
 
     def alive(self):
-        return self.elapsed < self.last
+        return not self.stopped
+
+    def stop(self):
+        self.stopped += 1
 
     def query(self, expression, clock, timeout=3.0, numeric=False):
         assert expression == "(game_time)"
         self.tick += self.rate
-        self.elapsed += self.rate
         return f"{self.tick}.000000"
 
     def send(self, line):
@@ -59,7 +61,7 @@ def write_log(folder, text):
 
 def played(scenario, **changes):
     seen = {"ticks": scenario.seconds * soak.TICKS, "sent": [step.line for step in scenario.steps],
-            "reverted": True if any(step.reverts for step in scenario.steps) else None}
+            "reverted": True if any(step.reverts for step in scenario.steps) else None, "ended": "played"}
     seen.update(changes)
     return seen
 
@@ -103,7 +105,9 @@ def test_every_run_draws_nothing_and_opens_the_script_console():
         assert settings["debug.null_renderer"] == "true"
         assert settings["debug.telnet_console"] == "true" and settings["debug.telnet_console_port"] == "4242"
         assert settings["audio.enabled"] == "false"
-        assert command[command.index("--exit-after") + 1] == str(scenario.seconds)
+        # the tool stops the game itself; mac_run.py's own limits lie beyond that
+        assert float(command[command.index("--exit-after") + 1]) > scenario.wall_seconds
+        assert float(command[command.index("--time-limit") + 1]) > float(command[command.index("--exit-after") + 1])
         assert command[command.index("--maps") + 1] == "maps"
         # never the options that hide a halt or change what a release build would do
         assert "debug.halt_screen" not in settings
@@ -140,28 +144,87 @@ def test_stand_in_command_and_loopback_count():
 
 def test_drive_sends_each_step_at_its_tick_and_sees_the_revert():
     scenario = by_name("checkpoint-b30")
-    game = Game(rate=150, last=3300)
-    seen = soak.drive(game, scenario, game.alive, Clock())
+    game = Game(rate=150)
+    seen = soak.drive(game, scenario, game.alive, Clock(), game.stop)
     assert game.sent == [soak.SKIP_CINEMATIC, soak.SAVE, soak.REVERT]
     assert seen["sent"] == game.sent and seen["reverted"] is True
-    assert seen["ticks"] >= 70 * soak.TICKS
+    assert seen["ticks"] >= scenario.seconds * soak.TICKS and seen["ended"] == "played" and game.stopped == 1
+
+
+def test_drive_stops_a_game_whose_clock_stands_still():
+    scenario = by_name("campaign-a10")
+    game, clock = Game(rate=0), Clock()
+    seen = soak.drive(game, scenario, game.alive, clock, game.stop)
+    assert seen["ended"] == "out of time" and game.stopped == 1 and seen["ticks"] == 0
+    assert clock.now() >= scenario.wall_seconds
+    assert not soak.verdict(scenario, 0, Path("nowhere"), seen)[0]
+
+
+def test_drive_without_a_console_waits_and_stops_the_game():
+    scenario = by_name("campaign-a10")
+    game, clock = Game(), Clock()
+    seen = soak.drive(None, scenario, game.alive, clock, game.stop)
+    assert seen["ended"] == "out of time" and game.stopped == 1
+
+
+def test_drive_tends_the_helper_every_round():
+    scenario = by_name("mp16-bloodgulch")
+    game, rounds = Game(rate=600), []
+    soak.drive(game, scenario, game.alive, Clock(), game.stop, rounds.append)
+    assert rounds[0] == 0 and rounds == sorted(rounds) and len(rounds) >= 6
+
+
+def test_stand_ins_start_late_and_again_until_the_game_begins(tmp_path):
+    class Process:
+        def __init__(self, *arguments, **options):
+            self.ended = True      # gave up at once: the host was not hosting yet
+
+        def poll(self):
+            return 0 if self.ended else None
+
+    clock, started = Clock(), []
+    helper = soak.StandIns(3, 100, tmp_path / "stand-ins.log", clock,
+                           popen=lambda command, **options: started.append(command) or Process())
+    helper.tend(0)
+    assert not started                      # not before the host can be listening
+    clock.sleep(5)
+    helper.tend(0)
+    helper.tend(0)
+    assert len(started) == 1                # one try per wait
+    clock.sleep(5)
+    helper.tend(0)
+    assert len(started) == 2                # it gave up, so again
+    clock.sleep(5)
+    helper.tend(900)
+    assert len(started) == 2                # never once the game runs
+    none = soak.StandIns(0, 100, tmp_path / "none.log", clock, popen=lambda *a, **o: started.append(a))
+    clock.sleep(9)
+    none.tend(0)
+    assert len(started) == 2
+
+
+def test_stop_app_signals_only_the_runner_app():
+    calls = []
+    soak.stop_app(Path("/somewhere/build/VISR.app"), run=calls.append)
+    assert calls[0][:3] == ["pkill", "-TERM", "-f"] and calls[0][3].endswith("Contents/MacOS/VISR") and "/somewhere/build/" in calls[0][3]
 
 
 def test_drive_reports_a_revert_that_did_nothing():
     scenario = by_name("checkpoint-b30")
-    game = Game(rate=150, last=3300, reverts=False)
-    seen = soak.drive(game, scenario, game.alive, Clock())
+    game = Game(rate=150, reverts=False)
+    seen = soak.drive(game, scenario, game.alive, Clock(), game.stop)
     assert seen["reverted"] is False
     passed, line = soak.verdict(scenario, 0, Path("nowhere"), seen)
     assert not passed
 
 
-def test_drive_stops_when_the_console_closes():
+def test_drive_outlasts_a_console_that_closes():
     class Closed(Game):
         def query(self, *arguments, **options):
             raise OSError("closed")
     game = Closed()
-    assert soak.drive(game, by_name("campaign-a10"), game.alive, Clock())["ticks"] == 0
+    seen = soak.drive(game, by_name("campaign-a10"), game.alive, Clock(), game.stop)
+    assert seen["ticks"] == 0 and game.stopped == 1
 
 
 def test_a_clean_run_passes(tmp_path):
@@ -188,12 +251,12 @@ def test_a_halt_with_no_assertion_and_a_crash_line(tmp_path):
 
 def test_failures_without_a_halt_message(tmp_path):
     scenario = by_name("campaign-a10")
-    assert "never started" in soak.verdict(scenario, 1, tmp_path / "none", None)[1]
+    assert "never started" in soak.verdict(scenario, 1, tmp_path / "none", played(scenario))[1]
     out = write_log(tmp_path, "loading\n")
     assert "game exit None" in soak.verdict(scenario, 1, out, played(scenario))[1]
-    assert soak.verdict(scenario, 0, out, None) == (False, "the script console never answered")
+    assert "never gave the game's clock" in soak.verdict(scenario, 0, out, played(scenario, ticks=0))[1]
     passed, line = soak.verdict(scenario, 0, out, played(scenario, ticks=30))
-    assert not passed and "did not play" in line
+    assert not passed and "tick 30 of 3600" in line
     passed, line = soak.verdict(scenario, 0, out, played(scenario, sent=[]))
     assert not passed and soak.SKIP_CINEMATIC in line
 
@@ -203,7 +266,8 @@ def test_a_scenario_needs_its_log_lines(tmp_path):
     out = write_log(tmp_path, "network test: hosting\n")
     passed, line = soak.verdict(scenario, 0, out, played(scenario))
     assert not passed and "co-op" in line
-    out = write_log(tmp_path, "network test: game 1, co-op\nnetwork test: starting the game\n")
+    # the game's own lines are in stderr.log, the host's in ios-runtime.log: both are read
+    (out / "stderr.log").write_text("halo-linux: network test: game 1, co-op\nhalo-linux: network test: starting the game\n")
     assert soak.verdict(scenario, 0, out, played(scenario))[0]
     checkpoint = by_name("checkpoint-b30")
     assert not soak.verdict(checkpoint, 0, out, played(checkpoint))[0]
