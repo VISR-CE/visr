@@ -142,6 +142,10 @@ symbols in this file:
 #include "real_math.h"
 #include "byte_swapping.h"
 #include "crc.h"
+#ifndef HALO_RELEASE
+/* port: the journal of failed checks (port/linux/game/failed_check.c) */
+extern boolean failed_check(char const *file, long line, char const *expression, char const *check);
+#endif
 #ifdef HALO_IOS
 extern void benchmark_suite_multiplayer_fault(const char *note);
 #endif
@@ -161,7 +165,7 @@ enum
 #ifdef HALO_RELEASE
 #define cseries_match_assert(file, line, expr) if (!(expr)) { release_assert_failed(STRINGIFY(expr), MATCH_FILE(file), MATCH_LINE(line), TRUE); }
 #else
-#define cseries_match_assert(file, line, expr) if (!(expr)) { stack_walk(0); error(_error_silent, "EXCEPTION %s in %s,#%d: %s", "halt", MATCH_FILE(file), MATCH_LINE(line), STRINGIFY(expr)); system_exit(-1); }
+#define cseries_match_assert(file, line, expr) if (!(expr)) { failed_check(MATCH_FILE(file), MATCH_LINE(line), STRINGIFY(expr), STRINGIFY(expr)); stack_walk(0); error(_error_silent, "EXCEPTION %s in %s,#%d: %s", "halt", MATCH_FILE(file), MATCH_LINE(line), STRINGIFY(expr)); system_exit(-1); }
 #endif
 #define cseries_assert(expr) cseries_match_assert(__FILE__, __LINE__, expr)
 
@@ -170,6 +174,13 @@ enum
 /* ---------- globals */
 
 char temporary[256];
+
+#ifndef HALO_RELEASE
+/* port: the expression of the assertion that has just failed on this
+thread (cseries.h), NULL for a halt and for an assertion written out as
+display_assert and system_exit */
+__thread char const *failed_check_expression = NULL;
+#endif
 
 static const real_argb_color global_real_argb_color_table[17] =
 {
@@ -473,6 +484,11 @@ void display_assert(
 #ifdef HALO_IOS
 		benchmark_suite_multiplayer_fault("guest fatal assertion");
 #endif
+		/* port: noted in the journal of failed checks before the game stops
+		for it; the line below stays the last error, which the crash report
+		gives as its reason */
+		failed_check(file, line, failed_check_expression, information ? information : "<no reason given>");
+		failed_check_expression = NULL;
 		stack_walk(0);
 	}
 	else

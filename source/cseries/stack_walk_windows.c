@@ -219,6 +219,39 @@ void stack_walk(
 	return;
 }
 
+/* port: the addresses of the calling frames, nearest first, as stack_walk
+logs them: the call sites, for llvm-symbolizer --obj=build/ios/halo_guest.elf
+on a 32-bit guest. levels_to_ignore is walk_stack's (it leaves out one frame
+fewer than it is told, and none for 0). For the failed-check journal
+(port/linux/game/failed_check.c). */
+short stack_walk_addresses(
+	unsigned long *addresses,
+	short maximum_count,
+	short levels_to_ignore)
+{
+	unsigned long routine_addresses[64] = { 0 };
+	unsigned long levels_dumped = 0;
+	short count = 0;
+	unsigned long level;
+
+	walk_stack(
+		routine_addresses,
+		NUMBEROF(routine_addresses),
+		levels_to_ignore,
+		&levels_dumped);
+
+	for (level = 0; level < levels_dumped && count < maximum_count; level++)
+	{
+#ifdef HALO_ILP32
+		addresses[count++] = routine_addresses[level] - 4;
+#else
+		addresses[count++] = routine_addresses[level];
+#endif
+	}
+
+	return count;
+}
+
 void free_symbol_table(
 	struct debug_symbol_table *symbol_table)
 {

@@ -71,6 +71,11 @@ void stack_walk_dispose(
 	void);
 void stack_walk(
 	short levels_to_ignore);
+/* port: the calling frames' addresses, nearest first (stack_walk_windows.c) */
+short stack_walk_addresses(
+	unsigned long *addresses,
+	short maximum_count,
+	short levels_to_ignore);
 void stack_walk_with_context(
 	FILE *error_stream,
 	short levels_to_ignore,
