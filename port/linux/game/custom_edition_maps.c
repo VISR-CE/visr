@@ -937,14 +937,21 @@ void platform_log(char const *format, ...);
 extern int map_pictures_render_picture_read(const char *base_name, uint8_t **data, uint32_t *size);
 extern void map_pictures_render_picture_free(uint8_t *data);
 
-#define RENDERED_PICTURES_MAXIMUM 32
+/* Room for every stock map's picture in both shapes (30 maps in stock_maps.h, the tiles' square texture and the
+browser's and lobby's wide one: 60), so a session that shows them all still reads each file once. All 60 are 22.5 MiB
+of pixels (256 KiB square, 512 KiB wide), and as much again once each is a texture: 45 MiB at the most, about 1.5%
+of a 3 GB device's memory. A table that is full gives up the picture used longest ago. */
+#define RENDERED_PICTURES_MAXIMUM 64
 static struct
 {
 	char name[32];
 	boolean wide;
 	struct bitmap_data *picture;
+	/* rendered_picture_uses when it was last asked for */
+	unsigned long used;
 } rendered_pictures[RENDERED_PICTURES_MAXIMUM];
 static short rendered_picture_count;
+static unsigned long rendered_picture_uses;
 
 /* The stock map's cached picture (by its base name) as a texture; NULL without
 one, so the stock frame shows. Missing pictures are checked again next time. */
@@ -964,6 +971,7 @@ static struct bitmap_data *rendered_picture_get(
 	{
 		if (!csstrcasecmp(rendered_pictures[index].name, name) && rendered_pictures[index].wide == wide)
 		{
+			rendered_pictures[index].used = ++rendered_picture_uses;
 			return rendered_pictures[index].picture;
 		}
 	}
@@ -972,17 +980,29 @@ static struct bitmap_data *rendered_picture_get(
 	{
 		return NULL;
 	}
-	if (rendered_picture_count >= RENDERED_PICTURES_MAXIMUM)
+	if (rendered_picture_count < RENDERED_PICTURES_MAXIMUM)
 	{
-		map_pictures_render_picture_free(file);
-		return NULL;
+		index = rendered_picture_count++;
 	}
-	index = rendered_picture_count++;
+	else
+	{
+		short other;
+
+		/* (full: the one used longest ago goes, never one asked for since) */
+		index = 0;
+		for (other = 1; other < rendered_picture_count; other++)
+		{
+			if (rendered_pictures[other].used < rendered_pictures[index].used)
+				index = other;
+		}
+		if (rendered_pictures[index].picture)
+			bitmap_delete(rendered_pictures[index].picture);
+	}
 	strcpy(rendered_pictures[index].name, name);
 	rendered_pictures[index].wide = wide;
+	rendered_pictures[index].used = ++rendered_picture_uses;
 	rendered_pictures[index].picture = custom_edition_picture_new(file, size, name, wide);
 	map_pictures_render_picture_free(file);
-
 	return rendered_pictures[index].picture;
 }
 

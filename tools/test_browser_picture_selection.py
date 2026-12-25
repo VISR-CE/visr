@@ -42,7 +42,8 @@ struct custom_edition_map { boolean picture_read, wide_picture_read; struct bitm
 
 /* what the engine was asked to make: the texture's size and the shape the picture is fit to */
 static int fit_shape_width, fit_shape_height, fit_width, fit_height, textures_made;
-static struct bitmap_data store[16];
+static struct bitmap_data store[256];
+static int textures_deleted, picture_file_reads;
 static struct bitmap_data *bitmap_2d_new(int w, int h, int a, int b)
 {
 	struct bitmap_data *bitmap = &store[textures_made++];
@@ -52,7 +53,7 @@ static struct bitmap_data *bitmap_2d_new(int w, int h, int a, int b)
 	return bitmap;
 }
 static void bitmap_rebuild(struct bitmap_data *b) { (void)b; }
-static void bitmap_delete(struct bitmap_data *b) { (void)b; }
+static void bitmap_delete(struct bitmap_data *b) { (void)b; textures_deleted++; }
 static enum bmp_file_status bmp_file_open(uint8_t const *f, uint32_t s, struct bmp_file_picture *p) { (void)f; (void)s; (void)p; return _bmp_file_status_ok; }
 static char const *bmp_file_status_describe(enum bmp_file_status s) { (void)s; return ""; }
 static void bmp_file_fit(uint8_t const *f, struct bmp_file_picture const *p, uint32_t sw, uint32_t sh, uint32_t w, uint32_t h, uint32_t *px)
@@ -86,7 +87,7 @@ static int cached_missing;
 static int map_pictures_render_picture_read(char const *name, uint8_t **data, uint32_t *size)
 {
 	if (cached_missing) return 0;
-	(void)name; *data = malloc(16); *size = 16; return 1;
+	(void)name; picture_file_reads++; *data = malloc(16); *size = 16; return 1;
 }
 static void map_pictures_render_picture_free(uint8_t *d) { free(d); }
 static struct custom_edition_map custom_map;
@@ -154,6 +155,36 @@ int main(void)
 	frame = FIRST_DISPLAY_INDEX; custom_edition_maps_picture(1, &frame);
 	frame = FIRST_DISPLAY_INDEX; custom_edition_maps_picture(0, &frame);
 	assert(custom_reads == 2);
+	/* Bug class: a cache smaller than what it caches, which then reads a file on every frame it is asked. Every
+	   stock map's picture in both shapes (30 maps, 60 pictures) is read once however often it is drawn */
+	{
+		char name[16];
+		int pass, map, shape, reads_before = picture_file_reads, first_reads;
+
+		assert(RENDERED_PICTURES_MAXIMUM >= 60);
+		for (pass = 0; pass < 3; pass++)
+			for (map = 0; map < 28; map++)
+				for (shape = 0; shape < 2; shape++)
+				{
+					snprintf(name, sizeof(name), "stock%d", map);
+					assert(rendered_picture_get(name, shape));
+				}
+		first_reads = picture_file_reads - reads_before;
+		assert(first_reads == 56 && textures_deleted == 0);
+		/* past its room the table gives up the picture used longest ago, and only that one */
+		while (rendered_picture_count < RENDERED_PICTURES_MAXIMUM)
+		{
+			snprintf(name, sizeof(name), "fill%d", (int)rendered_picture_count);
+			assert(rendered_picture_get(name, 0));
+		}
+		assert(textures_deleted == 0);
+		reads_before = picture_file_reads;
+		assert(rendered_picture_get("stock0", 1));       /* used again: no longer the oldest */
+		assert(rendered_picture_get("one_more", 0));     /* takes the oldest picture's place */
+		assert(textures_deleted == 1 && picture_file_reads == reads_before + 1);
+		assert(rendered_picture_get("stock0", 1) && rendered_picture_get("one_more", 0));
+		assert(picture_file_reads == reads_before + 1);
+	}
 	puts("browser picture selection passed");
 	return 0;
 }
