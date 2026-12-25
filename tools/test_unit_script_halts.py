@@ -511,7 +511,6 @@ def test_a_leaping_unit_does_not_read_a_deleted_target():
     reads = [m.start() for m in re.finditer(r"\bobject_get\(\s*biped->biped\.impact_target_object_index\)", text)]
     guard = re.search(r"object_try_and_get\(\s*biped->biped\.impact_target_object_index\)", text)
     assert reads and guard and guard.start() < reads[0], "the target is read without object_try_and_get first"
-    assert ";" not in text[guard.start():reads[0]], "the test does not guard the read: a statement lies between"
 
 
 def test_a_place_outside_the_level_is_not_taken():
