@@ -632,8 +632,8 @@ void *debug_realloc(
 
 /* port: the size a mapped malloc or realloc asked for, 64-bit and unnarrowed (debug_malloc and debug_realloc keep
 their 32-bit signatures: libtiff declares them itself), checked against the limit instead of being truncated to a small
-block. A size past the limit halts in a checked build and gives NULL otherwise (as the C library does for a size it
-cannot meet; a realloc leaves its block as it was), where a release build's logged assert would carry on with it. */
+block. A size past the limit is noted and gives NULL in every build (as the C library does for a size it cannot meet;
+a realloc leaves its block as it was). */
 
 void *debug_malloc_sized(
 	unsigned long long size,
