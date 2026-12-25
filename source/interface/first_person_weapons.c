@@ -916,6 +916,23 @@ static void first_person_weapon_forget_weapon(
 	return;
 }
 
+/* port: whether the weapon just taken has a state's animation. A map's
+weapon whose graph has no idle animation took no state, and has nothing to
+pose or advance (the update and the pose both halted on it): it is given up,
+so it is not drawn in first person, like a weapon with no first-person model.
+A weapon with an animation is kept as it is */
+static boolean first_person_weapon_keep_animated(
+	struct first_person_weapon *first_person_weapon)
+{
+	if (first_person_weapon->state_animation.index!=NONE)
+	{
+		return TRUE;
+	}
+	first_person_weapon->weapon_index= NONE;
+
+	return FALSE;
+}
+
 static void first_person_weapon_predict(
 	short local_player_index)
 {
@@ -1774,7 +1791,8 @@ static void first_person_weapon_switch_weapons(
 								_first_person_weapon_state_idle,
 								TRUE);
 							first_person_weapon->interpolation_frame_count= 0;
-							if (visible)
+							/* port: (first_person_weapon_keep_animated) */
+							if (first_person_weapon_keep_animated(first_person_weapon) && visible)
 							{
 								first_person_weapon_set_visibility(local_player_index, TRUE);
 							}

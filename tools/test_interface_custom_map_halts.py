@@ -3,7 +3,8 @@ such data must be able to run (Apple builds keep assertions: a failed one ends t
 
 - an overlay effector's fade outside [0, 1] (a map's out bounds) is pinned before the assertion on it;
 - no assertion in `source/interface` stands just before a test of the same condition's failure, where it would halt
-  first (a message's custom icon past the eighth).
+  first (a message's custom icon past the eighth);
+- a weapon whose first-person graph has no state animation (no idle) is not kept as the first-person weapon.
 """
 from __future__ import annotations
 
@@ -115,3 +116,32 @@ def test_the_guard_scan_sees_an_assertion_before_its_guard():
     text = ("void f(short custom_index)\n{\n\tmatch_vassert(\"file\", 1, custom_index < NUMBER_OF_HUD_CUSTOM_ICONS, \"text\");\n"
             "\tif (custom_index >= NUMBER_OF_HUD_CUSTOM_ICONS)\n\t\treturn;\n}\n")
     assert assertions_before_their_own_guard(text) == [(3, "custom_index < NUMBER_OF_HUD_CUSTOM_ICONS")]
+
+
+FIRST_PERSON = "source/interface/first_person_weapons.c"
+
+WEAPON = r"""
+struct animation_state { short index, frame; };
+struct first_person_weapon { long unit_index, weapon_index; short state; struct animation_state state_animation; };
+KEEP
+int main(void)
+{
+	struct first_person_weapon posed = { 1, 7, 0, { 3, 0 } }, bare = { 1, 7, NONE, { NONE, 0 } };
+
+	if (!first_person_weapon_keep_animated(&posed) || posed.weapon_index != 7 || posed.state_animation.index != 3)
+	{ puts("FAIL: a weapon with a state animation changed"); return 1; }
+	if (first_person_weapon_keep_animated(&bare) || bare.weapon_index != NONE)
+	{ puts("FAIL: a weapon with no state animation was kept"); return 1; }
+	puts("ok");
+	return 0;
+}
+"""
+
+
+def test_a_weapon_without_a_state_animation_is_not_the_first_person_weapon():
+    """`first_person_weapon_set_state` takes no state when the graph has no animation for it, and the update and the
+    pose both read the state's animation behind the weapon index: the weapon is given up before it is shown"""
+    run_probe(WEAPON.replace("KEEP", probe_source.function(FIRST_PERSON, "first_person_weapon_keep_animated")))
+    body = probe_source.body(FIRST_PERSON, "first_person_weapon_switch_weapons")
+    assert probe_source.calls_in_order(body, "first_person_weapon_set_state", "first_person_weapon_keep_animated",
+                                       "first_person_weapon_set_visibility")
