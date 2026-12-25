@@ -51,7 +51,7 @@ MUTANTS: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {
           "\t\t1)")], RANDOM),
     "download-over-local-changes": (
         "a download replaces a local save that changed since the last sync",
-        [("\t\tif (base[0] && !strcmp(unit->hash, base))\n\t\t{\n\t\t\t/* the cloud moved on",
+        [("\t\tif (base[0] && !strcmp(unit->hash, base) && !(unproven && verdict > 0))\n\t\t{\n\t\t\t/* the cloud moved on",
           "\t\tif (base[0])\n\t\t{\n\t\t\t/* the cloud moved on")], RANDOM),
     "one-copy-kept": (
         "only one set-aside copy of a unit is kept",

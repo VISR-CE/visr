@@ -765,25 +765,30 @@ int released_cloud_engine_notice(const struct cloud_engine *engine, struct cloud
 void released_cloud_engine_notice_done(struct cloud_engine *engine);
 void released_cloud_saves_set_save_io(const struct save_writer_io *io);
 
-static enum cloud_state released_launch(struct device *device, int *told)
+static enum cloud_state released_pass(struct device *device, int *told, enum cloud_pass pass)
 {
 	struct cloud_notice notice;
 	enum cloud_state state;
 
 	cloud_engine_destroy(device->engine);
 	device->engine = NULL;
-	device->game_started = 0;
+	device->game_started = pass != CLOUD_PASS_LAUNCH;
 	{
 		struct cloud_config config = device_config(device);
 		struct cloud_engine *engine = released_cloud_engine_create(&config, &fake_store);
 
-		state = released_cloud_engine_sync(engine, CLOUD_PASS_LAUNCH);
+		state = released_cloud_engine_sync(engine, pass);
 		for (; released_cloud_engine_notice(engine, &notice); released_cloud_engine_notice_done(engine))
 			++*told;
 		released_cloud_engine_destroy(engine);
 	}
 	clock_now += 10;
 	return state;
+}
+
+static enum cloud_state released_launch(struct device *device, int *told)
+{
+	return released_pass(device, told, CLOUD_PASS_LAUNCH);
 }
 
 static enum cloud_state running(struct device *device)
@@ -1874,8 +1879,9 @@ static void test_updated_with_the_writers_files_there(void)
 		if (change == FETCH_FAILS)
 			fail_next(OP_FETCH, CLOUD_FAILED, 1);
 		CHECK(launch(&updated) == CLOUD_STATE_IDLE && launch(&other) == CLOUD_STATE_IDLE);
-		CHECK(!told && !notices(&updated, NULL) && !notices(&other, NULL) && !cloud_copies("slot-" SLOT) &&
-			!cloud_copies(saved_game_unit(SLOT)));
+		/* (what the earlier build's base cannot prove to be only older is kept, and nobody is asked about it) */
+		CHECK(!told && !notices(&updated, NULL) && !notices(&other, NULL) && cloud_copies("slot-" SLOT) == (change == SETTING));
+		CHECK(change == DELETION || change == DELETED_HERE || cloud_copies(saved_game_unit(SLOT)) == (change == CHECKPOINT));
 		if (change == DELETION || change == DELETED_HERE)
 			CHECK(cloud_is_deleted("slot-" SLOT) && !has_file(&updated, SLOT, "blam.sav") && !has_file(&other, SLOT, "blam.sav"));
 		else
@@ -1945,6 +1951,36 @@ static void test_saves_uploaded_again_by_a_device_behind(void)
 		CHECK(cloud_copies("slot-" SLOT) == 1 && notices(&ahead, &notice) == 1 && notice.kind == CLOUD_NOTICE_CONFLICT && notice.kept_local);
 		CHECK(launch(&behind) == CLOUD_STATE_IDLE && file_variation(&behind, SLOT, "blam.sav") == 2);
 		device_end(&ahead); device_end(&behind);
+	}
+}
+
+/* The class of bug: one proof taken for all. A device with the released build put one save into the zone begun again and
+   still remembers the others from the zone before; updated, it must not take what is there for news of those. */
+static void test_updated_after_icloud_began_again(void)
+{
+	int further, told = 0;
+
+	for (further = 0; further < 2; further++)
+	{
+		struct device updated, other;
+
+		cloud_reset();
+		device_make(&updated, "iPhone");
+		device_make(&other, "Vision Pro");
+		put_profile(&updated, SLOT, "Chief", 3, 1, 100);
+		CHECK(released_launch(&updated, &told) == CLOUD_STATE_IDLE);
+		fake_delete_zone(NULL);
+		put_profile(&other, SLOT, "Chief", further ? 2 : 5, 2, 90);
+		CHECK(released_launch(&other, &told) == CLOUD_STATE_IDLE);
+		/* the released build synced one more save while the game ran, and left the other for its next launch */
+		put_profile(&updated, SLOT2, "Bravo", 1, 3, 80);
+		released_pass(&updated, &told, CLOUD_PASS_RUNNING);
+		CHECK(cloud_hash("slot-" SLOT2)[0]);
+		device_start(&updated);
+		CHECK(launch(&updated) == CLOUD_STATE_IDLE && cloud_copies("slot-" SLOT) == 1);
+		CHECK(file_variation(&updated, SLOT, "blam.sav") == (further ? 1 : 2) && notices(&updated, NULL) == further);
+		CHECK(launch(&other) == CLOUD_STATE_IDLE && same_file(&updated, &other, SLOT, "blam.sav"));
+		device_end(&updated); device_end(&other);
 	}
 }
 
@@ -2562,6 +2598,7 @@ int main(int argc, char **argv)
 		{ "no download without the state file", test_no_download_without_the_state_file },
 		{ "a deletion spares a saved game it did not know", test_a_deletion_spares_a_saved_game_it_did_not_know },
 		{ "saves uploaded again by a device behind", test_saves_uploaded_again_by_a_device_behind },
+		{ "updated after iCloud began again", test_updated_after_icloud_began_again },
 		{ "an older build stays out of a zone begun again", test_an_older_build_stays_out_of_a_zone_begun_again },
 		{ "files must be still", test_files_must_be_still },
 		{ "checkpoints are paced", test_checkpoints_are_paced },

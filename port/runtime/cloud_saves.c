@@ -724,8 +724,14 @@ struct cloud_engine
 	int paused;                        /* 0, or the CLOUD_STATE_ it waits in */
 	int quota_noticed, newer_noticed;
 	/* hash: the version this device last had in common with the cloud ("" for none yet). sent: a
-	   version whose upload was begun; the cloud holding it means the upload arrived, whatever the reply */
-	struct { char unit[CLOUD_RECORD_NAME_SIZE], hash[CLOUD_HASH_SIZE], tag[CLOUD_TAG_SIZE], sent[CLOUD_HASH_SIZE]; } bases[MAX_BASES];
+	   version whose upload was begun; the cloud holding it means the upload arrived, whatever the reply.
+	   unproven: made by a build that could not tell one zone from the next, and the cloud's record is another since:
+	   it moved on from this version, or it never knew it (bases_doubt) */
+	struct
+	{
+		char unit[CLOUD_RECORD_NAME_SIZE], hash[CLOUD_HASH_SIZE], tag[CLOUD_TAG_SIZE], sent[CLOUD_HASH_SIZE];
+		int unproven;
+	} bases[MAX_BASES];
 	int base_count;
 	struct { char slot[CLOUD_SLOT_ID_SIZE], hash[CLOUD_HASH_SIZE]; } deletes[CLOUD_MAX_SLOTS];
 	int delete_count;
@@ -1458,6 +1464,9 @@ static void state_save(struct cloud_engine *engine)
 		fprintf(file, "rules\t2\n");
 	for (i = 0; i < engine->content_count; i++)
 		fprintf(file, "content\t%s\t%s\t%s\n", engine->contents[i].unit, engine->contents[i].record, engine->contents[i].content);
+	for (i = 0; i < engine->base_count; i++)
+		if (engine->bases[i].unproven)
+			fprintf(file, "unproven\t%s\n", engine->bases[i].unit);
 	for (i = 0; i < engine->receiving_count; i++)
 		fprintf(file, "receiving\t%s\t%s\t%s\n", engine->receiving[i].unit, engine->receiving[i].written, engine->receiving[i].content);
 	for (i = 0; i < engine->seen_count; i++)
@@ -1497,6 +1506,8 @@ static int split_fields(char *line, char **fields, int capacity)
 	}
 	return count;
 }
+
+static int base_index(const struct cloud_engine *engine, const char *unit);
 
 static void state_load(struct cloud_engine *engine)
 {
@@ -1553,6 +1564,13 @@ static void state_load(struct cloud_engine *engine)
 				copy_text(engine->bases[engine->base_count].tag, CLOUD_TAG_SIZE, strcmp(fields[3], "-") ? fields[3] : "");
 				copy_text(engine->bases[engine->base_count++].sent, CLOUD_HASH_SIZE, strcmp(fields[4], "-") ? fields[4] : "");
 			}
+		}
+		else if (!strcmp(fields[0], "unproven") && count == 2)
+		{
+			int index = base_index(engine, fields[1]);
+
+			if (index >= 0)
+				engine->bases[index].unproven = 1;
 		}
 		else if (!strcmp(fields[0], "deleted") && count == 3 && engine->delete_count < CLOUD_MAX_SLOTS &&
 			strlen(fields[1]) == 12 && cloud_slot_id_valid(fields[1]))
@@ -1638,7 +1656,7 @@ static void base_set(struct cloud_engine *engine, const char *unit, const char *
 	int index = base_index(engine, unit);
 
 	if (index >= 0 && !strcmp(engine->bases[index].hash, hash) && !strcmp(engine->bases[index].tag, tag) &&
-		!engine->bases[index].sent[0])
+		!engine->bases[index].sent[0] && !engine->bases[index].unproven)
 		return;
 	if (index < 0)
 	{
@@ -1651,6 +1669,7 @@ static void base_set(struct cloud_engine *engine, const char *unit, const char *
 	copy_text(engine->bases[index].hash, CLOUD_HASH_SIZE, hash);
 	copy_text(engine->bases[index].tag, CLOUD_TAG_SIZE, tag);
 	engine->bases[index].sent[0] = 0;
+	engine->bases[index].unproven = 0;
 	engine->dirty = 1;
 }
 
@@ -1687,6 +1706,7 @@ static void base_drop(struct cloud_engine *engine, const char *unit)
 		if (engine->bases[index].hash[0])
 			engine->dirty = 1;
 		engine->bases[index].hash[0] = engine->bases[index].tag[0] = 0;
+		engine->bases[index].unproven = 0;
 		return;
 	}
 	engine->bases[index] = engine->bases[--engine->base_count];
@@ -2367,7 +2387,7 @@ static void unit_sync(struct cloud_engine *engine, struct unit *unit, int remova
 		struct cloud_summary cloud_summary;
 		enum cloud_status status;
 		char by[64];
-		int deleted, verdict;
+		int deleted, verdict, unproven;
 
 		if (found && !record_usable(found))
 		{
@@ -2382,6 +2402,8 @@ static void unit_sync(struct cloud_engine *engine, struct unit *unit, int remova
 				!record_deleted(found))
 				base_set(engine, unit->name, found->hash, found->tag);
 			base = base_hash(engine, unit->name);
+			sending = base_index(engine, unit->name);
+			unproven = sending >= 0 && engine->bases[sending].unproven;
 		}
 		if (!found)
 		{
@@ -2449,6 +2471,9 @@ static void unit_sync(struct cloud_engine *engine, struct unit *unit, int remova
 			if (removable && (!strcmp(unit->hash, base) || !strcmp(unit->hash, held)))
 			{
 				/* deleted elsewhere, and not played here since */
+				if (engine->launch && unproven && strcmp(unit->hash, held) &&
+					!store_ok(engine, unit_copy_local(engine, unit, "update"), "setting aside", unit->name))
+					return;
 				if (!engine->launch || !engine->config.local_write_begin(engine->config.context))
 				{
 					engine->pending = 1;
@@ -2486,7 +2511,9 @@ static void unit_sync(struct cloud_engine *engine, struct unit *unit, int remova
 				saved_games_mark(engine, slot, "live");
 			return;
 		}
-		if (base[0] && !strcmp(unit->hash, base))
+		summary_from_meta(cloud.meta, &cloud_summary);
+		verdict = cloud_summary_compare(unit->summary, &cloud_summary);
+		if (base[0] && !strcmp(unit->hash, base) && !(unproven && verdict > 0))
 		{
 			/* the cloud moved on and this device did not */
 			if (!engine->launch)
@@ -2494,6 +2521,10 @@ static void unit_sync(struct cloud_engine *engine, struct unit *unit, int remova
 				engine->pending = 1;
 				return;
 			}
+			/* (as far as can be told: where the base proves nothing, this version is kept as well, without a word,
+			   since all but always it is only the older one) */
+			if (unproven && !store_ok(engine, unit_copy_local(engine, unit, "update"), "setting aside", unit->name))
+				return;
 			status = unit_download(engine, slot, unit->saved_game, &cloud);
 			if (status == CLOUD_CHANGED)
 			{
@@ -2517,8 +2548,6 @@ static void unit_sync(struct cloud_engine *engine, struct unit *unit, int remova
 			return;
 		}
 		/* both changed, or they differ and were never in step: keep the further along, set the other aside */
-		summary_from_meta(cloud.meta, &cloud_summary);
-		verdict = cloud_summary_compare(unit->summary, &cloud_summary);
 		if (!verdict)
 			verdict = strcmp(unit->hash, held) > 0 ? 1 : -1;
 		if (verdict > 0)
@@ -2943,9 +2972,10 @@ static enum cloud_state pass_end(struct cloud_engine *engine, enum cloud_state s
 	return state;
 }
 
-/* Whether the bases of a device that never saw a marker (it synced with a format 1 build until now) are of this zone:
-   one of its records is still the very save the base was made of, by the store's version and the contents. */
-static int bases_are_of_this_zone(struct cloud_engine *engine)
+/* The bases of a device that never saw a marker (it synced with a format 1 build until now). One is of this zone when
+   its record is still the very save it was made of, by the store's version and the contents. Of the others nothing
+   tells whether the record moved on in this zone or was made in a new one. */
+static void bases_doubt(struct cloud_engine *engine)
 {
 	int i;
 
@@ -2953,16 +2983,15 @@ static int bases_are_of_this_zone(struct cloud_engine *engine)
 	{
 		const struct cloud_record *record = record_find(engine, engine->bases[i].unit);
 
-		if (record && engine->bases[i].hash[0] && !strcmp(record->tag, engine->bases[i].tag) &&
-			(!strcmp(record->hash, engine->bases[i].hash) || !strcmp(content_of(engine, record), engine->bases[i].hash)))
-			return 1;
+		engine->bases[i].unproven = record && engine->bases[i].hash[0] &&
+			(strcmp(record->tag, engine->bases[i].tag) || (strcmp(record->hash, engine->bases[i].hash) &&
+			strcmp(content_of(engine, record), engine->bases[i].hash)));
 	}
-	return 0;
+	engine->dirty = 1;
 }
 
 /* The zone's marker: made when there is none, and this device's bases forgotten when it is not the one they were
-   made under. Bases that were made without one and cannot be shown to be of this zone are forgotten too: at worst a
-   save that is behind is settled as a conflict once, with both versions kept. */
+   made under. Bases that were made without one are kept, and doubted where they cannot be shown to be of this zone. */
 static enum cloud_status zone_check(struct cloud_engine *engine)
 {
 	struct cloud_record *marker, made;
@@ -2984,7 +3013,9 @@ static enum cloud_status zone_check(struct cloud_engine *engine)
 			engine->zone_format = marker->min_format;
 			if (strcmp(engine->epoch, marker->hash))
 			{
-				if (engine->base_count && (engine->epoch[0] || !bases_are_of_this_zone(engine)))
+				if (!engine->epoch[0])
+					bases_doubt(engine);
+				else if (engine->base_count)
 				{
 					engine_log(engine, "iCloud's saves are not known to be the ones this device was in step with; everything is compared afresh");
 					bases_forget(engine);
