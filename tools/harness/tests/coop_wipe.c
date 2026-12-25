@@ -39,6 +39,7 @@ static void unit_kill_no_statistics(long index){last_killed_unit=index;}
 static struct coop_checkpoint_players checkpoint_players;
 static struct { long child_index; } host_attachments[1], checkpoint_attachments[1];
 static short checkpoint_attachment_count;
+static struct { boolean valid; } roster_before_load;
 #define csmemcpy memcpy
 static int connection,active;
 static struct {int public,has_password,listed;} lobby;

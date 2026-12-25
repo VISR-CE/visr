@@ -100,6 +100,8 @@ void xbox_set_machine_name(
 	char const *machine_name);
 void network_game_generate_local_machine_name(
 	wchar_t *machine_name);
+void network_game_player_give_way( /* port */
+	long player_index);
 boolean network_game_spawn_player(
 	struct network_player *player);
 boolean network_game_player_is_valid(

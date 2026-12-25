@@ -54,7 +54,7 @@ def test_negative_control(fault, case):
     assert status == CHECK_FAILED, output
 
 
-@pytest.mark.parametrize("omit", [None, "coop_reconcile_departures", "coop_respawn_if_no_living_players"])
+@pytest.mark.parametrize("omit", [None, "coop_reconcile_departures", "coop_respawn_if_no_living_players", "players_respawn_at_checkpoint"])
 def test_host_dispatch_after_clock_repair(omit):
     from harness import run
     source = read('port/linux/game/network_coop.c')

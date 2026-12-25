@@ -2185,6 +2185,7 @@ static boolean main_coop_host_revert(
 		return FALSE;
 	MAIN_CPU_PHASE(8, 7); /* port: checkpoint rewind event */
 	network_objects_coop_reverting(); /* port: preserve pre-load unit lifetimes */
+	network_coop_reverting(); /* port: and who is playing */
 	game_state_revert();
 	network_coop_reverted(now);
 	ui_widgets_disable_pause_game(30);

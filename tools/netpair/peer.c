@@ -20,6 +20,7 @@ does not use (dropped). Each stand-in says so where it is defined.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 /* (the game's ILP32 long: the wire structures keep their sizes) */
 #define long int
@@ -73,6 +74,9 @@ enum
 	TICKS_PER_SECOND = 30,
 	DATAGRAM_MAXIMUM_SIZE = 1200, /* network_connection.h */
 	MAXIMUM_WEAPONS_PER_UNIT = 4,
+	MAXIMUM_ATTACKERS_PER_UNIT = 4,
+	MAXIMUM_NUMBER_OF_LOCAL_PLAYERS = MAXIMUM_LOCAL_PLAYERS,
+	NETWORK_GAME_PLAYER_SLOTS = HALO_PORT_MAXIMUM_NETWORK_PLAYERS,
 	NUMBER_OF_UNIT_GRENADE_TYPES = 2,
 	NUMBER_OF_OBJECT_CHANGE_COLORS = 4,
 	NUMBER_OF_PLAYER_POWERUPS = 2,
@@ -141,6 +145,7 @@ struct fake_datum
 	{
 		unsigned long flags;
 		long player_index, actor_index, swarm_actor_index;
+		struct { long player_index; } attackers[MAXIMUM_ATTACKERS_PER_UNIT];
 		long weapon_object_indices[MAXIMUM_WEAPONS_PER_UNIT];
 		short current_weapon_index, desired_weapon_index;
 		char grenade_counts[NUMBER_OF_UNIT_GRENADE_TYPES];
@@ -161,7 +166,7 @@ struct fake_datum
 	/* this file's own: how the unit died here, and the body and shields the host last sent */
 	struct
 	{
-		boolean ai;
+		boolean ai, dies;
 		short silent_kills, blow_kills;
 		long died_at;
 		real body_vitality, shield_vitality;
@@ -176,12 +181,27 @@ struct fake_datum
 
 struct datum_header { short identifier; };
 struct object_header_datum { short identifier; byte flags; byte type; struct fake_datum *datum; };
-struct data_array { byte *data; long size; long maximum_count; long actual_count; short next_identifier; boolean valid; };
+struct data_array { byte *data; long size; long maximum_count; long actual_count; short next_identifier; boolean valid;
+	short first_free_absolute_index, count; };
 struct data_iterator { struct data_array *array; long cursor; long datum_index; };
 struct object_iterator { long cursor; unsigned long mask; long index; };
 
 struct game_statistics { long kills; };
 #define PROFILE_SECTION(section, name)
+
+/* (players.h) */
+struct network_player
+{
+	wchar_t name[12];
+	short primary_color_index, icon_index;
+	char machine_index, controller_index, team_index, player_list_index;
+};
+struct players_globals
+{
+	long local_players[MAXIMUM_LOCAL_PLAYERS];
+	short local_player_count;
+	boolean all_dead;
+};
 
 struct player_datum
 {
@@ -192,7 +212,10 @@ struct player_datum
 	long quit_out_of_game_time;
 	long action_object_index;
 	short action_result;
-	struct { short machine_index, controller_index; } network_player_data;
+	struct network_player network_player_data;
+	wchar_t name[12];
+	long dead_unit_index, squad_index, cluster_index, aim_assist_unit_index, team_index;
+	real speed_multiplier;
 	struct game_statistics statistics;
 };
 
@@ -232,20 +255,19 @@ static struct world
 	struct object_header_datum headers[HALO_PORT_MAXIMUM_OBJECTS_PER_MAP];
 	struct fake_datum objects[HALO_PORT_MAXIMUM_OBJECTS_PER_MAP];
 	long object_count;
-	short object_next_identifier;
+	struct data_array object_header_array;
 	struct player_datum players[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
-	long player_count;
-	short player_next_identifier;
+	struct data_array player_array;
+	struct players_globals player_globals;
+	/* player_control.c: the unit each of the machine's controllers moves */
+	long controlled_units[MAXIMUM_LOCAL_PLAYERS];
 	long game_time;
 } world, saved_world;
 static boolean saved_world_valid;
 
-static struct data_array object_header_array = { (byte *)world.headers, sizeof(struct object_header_datum),
-	HALO_PORT_MAXIMUM_OBJECTS_PER_MAP, 0, 0, TRUE };
-static struct data_array player_array = { (byte *)world.players, sizeof(struct player_datum),
-	HALO_PORT_MAXIMUM_NETWORK_PLAYERS, 0, 0, TRUE };
-#define object_header_data (&object_header_array)
-#define player_data (&player_array)
+#define object_header_data (&world.object_header_array)
+#define player_data (&world.player_array)
+#define players_globals (&world.player_globals)
 
 static long machine_to_player_table[MAXIMUM_NETWORK_MACHINE_COUNT][MAXIMUM_LOCAL_PLAYERS];
 
@@ -451,9 +473,9 @@ static long object_new(struct object_placement_data *data)
 			;
 		if (absolute_index == HALO_PORT_MAXIMUM_OBJECTS_PER_MAP)
 			return NONE;
-		if (++world.object_next_identifier <= 0)
-			world.object_next_identifier = 1;
-		identifier = world.object_next_identifier;
+		if (++world.object_header_array.next_identifier <= 0)
+			world.object_header_array.next_identifier = 1;
+		identifier = world.object_header_array.next_identifier;
 	}
 	object = &world.objects[absolute_index];
 	memset(object, 0, sizeof(*object));
@@ -462,7 +484,7 @@ static long object_new(struct object_placement_data *data)
 	world.headers[absolute_index].type = (byte)fake_tags[data->definition_index].type;
 	world.headers[absolute_index].datum = object;
 	world.object_count++;
-	object_header_array.actual_count = world.object_count;
+	world.object_header_array.actual_count = world.object_count;
 	object->definition_index = data->definition_index;
 	object->object.name_index = NONE;
 	object->object.type = fake_tags[data->definition_index].type;
@@ -540,7 +562,7 @@ static void fake_delete_recursive(long object_index)
 	world.headers[absolute_index].identifier = 0;
 	world.headers[absolute_index].datum = NULL;
 	world.object_count--;
-	object_header_array.actual_count = world.object_count;
+	world.object_header_array.actual_count = world.object_count;
 }
 static void object_delete_immediately(long object_index)
 {
@@ -581,10 +603,21 @@ static void unit_control(long unit_index, struct unit_control_data const *contro
 }
 /* (unit_update: a unit nothing actively controls stands still, units.c ~5524; one that is walks where its throttle
 points) */
+static void fake_kill(long unit_index, boolean silent);
 static void fake_unit_update(long unit_index)
 {
 	struct fake_datum *unit = unit_get(unit_index);
 
+	if (unit->fake.dies)
+	{
+		unit->fake.dies = FALSE;
+		fake_kill(unit_index, TRUE);
+		if (unit->unit.player_index != NONE)
+		{
+			player_died(unit->unit.player_index);
+			unit->unit.player_index = NONE;
+		}
+	}
 	if (TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
 		return;
 	if (!TEST_FLAG(unit->unit.flags, _unit_actively_controlled_bit))
@@ -619,15 +652,8 @@ static void fake_kill(long unit_index, boolean silent)
 }
 static void unit_kill_silent(long unit_index) { fake_kill(unit_index, TRUE); }
 static void network_player_detach_unit(long player_index);
-/* (a player's death leaves his unit a body with no player) */
-static void unit_kill_no_statistics(long unit_index)
-{
-	long player_index = unit_get(unit_index)->unit.player_index;
-
-	fake_kill(unit_index, TRUE);
-	if (player_index != NONE)
-		network_player_detach_unit(player_index);
-}
+/* (units.c: the unit dies in its next update, and its player with it) */
+static void unit_kill_no_statistics(long unit_index) { unit_get(unit_index)->fake.dies = TRUE; }
 static void unit_port_resurrect(long unit_index) { }
 static void unit_melee_attack_begin(long unit_index, boolean a, real_vector2d *alignment) { }
 static void unit_leap_begin(long unit_index, real_vector2d *alignment) { }
@@ -723,12 +749,6 @@ static void *data_iterator_next(struct data_iterator *iterator)
 	return NULL;
 }
 static long *machine_get_player_list(short machine_index) { return machine_to_player_table[machine_index]; }
-static long local_player_get_player_index(short local_player_index)
-{
-	short machine = peer_role == _game_connection_network_server ? 0 : CLIENT_MACHINE;
-
-	return machine_to_player_table[machine][local_player_index];
-}
 static struct player_datum *distributed_player(short player_index)
 {
 	return player_index >= 0 && player_index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS &&
@@ -760,14 +780,48 @@ static void network_player_detach_unit(long player_index)
 		unit->unit.player_index = NONE;
 	player->unit_index = NONE;
 }
-static void players_respawn_at_checkpoint(void) { counters.respawn_at_checkpoint++; }
+static void player_control_new_unit(short local_player_index, long unit_index)
+{ world.controlled_units[local_player_index] = unit_index; }
+/* (players.c: everybody with no unit is given one; where is not of interest here) */
+static void players_respawn_at_checkpoint(void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	counters.respawn_at_checkpoint++;
+	data_iterator_new(&iterator, player_data);
+	while ((player = data_iterator_next(&iterator)) != NULL)
+	{
+		struct object_placement_data placement;
+
+		if (player->unit_index != NONE || player->quit_out_of_game)
+			continue;
+		object_placement_data_new(&placement, TAG_BIPED, NONE);
+		player->unit_index = object_new(&placement);
+		object_get(player->unit_index)->unit.player_index = iterator.datum_index;
+		if (player->local_player_index != NONE)
+			player_control_new_unit(player->local_player_index, player->unit_index);
+		players_globals->all_dead = FALSE;
+	}
+}
+#define config_profile_game_safe_point(point) ((void)0)
+#define display_assert(...) ((void)0)
+#define system_exit(code) abort()
+#define data_verify(data) ((void)0)
+#define data_usable(data, caller) TRUE
+static void *datum_get(struct data_array *data, long index) { return (byte *)data->data + data->size * DATUM_INDEX_TO_ABSOLUTE_INDEX(index); }
+static void ustrncpy(wchar_t *to, wchar_t const *from, long count) { wcsncpy(to, from, (size_t)count); }
+static boolean network_player_is_valid(struct network_player const *player) { return player->machine_index != NONE; }
+static boolean network_game_player_is_local(struct network_player const *player)
+{ return player->machine_index == (peer_role == _game_connection_network_server ? 0 : CLIENT_MACHINE); }
+static void game_engine_player_added(long player_index) { player_get(player_index)->speed_multiplier = 1.0f; }
 
 /* --- the game state (game_state.c): a checkpoint is the world, whole */
 static boolean game_state_port_saved_game_valid(void) { return saved_world_valid; }
 static void game_state_revert(void)
 {
 	world = saved_world;
-	object_header_array.actual_count = world.object_count;
+	world.object_header_array.actual_count = world.object_count;
 }
 static void game_time_set_distributed(long now) { world.game_time = now; }
 static void update_queues_reset_and_fill_with_lies(void) { }
@@ -952,8 +1006,12 @@ EXPORT void peer_init(int host, int version, int verbose,
 	peer_verbose = (boolean)verbose;
 	peer_out = out;
 	peer_out_context = context;
-	world.object_next_identifier = 0x6000;
-	world.player_next_identifier = 0x7000;
+	world.object_header_array = (struct data_array){ (byte *)world.headers, sizeof(struct object_header_datum),
+		HALO_PORT_MAXIMUM_OBJECTS_PER_MAP, 0, 0x6000, TRUE };
+	world.player_array = (struct data_array){ (byte *)world.players, sizeof(struct player_datum),
+		HALO_PORT_MAXIMUM_NETWORK_PLAYERS, 0, 0x7000, TRUE };
+	memset(world.player_globals.local_players, 0xFF, sizeof(world.player_globals.local_players));
+	memset(world.controlled_units, 0xFF, sizeof(world.controlled_units));
 	world.game_time = 100;
 	memset(machine_to_player_table, 0xFF, sizeof(machine_to_player_table));
 	distributed_reset_checkpoint_state(TRUE);
@@ -1027,29 +1085,37 @@ EXPORT void peer_tick(void)
 	network_distributed_tick();
 }
 
-static long fake_player_new(short machine_index, short slot)
+/* a player joins the machine, in the slot or the first free one, as network_client_manager.c adds one to a game in
+progress */
+static long player_joins(short machine_index, short slot)
 {
-	short absolute_index;
-	short local_player_index;
+	struct network_player player;
+	short controller_index;
+	long player_index;
 
-	for (absolute_index = 0; absolute_index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS &&
-		world.players[absolute_index].identifier; absolute_index++)
+	memset(&player, 0, sizeof(player));
+	for (controller_index = 0; machine_to_player_table[machine_index][controller_index] != NONE; controller_index++)
 		;
-	if (slot != NONE)
-		absolute_index = slot;
-	memset(&world.players[absolute_index], 0, sizeof(world.players[absolute_index]));
-	world.players[absolute_index].identifier = ++world.player_next_identifier;
-	world.players[absolute_index].unit_index = NONE;
-	world.players[absolute_index].action_object_index = NONE;
-	world.players[absolute_index].quit_out_of_game_time = NONE;
-	world.players[absolute_index].network_player_data.machine_index = machine_index;
-	world.player_count++;
-	for (local_player_index = 0; machine_to_player_table[machine_index][local_player_index] != NONE; local_player_index++)
-		;
-	machine_to_player_table[machine_index][local_player_index] =
-		((long)world.players[absolute_index].identifier << 16) | absolute_index;
-	world.players[absolute_index].local_player_index = local_player_index;
-	return machine_to_player_table[machine_index][local_player_index];
+	if (slot == NONE)
+	{
+		for (slot = 0; world.players[slot].identifier; slot++)
+			;
+	}
+	player.name[0] = L'a' + slot;
+	player.primary_color_index = slot + machine_index * 10;
+	player.machine_index = (char)machine_index;
+	player.controller_index = (char)controller_index;
+	player.player_list_index = (char)slot;
+	if (!network_game_spawn_player(&player))
+		return NONE;
+	player_index = ((long)world.players[slot].identifier << 16) | slot;
+	game_engine_player_added(player_index);
+	if (network_game_player_is_local(&player))
+	{
+		local_player_set_player_index(controller_index, player_index);
+		players_globals->local_player_count++;
+	}
+	return player_index;
 }
 
 /* a client's tables that hold an object's ID (build.py, CLIENT_OBJECT_TABLES), and how many of a table's words are
@@ -1204,15 +1270,14 @@ EXPORT long peer_op(char const *name, long a, long b, long c)
 	}
 	if (!strcmp(name, "table_holds"))
 		return table_holds(b, a);
-	if (!strcmp(name, "player_new"))
-		return fake_player_new((short)a, (short)b);
-	/* (network_game_spawn_player: a new player takes the slot of one who quit, under the next identifier) */
-	if (!strcmp(name, "player_replace"))
-		return fake_player_new((short)a, (short)b);
+	if (!strcmp(name, "player_new") || !strcmp(name, "player_replace"))
+		return player_joins((short)a, (short)b);
 	if (!strcmp(name, "player_set_unit"))
 	{
 		player_get(a)->unit_index = b;
 		object_get(b)->unit.player_index = a;
+		if (player_get(a)->local_player_index != NONE)
+			player_control_new_unit(player_get(a)->local_player_index, b);
 		return 1;
 	}
 	/* (a departure, as network_game_server handles one: the timed quit and the machine's seat freed) */
@@ -1262,6 +1327,13 @@ EXPORT long peer_op(char const *name, long a, long b, long c)
 	if (!strcmp(name, "player_unit")) return player_try_and_get(a) ? player_get(a)->unit_index : NONE;
 	if (!strcmp(name, "player_quit_flag")) return player_try_and_get(a) ? player_get(a)->quit_out_of_game : NONE;
 	if (!strcmp(name, "slot_held")) return network_game_player_slot_held(a);
+	if (!strcmp(name, "local_player")) return world.player_globals.local_players[a];
+	if (!strcmp(name, "local_player_count")) return world.player_globals.local_player_count;
+	if (!strcmp(name, "controlled_unit")) return world.controlled_units[a];
+	if (!strcmp(name, "player_local_index")) return player_get(a)->local_player_index;
+	if (!strcmp(name, "player_color")) return player_get(a)->network_player_data.primary_color_index;
+	if (!strcmp(name, "player_machine")) return player_get(a)->network_player_data.machine_index;
+	if (!strcmp(name, "next_identifier")) return world.player_array.next_identifier;
 	if (!strcmp(name, "seat")) return machine_to_player_table[a][b];
 	if (!strcmp(name, "coop_player_count")) return coop_player_count();
 	if (!strcmp(name, "players_match")) return checkpoint_players_match();

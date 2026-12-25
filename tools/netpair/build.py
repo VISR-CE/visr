@@ -42,6 +42,7 @@ COOP_C = "port/linux/game/network_coop.c"
 MAIN_C = "source/main/main.c"
 PLAYERS_C = "source/game/players.c"
 GAME_C = "source/game/game.c"
+DATA_C = "source/memory/data.c"
 NETWORK_GAME_C = "source/networking/network_game_manager.c"
 VERSION_H = "port/linux/include/halo_network_version.h"
 MESSAGE_H = "source/bungie_net/common/message_header.h"
@@ -99,6 +100,7 @@ FUNCTIONS = [
         "coop_player_present", "coop_player_count", "coop_player_has_living_unit", "network_coop_checkpoint_saved",
         "checkpoint_players_match", "coop_respawn_if_no_living_players",
         "coop_seats_of_slot", "coop_reconcile_departures",
+        "coop_seats_have_players", "network_coop_reverting", "coop_restore_local_players", "coop_reseat_players",
         "network_coop_reverted",
         # its scripts' attachments, an event a client applies
         "event_new", "send_to_clients", "host_send_events", "host_resend_update", "object_find", "send_attach",
@@ -106,9 +108,12 @@ FUNCTIONS = [
         "network_coop_note_detach", "client_apply_attach", "network_coop_handle_events",
         "network_coop_event_entry_size",
     ]),
-    (PLAYERS_C, ["machine_remove_player"]),
+    (DATA_C, ["datum_initialize", "datum_new", "datum_new_at_index", "datum_delete"]),
+    (PLAYERS_C, ["machine_add_player", "machine_remove_player", "player_new", "player_delete", "player_died",
+                 "local_player_get_player_index", "local_player_set_player_index"]),
     (GAME_C, ["remove_quitting_players_from_game"]),
-    (NETWORK_GAME_C, ["network_game_player_slot_reusable", "network_game_player_slot_held"]),
+    (NETWORK_GAME_C, ["network_game_player_slot_reusable", "network_game_player_slot_held", "network_game_player_forget",
+                      "network_game_player_give_way", "network_game_spawn_player"]),
     (MAIN_C, ["main_coop_host_revert"]),
 ]
 
@@ -203,6 +208,12 @@ RELEASED = {
     ],
     "host_attachments_restore": [
         ("if (checkpoint_attachment_count == NONE)", "if (TRUE)"),
+    ],
+    "coop_reseat_players": [
+        ("if (!roster_before_load.valid)", "if (TRUE)"),
+    ],
+    "coop_seats_have_players": [
+        ("if (!player_try_and_get(players[local_player_index]))", "if (!checkpoint_players_match())"),
     ],
     "coop_reconcile_departures": [
         ("if (!coop_seats_of_slot(NONE))", "if (!checkpoint_players_match())"),

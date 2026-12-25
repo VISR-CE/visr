@@ -42,6 +42,7 @@ def production(fault=None):
               probe_source.function(PLAYERS, "machine_remove_player"),
               probe_source.function(PLAYERS, "player_delete"),
               probe_source.function(PLAYERS, "player_new"),
+              probe_source.function(NETWORK, "network_game_player_give_way"),
               probe_source.function(NETWORK, "network_game_spawn_player")]
     body = "\n".join(pieces)
     if fault:

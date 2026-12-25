@@ -18,7 +18,7 @@ def test_team_wipe(case):
 @pytest.mark.parametrize('before,after,case', [
     ('network_player_detach_unit(iterator.datum_index);', '(void)0;', 'restored-dead'),
     ('unit->unit.player_index = NONE;', '', 'restored-dead'),
-    ('if (checkpoint_players_match() == FALSE)\n\t\treturn;', '', 'restored-dead'),
+    ('if (!coop_seats_have_players())\n\t\treturn;', '', 'restored-dead'),
     ('!checkpoint_has_living_current_player()', 'FALSE', 'dead-checkpoint'),
     ('checkpoint_players.living[index] = coop_player_has_living_unit(player);',
      'checkpoint_players.living[index] = TRUE;', 'dead-checkpoint'),

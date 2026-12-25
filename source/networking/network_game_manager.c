@@ -505,6 +505,16 @@ static void network_game_player_forget(
 	}
 }
 
+/* port: a player's datum goes, and nothing refers to it any more: for the
+next player in his slot (network_game_spawn_player, and network_coop.c after a
+load). His unit stays, nobody's. */
+void network_game_player_give_way(
+	long player_index)
+{
+	network_game_player_forget(player_index);
+	player_delete(player_index);
+}
+
 boolean network_game_spawn_player(
 	struct network_player *player)
 {
@@ -539,8 +549,7 @@ boolean network_game_spawn_player(
 				long quitter_index = ((long)(word)((struct datum_header *)quitter)->identifier << 16) |
 					player->player_list_index;
 
-				network_game_player_forget(quitter_index);
-				player_delete(quitter_index);
+				network_game_player_give_way(quitter_index);
 			}
 		}
 		player_index = player_new(player->machine_index,

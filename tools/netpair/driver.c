@@ -75,7 +75,7 @@ static struct { char const *name; int fixed_on, state; } const bugs[] =
 	/* a player who left is back from a load whose checkpoint is older than another change of the roster, and never quits */
 	{ "departed-slot", HOST, FIXED },
 	/* a checkpoint older than the roster puts its own players back */
-	{ "roster-wins", HOST, OPEN },
+	{ "roster-wins", HOST, FIXED },
 	/* not replicated by design: no message carries the rounds of a weapon nobody holds; a client shows the host's count
 	from the tick somebody does (the cases around it) */
 	{ "loose-rounds", HOST, BY_DESIGN },
@@ -660,8 +660,8 @@ static void scenario_departed_slot(int version)
 	step(10);
 	H("player_new", 2, NONE, 0);
 	H("player_quit", leaver, 0, 0);
-	departed_player_stays_gone(leaver, leaver_unit);
 	step(10);
+	departed_player_stays_gone(leaver, leaver_unit);
 	check(H("revert", 0, 0, 0), "setup: the host did not revert");
 	step(120);
 	departed_player_stays_gone(leaver, leaver_unit);
@@ -681,7 +681,9 @@ static void scenario_departed_slot(int version)
 	step(10);
 	H("player_quit", other, 0, 0);
 	H("player_quit", leaver, 0, 0);
+	step(2);
 	replacement = H("player_replace", 1, other & 0xFFFF, 0);
+	check(replacement != NONE, "setup: the slot was not free");
 	step(10);
 	check(H("revert", 0, 0, 0), "setup: the host did not revert");
 	step(120);
@@ -691,74 +693,180 @@ static void scenario_departed_slot(int version)
 	report("departed-slot", detail, DEPARTED_SLOT, 1);
 }
 
+/* every player with a seat is one player, alive, and driven by the machine that has him; `waits` may be dead, and
+respawns as after any death */
+static void roster_is_whole(int waits)
+{
+	int machine, slot, count = 0;
+
+	roster_invariants();
+	for (machine = 0; machine < 4; machine++)
+	{
+		for (slot = 0; slot < 4; slot++)
+		{
+			int player = H("seat", machine, slot, 0);
+			int unit;
+
+			if (machine == 0)
+			{
+				int local = H("local_player", slot, 0, 0);
+
+				check(local == player || player == NONE, "controller %d plays %x, seated is %x", slot, local, player);
+			}
+			if (player == NONE || !H("player_exists", player, 0, 0))
+				continue;
+			count++;
+			unit = H("player_unit", player, 0, 0);
+			check(player == waits || (unit != NONE && H("dead", unit, 0, 0) == 0), "player %x has no living unit", player);
+			check(H("player_machine", player, 0, 0) == machine, "player %x is machine %d's, seated at %d", player,
+				H("player_machine", player, 0, 0), machine);
+			check(H("player_color", player, 0, 0) == (player & 0xFFFF) + 10 * machine, "player %x is not who he was", player);
+			if (machine == 0)
+			{
+				check(H("player_local_index", player, 0, 0) == slot, "player %x forgot his controller", player);
+				check(H("controlled_unit", slot, 0, 0) == unit, "controller %d moves unit %x, its player's is %x", slot,
+					H("controlled_unit", slot, 0, 0), unit);
+			}
+		}
+	}
+	check(H("coop_player_count", 0, 0, 0) == count, "the co-op player count is %d with %d players seated",
+		H("coop_player_count", 0, 0, 0), count);
+}
+
+/* what becomes of a seat after the checkpoint */
+enum { SEAT_EMPTY, SEAT_STAYS, SEAT_LEAVES, SEAT_JOINS, SEAT_REJOINS, SEAT_LEAVES_SLOT_TAKEN, SEAT_JOINS_AND_LEAVES, SEAT_CASES };
+
+/* a checkpoint, each of four seats going its way, and a load: the live roster is as it was before the load */
+static void roster_combination(int version, int const seats[4], int dead_at_checkpoint)
+{
+	/* (a second and a third player on the host's machine, two on the client's) */
+	static int const machines[4] = { 0, 0, 1, 1 };
+	int before[4], units[4] = { NONE, NONE, NONE, NONE }, live[4][4], players[4] = { NONE, NONE, NONE, NONE };
+	int host_player, machine, slot, index, identifier, waits;
+
+	begin(version, 1, clean_link);
+	host_player = H("player_new", 0, NONE, 0);
+	H("player_set_unit", host_player, H("new_biped", 0, 0, 0), 0);
+	for (index = 0; index < 4; index++)
+	{
+		if (seats[index] == SEAT_EMPTY || seats[index] == SEAT_JOINS || seats[index] == SEAT_JOINS_AND_LEAVES)
+			continue;
+		players[index] = H("player_new", machines[index], NONE, 0);
+		H("player_set_unit", players[index], units[index] = H("new_biped", 0, 2 + index, 0), 0);
+	}
+	if (dead_at_checkpoint)
+		H("kill", H("player_unit", host_player, 0, 0), 0, 0);
+	H("checkpoint", 0, 0, 0);
+	step(3);
+	for (index = 0; index < 4; index++)
+	{
+		if (seats[index] == SEAT_LEAVES || seats[index] == SEAT_REJOINS || seats[index] == SEAT_LEAVES_SLOT_TAKEN)
+			H("player_quit", players[index], 0, 0);
+	}
+	step(3);
+	for (index = 0; index < 4; index++)
+	{
+		int player;
+
+		before[index] = players[index];
+		if (seats[index] == SEAT_JOINS || seats[index] == SEAT_JOINS_AND_LEAVES)
+			player = H("player_new", machines[index], NONE, 0);
+		else if (seats[index] == SEAT_REJOINS || seats[index] == SEAT_LEAVES_SLOT_TAKEN)
+			player = H("player_replace", seats[index] == SEAT_REJOINS ? machines[index] : 2, players[index] & 0xFFFF, 0);
+		else
+			continue;
+		check(player != NONE, "setup: seat %d was not filled", index);
+		H("player_set_unit", player, H("new_biped", 0, 6 + index, 0), 0);
+		if (seats[index] == SEAT_JOINS_AND_LEAVES)
+			before[index] = player;
+	}
+	step(3);
+	for (index = 0; index < 4; index++)
+	{
+		if (seats[index] == SEAT_JOINS_AND_LEAVES)
+			H("player_quit", before[index], 0, 0);
+	}
+	step(3);
+	for (machine = 0; machine < 4; machine++)
+		for (slot = 0; slot < 4; slot++)
+			live[machine][slot] = H("seat", machine, slot, 0);
+	identifier = H("next_identifier", 0, 0, 0);
+	check(H("revert", 0, 0, 0), "setup: the host did not revert");
+	step(3);
+	for (machine = 0; machine < 4; machine++)
+		for (slot = 0; slot < 4; slot++)
+			check(H("seat", machine, slot, 0) == live[machine][slot], "machine %d's seat %d is %x after the load, %x before",
+				machine, slot, H("seat", machine, slot, 0), live[machine][slot]);
+	check(H("next_identifier", 0, 0, 0) == identifier, "the next player gets an identifier given before");
+	for (index = 0; index < 4; index++)
+	{
+		if (seats[index] == SEAT_LEAVES || seats[index] == SEAT_REJOINS || seats[index] == SEAT_LEAVES_SLOT_TAKEN)
+			check(!H("player_exists", before[index], 0, 0) || H("player_quit_flag", before[index], 0, 0) == 1,
+				"player %x left and is back", before[index]);
+		if (seats[index] == SEAT_REJOINS || seats[index] == SEAT_LEAVES_SLOT_TAKEN)
+			check(H("dead", units[index], 0, 0) == 1, "the unit %x of one who left lives on", units[index]);
+	}
+	/* (dead at the save, he is brought back only with nobody else alive) */
+	for (index = 0, waits = 0; index < 4; index++)
+		waits |= dead_at_checkpoint && seats[index] != SEAT_EMPTY && seats[index] != SEAT_LEAVES &&
+			seats[index] != SEAT_JOINS_AND_LEAVES;
+	roster_is_whole(waits ? host_player : NONE);
+}
+
 static void scenario_roster(int version)
 {
+	static struct { char const *name; int seats[4]; int bug; } const cases[] =
+	{
+		{ "same roster as the checkpoint", { SEAT_STAYS, SEAT_EMPTY, SEAT_STAYS, SEAT_EMPTY }, NO_BUG },
+		{ "a player left after the checkpoint", { SEAT_EMPTY, SEAT_EMPTY, SEAT_LEAVES, SEAT_EMPTY }, NO_BUG },
+		{ "a player joined after the checkpoint", { SEAT_EMPTY, SEAT_EMPTY, SEAT_JOINS, SEAT_EMPTY }, ROSTER_WINS },
+		{ "a slot changed hands after the checkpoint", { SEAT_EMPTY, SEAT_EMPTY, SEAT_LEAVES_SLOT_TAKEN, SEAT_EMPTY }, ROSTER_WINS },
+		{ "a player left and came back", { SEAT_EMPTY, SEAT_EMPTY, SEAT_REJOINS, SEAT_EMPTY }, ROSTER_WINS },
+		{ "a second player joined on the host", { SEAT_JOINS, SEAT_EMPTY, SEAT_STAYS, SEAT_EMPTY }, ROSTER_WINS },
+	};
+	int index, combination, joiner, unit;
 	char detail[64];
-	int host_player, joiner, unit, joiner_unit, replacement;
 
-	/* a control: nobody came or went */
-	begin(version, 1, clean_link);
-	host_player = H("player_new", 0, NONE, 0);
-	joiner = H("player_new", 1, NONE, 0);
-	unit = H("new_biped", 0, 0, 0);
-	joiner_unit = H("new_biped", 0, 2, 0);
-	H("player_set_unit", host_player, unit, 0);
-	H("player_set_unit", joiner, joiner_unit, 0);
-	H("checkpoint", 0, 0, 0);
-	step(10);
-	check(H("revert", 0, 0, 0), "setup: the host did not revert");
-	check(H("players_match", 0, 0, 0), "an unchanged roster does not match its checkpoint");
-	roster_invariants();
-	snprintf(detail, sizeof(detail), "v%d same roster as the checkpoint", version);
-	report("roster", detail, NO_BUG, 0);
+	for (index = 0; index < (int)(sizeof(cases) / sizeof(cases[0])); index++)
+	{
+		roster_combination(version, cases[index].seats, 0);
+		snprintf(detail, sizeof(detail), "v%d %s", version, cases[index].name);
+		report("roster", detail, cases[index].bug, 1);
+	}
 
-	/* a control: a player left after the checkpoint (the departure repair handles it) */
+	/* the client's own copy: the player who joined is on it with the unit he was given after the load */
 	begin(version, 1, clean_link);
-	host_player = H("player_new", 0, NONE, 0);
-	joiner = H("player_new", 1, NONE, 0);
-	H("player_set_unit", host_player, H("new_biped", 0, 0, 0), 0);
-	H("player_set_unit", joiner, H("new_biped", 0, 2, 0), 0);
-	H("checkpoint", 0, 0, 0);
-	step(10);
-	H("player_quit", joiner, 0, 0);
-	check(H("revert", 0, 0, 0), "setup: the host did not revert");
-	check(H("player_quit_flag", joiner, 0, 0) == 1, "the departed player did not quit again after the load");
-	roster_invariants();
-	snprintf(detail, sizeof(detail), "v%d a player left after the checkpoint", version);
-	report("roster", detail, NO_BUG, 0);
-
-	/* the bug: a player joined after the checkpoint */
-	begin(version, 1, clean_link);
-	host_player = H("player_new", 0, NONE, 0);
-	H("player_set_unit", host_player, H("new_biped", 0, 0, 0), 0);
+	H("player_set_unit", H("player_new", 0, NONE, 0), H("new_biped", 0, 0, 0), 0);
 	H("checkpoint", 0, 0, 0);
 	step(10);
 	joiner = H("player_new", 1, NONE, 0);
-	H("player_set_unit", joiner, H("new_biped", 0, 2, 0), 0);
-	step(10);
+	H("player_set_unit", joiner, unit = H("new_biped", 0, 2, 0), 0);
+	check(join(), "the client never synchronized");
+	step(20);
+	check(C("exists", unit, 0, 0), "setup: the client never had the joiner's unit");
 	check(H("revert", 0, 0, 0), "setup: the host did not revert");
-	roster_invariants();
-	snprintf(detail, sizeof(detail), "v%d a player joined after the checkpoint", version);
+	step(120);
+	check(H("player_unit", joiner, 0, 0) != unit && C("exists", H("player_unit", joiner, 0, 0), 0, 0),
+		"the client has no copy of the unit %x the joiner has on the host", H("player_unit", joiner, 0, 0));
+	check(!C("exists", unit, 0, 0), "the client still has the unit the load took");
+	snprintf(detail, sizeof(detail), "v%d the joiner's new unit on the client", version);
 	report("roster", detail, ROSTER_WINS, 1);
 
-	/* the bug: a player left and another took the slot after the checkpoint */
-	begin(version, 1, clean_link);
-	host_player = H("player_new", 0, NONE, 0);
-	joiner = H("player_new", 1, NONE, 0);
-	H("player_set_unit", host_player, H("new_biped", 0, 0, 0), 0);
-	H("player_set_unit", joiner, H("new_biped", 0, 2, 0), 0);
-	H("checkpoint", 0, 0, 0);
-	step(10);
-	H("player_quit", joiner, 0, 0);
-	replacement = H("player_replace", 1, joiner & 0xFFFF, 0);
-	H("player_set_unit", replacement, H("new_biped", 0, 4, 0), 0);
-	step(10);
-	check(H("revert", 0, 0, 0), "setup: the host did not revert");
-	roster_invariants();
-	check(H("coop_player_count", 0, 0, 0) == 2, "the co-op player count is %d with two players seated",
-		H("coop_player_count", 0, 0, 0));
-	snprintf(detail, sizeof(detail), "v%d a slot changed hands after the checkpoint", version);
-	report("roster", detail, ROSTER_WINS, 1);
+	/* every way four seats can go, with the host's player alive or dead at the checkpoint */
+	for (index = 0; index < 2; index++)
+	{
+		for (combination = 0; combination < SEAT_CASES * SEAT_CASES * SEAT_CASES * SEAT_CASES; combination++)
+		{
+			int seats[4] = { combination % SEAT_CASES, combination / SEAT_CASES % SEAT_CASES,
+				combination / SEAT_CASES / SEAT_CASES % SEAT_CASES, combination / SEAT_CASES / SEAT_CASES / SEAT_CASES };
+
+			roster_combination(version, seats, index);
+			if (failed)
+				break;
+		}
+		snprintf(detail, sizeof(detail), "v%d every combination%s", version, index ? ", host dead at the save" : "");
+		report("roster", detail, ROSTER_WINS, 1);
+	}
 }
 
 int main(int count, char **arguments)

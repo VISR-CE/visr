@@ -18,8 +18,20 @@ static void coop_reconcile_departures(void)
 {
 	CHECK(tick == 300, "departure applied before clock repair"); reconciled++;
 }
+static int reseats, respawns;
+static boolean reseat;
+static boolean coop_reseat_players(void)
+{
+	CHECK(reconciled == refreshed + 1, "a player was made again before the departures were handled"); reseats++;
+	return reseat;
+}
+static void players_respawn_at_checkpoint(void)
+{
+	CHECK(fallbacks == refreshed + 1, "respawned before the fallback"); respawns++;
+}
 static void coop_respawn_if_no_living_players(void)
 {
+	CHECK(reseats == refreshed + 1, "fallback ran before the roster was whole");
 	CHECK(tick == 300 && reconciled == refreshed + 1, "fallback preceded clock/departure repair"); fallbacks++;
 }
 static void host_attachments_restore(void) { }
@@ -38,5 +50,8 @@ int main(int argc, char **argv)
 	CHECK(refreshed == 1 && repaired == 1, "host did not refresh restored objects");
 	network_coop_reverted(300);
 	CHECK(refreshed == 2 && repaired == 1, "same-tick revert omitted refresh");
+	CHECK(respawns == 0, "an unchanged roster was respawned");
+	reseat = TRUE; network_coop_reverted(300);
+	CHECK(respawns == 1, "a player made again was left with no unit");
 	return 0;
 }

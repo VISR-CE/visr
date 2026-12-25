@@ -587,6 +587,23 @@ struct coop_checkpoint_players
 
 /* probe-region: checkpoint roster */
 static struct coop_checkpoint_players checkpoint_players;
+/* host: the players with a seat just before a load, by absolute index, and
+what the load takes back that has to go on from here: which of them this
+machine's controllers play, and the next player's and object's identifiers */
+static struct
+{
+	struct
+	{
+		long player_index;
+		long team_index;
+		short local_player_index;
+		struct network_player network_player;
+	} players[MAXIMUM_TRACKED_PLAYERS];
+	long local_players[MAXIMUM_LOCAL_PLAYERS];
+	short next_player_identifier;
+	short next_object_identifier;
+	boolean valid;
+} roster_before_load;
 /* probe-region-end: checkpoint roster */
 
 /* ---------- prototypes */
@@ -2061,6 +2078,7 @@ void network_coop_new_game(
 	if (coop_host())
 		p2p_cooperative_game_start();
 	csmemset(&checkpoint_players, 0, sizeof(checkpoint_players));
+	csmemset(&roster_before_load, 0, sizeof(roster_before_load));
 	csmemset(&coop_presentation, 0, sizeof(coop_presentation));
 	csmemset(&coop_events, 0, sizeof(coop_events));
 	csmemset(&host_devices, 0, sizeof(host_devices));
@@ -2208,6 +2226,30 @@ static boolean checkpoint_players_match(
 	return count > 0;
 }
 
+/* whether somebody is seated, and everybody who is has a datum */
+static boolean coop_seats_have_players(
+	void)
+{
+	short count = 0;
+	short machine_index;
+	short local_player_index;
+
+	for (machine_index = 0; machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; machine_index++)
+	{
+		long *players = machine_get_player_list(machine_index);
+
+		for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
+		{
+			if (players[local_player_index] == NONE)
+				continue;
+			if (!player_try_and_get(players[local_player_index]))
+				return FALSE;
+			count++;
+		}
+	}
+	return count > 0;
+}
+
 /* Scripted failures and cinematic skips bypass the wipe policy. Recover
 before sending restored objects, or the departed unit's next death can
 latch all_dead with nobody left to respawn. */
@@ -2217,9 +2259,9 @@ static void coop_respawn_if_no_living_players(
 	struct data_iterator iterator;
 	struct player_datum *player;
 
-	/* Incompatible scripted loads cannot safely spawn saved datums beneath
-	a replacement's live slot. Keep the existing reconciliation guard. */
-	if (checkpoint_players_match() == FALSE)
+	/* (nobody is spawned beneath a seat whose player has no datum: only with
+	coop_reseat_players refused) */
+	if (!coop_seats_have_players())
 		return;
 	data_iterator_new(&iterator, player_data);
 	while ((player = data_iterator_next(&iterator)) != NULL)
@@ -2284,8 +2326,7 @@ static void coop_reconcile_departures(
 	wipe guard, and somebody else's join since the checkpoint must not keep
 	one who left, whose slot is held until he quits
 	(network_game_player_slot_held). A slot a new player has taken is his:
-	his machine plays it by its absolute index, so the saved player there
-	stays. */
+	coop_reseat_players makes room for him there. */
 	data_iterator_new(&iterator, player_data);
 	while ((player = data_iterator_next(&iterator)) != NULL)
 	{
@@ -2980,6 +3021,154 @@ boolean network_coop_vote_skip(
 	return TRUE;
 }
 
+/* Before the host reverts: the load brings back the players of the
+checkpoint, not those who play now. */
+void network_coop_reverting(
+	void)
+{
+	short machine_index;
+	short local_player_index;
+
+	csmemset(&roster_before_load, 0, sizeof(roster_before_load));
+	if (!coop_host())
+		return;
+	for (machine_index = 0; machine_index < MAXIMUM_TRACKED_PLAYERS; machine_index++)
+		roster_before_load.players[machine_index].player_index = NONE;
+	for (machine_index = 0; machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; machine_index++)
+	{
+		long *players = machine_get_player_list(machine_index);
+
+		for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
+		{
+			long player_index = players[local_player_index];
+			short index = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+			struct player_datum *player = player_try_and_get(player_index);
+
+			if (!player || !VALID_INDEX(index, MAXIMUM_TRACKED_PLAYERS))
+				continue;
+			roster_before_load.players[index].player_index = player_index;
+			roster_before_load.players[index].team_index = player->team_index;
+			roster_before_load.players[index].local_player_index = player->local_player_index;
+			roster_before_load.players[index].network_player = player->network_player_data;
+		}
+	}
+	csmemcpy(roster_before_load.local_players, players_globals->local_players, sizeof(roster_before_load.local_players));
+	roster_before_load.next_player_identifier = player_data->next_identifier;
+	roster_before_load.next_object_identifier = object_header_data->next_identifier;
+	roster_before_load.valid = TRUE;
+}
+
+/* The players of this machine's controllers, which the load took back too, are
+those of just before it. One who left stays, as before the load, while he has a
+datum and nobody has taken his controller. */
+static void coop_restore_local_players(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	short count = 0;
+	short local_player_index;
+
+	for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
+	{
+		long loaded_index = players_globals->local_players[local_player_index];
+		long player_index = roster_before_load.local_players[local_player_index];
+
+		player = player_try_and_get(player_index);
+		if (!player)
+			player_index = NONE;
+		else
+			count++;
+		players_globals->local_players[local_player_index] = player_index;
+		/* (the controls saved are of the unit of another) */
+		if (loaded_index != player_index)
+			player_control_new_unit(local_player_index, player ? player->unit_index : NONE);
+	}
+	players_globals->local_player_count = count;
+	/* (and the death of the unit of one who left takes no other's controls) */
+	data_iterator_new(&iterator, player_data);
+	while ((player = data_iterator_next(&iterator)) != NULL)
+	{
+		if (VALID_INDEX(player->local_player_index, MAXIMUM_LOCAL_PLAYERS) &&
+			players_globals->local_players[player->local_player_index] != iterator.datum_index)
+		{
+			player->local_player_index = NONE;
+		}
+	}
+}
+
+/* The live roster wins over a load: a player who has a seat and whom the
+checkpoint does not know, or knows as the slot's last player, is made again in
+his slot, as he was made when he joined, but under the index he had: his seat,
+his queues and the clients' word for him stay good. The saved player in his
+slot goes, and his restored unit dies, as with one who quits. Returns whether
+anybody was made again: he has no unit yet. */
+static boolean coop_reseat_players(
+	void)
+{
+	boolean reseated = FALSE;
+	short machine_index;
+	short local_player_index;
+
+	if (!roster_before_load.valid)
+		return FALSE;
+	roster_before_load.valid = FALSE;
+	for (machine_index = 0; machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; machine_index++)
+	{
+		long *players = machine_get_player_list(machine_index);
+
+		for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
+		{
+			long player_index = players[local_player_index];
+			short index = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+			long seats[MAXIMUM_LOCAL_PLAYERS];
+			struct data_iterator iterator;
+			struct player_datum *saved;
+
+			if (player_index == NONE || player_try_and_get(player_index))
+				continue;
+			if (!VALID_INDEX(index, MAXIMUM_TRACKED_PLAYERS) ||
+				roster_before_load.players[index].player_index != player_index)
+			{
+				error(_error_silent, "co-op: seated player %lx was unknown before the load too", player_index);
+				continue;
+			}
+			/* (player_delete clears every seat of the slot, and player_new
+			takes the machine's first free one) */
+			csmemcpy(seats, players, sizeof(seats));
+			data_iterator_new(&iterator, player_data);
+			while ((saved = data_iterator_next(&iterator)) != NULL)
+			{
+				if (DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index) != index)
+					continue;
+				if (object_try_and_get(saved->unit_index))
+					unit_kill_no_statistics(saved->unit_index);
+				network_game_player_give_way(iterator.datum_index);
+				break;
+			}
+			players[local_player_index] = NONE;
+			if (player_new(machine_index, player_index, roster_before_load.players[index].local_player_index,
+				&roster_before_load.players[index].network_player) == player_index)
+			{
+				game_engine_player_added(player_index);
+				player_get(player_index)->team_index = roster_before_load.players[index].team_index;
+				reseated = TRUE;
+			}
+			csmemcpy(players, seats, sizeof(seats));
+			error(_error_silent, "co-op: player %lx joined after the checkpoint; made again", player_index);
+		}
+	}
+	/* An identifier given since the checkpoint is not given again: a new unit
+	for one made again would pass for an object the clients were told of. (The
+	objects' stay the load's with nobody made again, as ever.) */
+	if (reseated)
+		object_header_data->next_identifier = roster_before_load.next_object_identifier;
+	player_data->next_identifier = roster_before_load.next_player_identifier;
+	coop_restore_local_players();
+
+	return reseated;
+}
+
 /* The host reverted its game state, clock included. The clock is
 put back, since clients and the netcode expect it to only go forward, and
 the script threads' wake times move by the same amount so they still wake
@@ -2993,6 +3182,7 @@ void network_coop_reverted(
 	long now)
 {
 	long ticks;
+	boolean reseated;
 
 	if (!coop_host())
 		return;
@@ -3005,7 +3195,11 @@ void network_coop_reverted(
 		hs_runtime_port_shift_sleep_times(ticks);
 	}
 	coop_reconcile_departures();
+	reseated = coop_reseat_players();
 	coop_respawn_if_no_living_players();
+	/* (with the others: at the checkpoint, not once a fight is over) */
+	if (reseated)
+		players_respawn_at_checkpoint();
 	host_attachments_restore();
 	network_objects_coop_reverted();
 	/* (the dropships' riders kept are of the game state reverted from) */
