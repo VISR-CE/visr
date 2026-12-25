@@ -68,6 +68,18 @@ boolean map_share_name_safe(
 when it ends in none) */
 short map_share_name_base_length(
 	char const *name);
+/* Whether a map may be received under a name (from another machine's level
+name, or from anywhere else outside this machine): a safe one, and not a
+resource map's (bitmaps, sounds, loc: map_share_policy_name_of), nor one that
+would be without the hash, or hashes, it ends in. Every way a map arrives
+asks this before it writes a file. */
+boolean map_share_name_receivable(
+	char const *name);
+/* Whether a received map's file may have exactly this name: a safe one that
+is neither a resource map's nor one of the game's own maps' (one received
+under such a name keeps its hash's digits in its file name). */
+boolean map_share_name_free(
+	char const *name);
 
 /* The map lists found the map file <folder><name>.map, a Custom Edition
 map, whose name ends in _ and a hash's first digits, as a build of before

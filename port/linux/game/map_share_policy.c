@@ -81,6 +81,17 @@ static int resource_map_name(
 	return 0;
 }
 
+enum map_share_policy_name map_share_policy_name_of(
+	char const *name,
+	uint32_t length)
+{
+	while (length && (name[length - 1] == '.' || name[length - 1] == ' '))
+		length--;
+	if (resource_map_name(name, length))
+		return _map_share_policy_name_resource_map;
+	return stock_map_named(name, length) ? _map_share_policy_name_stock_map : _map_share_policy_name_free;
+}
+
 /* ---------- campaign levels */
 
 /* whether `path` lies in a campaign level's folder (levels\a10\...), in any
