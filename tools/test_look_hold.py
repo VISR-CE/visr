@@ -31,7 +31,8 @@ def _run(tmp_path, before=None, after=None):
     if before:
         assert before in hold + look, before
         hold, look = hold.replace(before, after), look.replace(before, after)
-    program = PROBE.read_text().replace('/* PRODUCTION_HOLD */', curves + '\n' + hold).replace('/* PRODUCTION_LOOK */', look)
+    program = PROBE.read_text().replace('/* PRODUCTION_HOLD */', curves + '\n' + hold)
+    program = program.replace('/* PRODUCTION_LOOK */', look)
     path = tmp_path / 'probe.c'
     path.write_text(program)
     binary = tmp_path / 'probe'
