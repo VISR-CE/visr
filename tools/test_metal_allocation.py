@@ -78,6 +78,15 @@ class MetalAllocationTests(unittest.TestCase):
         self.assertIn("output_change", ending)
         self.assertIn("present_frame", ending)
 
+    def test_the_output_layer_changes_on_the_main_thread(self):
+        """`layer` is read on the main thread (the HDR headroom poll, `hdr_layer_configure`); a store from the
+        drawing thread could release the old layer under one of those reads."""
+        change = source.body(BACKEND, "output_change")
+        self.assertTrue(source.calls_in_order(change, "host_main_sync(^{", "layer=(__bridge CAMetalLayer *)new_layer",
+                                              "layer.device=device"))
+        before = change[:change.index("host_main_sync(^{")]
+        self.assertFalse(source.calls_in_order(before, "layer=(__bridge CAMetalLayer *)new_layer"))
+
 
 if __name__ == "__main__":
     unittest.main()
