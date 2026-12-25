@@ -2503,7 +2503,9 @@ static void unit_add_initial_weapons(
 
 			if (weapon_index!=NONE)
 			{
-				struct weapon_datum *weapon = weapon_get(weapon_index);
+				/* port: (as an object: unit_add_weapon_to_inventory refuses
+				what is not a weapon, and it is deleted) */
+				struct object_datum *weapon = object_get(weapon_index);
 
 				if ((game_engine_running() &&
 					unit_has_weapon_definition_index(unit_index, weapon->definition_index)) ||
@@ -8472,7 +8474,9 @@ boolean unit_add_weapon_to_inventory(
 	long weapon_index,
 	long is_starting_weapon)
 {
-	struct weapon_datum *weapon = weapon_get(weapon_index);
+	/* port: (read as an object: weapon_get halts on anything but a weapon,
+	before the test below could refuse it) */
+	struct weapon_datum *weapon = (struct weapon_datum *)object_get(weapon_index);
 	struct unit_datum *unit = unit_get(unit_index);
 	short inventory_index;
 	boolean added = FALSE;
