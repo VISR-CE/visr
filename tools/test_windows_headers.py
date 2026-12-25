@@ -21,6 +21,8 @@ intsafe.h inttypes.h io.h iphlpapi.h limits.h locale.h malloc.h math.h memory.h 
 stdarg.h stdbool.h stddef.h stdint.h stdio.h stdlib.h string.h sys/stat.h sys/timeb.h sys/types.h sys/utime.h time.h
 timeapi.h wchar.h wctype.h windows.h winhttp.h winsock2.h ws2tcpip.h wspiapi.h SDL3/SDL.h SDL3/SDL_main.h
 SDL3/SDL_opengl.h SDL3/SDL_scancode.h SDL3/SDL_thread.h""".split()
+# spelled with these capitals by the game's own headers: one file to Windows and to a Mac's disk, another to Linux
+WINDOWS_HEADERS.append("StdDef.h")
 # the POSIX functions code for Linux is likely to call
 POSIX_CALL = re.compile(
     r"(?<![\w.>])(pthread_\w+|sem_\w+|sched_\w+|[sg]etpriority|getrusage|[sg]etrlimit|usleep|nanosleep|clock_gettime|"
