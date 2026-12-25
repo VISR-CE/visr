@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from harness import CHECK_FAILED, build, constant, enum_with, function, mutated, read, run, structure  # noqa: E402
 
 CASES = ["restart-forgets", "have-of-another-size", "choose-within", "refuse-within", "finish-playable",
-         "finish-unplayable", "finish-refused", "finish-disk-full"]
+         "finish-unplayable", "finish-refused", "finish-disk-full", "finish-over-another"]
 
 # a fault in map_share.c, the function it is in, and the case that must catch it
 NEGATIVE_CONTROLS = {
@@ -33,12 +33,18 @@ NEGATIVE_CONTROLS = {
     "put-there-left": (("\t\t\tdownload_unfinish(index);\n", ""), "download_finish", "finish-refused"),
     "close-not-checked": (("stream && fclose(stream) != 0", "stream && fclose(stream) != 0 && FALSE"),
                           "download_finish", "finish-disk-full"),
+    "left-in-the-way": (("\t\tdownload_place_free(file);\n", ""), "download_finish", "finish-over-another"),
+    "players-own-moved": ((" ||\n\t\t(custom_edition_resource_map_file_path(file->kind, path) && "
+                           "!csstrcasecmp(path, file->final_path))", ""), "download_place_free", "finish-refused"),
+    "a-map-moved": (("file->kind == _map_share_file_map || ", ""), "download_place_free", "finish-over-another"),
+    "earlier-one-in-the-way": (("\t\tif (GetFileAttributesA(path) != (unsigned long)-1)\n\t\t\tcontinue;\n", ""),
+                               "download_place_free", "finish-over-another"),
     "deleted-what-was-there": (("index < count", "index <= count"), "download_unfinish", "finish-refused"),
 }
 
 FUNCTIONS = ("get_long", "remote_piece_had", "remote_pieces_forget", "download_file_close", "request_remove",
-             "download_end", "download_unfinish", "download_finish", "piece_choose", "frame_state", "frame_have",
-             "frame_refuse")
+             "download_end", "download_unfinish", "download_place_free", "download_finish", "piece_choose", "frame_state",
+             "frame_have", "frame_refuse")
 
 
 def generated(fault=None, faulty_function=None):

@@ -29,9 +29,6 @@ SHARE_FUNCTIONS = ("level_name_copy", "map_share_download_begin", "download_offe
 NEGATIVE_CONTROLS = {
     "begins-with-any-name": ((" || !map_share_name_receivable(name))", ")"), "map_share_download_begin", "begin"),
     "stock-name-alone": (("!map_share_name_free(name) || ", ""), "download_offered", "offered"),
-    "resource-map-over-another": (("if (GetFileAttributesA(file->final_path) != (unsigned long)-1)\n\t\t\t{\n\t\t\t\tstatic",
-                                   "if (0)\n\t\t\t{\n\t\t\t\tstatic"), "download_offered",
-                                  "offered-resource-map"),
     "any-name-back": (("\tif (!map_share_name_free(base))\n\t\treturn;\n", ""), "naming_finish", "named-back"),
     "one-hash-taken-off": (("\t\tif (!map_share_name_hashed(base))\n\t\t\treturn TRUE;\n"
                             "\t\tbase[map_share_name_base_length(base)] = 0;\n",

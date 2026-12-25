@@ -155,6 +155,18 @@ static boolean DeleteFileA(char const *path)
 	return TRUE;
 }
 
+#define GetFileAttributesA(path) (fake_exists(path) ? 0UL : (unsigned long)-1)
+
+/* whether the bitmaps.map in custom_maps is Custom Edition's, by its header (custom_edition_cache.c's lookup) */
+static boolean fake_own_resource_map;
+
+static boolean custom_edition_resource_map_file_path(short kind, char *path)
+{
+	(void)kind;
+	strcpy(path, "D:\\custom_maps\\bitmaps.map");
+	return fake_own_resource_map;
+}
+
 /* (map_share_files.c's: a finished download's hash kept) */
 static void map_share_map_hash_remember(char const *path, byte const *hash)
 {
@@ -469,6 +481,7 @@ int main(int argc, char **argv)
 	CASE("finish-refused")
 	{
 		finish_setup();
+		fake_own_resource_map = TRUE;
 		fake_create("d:\\custom_maps\\bitmaps.map");
 		fake_playable = TRUE;
 		download_finish();
@@ -478,6 +491,26 @@ int main(int argc, char **argv)
 		CHECK(fake_exists("d:\\custom_maps\\bitmaps.map.part"), "the part file not put there was deleted");
 		CHECK(fake_looked_again == 1, "the map lists did not look again once the files were deleted (%d times)",
 			fake_looked_again);
+		return 0;
+	}
+	/* a resource map's place held by a file that is not one: moved aside, beside those moved before, none deleted,
+	and the download goes on; a map's place is never cleared so */
+	CASE("finish-over-another")
+	{
+		finish_setup();
+		fake_create("d:\\custom_maps\\bitmaps.map");
+		fake_create("d:\\custom_maps\\bitmaps.map.old");
+		fake_playable = TRUE;
+		download_finish();
+		CHECK(!fake_failed, "a file that is not a resource map kept the download from its place");
+		CHECK(fake_exists("d:\\custom_maps\\bitmaps.map") && !fake_exists("d:\\custom_maps\\bitmaps.map.part"),
+			"the resource map was not put in custom_maps");
+		CHECK(fake_exists("d:\\custom_maps\\bitmaps.map.old") && fake_exists("d:\\custom_maps\\bitmaps.map.old2"),
+			"a player's file was not kept");
+		finish_setup();
+		fake_create("d:\\custom_maps\\hugeass_0e2b3ee4.map");
+		download_finish();
+		CHECK(fake_failed == 1 && !fake_exists("d:\\custom_maps\\hugeass_0e2b3ee4.map.old"), "a map was moved aside");
 		return 0;
 	}
 	fprintf(stderr, "unknown case: %s\n", case_name);

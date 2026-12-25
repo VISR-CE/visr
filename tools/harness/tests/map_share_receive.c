@@ -233,8 +233,8 @@ int main(int argc, char **argv)
 		}
 		return 0;
 	}
-	/* a resource map's name taken by a file that is not one (the lookup passes it over, so it is asked for): said at
-	the offer, the file left as it is */
+	/* a resource map's name taken by a file that is not one (the lookup passes it over, so it is asked for): the
+	download goes on, the file left as it is until the resource map is there to take its place (map_share_restart.c) */
 	CASE("offered-resource-map")
 	{
 		struct distributed_map_share_offer offer;
@@ -250,12 +250,10 @@ int main(int argc, char **argv)
 		file.size = 1000;
 		file_make("./bitmaps.map");
 		download_offered(&offer, &file);
-		CHECK(fake_failed && !access("./bitmaps.map", F_OK), "a download began that could not be put in place");
-		unlink("./bitmaps.map");
-		CHECK(begins("hugeass", FLAG(_map_share_file_bitmaps)), "a map's resource maps were not asked for");
-		download_offered(&offer, &file);
-		CHECK(!fake_failed && !strcmp(map_share_globals.download.files[0].final_path, "./bitmaps.map"),
-			"a resource map this machine lacks was refused");
+		CHECK(!fake_failed && map_share_globals.download.state == _download_transferring,
+			"another file of its name kept a resource map from being downloaded");
+		CHECK(!strcmp(map_share_globals.download.files[0].final_path, "./bitmaps.map") && !access("./bitmaps.map", F_OK),
+			"the file was touched before the resource map was there");
 		return 0;
 	}
 	CASE("named-back")

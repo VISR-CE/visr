@@ -1806,18 +1806,6 @@ static void download_offered(
 		{
 			snprintf(file->final_path, sizeof(file->final_path), "%s%s.map", CUSTOM_EDITION_MAP_DIRECTORY,
 				resource_map_type_describe((enum resource_map_type)file->kind));
-			/* (this machine has none, so a file there is something else: not
-			replaced, and said before the download rather than after it) */
-			if (GetFileAttributesA(file->final_path) != (unsigned long)-1)
-			{
-				static char reason[160];
-
-				snprintf(reason, sizeof(reason), "The %s.map in custom_maps is not Custom Edition's.",
-					resource_map_type_describe((enum resource_map_type)file->kind));
-				download->file_count = index;
-				download_fail(reason);
-				return;
-			}
 		}
 		snprintf(file->part_path, sizeof(file->part_path), "%s.part", file->final_path);
 		file->have = calloc((unsigned long)(file->piece_count + 7) / 8, 1);
@@ -2062,6 +2050,41 @@ static void download_unfinish(
 	custom_edition_maps_look_again();
 }
 
+/* a resource map's place in custom_maps made free for the one downloaded: a
+file there that is not that resource map (the lookup passes it over, so this
+machine asked for one) is moved aside, <name>.map.old, .old2 and so on, the
+first free: it is the player's, so neither it nor one moved before is ever
+deleted. One that is that resource map (come during the download) stays, and
+the download's is not put there. */
+static void download_place_free(
+	struct download_file const *file)
+{
+	enum { MAXIMUM_ASIDE = 100 };
+	char path[MAP_SHARE_PATH_SIZE + 8];
+	short number;
+
+	if (file->kind == _map_share_file_map || GetFileAttributesA(file->final_path) == (unsigned long)-1 ||
+		(custom_edition_resource_map_file_path(file->kind, path) && !csstrcasecmp(path, file->final_path)))
+	{
+		return;
+	}
+	for (number = 1; number < MAXIMUM_ASIDE; number++)
+	{
+		boolean moved;
+
+		if (number == 1)
+			snprintf(path, sizeof(path), "%s.old", file->final_path);
+		else
+			snprintf(path, sizeof(path), "%s.old%d", file->final_path, (int)number);
+		if (GetFileAttributesA(path) != (unsigned long)-1)
+			continue;
+		moved = MoveFileA(file->final_path, path) != 0;
+		error(_error_silent, "map sharing: %s is not Custom Edition's: %s %s", file->final_path,
+			moved ? "moved aside as" : "could not be moved aside as", path);
+		return;
+	}
+}
+
 /* the download's files, all had: closed, renamed, the map checked (each
 deleted again if it cannot be played) */
 static void download_finish(
@@ -2091,6 +2114,7 @@ static void download_finish(
 	{
 		struct download_file *file = &download->files[index];
 
+		download_place_free(file);
 		if (!MoveFileA(file->part_path, file->final_path))
 		{
 			download_unfinish(index);
