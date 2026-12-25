@@ -4708,7 +4708,9 @@ void player_add_equipment(
 	if (unit_index != NONE && starting_profile_index != NONE)
 	{
 		unit = unit_try_and_get(unit_index);
-		if (unit->unit.player_index != NONE)
+		/* port: an object that is gone or is not a unit gets nothing, rather
+		than the game halting */
+		if (unit && unit->unit.player_index != NONE)
 		{
 			scenario = global_scenario_get();
 			starting_profile = TAG_BLOCK_GET_ELEMENT(
