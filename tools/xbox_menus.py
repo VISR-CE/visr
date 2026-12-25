@@ -141,6 +141,8 @@ def panel_frame_size(panel):
 DIALOG_PANEL = (192, 176, 239, 159)
 DIALOG_HEADER = (9, 4)
 DIALOG_HEADER_POSITION = tuple(a + b for a, b in zip(DIALOG_PANEL[:2], DIALOG_HEADER))
+# a dialog message's first row in its panel
+DIALOG_TEXT_Y = 36
 # B and A targets sit inside the panel's width: 4 units left of B, 5 right of A.
 # Drawn pill: x, y, w, h. It sits in the footer band (rule at panel y 130, panel bottom at 159), centered.
 DIALOG_BUTTON = (122, 132, 108, 25)
@@ -629,19 +631,38 @@ def notices_screen(root, bitmaps):
     legend(root, screen, prefix, accept=None, cancel='BACK')
 
 
+def dialog_message_fits(base, message):
+    """Refuse a dialog message the panel cannot hold: a line wider than the panel between its header's margins, or more
+    lines than end above the buttons at the panel's foot (a fifth line drew over CANCEL and OK). Every dialog built
+    with a literal message asks this, so an over-long message fails the build, not a screenshot review. Without the
+    menus' font metrics nothing can be measured and nothing is refused."""
+    if not menu_text_metrics.available():
+        return
+    wide = [line for line in message.split('\\n')
+            if menu_text_metrics.text_width(menu_geometry.BAR_FONT, line) > DIALOG_PANEL[2] - 2 * DIALOG_HEADER[0]]
+    if wide:
+        raise ValueError(f'{base}: lines wider than the dialog: {wide}')
+    rows = menu_text_metrics.line_height(menu_geometry.BAR_FONT)
+    lines = message.count('\\n') + 1
+    if DIALOG_TEXT_Y + lines * rows > DIALOG_BUTTON[1]:
+        raise ValueError(f'{base}: {lines} lines reach the legend; at most {(DIALOG_BUTTON[1] - DIALOG_TEXT_Y) // rows} fit')
+
+
 def send_log_confirmation(root, bitmaps):
     """SEND LOG's question, laid out as the game's own confirmations are (as the Discord unlink one is): the title in
     the alert panel's header band, the message below it, B =CANCEL and A =SEND at its foot. B, CANCEL and Back go
     back with the row unchanged; SEND starts the upload and goes back"""
     base = 'xbox/settings/send_log_confirm'
+    message = 'Your log goes to the\\nVISR team via iCloud.'
+    dialog_message_fits(base, message)
     modal = widget(root, base, width=640, height=480, flags='pass_unhandled_to_focused_child pause_game',
                    bitmap=bitmap_ref('bitmaps/semi_transparent_grey', bitmaps))
     for event in ('b', 'back'):
         ET.SubElement(modal, 'on', event=event, back='true')
     child(modal, base + '/message', x=DIALOG_PANEL[0], y=DIALOG_PANEL[1])
     widget(root, base + '/message', type='text', width=DIALOG_PANEL[2], height=DIALOG_PANEL[3],
-           bitmap=bitmap_ref('bitmaps/alert_bkd', bitmaps), text='Your log goes to the\\nVISR team via iCloud.',
-           font=r'ui\large_ui', color=BLUE, text_x=9, text_y=36)
+           bitmap=bitmap_ref('bitmaps/alert_bkd', bitmaps), text=message,
+           font=r'ui\large_ui', color=BLUE, text_x=9, text_y=DIALOG_TEXT_Y)
     child(modal, base + '/title', x=DIALOG_HEADER_POSITION[0], y=DIALOG_HEADER_POSITION[1])
     widget(root, base + '/title', type='text', width=170, height=20, text='SEND LOG?', font=r'ui\large_ui', color=BLUE)
     for event in ('a', 'start'):
