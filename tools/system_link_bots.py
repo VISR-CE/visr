@@ -3,10 +3,14 @@
 Joins a native-build Halo host (port/) with many
 lightweight machines, each with one player, speaking the game's system link
 protocol directly: TCP to the host's port 5150 for the game's messages, UDP for
-player input. Each machine binds its own loopback address (127.0.0.2,
-127.0.0.3, ...) because the host tells machines apart by address, so run it on
-the host's computer (or give it --first-address on a network where the
-addresses are yours).
+player input. By default each machine binds its own loopback address
+(127.0.0.2, 127.0.0.3, ...), so that the host's per-address limits, bans and
+silent-machine checks treat them as separate machines; run it on the host's
+computer (or give it --first-address on a network where the addresses are
+yours). --one-address puts every machine on 127.0.0.1 with a datagram port of
+its own instead, for a computer with no other loopback address configured
+(macOS by default): the host exempts 127.0.0.1 from its per-address limits, but
+cannot tell the machines apart by address.
 
     python tools/system_link_bots.py --machines 127 --start
 
@@ -117,7 +121,7 @@ def player_action(yaw):
 
 
 class Machine:
-    def __init__(self, index, address, host, log):
+    def __init__(self, index, address, host, log, udp_port=CLIENT_PORT):
         self.index = index
         self.address = address
         self.host = host
@@ -144,7 +148,7 @@ class Machine:
         # Linux lets another socket bind a single address on it only if it
         # sets SO_REUSEADDR too
         self.udp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.udp.bind((address, CLIENT_PORT))
+        self.udp.bind((address, udp_port))
         self.udp.setblocking(False)
 
     def connect(self):
@@ -289,8 +293,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--machines", type=int, default=8)
-    parser.add_argument("--first-address", default="127.0.0.2",
-                        help="each machine binds this address plus its number")
+    addresses = parser.add_mutually_exclusive_group()
+    addresses.add_argument("--first-address", default="127.0.0.2",
+                           help="each machine binds this address plus its number")
+    addresses.add_argument("--one-address", action="store_true",
+                           help="every machine binds 127.0.0.1, each with a datagram port of its own")
     parser.add_argument("--start", action="store_true",
                         help="ask the host to start as soon as every machine has a player")
     parser.add_argument("--start-delay", type=float, default=3.0)
@@ -318,8 +325,10 @@ def main():
         log("warning: %s is not a loopback address; the machines bind real addresses" % first_address)
     machines = []
     for index in range(options.machines):
-        address = str(first_address + index)
-        machine = Machine(index + 1, address, options.host, log)
+        if options.one_address:
+            machine = Machine(index + 1, "127.0.0.1", options.host, log, udp_port=0)
+        else:
+            machine = Machine(index + 1, str(first_address + index), options.host, log)
         machine.state = "waiting"
         machine.load_seconds = options.load_seconds
         machines.append(machine)

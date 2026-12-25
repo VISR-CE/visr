@@ -8,6 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import soak  # noqa: E402
+import system_link_bots  # noqa: E402
 
 
 class Clock:
@@ -401,3 +402,27 @@ def test_result_line_and_list(capsys):
 def test_the_tool_names_nothing_private():
     text = (Path(soak.__file__)).read_text()
     assert "/Users/" not in text and "192.168." not in text
+
+
+@pytest.mark.parametrize("words, bound", [
+    ([], [("127.0.0.2", system_link_bots.CLIENT_PORT), ("127.0.0.3", system_link_bots.CLIENT_PORT)]),
+    (["--one-address"], [("127.0.0.1", 0), ("127.0.0.1", 0)]),
+])
+def test_one_address_puts_every_stand_in_machine_on_loopback(monkeypatch, words, bound):
+    made = []
+
+    class Stop(Exception):
+        pass
+
+    class Machine:
+        def __init__(self, index, address, host, log, udp_port=system_link_bots.CLIENT_PORT):
+            made.append((address, udp_port))
+
+    def halt():
+        raise Stop
+    monkeypatch.setattr(system_link_bots, "Machine", Machine)
+    monkeypatch.setattr(system_link_bots.selectors, "DefaultSelector", halt)
+    monkeypatch.setattr(sys, "argv", ["system_link_bots.py", "--machines", "2"] + words)
+    with pytest.raises(Stop):
+        system_link_bots.main()
+    assert made == bound
