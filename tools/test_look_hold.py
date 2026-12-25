@@ -26,10 +26,12 @@ def _run(tmp_path, before=None, after=None):
     hold = (source.function(CONTROL, 'player_look_held') if source.defined(CONTROL, 'player_look_held') else
             'static boolean player_look_held(short index) { (void)index; return FALSE; }')
     look = source.block_in(source.function(CONTROL, 'get_local_player_input_blob'), LOOK)
+    # (the curves the block reads the stick through)
+    curves = '\n'.join(source.function(CONTROL, name) for name in ('player_look_function', 'player_look_acceleration'))
     if before:
         assert before in hold + look, before
         hold, look = hold.replace(before, after), look.replace(before, after)
-    program = PROBE.read_text().replace('/* PRODUCTION_HOLD */', hold).replace('/* PRODUCTION_LOOK */', look)
+    program = PROBE.read_text().replace('/* PRODUCTION_HOLD */', curves + '\n' + hold).replace('/* PRODUCTION_LOOK */', look)
     path = tmp_path / 'probe.c'
     path.write_text(program)
     binary = tmp_path / 'probe'
