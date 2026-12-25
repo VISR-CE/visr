@@ -1098,6 +1098,48 @@ frees its frame slot when it completes */
 completes */
 static uint64_t frame_end_serial;
 
+/* The queue gave no command buffer for this commit (commandBufferWithDescriptor: may return nil), so no completion
+handler will run for it. What the handler owes the rest of the backend is done here, once the buffers before it have
+completed: the tests in pending are answered 0 (nothing was drawn), their ring entries go back, the serial counts as
+completed, and a frame's slot is returned. Without this the third such frame waited for a slot forever
+(frame_begin), and a fixed-timestep run for an answer. Returns the latest buffer that was committed. */
+static id<MTLCommandBuffer> commit_nothing(uint64_t serial, NSData *pending, unsigned long ring_first,
+	unsigned long ring_count, BOOL frame_end)
+{
+	static BOOL logged;
+	const struct visibility_pending *tests = pending.bytes;
+	unsigned long test;
+	uint64_t value = serial << VISIBILITY_COUNT_BITS, seen;
+
+	if (!logged)
+		host_logf(HOST_LOG_ERROR, "Metal: the queue gave no command buffer for commit %llu; its commands were not "
+			"encoded (reported once)", (unsigned long long)serial);
+	logged = YES;
+	/* (completed_serial says every buffer up to it is done) */
+	[last_committed waitUntilCompleted];
+	for (test = 0; test < pending.length / sizeof(*tests); test++)
+	{
+		seen = atomic_load(&visibility_answers[tests[test].slot]);
+		while (tests[test].count && seen >> VISIBILITY_COUNT_BITS <= serial &&
+			!atomic_compare_exchange_weak(&visibility_answers[tests[test].slot], &seen, value))
+			;
+		if (tests[test].history != UINT32_MAX && visibility_histories)
+		{
+			struct visibility_history_entry *kept = &visibility_histories[tests[test].slot].entries[tests[test].history];
+
+			if (atomic_load(&kept->serial) == serial)
+				atomic_store(&kept->answer, value);
+		}
+	}
+	visibility_ring_release(&visibility_ring, ring_first, ring_count);
+	seen = atomic_load(&completed_serial);
+	while (seen < serial && !atomic_compare_exchange_weak(&completed_serial, &seen, serial))
+		;
+	if (frame_end)
+		dispatch_semaphore_signal(frame_slots);
+	return last_committed;
+}
+
 static void commit(BOOL frame_end)
 {
 	id<MTLCommandBuffer> committed;
@@ -1190,6 +1232,8 @@ static void commit(BOOL frame_end)
 			dispatch_semaphore_signal(frame_slots);
 	}];
 	[committed commit];
+	if (!committed)
+		committed = commit_nothing(serial, pending, ring_first, ring_count, frame_end);
 	last_committed = committed;
 	commands = nil;
 	if (frame_end)
