@@ -361,18 +361,11 @@ char *csprintf(
 	return buffer;
 }
 
-#ifdef HALO_RELEASE
-__thread boolean display_assert_skipped = FALSE;
-
-/* port: a release build carries on past a failed assertion (cseries.h),
-but notes it in debug.txt, as a debug build does before it stops: each
-place's first failure, then its 10th, 100th, 1000th and so on with the
-count, so that one failing every frame does not flood the file */
-void release_assert_failed(
-	char const *information,
+/* port: how many times the check at a place has failed, this one counted
+(0 for a place the full table has no room for) */
+static unsigned long failed_check_place_count(
 	char const *file,
-	long line,
-	boolean fatal)
+	long line)
 {
 	static struct
 	{
@@ -403,7 +396,16 @@ void release_assert_failed(
 	}
 	__sync_lock_release(&places_lock);
 
-	/* (a place the full table has no room for: every time) */
+	return count;
+}
+
+/* port: whether a failure with that count is noted: each place's first
+failure, then its 10th, 100th, 1000th and so on, so that one failing every
+frame does not flood the file (a place the full table has no room for:
+every time) */
+static boolean failed_check_place_reports(
+	unsigned long count)
+{
 	if (count > 1)
 	{
 		unsigned long power = 10;
@@ -411,8 +413,29 @@ void release_assert_failed(
 		while (power < count && power < 1000000000UL)
 			power *= 10;
 		if (power != count)
-			return;
+			return FALSE;
 	}
+
+	return TRUE;
+}
+
+#ifdef HALO_RELEASE
+__thread boolean display_assert_skipped = FALSE;
+
+/* port: a release build carries on past a failed assertion (cseries.h),
+but notes it in debug.txt, as a debug build does before it stops: each
+place's first failure, then its 10th, 100th, 1000th and so on with the
+count, so that one failing every frame does not flood the file */
+void release_assert_failed(
+	char const *information,
+	char const *file,
+	long line,
+	boolean fatal)
+{
+	unsigned long count = failed_check_place_count(file, line);
+
+	if (!failed_check_place_reports(count))
+		return;
 	if (count > 1)
 	{
 		error(_error_log, "EXCEPTION %s in %s,#%ld: %s (release build, failed %lu times)", fatal ? "assert" : "warn",
@@ -443,6 +466,8 @@ void display_assert(
 	release_assert_failed(information, file, line, fatal);
 	display_assert_skipped = fatal;
 #else
+	unsigned long count = 0;
+
 	if (fatal)
 	{
 #ifdef HALO_IOS
@@ -450,8 +475,25 @@ void display_assert(
 #endif
 		stack_walk(0);
 	}
-	
-	error(_error_silent, "EXCEPTION %s in %s,#%d: %s", fatal ? "halt" : "warn", file, line, information ? information : "<no reason given>");
+	else
+	{
+		/* port: a warning carries on, so one in a path that runs every frame
+		is noted as a release build notes it: per place, the 1st, 10th, 100th
+		failure and so on */
+		count = failed_check_place_count(file, line);
+		if (!failed_check_place_reports(count))
+			return;
+	}
+
+	if (count > 1)
+	{
+		error(_error_silent, "EXCEPTION %s in %s,#%d: %s (failed %lu times)", "warn", file, line,
+			information ? information : "<no reason given>", count);
+	}
+	else
+	{
+		error(_error_silent, "EXCEPTION %s in %s,#%d: %s", fatal ? "halt" : "warn", file, line, information ? information : "<no reason given>");
+	}
 #endif
 }
 
