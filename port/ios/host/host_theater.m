@@ -105,11 +105,18 @@ static CFTimeInterval open_input;
 /* forgets the open frame, ending its submission first when asked */
 static void frame_forget(int end)
 {
+	static atomic_int waits_logged;
+
 	if (open_frame && end)
 		cp_frame_end_submission(open_frame);
+	/* (the frame was host_main_thread.h's no-wait zone on this thread; a wait made on main inside one is logged once) */
+	if (open_frame)
+		host_main_wait_allow_in(HOST_MAIN_WAIT_OPEN_FRAME);
 	open_frame = NULL;
 	open_count = 0;
-	host_main_frame_open(0);
+	if (host_main_forbidden_waits_in(HOST_MAIN_WAIT_OPEN_FRAME) && !atomic_exchange(&waits_logged, 1))
+		host_logf(HOST_LOG_ERROR, "theater: host_main_sync inside an open frame (%lu so far): the wait on the main "
+			"thread adds to the frame's latency", host_main_forbidden_waits_in(HOST_MAIN_WAIT_OPEN_FRAME));
 }
 
 /* The space closed under the open frame. With the game thread the frame's submission is ended (a submission that
@@ -1099,7 +1106,7 @@ int host_theater_frame_begin(int fresh)
 		}
 		open_frame = frame;
 		open_count = count;
-		host_main_frame_open(1);
+		host_main_wait_forbid_in(HOST_MAIN_WAIT_OPEN_FRAME);
 		return 1;
 	}
 	return 0;

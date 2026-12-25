@@ -251,10 +251,8 @@ __attribute__((weak)) void host_main_async_f(void *context, void (*fn)(void *))
 { }
 __attribute__((weak)) unsigned long host_main_forbidden_waits(void)
 { fprintf(stderr, "host_stubs: probe called host_main_forbidden_waits without defining it\n"); abort(); }
-__attribute__((weak)) unsigned host_main_frame_hops(void)
-{ fprintf(stderr, "host_stubs: probe called host_main_frame_hops without defining it\n"); abort(); }
-__attribute__((weak)) void host_main_frame_open(int open)
-{ }
+__attribute__((weak)) unsigned long host_main_forbidden_waits_in(enum host_main_wait_zone zone)
+{ fprintf(stderr, "host_stubs: probe called host_main_forbidden_waits_in without defining it\n"); abort(); }
 #if defined(__BLOCKS__)
 __attribute__((weak)) void host_main_sync(dispatch_block_t block)
 { }
@@ -265,7 +263,11 @@ __attribute__((weak)) void host_main_sync_take(struct host_main_sync_waits *wait
 { }
 __attribute__((weak)) void host_main_wait_allow(void)
 { }
+__attribute__((weak)) void host_main_wait_allow_in(enum host_main_wait_zone zone)
+{ }
 __attribute__((weak)) void host_main_wait_forbid(void)
+{ }
+__attribute__((weak)) void host_main_wait_forbid_in(enum host_main_wait_zone zone)
 { }
 __attribute__((weak)) int host_on_main_thread(void)
 { int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }

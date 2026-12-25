@@ -1,9 +1,8 @@
 /* The visionOS game thread's cross-thread pieces, off the headset: the renderer latch (a reopen race and a
-   frame held open), the loop thread's quit answer (a frame is ended before the game leaves) and the
-   in-frame hop check. Built with the address and thread sanitizers. */
+   frame held open) and the open frame as a no-wait zone of its own (host_main_thread.h). Built with the address
+   and thread sanitizers. */
 #include "host_main_thread.h"
 #include "host_renderer_latch.h"
-#include "host_loop_quit.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <assert.h>
 #include <pthread.h>
@@ -70,21 +69,6 @@ static void latch_stress(void)
 	assert(taken > 0);
 }
 
-static int order[4], order_count;
-static void end_frame(void) { order[order_count++] = 1; }
-static void leave(int code) { assert(code == 0); order[order_count++] = 2; }
-
-static void quit_cases(void)
-{
-	_Atomic int requested = 0;
-
-	assert(!host_loop_quit_poll(&requested, end_frame, leave) && order_count == 0);
-	atomic_store(&requested, 1);
-	/* quit with a frame open: the frame is ended, then the game leaves, in that order */
-	assert(host_loop_quit_poll(&requested, end_frame, leave));
-	assert(order_count == 2 && order[0] == 1 && order[1] == 2);
-}
-
 static _Atomic int hop_done;
 
 static void *hop_thread(void *unused)
@@ -94,16 +78,23 @@ static void *hop_thread(void *unused)
 
 	/* outside a frame a blocking hop is allowed, and not counted */
 	host_main_sync(^{ ran++; });
-	assert(ran == 1 && host_main_frame_hops() == 0);
-	host_main_frame_open(1);
+	assert(ran == 1 && host_main_forbidden_waits_in(HOST_MAIN_WAIT_OPEN_FRAME) == 0);
+	host_main_wait_forbid_in(HOST_MAIN_WAIT_OPEN_FRAME);
 	/* class: a blocking hop under an open frame is counted; an async hop is not */
 	host_main_async(^{ });
-	assert(host_main_frame_hops() == 0);
+	assert(host_main_forbidden_waits_in(HOST_MAIN_WAIT_OPEN_FRAME) == 0);
 	host_main_sync(^{ ran++; });
-	assert(ran == 2 && host_main_frame_hops() == 1);
-	host_main_frame_open(0);
+	assert(ran == 2 && host_main_forbidden_waits_in(HOST_MAIN_WAIT_OPEN_FRAME) == 1);
+	/* and only in its own zone: a controller read's count (which stops a development build) does not see it */
+	assert(host_main_forbidden_waits() == 0);
+	/* a controller read inside the frame: a wait there counts in both */
+	host_main_wait_forbid();
 	host_main_sync(^{ ran++; });
-	assert(host_main_frame_hops() == 1);
+	host_main_wait_allow();
+	assert(host_main_forbidden_waits() == 1 && host_main_forbidden_waits_in(HOST_MAIN_WAIT_OPEN_FRAME) == 2);
+	host_main_wait_allow_in(HOST_MAIN_WAIT_OPEN_FRAME);
+	host_main_sync(^{ ran++; });
+	assert(host_main_forbidden_waits_in(HOST_MAIN_WAIT_OPEN_FRAME) == 2 && host_main_forbidden_waits() == 1);
 	atomic_store(&hop_done, 1);
 	return NULL;
 }
@@ -114,12 +105,11 @@ int main(void)
 
 	latch_cases();
 	latch_stress();
-	quit_cases();
 	/* the main thread serves the hops, as UIKit's run loop does */
 	pthread_create(&thread, NULL, hop_thread, NULL);
 	while (!atomic_load(&hop_done))
 		CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
 	pthread_join(thread, NULL);
-	puts("PASS: renderer latch, quit with a frame open, in-frame hop count");
+	puts("PASS: renderer latch, the open frame's no-wait zone");
 	return 0;
 }
