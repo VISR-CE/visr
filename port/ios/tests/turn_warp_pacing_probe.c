@@ -344,8 +344,9 @@ static void blank_cases(double hz)
 		if (turn_warp_pacing_game_frame(&p, now) == TURN_WARP_PACING_FELL)
 			fell = now;
 	}
-	assert(unshown > 0 && p.fallen && fell);
-	assert(fell - 1.0 < TURN_WARP_PACING_BLANK + 2.0 / hz);
+	/* (the watchdog, or before it the bound on words in a row that say not shown: budget_cases) */
+	assert(unshown > 0 && p.fallen && unshown <= TURN_WARP_PACING_UNSHOWN_MOST);
+	assert(fell ? fell - 1.0 < TURN_WARP_PACING_BLANK + 2.0 / hz : p.fall_cause == TURN_WARP_PACING_UNCONFIRMED);
 
 	/* normal play: pictures keep being shown, each confirmed by a handler three refreshes late */
 	falls_init(&p);
@@ -668,6 +669,158 @@ static void falls_cases(double hz)
 		default: turn_warp_pacing_scheduled(&p, p.epoch); break;
 		}
 		assert(p.fallen && decide_at(&p, now) == TURN_WARP_SKIP);
+	}
+}
+#endif
+
+#ifdef HALO_NATIVE_MAC
+/* the bounds nothing excuses, where the presenter falls. The class: whatever the window, the layer and the compositor
+do, in whatever order, the presenter cannot keep sending pictures that are not shown */
+static void budget_cases(double hz)
+{
+	struct turn_warp_pacing p;
+	struct stub s;
+	enum turn_warp_pacing_event event;
+	unsigned long seed;
+	int i, state, walk;
+	double now;
+
+	/* words in a row that say not shown end it at TURN_WARP_PACING_UNSHOWN_MOST, in every state that excuses the
+	shorter run: hidden, disturbed again and again, paused, and all three at once */
+	for (state = 0; state < 8; state++) {
+		falls_init(&p);
+		if (state & 1)
+			turn_warp_pacing_set_visible(&p, 0, 1.0);
+		if (state & 2)
+			turn_warp_pacing_pause(&p, 1.0, 1, &event);
+		for (i = 0, now = 1.0; i < TURN_WARP_PACING_UNSHOWN_MOST && !p.fallen; i++, now += 0.001) {
+			if (state & 4)
+				turn_warp_pacing_disturbed(&p, now);
+			event = turn_warp_pacing_resolved(&p, now, 0, p.epoch);
+		}
+		assert(p.fallen && event == TURN_WARP_PACING_FELL);
+		/* (with nothing excusing it the run of TURN_WARP_PACING_UNSHOWN ends it first) */
+		if (state & 5)
+			assert(i == TURN_WARP_PACING_UNSHOWN_MOST && p.fall_cause == TURN_WARP_PACING_UNCONFIRMED);
+		else
+			assert(i == TURN_WARP_PACING_UNSHOWN && p.fall_cause == TURN_WARP_PACING_BACKOFF_UNSHOWN);
+	}
+
+	/* one shown word starts the count again, and nothing counts where nothing falls */
+	falls_init(&p);
+	turn_warp_pacing_set_visible(&p, 0, 1.0);
+	for (i = 0; i < TURN_WARP_PACING_UNSHOWN_MOST - 1; i++)
+		turn_warp_pacing_resolved(&p, 1.0, 0, p.epoch);
+	turn_warp_pacing_resolved(&p, 1.0, 1, p.epoch);
+	for (i = 0; i < TURN_WARP_PACING_UNSHOWN_MOST - 1; i++)
+		turn_warp_pacing_resolved(&p, 1.0, 0, p.epoch);
+	assert(!p.fallen && p.unshown_hard == TURN_WARP_PACING_UNSHOWN_MOST - 1);
+	backoff_init(&p);
+	for (i = 0; i < 4 * TURN_WARP_PACING_UNSHOWN_MOST; i++)
+		turn_warp_pacing_resolved(&p, 1.0, 0, p.epoch);
+	assert(!p.fallen);
+
+	/* a healthy minute never comes near it */
+	stub_init(&s, HEALTHY, hz);
+	s.pacing.falls = 1;
+	run(&s, 60.0);
+	assert(!s.pacing.fallen && s.pacing.unshown_hard == 0);
+
+	/* a window disturbed at every refresh for a minute is excused TURN_WARP_PACING_DISTURBED_MOST from the first
+	disturbance, no longer: a present out without word then ends the presenter by the silence rule */
+	falls_init(&p);
+	present_one(&p, 1.0);
+	for (now = 1.0; now < 61.0 && !p.fallen; now += 1.0 / hz) {
+		turn_warp_pacing_disturbed(&p, now);
+		assert(p.disarm_until <= 1.0 + TURN_WARP_PACING_DISTURBED_MOST + 1e-9);
+		turn_warp_pacing_decide(&p, now, 0, 0, 0, &event);
+	}
+	assert(p.fallen && p.fall_cause == TURN_WARP_PACING_BACKOFF_SILENT);
+	assert(now - 1.0 < TURN_WARP_PACING_DISTURBED_MOST + TURN_WARP_PACING_SILENCE + 3.0 / hz);
+	/* a single disturbance still excuses TURN_WARP_PACING_DISTURBED, and a later stretch gets its own allowance */
+	falls_init(&p);
+	turn_warp_pacing_disturbed(&p, 1.0);
+	assert(fabs(p.disarm_until - (1.0 + TURN_WARP_PACING_DISTURBED)) < 1e-9);
+	turn_warp_pacing_disturbed(&p, 1.0 + 2.0 * TURN_WARP_PACING_DISTURBED_MOST + 0.5);
+	assert(fabs(p.disarm_until - (1.0 + 2.0 * TURN_WARP_PACING_DISTURBED_MOST + 0.5 + TURN_WARP_PACING_DISTURBED)) < 1e-9);
+	/* (and inside the first stretch's shadow a disturbance adds nothing past its allowance) */
+	falls_init(&p);
+	turn_warp_pacing_disturbed(&p, 1.0);
+	turn_warp_pacing_disturbed(&p, 1.0 + TURN_WARP_PACING_DISTURBED_MOST + 1.0);
+	assert(p.disarm_until <= 1.0 + TURN_WARP_PACING_DISTURBED_MOST + 1e-9);
+
+	/* a layer that says no after a long wait has no drawable to give: that ends it; a quick no (a layer of no size)
+	only backs off, and where nothing falls a slow no backs off as before */
+	falls_init(&p);
+	assert(decide_at(&p, 1.0) == TURN_WARP_PRESENT);
+	assert(turn_warp_pacing_drawable(&p, 2.0, 1.0, 0, p.epoch) == TURN_WARP_PACING_FELL);
+	assert(p.fallen && p.in_flight == 0 && p.fall_cause == TURN_WARP_PACING_BACKOFF_WAIT);
+	backoff_init(&p);
+	turn_warp_pacing_decide(&p, 1.0, 1, 1, 1, &event);
+	assert(turn_warp_pacing_drawable(&p, 2.0, 1.0, 0, p.epoch) == TURN_WARP_PACING_BACKOFF_NONE && !p.fallen);
+
+	/* the layer section the presenter did not leave in time (host_turn_warp_pause): the fall, once, by the one door,
+	whatever the window's state; nothing where nothing falls */
+	falls_init(&p);
+	present_one(&p, 0.5);
+	turn_warp_pacing_set_visible(&p, 0, 1.0);
+	turn_warp_pacing_disturbed(&p, 1.0);
+	assert(turn_warp_pacing_gate_lost(&p, 1.0) == TURN_WARP_PACING_FELL);
+	assert(p.fallen && p.fall_cause == TURN_WARP_PACING_GATE && p.in_flight == 1);
+	assert(turn_warp_pacing_gate_lost(&p, 2.0) == TURN_WARP_PACING_SAME);
+	assert(decide_at(&p, 3.0) == TURN_WARP_SKIP);
+	backoff_init(&p);
+	assert(turn_warp_pacing_gate_lost(&p, 1.0) == TURN_WARP_PACING_SAME && !p.fallen);
+
+	/* the class test: a compositor that never shows a picture, against random runs of everything else that can
+	happen to the presenter. However the events fall, presents out without word stay within
+	TURN_WARP_PACING_UNRESOLVED_MAX, the drawables the presenter gets in the whole run stay within
+	TURN_WARP_PACING_UNSHOWN_MOST plus those, and after the fall nothing is asked for */
+	for (walk = 0; walk < 200; walk++) {
+		int out = 0, got = 0;
+
+		seed = 7919UL * (unsigned long)(walk + 1);
+		falls_init(&p);
+		for (i = 0, now = 1.0; i < 40000; i++, now += 0.25 / hz) {
+			unsigned long roll, bit;
+
+			seed = seed * 1103515245UL + 12345UL;
+			roll = (seed >> 16) % 16;
+			bit = (seed >> 24) & 1;
+			switch (roll) {
+			case 0: turn_warp_pacing_pause(&p, now, (int)bit, &event); break;
+			case 1: case 2: turn_warp_pacing_resume(&p, now); break;
+			case 3: turn_warp_pacing_set_visible(&p, (int)bit, now); break;
+			case 4: turn_warp_pacing_set_visible(&p, 1, now); break;
+			case 5: turn_warp_pacing_disturbed(&p, now); break;
+			case 6: turn_warp_pacing_set_rate(&p, bit ? 60.0 : 120.0); break;
+			case 7: turn_warp_pacing_scheduled(&p, p.epoch); break;
+			case 8: case 9: case 10:
+				/* the compositor's word on one present: never shown */
+				if (out > 0) {
+					turn_warp_pacing_resolved(&p, now, 0, p.epoch);
+					out--;
+				}
+				break;
+			default:
+				/* a refresh: the presenter's order of calls. One drawable in sixteen does not come */
+				if (turn_warp_pacing_decide(&p, now, 1, 1, 1, &event) != TURN_WARP_SKIP) {
+					assert(!p.fallen || event == TURN_WARP_PACING_FELL);
+					if (((seed >> 20) & 15) == 0)
+						turn_warp_pacing_drawable(&p, now, 0.0, 0, p.epoch);
+					else {
+						turn_warp_pacing_drawable(&p, now, 0.0, 1, p.epoch);
+						got++, out++;
+					}
+				}
+				break;
+			}
+			assert(p.in_flight <= TURN_WARP_PACING_UNRESOLVED_MAX && p.in_flight == out);
+			assert(got <= TURN_WARP_PACING_UNSHOWN_MOST + TURN_WARP_PACING_UNRESOLVED_MAX);
+			assert(p.expired == 0 && p.epoch == 0);
+			if (p.fallen)
+				assert(decide_at(&p, now) == TURN_WARP_SKIP);
+		}
 	}
 }
 #endif
@@ -1184,6 +1337,8 @@ int main(void)
 	guard_cases();
 	falls_cases(60.0);
 	falls_cases(120.0);
+	budget_cases(60.0);
+	budget_cases(120.0);
 #endif
 	printf("turn_warp_pacing_probe: ok\n");
 	return 0;

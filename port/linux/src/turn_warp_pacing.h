@@ -42,6 +42,14 @@ make it stop when that word is missing or says no, instead of presenting into a 
 - where the presenter falls (the Mac), any TURN_WARP_PACING_BLANK (2 s) of the game drawing frames with nothing
   confirmed shown ends SMOOTH VIEW for the rest of the run. A long full-screen or display change or a long pause counts
   too if the game keeps drawing through it: hidden, paused and disturbed do not excuse it.
+- where the presenter falls, three bounds hold whatever the window's state, so no run of events can make it send
+  pictures the compositor does not show without end: presents out without word never pass
+  TURN_WARP_PACING_UNRESOLVED_MAX and are never written off by age; TURN_WARP_PACING_UNSHOWN_MOST words in a row that
+  say not shown end it, hidden and disturbed included; and a window that keeps being disturbed is excused for
+  TURN_WARP_PACING_DISTURBED_MOST seconds at most in any stretch twice as long.
+- where the presenter falls, the host keeps every call it makes on the layer (asking for a drawable, presenting it)
+  inside one section that a change to the layer waits out (host_turn_warp.m's layer_gate). A section that does not
+  end within the host's wait ends the presenter (turn_warp_pacing_gate_lost), and nothing is presented after a fall.
 
 The functions are pure and take the time they are told, so a probe can replay any fault (turn_warp_pacing_probe.c). The
 caller holds its own lock around each of them. */
@@ -90,7 +98,14 @@ second at 120 Hz, 40 and 30 at 60 Hz); that stays until the delay counts from a 
 /* after a change of window, screen or visibility the system may hold presents back: no trigger ends the presenter
 for this long */
 #define TURN_WARP_PACING_DISTURBED 2.0
+/* disturbances that keep coming excuse it for this long at most, counted from the first of them; a new stretch may
+begin only twice this long after that first one */
+#define TURN_WARP_PACING_DISTURBED_MOST 6.0
+/* words in a row that say a present was not shown, after which the presenter ends whatever the window's state: no
+hidden, paused or disturbed time excuses it. One second of presents at 120 Hz */
+#define TURN_WARP_PACING_UNSHOWN_MOST 120
 #define TURN_WARP_PACING_INITIAL { .cap = TURN_WARP_PACING_CAP, .last_probe = TURN_WARP_PACING_NEVER, \
+	.disarm_from = TURN_WARP_PACING_NEVER, \
 	.count_due = TURN_WARP_PACING_COUNT_DUE, .free_at_schedule = TURN_WARP_PACING_FREE_AT_SCHEDULE, \
 	.falls = TURN_WARP_PACING_FALLS }
 
@@ -116,7 +131,9 @@ enum turn_warp_pacing_event {
 	TURN_WARP_PACING_EXPIRED,         /* places out too long without word were given back */
 	/* (a fall cause only: frames for TURN_WARP_PACING_BLANK and no warp drawable shown) */
 	TURN_WARP_PACING_BLANKED,
-	TURN_WARP_PACING_FORCED           /* (a fall cause only: debug.turn_warp_force_fall) */
+	TURN_WARP_PACING_FORCED,          /* (a fall cause only: debug.turn_warp_force_fall) */
+	TURN_WARP_PACING_UNCONFIRMED,     /* (a fall cause only: TURN_WARP_PACING_UNSHOWN_MOST words in a row said not shown) */
+	TURN_WARP_PACING_GATE             /* (a fall cause only: the presenter did not leave its layer section in time) */
 };
 
 struct turn_warp_pacing {
@@ -137,7 +154,7 @@ struct turn_warp_pacing {
 	int count_due;          /* 1: the due count decides at a cap of 2 or more; 0: in flight always decides */
 	int queued;             /* places taken and not yet scheduled; the cap counts these when free_at_schedule */
 	int free_at_schedule;   /* 1: a place is free once its command buffer is scheduled (turn_warp_pacing_scheduled) */
-	/* the one-way latch (falls): set by turn_warp_pacing_back_off alone and never cleared */
+	/* the one-way latch (falls): set by turn_warp_pacing_fall alone and never cleared */
 	int falls, fallen;
 	/* the game-side watchdog: its last frame, and since when it has drawn with no warp drawable shown */
 	int drawing;
@@ -145,6 +162,8 @@ struct turn_warp_pacing {
 	enum turn_warp_pacing_event fall_cause;
 	int hidden;                     /* the window is not visible: nothing is asked for and nothing ends it */
 	double disarm_until;            /* see TURN_WARP_PACING_DISTURBED */
+	double disarm_from;             /* when the stretch of disturbances that set it began (TURN_WARP_PACING_DISTURBED_MOST) */
+	int unshown_hard;               /* words in a row that said not shown, with nothing excused (TURN_WARP_PACING_UNSHOWN_MOST) */
 	unsigned long resolved_after;   /* presents whose word came after the fall */
 	unsigned long epoch;    /* bumped when stuck places are given back; each place keeps the one it was taken in */
 	unsigned long presents, probes, unshown, shown, expired;
@@ -335,7 +354,17 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_layer_lost(struct tur
 /* the window moved, resized to or from fullscreen or changed screen */
 static inline void turn_warp_pacing_disturbed(struct turn_warp_pacing *p, double now)
 {
-	p->disarm_until = now + TURN_WARP_PACING_DISTURBED;
+	double until = now + TURN_WARP_PACING_DISTURBED, most;
+
+	/* a stretch of disturbances excuses TURN_WARP_PACING_DISTURBED_MOST at most, and the next stretch starts no sooner
+	than twice that after this one began: a window that never settles is judged like any other for half the time */
+	if (now - p->disarm_from > 2.0 * TURN_WARP_PACING_DISTURBED_MOST)
+		p->disarm_from = now;
+	most = p->disarm_from + TURN_WARP_PACING_DISTURBED_MOST;
+	if (until > most)
+		until = most;
+	if (until > p->disarm_until)
+		p->disarm_until = until;
 }
 
 /* hidden, minimized or covered, and back. Presents out stay counted; on return the timers start over */
@@ -390,6 +419,10 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_drawable(struct turn_
 		p->no_drawable++;
 		turn_warp_pacing_scheduled(p, epoch);
 		turn_warp_pacing_release(p, now, epoch);
+		/* where the presenter falls: a layer of no size says no at once, so a no that took this long is a layer
+		with no drawable to give, the same fault as a slow one */
+		if (p->falls && waited > TURN_WARP_PACING_DRAWABLE_WAIT)
+			return turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_WAIT);
 		return turn_warp_pacing_back_off(p, now, TURN_WARP_PACING_BACKOFF_NONE);
 	}
 	if (waited > TURN_WARP_PACING_DRAWABLE_WAIT) {
@@ -409,6 +442,14 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_resolved(struct turn_
 	if (p->fallen) {
 		p->resolved_after++;
 		return TURN_WARP_PACING_SAME;
+	}
+	/* the bound nothing excuses: this many words in a row saying not shown, and the presenter ends */
+	if (shown)
+		p->unshown_hard = 0;
+	else if (p->falls && ++p->unshown_hard >= TURN_WARP_PACING_UNSHOWN_MOST) {
+		p->unshown++;
+		turn_warp_pacing_fall(p, TURN_WARP_PACING_UNCONFIRMED, now);
+		return TURN_WARP_PACING_FELL;
 	}
 	if (p->hidden && !shown) {
 		/* a covered window is not shown anything: no streak */
@@ -478,6 +519,16 @@ static inline enum turn_warp_pacing_event turn_warp_pacing_force(struct turn_war
 	return TURN_WARP_PACING_FELL;
 }
 
+/* the host waited for the presenter to leave its layer section (asking for a drawable, drawing, presenting) before a
+change to the layer, and it did not leave in time: the change goes ahead, and the presenter has ended first */
+static inline enum turn_warp_pacing_event turn_warp_pacing_gate_lost(struct turn_warp_pacing *p, double now)
+{
+	if (!p->falls || p->fallen)
+		return TURN_WARP_PACING_SAME;
+	turn_warp_pacing_fall(p, TURN_WARP_PACING_GATE, now);
+	return TURN_WARP_PACING_FELL;
+}
+
 /* once for each frame the game hands to the warp. TURN_WARP_PACING_FELL when none has been shown for too long: hidden,
 paused and disturbed do not excuse it, for the picture is frozen all the same */
 static inline enum turn_warp_pacing_event turn_warp_pacing_game_frame(struct turn_warp_pacing *p, double now)
@@ -508,6 +559,8 @@ static inline const char *turn_warp_pacing_event_name(enum turn_warp_pacing_even
 	case TURN_WARP_PACING_BLANKED:
 		return "no picture for seconds while the game kept drawing";
 	case TURN_WARP_PACING_FORCED: return "forced by debug.turn_warp_force_fall";
+	case TURN_WARP_PACING_UNCONFIRMED: return "too many presents in a row were not shown";
+	case TURN_WARP_PACING_GATE: return "the presenter was still using the layer when it had to change";
 	case TURN_WARP_PACING_EXPIRED: return "giving back places: presents went seconds without word";
 	default: return "";
 	}
