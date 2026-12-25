@@ -2,36 +2,33 @@
 
 Bug class 1: a platform gate that is meant to be off by default reads a setting every device's config.toml holds at
 true. `debug.game_thread` is written into config.toml at its default (true), and the host reads the file, not the
-fallback it passes: a headset that read it would start the thread without anyone asking. The setting the visionOS
-branch of host_game_thread.c reads must be one whose written default is false.
+fallback it passes: a headset that read it would start the thread without anyone asking. The setting the headset's
+branch of host_game_thread.c reads (game-thread-flag-probe-visionos in tools/ios_test.py builds that branch and
+refuses any other name or fallback) must be one whose written default is false.
 
 Bug class 2: host_theater.m waits on the main thread (host_main_sync). With the game thread the caller can hold a
 Compositor frame open, and a wait there puts UIKit's time into the frame's latency. Main-only work there is queued
 (host_main_async, which runs at once when the caller is the main thread). The one wait left is the debug-only
-reopen test's read of the ornament.
+reopen test's read of the ornament. At run time the open frame is a no-wait zone of host_main_thread.h, which
+counts any wait made inside one (game_thread_visionos_probe.c).
 
 Bug class 3: with the game on main, a changed path does something it did not do before. The attach must take the
 renderer up at once there, and a dropped frame's submission is ended only with the game thread.
 """
 from pathlib import Path
 import json
-import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from probekit import source
 
 ROOT = Path(__file__).resolve().parents[1]
-HOST = ROOT / 'port/ios/host'
-
-
-def vision_setting(text):
-    """The setting and fallback host_game_thread.c reads under TARGET_OS_VISION."""
-    branch = text[text.index('#if TARGET_OS_VISION'):]
-    branch = branch[:branch.index('#else')]
-    name = re.search(r'#define HOST_GAME_THREAD_SETTING "([^"]+)"', branch).group(1)
-    fallback = int(re.search(r'#define HOST_GAME_THREAD_DEFAULT (\d+)', branch).group(1))
-    return name, fallback
+THEATER = 'port/ios/host/host_theater.m'
+# what the headset's branch reads: game_thread_flag_probe.c (EXPECT_VISION_SETTING) fails on any other name
+HEADSET_SETTING = 'debug.visionos_game_thread'
+WAITS = {'host_main_sync', 'host_main_sync_f', 'dispatch_sync', 'dispatch_sync_f'}
+# the debug reopen test reads the ornament's state from main, with no renderer and so no frame open
+WAITS_ALLOWED = {'host_theater_test_toggle': {'host_main_sync'}}
 
 
 def written_default(name):
@@ -40,10 +37,13 @@ def written_default(name):
     return schema['properties'][section]['properties'][key]['default']
 
 
+def calls(name):
+    return set(source.called_names(source.body(THEATER, name)))
+
+
 def test_headset_setting_is_off_where_the_file_holds_it():
-    name, fallback = vision_setting((HOST / 'host_game_thread.c').read_text())
-    assert fallback == 0
-    assert written_default(name) is False, f'{name} is written into config.toml at true: a headset would start the thread'
+    assert written_default(HEADSET_SETTING) is False, \
+        f'{HEADSET_SETTING} is written into config.toml at true: a headset would start the thread'
 
 
 def test_the_shared_setting_would_fail_this_check():
@@ -52,19 +52,20 @@ def test_the_shared_setting_would_fail_this_check():
 
 
 def test_theater_never_waits_on_main():
-    text = (HOST / 'host_theater.m').read_text()
-    waits = [match.start() for match in re.finditer(r'\bhost_main_sync(_f)?\s*\(', text)]
-    toggle = source.function_in(text, 'host_theater_test_toggle', 'host_theater.m')
-    inside = len(re.findall(r'\bhost_main_sync(_f)?\s*\(', toggle))
-    assert inside == 1 and len(waits) == inside, 'host_theater.m waits on the main thread outside the debug reopen test'
-    assert 'dispatch_sync(' not in text
+    text = source.read(THEATER)
+    names = {definition[0] for definition in source.definitions(text, THEATER)}
+    assert 'host_theater_attach' in names and len(names) > 40, 'host_theater.m\'s functions were not found'
+    waiting = {name: sorted(found) for name in sorted(names)
+               if (found := (set(source.called_names(source.body_in(text, name, THEATER))) & WAITS)
+                   - WAITS_ALLOWED.get(name, set()))}
+    assert not waiting, f'host_theater.m waits on the main thread outside the debug reopen test: {waiting}'
+    assert calls('host_theater_test_toggle') & WAITS == WAITS_ALLOWED['host_theater_test_toggle']
 
 
 def test_game_on_main_keeps_its_paths():
-    text = (HOST / 'host_theater.m').read_text()
-    attach = source.function_in(text, 'host_theater_attach', 'host_theater.m')
     # the game on main: the renderer is taken up inside the attach, before anything is left in the latch
-    direct = attach.index('host_theater_adopt(renderer)')
-    assert '!host_game_thread_enabled()' in attach[:direct] and direct < attach.index('host_renderer_latch_publish')
-    drop = source.function_in(text, 'frame_drop', 'host_theater.m')
-    assert 'frame_forget(host_game_thread_enabled())' in drop and 'cp_frame_end_submission' not in drop
+    assert source.calls_in_order(source.body(THEATER, 'host_theater_attach'), 'host_game_thread_enabled',
+                                 'host_theater_adopt', 'host_renderer_latch_publish')
+    # a dropped frame's submission is ended only as the gate says, never by frame_drop itself
+    drop = calls('frame_drop')
+    assert {'frame_forget', 'host_game_thread_enabled'} <= drop and not drop & {'cp_frame_end_submission'}

@@ -250,20 +250,22 @@ probe('game-thread-flag-probe', ['port/ios/tests/game_thread_flag_probe.c', 'por
     '-Iport/runtime/include', f'-I{BUILD}', *sdl_headers], run=False)
 for arguments in ((), ('true',), ('false',), ('invalid',)):
     run(BUILD/'game-thread-flag-probe', *arguments)
-# the Apple Vision Pro's setting and its off default: the production file with its two macros overridden
+# the Apple Vision Pro's setting and its off default: the production file's own headset branch, on the build host
+sdl_compile = cc.package('sdl3', link=False)
 probe('game-thread-flag-probe-visionos', ['port/ios/tests/game_thread_flag_probe.c', 'port/ios/host/host_game_thread.c'],
-    flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined',
-    '-DHOST_GAME_THREAD_SETTING="debug.visionos_game_thread"', '-DHOST_GAME_THREAD_DEFAULT=0',
-    '-DEXPECT_VISION_SETTING=1', '-Iport/ios/host', '-Iport/runtime/include', f'-I{BUILD}', *sdl_headers], run=False)
+    std='c11', extra_warnings=True, sanitize=True, defines=['HOST_GAME_THREAD_HEADSET=1', 'EXPECT_VISION_SETTING=1',
+    *sdl_compile['defines']], includes=['port/ios/host', 'port/runtime/include', BUILD, *sdl_compile['includes']],
+    options=['-O2', *sdl_compile['options']], run=False)
 for arguments in ((), ('true',), ('false',), ('invalid',)):
     run(BUILD/'game-thread-flag-probe-visionos', *arguments)
-# The visionOS game thread's cross-thread pieces (the renderer latch, the quit answer, the in-frame hop count) under
-# both the thread and the address sanitizers.
-for sanitizer in ('thread', 'address,undefined'):
-    probe(f'game-thread-visionos-{sanitizer.split(",")[0]}-probe',
-        ['port/ios/tests/game_thread_visionos_probe.c', 'port/ios/host/host_main_thread.c'],
-        flags=['-std=c11', '-fblocks', '-O1', '-Wall', '-Wextra', '-Werror', f'-fsanitize={sanitizer}',
-        '-Iport/ios/host', '-framework', 'CoreFoundation'])
+# The visionOS game thread's cross-thread pieces (the renderer latch, the open frame's no-wait zone) under both the
+# thread and the address sanitizers.
+probe('game-thread-visionos-thread-probe', ['port/ios/tests/game_thread_visionos_probe.c', 'port/ios/host/host_main_thread.c'],
+    std='c11', extra_warnings=True, includes=['port/ios/host'],
+    options=['-O1', '-fblocks', '-fsanitize=thread', '-framework', 'CoreFoundation'])
+probe('game-thread-visionos-address-probe', ['port/ios/tests/game_thread_visionos_probe.c', 'port/ios/host/host_main_thread.c'],
+    std='c11', extra_warnings=True, sanitize=True, includes=['port/ios/host'],
+    options=['-O1', '-fblocks', '-framework', 'CoreFoundation'])
 # Use production window helpers with SDL and the main executor stubbed by the probe.
 window_source = (ROOT / 'port/ios/host/host_sdl.c').read_text()
 (BUILD / 'game_thread_window.inc').write_text('\n'.join([

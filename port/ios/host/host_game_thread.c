@@ -13,16 +13,17 @@
 
 /* The Apple Vision Pro has a setting of its own, off until headset runs show the thread adds no latency (the
    visionOS game thread design). It cannot share debug.game_thread: every device's config.toml holds that one at its
-   default, true, so a headset would start the thread without anyone asking. A probe overrides the two macros to
-   walk the headset's setting on the build host. */
-#ifndef HOST_GAME_THREAD_SETTING
-#if TARGET_OS_VISION
+   default, true, so a headset would start the thread without anyone asking. A probe sets HOST_GAME_THREAD_HEADSET
+   to walk the headset's branch on the build host. */
+#ifndef HOST_GAME_THREAD_HEADSET
+#define HOST_GAME_THREAD_HEADSET TARGET_OS_VISION
+#endif
+#if HOST_GAME_THREAD_HEADSET
 #define HOST_GAME_THREAD_SETTING "debug.visionos_game_thread"
 #define HOST_GAME_THREAD_DEFAULT 0
 #else
 #define HOST_GAME_THREAD_SETTING "debug.game_thread"
 #define HOST_GAME_THREAD_DEFAULT 1
-#endif
 #endif
 
 int host_game_thread_enabled(void) {
