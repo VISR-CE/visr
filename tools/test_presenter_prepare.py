@@ -7,6 +7,7 @@ the build-on-a-worker state. Now `port/ios/host/presenter_prepare.h` holds the o
 both for the formats the app asks the layer for (`host_theater_warm`, `host_theater_layer_formats`), and a space's
 opening builds for its layer's own before the layer renderer is there for a frame to use.
 """
+import re
 import unittest
 from pathlib import Path
 
@@ -32,6 +33,16 @@ def presenters():
             found[name] = len(asked)
     return found
 HEADER = HOST / "presenter_prepare.h"
+
+
+def builds_before_the_renderer_is_set(theater):
+    """Whether host_theater_adopt starts the presenters' build before it sets the layer renderer, and nothing else
+    sets one: no frame presents without the renderer, so the build has started before any frame can."""
+    adopt = probe_source.body_in(theater, "host_theater_adopt", "host_theater.m")
+    sets = r"\blayer_renderer = (?!nil\b)"
+    return (probe_source.calls_in_order(adopt, "cp_layer_renderer_configuration_get_color_format",
+                                        "presenter_formats_keep", "presenters_warm", "layer_renderer = ")
+            and len(re.findall(sets, probe_source.mask(theater))) == len(re.findall(sets, probe_source.mask(adopt))) == 1)
 
 
 class PresenterPrepareTests(unittest.TestCase):
@@ -97,11 +108,24 @@ class PresenterPrepareTests(unittest.TestCase):
                                                     "host_theater_layer_formats", "MTLPixelFormat", "contains"))
 
     def test_a_space_opening_builds_for_its_layers_formats_before_a_frame_can_present(self):
-        attach = probe_source.body(HOST / "host_theater.m", "host_theater_attach")
-        # (enter_ornament_shown is the first call after the layer renderer is set: no frame presents without the
-        # renderer, so the build starts before it is there)
-        self.assertTrue(probe_source.calls_in_order(attach, "cp_layer_renderer_configuration_get_color_format",
-                                                    "presenter_formats_keep", "presenters_warm", "enter_ornament_shown"))
+        theater = probe_source.read(HOST / "host_theater.m")
+        self.assertTrue(builds_before_the_renderer_is_set(theater))
+        # both ways in take the renderer through that one function: at once, or on the game's own thread
+        for name in ("host_theater_attach", "host_theater_adopt_pending"):
+            self.assertIn("host_theater_adopt", probe_source.called_names(
+                probe_source.body_in(theater, name, "host_theater.m")), name)
+
+    def test_negative_control_a_space_opening_that_builds_late_or_elsewhere_is_caught(self):
+        theater = probe_source.read(HOST / "host_theater.m")
+        setting = "layer_renderer = (__bridge cp_layer_renderer_t)renderer;"
+        adopt = probe_source.body_in(theater, "host_theater_adopt", "host_theater.m")
+        late = adopt.replace(setting, "", 1).replace("presenters_warm(", setting + " presenters_warm(", 1)
+        self.assertFalse(builds_before_the_renderer_is_set(probe_source.mutated(theater, adopt, late)))
+        unbuilt = adopt.replace("presenters_warm(", "(void)(", 1)
+        self.assertFalse(builds_before_the_renderer_is_set(probe_source.mutated(theater, adopt, unbuilt)))
+        attach = probe_source.body_in(theater, "host_theater_attach", "host_theater.m")
+        around = attach.replace("{", "{ " + setting, 1)
+        self.assertFalse(builds_before_the_renderer_is_set(probe_source.mutated(theater, attach, around)))
 
 
 if __name__ == "__main__":
