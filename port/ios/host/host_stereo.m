@@ -1398,9 +1398,10 @@ void host_stereo_space_opened(void *layer_renderer)
 }
 
 /* the player entered VR from the window: set on the main thread, latched
-by the game's thread at its frame begin (host_stereo_entered) */
+by the game's thread at its frame begin (host_stereo_entered); the main
+thread reads the latched one too, for its settings */
 static _Atomic int entered_requested;
-static int entered_latched;
+static _Atomic int entered_latched;
 
 /* display.stereo's mode, read once */
 static int mode_configured(void)
@@ -1450,13 +1451,15 @@ void host_stereo_set_entered(int entered)
 
 int host_stereo_entered(void)
 {
-	entered_latched = atomic_load(&entered_requested);
-	return entered_latched;
+	int entered = atomic_load(&entered_requested);
+
+	atomic_store(&entered_latched, entered);
+	return entered;
 }
 
 int host_stereo_mode(void)
 {
-	return halo_stereo_mode_entered(mode_configured(), entered_latched);
+	return halo_stereo_mode_entered(mode_configured(), atomic_load(&entered_latched));
 }
 
 int host_stereo_mode_requested(void)
