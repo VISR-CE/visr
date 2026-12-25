@@ -29,9 +29,9 @@ fchmod, and the POSIX names are hidden), and Windows. Only the first takes the P
 #include <sys/file.h>
 #include <unistd.h>
 #elif defined(_WIN32)
-/* (Windows is not a VISR target: this branch, and the Windows half of config_save_atomic, have not been compiled or
-run. They are here so the source stays buildable in principle.) */
-#include <windows.h>
+/* (not windows.h: the game's units have the Xbox SDK's headers of the same names, so the Windows calls are behind
+posix.h, as the rest of the platform layer's are) */
+#include "posix.h"
 #endif
 
 #ifdef CONFIG_TEXT_GUEST
@@ -1126,26 +1126,8 @@ static inline int config_save_atomic(const char *path, const char *text)
 	}
 	return 1;
 #else
-	/* (untested: no lock, no flush of the data, and ANSI paths: a non-ASCII install path is not handled) */
-	char temporary[MAX_PATH + 16];
-	FILE *file;
-	int written;
-
-	if (snprintf(temporary, sizeof(temporary), "%s.%lu.tmp", path, (unsigned long)GetCurrentProcessId()) >=
-		(int)sizeof(temporary))
-		return 0;
-	file = fopen(temporary, "wb");
-	if (!file)
-		return 0;
-	written = fwrite(text, 1, length, file) == length && fflush(file) == 0;
-	written = fclose(file) == 0 && written;
-	/* (a rename that replaces: C's rename fails when the file is there) */
-	if (!written || !MoveFileExA(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-	{
-		remove(temporary);
-		return 0;
-	}
-	return 1;
+	/* (no lock; port/windows/src/win32_files.c writes, flushes and renames) */
+	return posix_replace_file(path, text, (posix_ulong)length) == 0;
 #endif
 }
 

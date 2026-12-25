@@ -1,7 +1,8 @@
 """The Windows build compiles most of the Linux platform layer, and only a Windows runner can build it, so this checks the
-two ways a POSIX name breaks it: a header that neither Windows nor port/windows/include provides, and a POSIX function
-that port/windows/include does not declare. Each unit of port/linux and port/windows that tools/windows_build.py compiles
-is preprocessed with its own flags and empty files in place of the Windows and SDL headers."""
+ways such code breaks it: a header that neither Windows nor port/windows/include provides, a POSIX function that
+port/windows/include does not declare or port/windows/src does not define, and a Windows SDK header in a unit that has
+the Xbox SDK's headers of the same names. Each unit of port/linux and port/windows that tools/windows_build.py compiles
+is preprocessed with its own flags and stand-ins for the Windows and SDL headers."""
 
 import re
 import shlex
@@ -21,13 +22,19 @@ intsafe.h inttypes.h io.h iphlpapi.h limits.h locale.h malloc.h math.h memory.h 
 stdarg.h stdbool.h stddef.h stdint.h stdio.h stdlib.h string.h sys/stat.h sys/timeb.h sys/types.h sys/utime.h time.h
 timeapi.h wchar.h wctype.h windows.h winhttp.h winsock2.h ws2tcpip.h wspiapi.h SDL3/SDL.h SDL3/SDL_main.h
 SDL3/SDL_opengl.h SDL3/SDL_scancode.h SDL3/SDL_thread.h""".split()
+# the ones that bring in <windef.h> and <winbase.h>, which -I of the Xbox SDK answers with its own
+WINDOWS_SDK_HEADERS = {"bcrypt.h", "dbghelp.h", "iphlpapi.h", "timeapi.h", "windows.h", "winhttp.h", "winsock2.h",
+                       "ws2tcpip.h"}
+STUB_TEXT = {"limits.h": "#define CHAR_BIT 8\n", 
+             # (SDL brings windows.h in only where nothing has defined APIENTRY: port/linux/src/gl.h)
+             "SDL3/SDL_opengl.h": "#ifndef APIENTRY\n#include <windows.h>\n#endif\n"}
 # the POSIX functions code for Linux is likely to call
 POSIX_CALL = re.compile(
     r"(?<![\w.>])(pthread_\w+|sem_\w+|sched_\w+|[sg]etpriority|getrusage|[sg]etrlimit|usleep|nanosleep|clock_gettime|"
     r"gettimeofday|localtime_r|gmtime_r|strtok_r|strn?casecmp|strcasestr|strndup|getline|asprintf|memmem|setenv|unsetenv|"
     r"fsync|ftruncate|opendir|readdir|closedir|dlopen|dlsym|mmap|munmap|mprotect|madvise|fork|waitpid|sigaction|"
     r"realpath|getpid|poll|flock|statvfs|sysconf|pread|pwrite|readlink|strlcpy|strlcat|bzero|getpagesize|getentropy|"
-    r"lstat|gethostname|pause)\s*\(")
+    r"lstat|gethostname|pause|mkstemp|fchmod|strsep|stpcpy|strchrnul|flockfile|getc_unlocked|timegm|getrandom)\s*\(")
 LINE_MARKER = re.compile(r'# \d+ "((?:[^"\\]|\\.)*)"')
 
 
@@ -87,21 +94,40 @@ def test_the_windows_build_has_every_header_and_posix_function(monkeypatch, tmp_
     stubs = tmp_path / "stubs"
     for header in WINDOWS_HEADERS:
         (stubs / header).parent.mkdir(parents=True, exist_ok=True)
-        (stubs / header).write_text("#define CHAR_BIT 8\n" if header == "limits.h" else "")
+        (stubs / header).write_text(STUB_TEXT.get(header, ""))
     declared = "".join(path.read_text() for path in (ROOT / "port/windows/include").rglob("*.h"))
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda numbered: preprocess(*numbered[1], stubs, tmp_path / f"{numbered[0]}.i"),
                                 enumerate(units)))
 
     failures = []
-    for (source, _), (preprocessed, error) in zip(units, results):
+    for (source, cflags), (preprocessed, error) in zip(units, results):
         failures += error.splitlines()
+        xbox_headers = str(windows_build.XDK_INCLUDE) in cflags
         own = False
         for line in preprocessed.splitlines():
             marker = LINE_MARKER.match(line)
             if marker:
-                own = marker[1] == source
+                path = Path(marker[1])
+                # the port's and the game's files, and what they include; not the stand-ins or the Windows shims
+                own = not path.is_absolute() and path.parts[:1] in (("port",), ("source",)) \
+                    and path.parts[:3] != ("port", "windows", "include")
+                if xbox_headers and path.is_relative_to(stubs) and path.name in WINDOWS_SDK_HEADERS:
+                    failures.append(f"{source}: <{path.name}> cannot be included with the Xbox SDK's headers")
             elif own:
                 failures += [f"{source}: {name} is not declared for Windows" for name in POSIX_CALL.findall(line)
                              if not re.search(rf"\b{name}\b", declared)]
     assert not failures, "\n".join(sorted(set(failures)))
+
+
+def test_the_windows_posix_functions_are_all_defined():
+    """a declaration without a definition compiles, and stops the Windows link"""
+    def text(folder, pattern):
+        joined = "".join(path.read_text() for path in (ROOT / folder).rglob(pattern))
+        return re.sub(r"/\*.*?\*/|//[^\n]*", "", joined, flags=re.S)
+
+    declarations = re.findall(r"^[A-Za-z_][\w \t*]*[ \t*](\w+)\([^;{]*\);", text("port/windows/include/posix", "*.h"), re.M)
+    assert {"pthread_join", "setpriority"} <= set(declarations)
+    sources = text("port/windows/src", "*.c")
+    missing = [name for name in declarations if not re.search(rf"\b{name}\([^;{{]*\)\s*\{{", sources)]
+    assert not missing, f"port/windows/include/posix declares what port/windows/src does not define: {missing}"
