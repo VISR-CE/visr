@@ -614,6 +614,40 @@ real evaluate_piecewise_linear_function(
 	return result;
 }
 
+/* port: the stick's look through the map's look function, and the share of
+the look acceleration a held stick has reached. A map's globals may hold a
+look function of one point or a look acceleration time of zero (a Custom
+Edition map's): the original asserted more than one point and a time above
+zero where it used them, which the retail game carried on past, turning at
+the one point's value with the stick at rest and dividing by the zero. A
+function of one point is no curve, so the stick's own value, as the stereo
+stick look takes it; no acceleration time is the whole acceleration at once.
+Other globals come out as they did */
+static real player_look_function(
+	struct game_globals_player_control const *constants,
+	real input)
+{
+	return constants->look_function.count > 1 ?
+		evaluate_piecewise_linear_function(
+			constants->look_function.count,
+			constants->look_function.address,
+			input) :
+		input;
+}
+
+static real player_look_acceleration(
+	struct game_globals_player_control const *constants,
+	real held_time)
+{
+	return constants->look_acceleration_time > 0.f ?
+		PIN(
+			held_time /
+				constants->look_acceleration_time,
+			0.f,
+			1.f) :
+		1.f;
+}
+
 static void player_action_clear(
 	struct input_blob *input)
 {
@@ -1315,17 +1349,11 @@ static void get_local_player_input_blob(
 						doubled_spin = !controls_swap_doubled_spin_state;
 					}
 					yaw_spin_scale = (real)(doubled_spin + 1);
-					match_assert(
-						"c:\\halo\\SOURCE\\game\\player_control.c",
-						0x1C8,
-						constants->look_function.count>1);
-					look_delta.yaw = evaluate_piecewise_linear_function(
-						constants->look_function.count,
-						constants->look_function.address,
+					look_delta.yaw = player_look_function(
+						constants,
 						clamped_yaw) * yaw_spin_scale * look_yaw_rate;
-					look_delta.pitch = evaluate_piecewise_linear_function(
-						constants->look_function.count,
-						constants->look_function.address,
+					look_delta.pitch = player_look_function(
+						constants,
 						clamped_pitch) * pitch_spin_scale * look_pitch_rate;
 
 					if (player->unit_index != NONE && control->zoom_level != NONE)
@@ -1352,17 +1380,11 @@ static void get_local_player_input_blob(
 						look_delta.pitch *= stun_scale;
 					}
 
-					match_assert(
-						"c:\\halo\\SOURCE\\game\\player_control.c",
-						0x1E3,
-						constants->look_acceleration_time>0.0f);
 					if (fabs(clamped_yaw) >= constants->look_pegging_threshold)
 					{
-						real acceleration = PIN(
-							control->look_acceleration_time /
-								constants->look_acceleration_time,
-							0.f,
-							1.f);
+						real acceleration = player_look_acceleration(
+							constants,
+							control->look_acceleration_time);
 
 						look_delta.yaw *= (constants->look_acceleration_scale - 1.f) *
 							acceleration + 1.f;

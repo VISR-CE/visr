@@ -6,7 +6,8 @@ data, and runs them again with the fix taken out (the negative control), where t
 
 - a game type on a map without its flags: King with no hill 0 or no hill, Oddball with no ball spawn, a Rally race
   with fewer than two track flags;
-- a loose item (a weapon on the ground) whose scale is outside 0.5 to 3.
+- a loose item (a weapon on the ground) whose scale is outside 0.5 to 3;
+- globals whose look function has one point, or whose look acceleration time is zero.
 """
 from __future__ import annotations
 
@@ -411,3 +412,72 @@ def test_a_loose_item_outside_the_old_range_halted_before():
             run_probe(item_probe(), scale)
         for scale in ("0.25", "4"):
             run_probe(item_probe(), scale, halts=True)
+
+
+# ---------- the look function and the look acceleration time
+
+CONTROL = "source/game/player_control.c"
+
+LOOK_PROBE = r"""
+struct game_globals_player_control { real look_acceleration_time; struct tag_block look_function; };
+PRODUCTION
+/* the stick look as get_local_player_input_blob computed it before, with its two assertions */
+static real look_before(struct game_globals_player_control const *constants, real input)
+{
+	match_assert("", 0x1C8, constants->look_function.count>1);
+	return evaluate_piecewise_linear_function((short)constants->look_function.count, constants->look_function.address, input);
+}
+static real acceleration_before(struct game_globals_player_control const *constants, real held_time)
+{
+	match_assert("", 0x1E3, constants->look_acceleration_time>0.0f);
+	return PIN(held_time / constants->look_acceleration_time, 0.f, 1.f);
+}
+int main(int argc, char **argv)
+{
+	static real curve[4] = {0.f, 0.1f, 0.4f, 1.f}, point[1] = {0.75f};
+	struct game_globals_player_control stock = {0.5f, {4, curve}}, odd = {0.f, {1, point}};
+	long step;
+	/* globals as the game's own are: the same bits as before, at every stick position and held time */
+	for (step = -2000; step <= 2000; step++)
+	{
+		real input = (real)step / 2000.f, held = (real)(step + 2000) / 3000.f;
+		real now = player_look_function(&stock, input), before = look_before(&stock, input);
+		EXPECT(!memcmp(&now, &before, sizeof(now)));
+		now = player_look_acceleration(&stock, held); before = acceleration_before(&stock, held);
+		EXPECT(!memcmp(&now, &before, sizeof(now)));
+	}
+	if (argc > 1)
+	{
+		/* a look function of one point: the stick's own value, and no turn with the stick at rest */
+		EXPECT(USED_FUNCTION(&odd, 0.f) == 0.f && USED_FUNCTION(&odd, -0.5f) == -0.5f && USED_FUNCTION(&odd, 1.f) == 1.f);
+		/* no acceleration time: the whole acceleration, at once, and a number */
+		EXPECT(USED_ACCELERATION(&odd, 0.f) == 1.f && USED_ACCELERATION(&odd, 2.f) == 1.f);
+	}
+	puts("ok");
+	return 0;
+}
+"""
+
+
+def look_probe(before: bool = False) -> str:
+    used = ("look_before", "acceleration_before") if before else ("player_look_function", "player_look_acceleration")
+    return LOOK_PROBE.replace("USED_FUNCTION", used[0]).replace("USED_ACCELERATION", used[1]).replace(
+        "PRODUCTION", functions(CONTROL, "evaluate_piecewise_linear_function", "player_look_function", "player_look_acceleration"))
+
+
+def test_a_look_function_of_one_point_and_no_acceleration_time_are_played():
+    run_probe(look_probe())
+    run_probe(look_probe(), "odd")
+
+
+def test_those_globals_halted_before():
+    run_probe(look_probe(before=True))
+    run_probe(look_probe(before=True), "odd", halts=True)
+
+
+def test_the_stick_look_takes_both_through_the_helpers():
+    """The helpers are only a fix where the stick look uses them, with no assertion left in front."""
+    body = probe_source.mask(probe_source.body(CONTROL, "get_local_player_input_blob"), strings=False)
+    assert probe_source.calls_in_order(body, "player_look_function", "player_look_function", "player_look_acceleration")
+    assert "look_function.count>1" not in body and "look_acceleration_time>0" not in body
+    assert "/ constants->look_acceleration_time" not in body.replace("\n", " ")

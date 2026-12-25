@@ -123,6 +123,7 @@
 - **multiplayer**: start Oddball on a map without a ball spawn — the ball goes to the first starting location, as intended since the earlier fix, but an assertion before that position was returned still halted the game at load on such a map (a Custom Edition map made for other game types)
 - **multiplayer**: run a Rally race on a map with fewer than two track flags — `new_rally_flag` halted the game at load on a map with no track flags and at the first flag touched on a map with one (a Custom Edition map made for other game types); the rally now has no flag to touch when there is no other flag to go to, and the game runs to its time limit
 - **items**: let a map's weapon or equipment on the ground have any scale — a Custom Edition map with an item scaled below 0.5 or above 3 halted the game in its first tick (`game_engine_update_weapons`)
+- **input**: play a map whose globals have a one-point look function or a look acceleration time of zero — turning the view with a controller halted the game on such a Custom Edition map; the stick now turns the view by its own value there, with the whole look acceleration at once
 
 ### build
 
