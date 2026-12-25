@@ -404,7 +404,9 @@ loopback is not held to it), and tells them apart without anything new on
 the wire. A machine joining from an address the game has is one of them
 joining again, whose old connection is dropped, if it tells the same
 hardware id, or, neither telling one (Apple builds do not), joins by the
-same name; an internet play peer has its address to itself. A router gives
+same name when the one in the game has not been heard from for two seconds
+(two players may have one name); an internet play peer has its address to
+itself. A router gives
 each machine's datagrams a port of their own: the port is learned from the
 players its inputs name (`network_game_server_get_datagram_machine`), from
 inputs the host would take for that machine's (loaded, of the current epoch,
@@ -420,8 +422,9 @@ Limits of an address that players share: its machines share the eight
 players an address may add to a game in progress; keeping the address out
 keeps out every machine of it that joins later; a machine that joins again
 by another name, telling no hardware id, is another machine until its old
-connection is found dead, and holds a place until then; two machines that
-tell no id and join by one name are taken for one. The source of a datagram
+connection is found dead, and holds a place until then; of two machines that
+tell no id and have one name, one that is silent (in the lobby, or loading)
+is taken for the other joining again. The source of a datagram
 is not verified, so the first port a machine is given is the first that
 names one of its players; its joining and its game updates go over its
 connection and do not depend on it.

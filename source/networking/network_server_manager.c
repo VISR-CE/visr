@@ -923,8 +923,9 @@ enum
 	players share: they share its MAXIMUM_INGAME_ADDITIONS_PER_ADDRESS too;
 	an address kept out keeps out every machine of it that joins later; a
 	machine that joins again by another name, telling no hardware id, is
-	another machine until its old connection is found dead; and two that tell
-	none and have one name are taken for one. */
+	another machine until its old connection is found dead; and of two that
+	tell none and have one name, one that is not heard from (it says nothing
+	in the lobby, or while it loads) is taken for the other joining again. */
 	MAXIMUM_MACHINES_PER_ADDRESS = 4,
 	/* a machine whose datagrams' port has named none of its players this
 	long may have another port, and its port may be another machine's (a
@@ -932,6 +933,10 @@ enum
 	some sixty lost in a row, not a bad moment of its connection; and short,
 	as until then the machine gets the host's datagrams at its old port. */
 	NETWORK_GAME_SERVER_DATAGRAM_PORT_TIMEOUT = 2 * MILLISECONDS_PER_SECOND,
+	/* a machine playing the game that was heard from within this is there (it
+	sends its game update ten times a second and its input every tick): one of
+	its name joining is another. One that crashed takes longer to come back. */
+	NETWORK_GAME_SERVER_MACHINE_QUIET_TIME = 2 * MILLISECONDS_PER_SECOND,
 };
 
 /* port: the players added to the game in progress from each client
@@ -2125,8 +2130,10 @@ now joining from that address: joining again before its old connection is
 found dead, not another machine behind the same router. An internet play peer
 has its address to itself; else by the hardware ids they told or, when
 neither told one (Apple builds do not), by the names they joined by (a
-machine with one player joins by the player's name) */
+machine with one player joins by the player's name), unless the one in the
+game is still heard from: two players may have one name */
 static boolean network_game_server_machine_joins_again(
+	struct network_game_server *server,
 	unsigned long address,
 	long machine_index,
 	long joining_machine_index)
@@ -2141,6 +2148,13 @@ static boolean network_game_server_machine_joins_again(
 		return TRUE;
 	if (hardware_id[0] || joining_hardware_id[0])
 		return !csstrcmp(hardware_id, joining_hardware_id);
+	if (server->state == _network_game_server_state_ingame &&
+		network_game_server_client_machine_is_loaded(server, &server->client_machines[machine_index]) &&
+		system_milliseconds() - server->client_machines[machine_index].last_heard_time <
+			NETWORK_GAME_SERVER_MACHINE_QUIET_TIME)
+	{
+		return FALSE;
+	}
 	return !ustrcmp(network_game_server_join_names[machine_index],
 		network_game_server_join_names[joining_machine_index]);
 }
@@ -2174,7 +2188,7 @@ static boolean network_game_server_address_is_full(
 	{
 		if (index != joining_machine_index &&
 			network_game_server_client_machine_joined_from(server, index, address) &&
-			!network_game_server_machine_joins_again(address, index, joining_machine_index))
+			!network_game_server_machine_joins_again(server, address, index, joining_machine_index))
 		{
 			count++;
 		}
@@ -2282,7 +2296,7 @@ boolean network_game_server_accept_client_machine_into_game(
 					{
 						if (other_index != machine_index &&
 							network_game_server_client_machine_joined_from(server, other_index, address.address.long_words[0]) &&
-							network_game_server_machine_joins_again(address.address.long_words[0], other_index, machine_index))
+							network_game_server_machine_joins_again(server, address.address.long_words[0], other_index, machine_index))
 						{
 							network_event("machine #%ld is machine #%ld joining again, which is dropped",
 								machine_index, other_index);

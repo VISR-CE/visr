@@ -19,8 +19,8 @@ from probekit import cc, source as probe_source  # noqa: E402
 SERVER = "source/networking/network_server_manager.c"
 HANDLER = "source/networking/network_server_message_handler.c"
 DISTRIBUTED = "port/linux/game/network_distributed.c"
-CASES = ["two-behind-a-router", "one-each", "joins-again", "one-sided-hardware-id", "port-changes", "inputs-not-taken",
-         "foreign-first-claim", "limit", "kept-out", "input-player"]
+CASES = ["two-behind-a-router", "one-each", "joins-again", "one-sided-hardware-id", "one-name", "port-changes",
+         "inputs-not-taken", "foreign-first-claim", "limit", "kept-out", "input-player"]
 FUNCTIONS = [
     (DISTRIBUTED, "distributed_strip_epoch"),
     (DISTRIBUTED, "distributed_batch_next"),
@@ -28,6 +28,7 @@ FUNCTIONS = [
     (DISTRIBUTED, "network_distributed_input_player"),
     (DISTRIBUTED, "network_distributed_machine_takes_stamp"),
     (SERVER, "network_game_server_set_machine_identity"),
+    (SERVER, "network_game_server_client_machine_is_loaded"),
     (SERVER, "network_game_server_machine_joins_again"),
     (SERVER, "network_game_server_client_machine_joined_from"),
     (SERVER, "network_game_server_address_is_full"),
@@ -35,12 +36,13 @@ FUNCTIONS = [
     (SERVER, "network_game_server_client_machine_datagram_port"),
     (SERVER, "network_game_server_get_client_machine_at_address"),
     (SERVER, "network_game_server_client_machine_datagram_address"),
-    (SERVER, "network_game_server_client_machine_is_loaded"),
     (SERVER, "network_game_server_note_datagram_player"),
     (SERVER, "network_game_server_get_datagram_machine"),
 ]
 # (the line, what it is without the fix, a case that then fails)
 CONTROLS = [
+    ("if (server->state == _network_game_server_state_ingame &&", "if (server->state == NONE &&", "one-name"),
+    ("last_heard_time <\n", "last_heard_time >=\n", "one-name"),
     ("return !ustrcmp(", "return TRUE || !ustrcmp(", "two-behind-a-router"),
     ("return !csstrcmp(hardware_id, joining_hardware_id);", "return FALSE;", "joins-again"),
     ("return count == 1 ? only_machine : NULL;", "return count >= 1 ? only_machine : NULL;", "two-behind-a-router"),
