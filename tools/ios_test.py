@@ -207,6 +207,11 @@ run('xcrun', 'clang', '-O2', '-DHALO_IOS=1', '-Iport/ios/host', '-Iport/ios/host
     '-Iport/runtime/include', 'port/ios/tests/audio_probe.c', '-Wl,-dead_strip',
     *sdl_flags, '-o', BUILD/'audio-probe')
 run(BUILD/'audio-probe')
+# controller handles through hundreds of reconnects, with real SDL virtual pads and the host's event loop
+run('xcrun', 'clang', '-O1', '-g', '-DHALO_IOS=1', '-fsanitize=address,undefined', '-Iport/ios/host',
+    '-Iport/runtime/include', 'port/ios/tests/gamepad_handle_probe.c', '-Wl,-dead_strip',
+    *sdl_flags, '-o', BUILD/'gamepad-handle-probe')
+run(BUILD/'gamepad-handle-probe')
 
 run('xcrun', 'clang', '-O2', '-fsanitize=address,undefined', '-Iport/linux/src',
     'port/ios/tests/display_probe.c', '-o', BUILD/'display-probe')

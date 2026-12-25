@@ -97,6 +97,16 @@ static uint32_t handle_new(int type, void *object)
 	return 0;
 }
 
+/* gives back an object's handle, if it has one */
+static void handle_free(int type, const void *object)
+{
+	pthread_mutex_lock(&handle_lock);
+	for (uint32_t index = 1; index < HANDLE_COUNT; index++)
+		if (handles[index].type == type && handles[index].object == object)
+			handles[index] = (struct handle){ _handle_free, NULL };
+	pthread_mutex_unlock(&handle_lock);
+}
+
 static void *handle_get(uint32_t handle, int type)
 {
 	void *object = NULL;
@@ -112,6 +122,7 @@ static void *handle_get(uint32_t handle, int type)
 
 /* ---------- general */
 
+static void gamepad_removed(SDL_JoystickID id);
 static void menu_pointer_hint(void *userdata, const char *name, const char *old_value, const char *value);
 static void menu_pointer_event(const SDL_Event *event);
 static void menu_pointer_sync(void);
@@ -686,6 +697,9 @@ int host_sdl_poll_event(void *event)
 	{
 		if (!next_event(&host_event))
 			return 0;
+		/* (before anything can hold the event back) */
+		if (host_event.type == SDL_EVENT_GAMEPAD_REMOVED)
+			gamepad_removed(host_event.gdevice.which);
 	}
 #if HALO_NATIVE_MAC
 	/* the chords and the removed function keys never reach the game (the menu
@@ -764,6 +778,23 @@ uint32_t host_sdl_open_gamepad(uint32_t id)
 		host_logf(HOST_LOG_INFO, "gamepad %u: %s (type %d, %04x:%04x)", (unsigned)id, SDL_GetGamepadName(gamepad),
 			(int)SDL_GetGamepadType(gamepad), SDL_GetGamepadVendor(gamepad), SDL_GetGamepadProduct(gamepad));
 	return handle_new(_handle_gamepad, gamepad);
+}
+
+/* A controller that disconnected is closed and its handle given back: it returns as a new one, with an ID of its
+own, so a handle that was kept would never be used again, and the table would run out. SDL counts every open (the
+guest's on the connect event, and the host's own), and nothing uses a gamepad after it disconnects, so all of them
+are closed. A read on another thread that still has the pointer finds nothing: SDL checks each gamepad it is given
+against those it has open. Closed first: until then another thread can look the controller up by its ID, which would
+give it a handle again. */
+static void gamepad_removed(SDL_JoystickID id)
+{
+	SDL_Gamepad *gamepad;
+
+	while ((gamepad = SDL_GetGamepadFromID(id)))
+	{
+		SDL_CloseGamepad(gamepad);
+		handle_free(_handle_gamepad, gamepad);
+	}
 }
 
 uint32_t host_sdl_gamepad_from_id(uint32_t id)
