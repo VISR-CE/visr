@@ -14,7 +14,7 @@ that, so a run does not change with a download; `mac_run.py` refuses a build wit
 
 The development product is `build/macos/app-native/host/Release/VISR.app`, bundle ID `org.steverice.visr.native`. The build signs it ad hoc and verifies the completed bundle; it does not use an Apple signing identity or provisioning profile. `--sandbox on` signs that development build with the App Sandbox entitlements (`VISR-macOS.entitlements`), so the sandboxed app can be tried without an account. An ad hoc build does not use CloudKit. `--cloud-saves --team YOUR_TEAM_ID` signs with Apple signing and adds the shared iCloud save engine; the profile must allow the selected container. `--unsigned --cloud-saves` checks compilation without signing or account access. The player must turn on **iCloud Saves** in Network Setup and relaunch before sync starts. The target does not bundle benchmark recordings. Signed profile, recording, and shader feeds are on by default through the existing verification path (`docs/data-packs.md`); `--data-packs off` leaves them out. The native target does not include the interactive benchmark panel or CPU/GPU timing graph.
 
-## TestFlight builds
+## Team-signed builds
 
 The Mac app shares the iOS app's App Store Connect record (universal purchase), so a team-signed build defaults to the bundle ID `org.steverice.visr`. Team-signed builds always run in the App Sandbox and also declare the iCloud container `iCloud.org.steverice.visr`, which iCloud saves and shader contributions use when the build includes them.
 

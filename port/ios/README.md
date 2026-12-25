@@ -453,13 +453,14 @@ The first hardware controller shares player one with the on-screen controls.
 Developer console messages, frame counters, profiling text and the menu's build label are omitted
 from the game picture. Diagnostic log files remain available in Documents.
 
-The app supports landscape only on iPhone and iPad, including XISO import and
+The app plays in landscape on iPhone and iPad, including XISO import and
 the Files picker. On iPadOS 26 and later it also requests the interface
-orientation lock for the full-screen scene; portrait is excluded from the
-app's orientation masks. iPadOS controls windowed multitasking and may
+orientation lock for the full-screen scene. iPadOS controls windowed multitasking and may
 letterbox the landscape app when a full-screen orientation lock is unavailable.
-Internet invite hosting and clipboard joining default to off on iOS. Local/network multiplayer is
-not yet validated.
+With `display.allow_portrait` (off by default; a device profile turns it on
+where portrait play is supported), gameplay and menus follow the device into
+portrait on a screen at least 640 points wide.
+Internet invite hosting and clipboard joining default to off on iOS.
 
 ### Movies
 
@@ -755,7 +756,7 @@ On a Vision Pro, after installing a `--team` build:
 ### Crash reports
 
 A fatal error ends the app as a native crash, so the system keeps a crash
-report: TestFlight crash feedback, Xcode's Organizer, and Settings > Privacy &
+report: Xcode's Organizer, and Settings > Privacy &
 Security > Analytics Data on the device (`~/Library/Logs/DiagnosticReports` on
 a Mac). The game's own fatal errors (a failed assertion, a halt) crash in
 `visr_guest_halt`, the guest runtime's in `visr_guest_abort` and the host's in
