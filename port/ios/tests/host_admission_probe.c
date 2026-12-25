@@ -184,6 +184,13 @@ static boolean distributed_machine_has_player(long machine_index, short player_i
 	return machine_index == player_index && the_server.client_machines[machine_index].connection != NULL;
 }
 
+static void network_game_server_client_machine_heard(struct network_game_server *server,
+	struct network_game_server_client_machine *machine)
+{
+	(void)server;
+	machine->last_heard_time = now_milliseconds;
+}
+
 /* PRODUCTION_FUNCTIONS */
 
 #define ROUTER 0xCB007105UL
@@ -454,6 +461,34 @@ static void one_name(void)
 	CHECK(join(ROUTER, L"Ann", "aa") != NONE && !joined(a));
 }
 
+/* a machine that shares its address and whose port no input has told: its game
+updates keep it heard from, and so its place when another of its name joins */
+static void unknown_port(void)
+{
+	long a = join(ROUTER, L"Ann", ""), b = join(ROUTER, L"Bob", ""), again;
+	struct transport_address source = from(ROUTER, 40001);
+
+	input(ROUTER, P, (short)a);
+	the_server.client_machines[a].last_heard_time = now_milliseconds;
+	now_milliseconds += 20000;
+	CHECK(whose(ROUTER, 40001) == NONE);
+	network_game_server_unmatched_update_heard(&the_server, &source);
+	CHECK(the_server.client_machines[b].last_heard_time == now_milliseconds);
+	/* (not the one whose port is known, and is not this) */
+	CHECK(the_server.client_machines[a].last_heard_time == now_milliseconds - 20000);
+	again = join(ROUTER, L"Bob", "");
+	CHECK(again != NONE && joined(again) && joined(b));
+	/* another address says nothing of it, nor does one still loading */
+	now_milliseconds += 20000;
+	source = from(ROUTER + 1, 40001);
+	network_game_server_unmatched_update_heard(&the_server, &source);
+	CHECK(the_server.client_machines[b].last_heard_time == now_milliseconds - 20000);
+	source = from(ROUTER, 40001);
+	SET_FLAG(the_server.client_machines[b].flags, _network_client_machine_level_loaded_bit, FALSE);
+	network_game_server_unmatched_update_heard(&the_server, &source);
+	CHECK(the_server.client_machines[b].last_heard_time == now_milliseconds - 20000);
+}
+
 /* what the host does today when the first input that names a machine's player
 is not from the machine: the port is that one's until it has been silent two
 seconds, then the machine's own; the other machine is not touched */
@@ -578,7 +613,7 @@ int main(int argc, char **argv)
 {
 	static struct { char const *name; void (*run)(void); } const cases[] = {
 		{ "two-behind-a-router", two_behind_a_router }, { "one-each", one_each }, { "joins-again", joins_again },
-		{ "one-sided-hardware-id", one_sided_hardware_id }, { "one-name", one_name }, { "port-changes", port_changes },
+		{ "one-sided-hardware-id", one_sided_hardware_id }, { "one-name", one_name }, { "unknown-port", unknown_port }, { "port-changes", port_changes },
 		{ "inputs-not-taken", inputs_not_taken }, { "foreign-first-claim", foreign_first_claim },
 		{ "limit", limit }, { "kept-out", kept_out }, { "input-player", input_player },
 	};

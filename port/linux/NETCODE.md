@@ -416,7 +416,8 @@ machine alone at its address, as on a LAN or over internet play, gets the
 host's datagrams at the port every client binds. While a machine's inputs
 come from a port, no datagram moves the machine or takes the port; after two
 seconds without them one may. Until its port is known, a machine that shares
-its address gets the host's messages over its connection alone.
+its address gets the host's messages over its connection alone, and a game
+update from a port that is none's counts as heard from each such machine.
 
 Limits of an address that players share: its machines share the eight
 players an address may add to a game in progress; keeping the address out

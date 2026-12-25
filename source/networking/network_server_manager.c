@@ -3811,6 +3811,28 @@ struct network_game_server_client_machine *network_game_server_get_datagram_mach
 	return client_machine && network_game_server_client_machine_is_loaded(server, client_machine) ? client_machine : NULL;
 }
 
+/* port: a client's game update from an address machines share, and from a
+port that is none's: it is of one of those whose port is not known. Which one
+it does not say, so each of them is heard from (one that is gone is found by
+its connection), or one that plays would be dropped as silent, or taken for
+a machine of its name joining again. */
+void network_game_server_unmatched_update_heard(
+	struct network_game_server *server,
+	struct transport_address const *address)
+{
+	long index;
+
+	for (index = 0; index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
+	{
+		if (network_game_server_client_machine_joined_from(server, index, address->address.long_words[0]) &&
+			network_game_server_client_machine_is_loaded(server, &server->client_machines[index]) &&
+			!network_game_server_client_machine_ports[index].port)
+		{
+			network_game_server_client_machine_heard(server, &server->client_machines[index]);
+		}
+	}
+}
+
 boolean network_game_server_game_can_start(
 	struct network_game_server *server)
 {

@@ -131,6 +131,9 @@ boolean network_game_server_client_machine_datagram_address(
 	struct network_game_server *server,
 	long machine_index,
 	struct transport_address *address);
+void network_game_server_unmatched_update_heard(
+	struct network_game_server *server,
+	struct transport_address const *address);
 struct network_game_server_client_machine *network_game_server_get_datagram_machine(
 	struct network_game_server *server,
 	struct transport_address const *address,

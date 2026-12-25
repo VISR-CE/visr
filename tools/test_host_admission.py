@@ -19,8 +19,8 @@ from probekit import cc, source as probe_source  # noqa: E402
 SERVER = "source/networking/network_server_manager.c"
 HANDLER = "source/networking/network_server_message_handler.c"
 DISTRIBUTED = "port/linux/game/network_distributed.c"
-CASES = ["two-behind-a-router", "one-each", "joins-again", "one-sided-hardware-id", "one-name", "port-changes",
-         "inputs-not-taken", "foreign-first-claim", "limit", "kept-out", "input-player"]
+CASES = ["two-behind-a-router", "one-each", "joins-again", "one-sided-hardware-id", "one-name", "unknown-port",
+         "port-changes", "inputs-not-taken", "foreign-first-claim", "limit", "kept-out", "input-player"]
 FUNCTIONS = [
     (DISTRIBUTED, "distributed_strip_epoch"),
     (DISTRIBUTED, "distributed_batch_next"),
@@ -38,9 +38,11 @@ FUNCTIONS = [
     (SERVER, "network_game_server_client_machine_datagram_address"),
     (SERVER, "network_game_server_note_datagram_player"),
     (SERVER, "network_game_server_get_datagram_machine"),
+    (SERVER, "network_game_server_unmatched_update_heard"),
 ]
 # (the line, what it is without the fix, a case that then fails)
 CONTROLS = [
+    ("			!network_game_server_client_machine_ports[index].port)", "			index < 0)", "unknown-port"),
     ("if (server->state == _network_game_server_state_ingame &&", "if (server->state == NONE &&", "one-name"),
     ("last_heard_time <\n", "last_heard_time >=\n", "one-name"),
     ("return !ustrcmp(", "return TRUE || !ustrcmp(", "two-behind-a-router"),
@@ -106,6 +108,8 @@ def test_no_datagram_goes_by_address_alone():
     send = "network_distributed_server_send_to_machine"
     assert probe_source.reach_contains(HANDLER, send, "network_game_server_client_machine_datagram_address(")
     assert not probe_source.reach_contains(HANDLER, send, "NETWORK_GAME_CLIENT_PORT")
+    assert probe_source.reach_contains(HANDLER, "network_game_server_handle_datagram",
+                                       "network_game_server_unmatched_update_heard(")
     handler = probe_source.mask(probe_source.read(HANDLER))
     lookups = re.findall(r"get_client_machine_at_address\(([^;]*?)\);", handler)
     assert lookups and all(re.sub(r"\s", "", arguments) == "server,source_address" for arguments in lookups)
