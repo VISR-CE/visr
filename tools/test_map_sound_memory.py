@@ -1,7 +1,7 @@
-"""The memory and time a map's Ogg Vorbis sounds can use are limited (`vorbis_decode`, custom_edition_sounds.c).
+"""The memory and time a map's Ogg Vorbis sounds can use are limited (`vorbis_read`, custom_edition_sounds.c).
 
-The decoder gets one buffer of VORBIS_DECODER_BYTES for a stream, and it is freed on every way out. The real function and
-the real decoder (port/third_party/stb_vorbis) run here over small streams made below, with an allocator that counts.
+The decoder gets one buffer of VORBIS_DECODER_BYTES for a stream, and it is freed on every way out, whether the stream is
+decoded (`vorbis_decode`) or only asked its length (`samples_declared_frames`). The real functions and the real decoder (port/third_party/stb_vorbis) run here over small streams made below, with an allocator that counts.
 """
 import re
 import struct
@@ -18,7 +18,10 @@ from probekit import source as probe_source  # noqa: E402
 
 SOUNDS = "port/linux/game/custom_edition_sounds.c"
 DECODER = "port/third_party/stb_vorbis/stb_vorbis.c"
-CONSTANTS = ("VORBIS_GROWTH_FRAMES", "VORBIS_DECODER_BYTES", "MAXIMUM_FRAMES", "MAXIMUM_SAMPLE_RATE")
+CONSTANTS = ("VORBIS_GROWTH_FRAMES", "VORBIS_DECODER_BYTES", "MAXIMUM_FRAMES", "MAXIMUM_SAMPLE_RATE",
+             "SOUND_COMPRESSION_NONE", "SOUND_COMPRESSION_XBOX_ADPCM", "SOUND_COMPRESSION_OGG_VORBIS", "ADPCM_BLOCK_SAMPLES",
+             "ADPCM_BLOCK_BYTES")
+LENGTH_READS = 50  # a length is read this many times in that time
 SECONDS = 60  # the time a stream may take: each takes well under one
 
 PRELUDE = r'''
@@ -71,7 +74,7 @@ static void log_line(int level, char const *format, ...) {
 
 MAIN = r'''
 int main(int argc, char **argv) {
-    static byte data[0x10000];
+    static byte data[0x20000];
     FILE *file = fopen(argv[2], "rb");
     long size = (long)fread(data, 1, sizeof(data), file), index;
     struct frames frames = { 0 };
@@ -108,6 +111,14 @@ int main(int argc, char **argv) {
             free(memory.alloc_buffer);
         }
         printf("refused %d whole %d of %d\n", refused, whole, (0x20000 - 1024) / 512 + 1);
+        return 0;
+    }
+    if (!strcmp(argv[1], "length")) {
+        double length = 0.0;
+        long rate = 0;
+        for (index = 0; index < LENGTH_READS; index++)
+            length = samples_declared_frames(data, size, SOUND_COMPRESSION_OGG_VORBIS, 1, &rate);
+        printf("length %.0f rate %ld logged %d held %zu most %zu\n", length, rate, log_lines, held, most_held);
         return 0;
     }
     decoded = vorbis_decode(data, size, &frames);
@@ -249,8 +260,10 @@ def probe(tmp_path_factory):
     folder = tmp_path_factory.mktemp("map_sound_memory")
     code = "\n".join([
         PRELUDE, f'#include "{ROOT / DECODER}"', GAME, *(probe_source.macro(SOUNDS, name) for name in CONSTANTS),
-        probe_source.structure(SOUNDS, "frames"), *(probe_source.function(SOUNDS, name) for name in
-                                                    ("frames_free", "frames_allocate", "vorbis_decode")), MAIN])
+        f"#define LENGTH_READS {LENGTH_READS}",
+        probe_source.structure(SOUNDS, "frames"), probe_source.structure(SOUNDS, "vorbis_length"), *(probe_source.function(SOUNDS, name) for name in
+                                                    ("frames_free", "frames_allocate", "vorbis_read", "vorbis_read_frames",
+                                                     "vorbis_decode", "vorbis_read_length", "samples_declared_frames")), MAIN])
     path = folder / "probe.c"
     path.write_text(code)
     binary = cc.build([path], output=folder / "probe", quiet=True, sanitize=True, options=["-fwrapv"])
@@ -305,3 +318,15 @@ def test_a_sound_with_an_empty_code_book_is_refused(probe, name):
 def test_a_buffer_of_any_size_refuses_a_sound_or_decodes_it(probe, name):
     refused, whole, sizes = map(int, re.search(r"refused (\d+) whole (\d+) of (\d+)", probe("tight", name)).groups())
     assert refused and whole and refused + whole == sizes
+
+
+@pytest.mark.parametrize("name, frames, rate", [
+    ("ordinary", 0xFFFFFFFE, 22050),  # (its last page says 2^40, more than the decoder counts to)
+    ("small_parts", 0xFFFFFFFE, 22050),
+    ("large_books", 0, 0),
+    ("refused_book", 0, 0),
+])
+def test_the_length_of_a_sound_is_read_in_the_fixed_buffer(probe, name, frames, rate):
+    found = re.search(r"length (\d+) rate (\d+) logged (\d+) held (\d+) most (\d+)", probe("length", name))
+    limit = int(probe_source.constant(SOUNDS, "VORBIS_DECODER_BYTES"), 0)
+    assert tuple(map(int, found.groups())) == (frames, rate, 0, 0, limit)

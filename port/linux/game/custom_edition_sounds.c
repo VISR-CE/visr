@@ -257,23 +257,23 @@ static short *frames_allocate(
 	return malloc((size_t)count * (size_t)channels * sizeof(short));
 }
 
-/* the Ogg Vorbis stream `data`, at its own channel count and rate; FALSE
-when it cannot be decoded. It is decoded a packet at a time, so a stream
-of more channels than a sound has, or one longer than any sound, is
-refused as soon as that shows, before it has used the memory. The decoder's
-own memory is one buffer of VORBIS_DECODER_BYTES, freed on every way out. */
-static boolean vorbis_decode(
+/* Opens the Ogg Vorbis stream `data`, has `read` take what it wants from it
+into `result`, and closes it: the only way a stream is opened. The decoder's
+own memory is one buffer of VORBIS_DECODER_BYTES, freed on every way out.
+FALSE, with `read` not called, when the stream cannot be opened;
+`needs_more_memory` is then whether that buffer was too small for it. */
+static boolean vorbis_read(
 	byte const *data,
 	long data_bytes,
-	struct frames *frames)
+	void (*read)(stb_vorbis *vorbis, void *result),
+	void *result,
+	boolean *needs_more_memory)
 {
 	int status = 0;
 	stb_vorbis_alloc memory;
 	stb_vorbis *vorbis;
-	stb_vorbis_info info;
-	long capacity;
-	boolean decoded = FALSE;
 
+	*needs_more_memory = FALSE;
 	memory.alloc_buffer = malloc(VORBIS_DECODER_BYTES);
 	memory.alloc_buffer_length_in_bytes = VORBIS_DECODER_BYTES;
 	if (!memory.alloc_buffer)
@@ -281,17 +281,33 @@ static boolean vorbis_decode(
 		return FALSE;
 	}
 	vorbis = stb_vorbis_open_memory(data, (int)data_bytes, &status, &memory);
-	if (!vorbis)
+	if (vorbis)
 	{
-		if (status == VORBIS_outofmem)
-		{
-			error(_error_silent, "custom edition: skipped an Ogg Vorbis sound that needs more than %d KB to decode",
-				VORBIS_DECODER_BYTES / 1024);
-		}
-		free(memory.alloc_buffer);
-		return FALSE;
+		read(vorbis, result);
+		stb_vorbis_close(vorbis);
 	}
-	info = stb_vorbis_get_info(vorbis);
+	else
+	{
+		*needs_more_memory = status == VORBIS_outofmem;
+	}
+	free(memory.alloc_buffer);
+
+	return vorbis != NULL;
+}
+
+/* (vorbis_read) the stream's frames, a `struct frames`, which has no samples
+when it cannot be decoded. It is decoded a packet at a time, so a stream of
+more channels than a sound has, or one longer than any sound, is refused as
+soon as that shows, before it has used the memory. */
+static void vorbis_read_frames(
+	stb_vorbis *vorbis,
+	void *result)
+{
+	struct frames *frames = result;
+	stb_vorbis_info info = stb_vorbis_get_info(vorbis);
+	long capacity;
+	boolean decoded = FALSE;
+
 	frames->count = 0;
 	frames->channels = info.channels;
 	frames->rate = (long)info.sample_rate;
@@ -332,14 +348,31 @@ static boolean vorbis_decode(
 		}
 		frames->count += count;
 	}
-	stb_vorbis_close(vorbis);
-	free(memory.alloc_buffer);
 	if (!decoded)
 	{
 		frames_free(frames);
 	}
 
-	return decoded;
+	return;
+}
+
+/* the Ogg Vorbis stream `data`, at its own channel count and rate; FALSE
+when it cannot be decoded */
+static boolean vorbis_decode(
+	byte const *data,
+	long data_bytes,
+	struct frames *frames)
+{
+	boolean needs_more_memory;
+
+	frames->samples = NULL;
+	if (!vorbis_read(data, data_bytes, vorbis_read_frames, frames, &needs_more_memory) && needs_more_memory)
+	{
+		error(_error_silent, "custom edition: skipped an Ogg Vorbis sound that needs more than %d KB to decode",
+			VORBIS_DECODER_BYTES / 1024);
+	}
+
+	return frames->samples != NULL;
 }
 
 /* uncompressed samples, 16-bit little-endian as Halo PC's maps keep them
@@ -581,6 +614,26 @@ static void decode_work_charge(
 	return;
 }
 
+/* what a stream says of its length: 0 frames when it does not say */
+struct vorbis_length
+{
+	double frames;
+	long rate;
+};
+
+/* (vorbis_read) */
+static void vorbis_read_length(
+	stb_vorbis *vorbis,
+	void *result)
+{
+	struct vorbis_length *length = result;
+
+	length->rate = (long)stb_vorbis_get_info(vorbis).sample_rate;
+	length->frames = (double)stb_vorbis_stream_length_in_samples(vorbis);
+
+	return;
+}
+
 /* The frames `data` says it holds and their rate, read without decoding
 them; 0 when it does not say. `data` may be NULL for the compressions whose
 size alone says it. */
@@ -598,14 +651,14 @@ static double samples_declared_frames(
 	case SOUND_COMPRESSION_OGG_VORBIS:
 		if (data)
 		{
-			int error = 0;
-			stb_vorbis *vorbis = stb_vorbis_open_memory(data, (int)data_bytes, &error, NULL);
+			struct vorbis_length length;
+			boolean needs_more_memory;
 
-			if (vorbis)
+			/* (one that cannot be opened is reported when it is decoded) */
+			if (vorbis_read(data, data_bytes, vorbis_read_length, &length, &needs_more_memory))
 			{
-				*rate = (long)stb_vorbis_get_info(vorbis).sample_rate;
-				frames = (double)stb_vorbis_stream_length_in_samples(vorbis);
-				stb_vorbis_close(vorbis);
+				*rate = length.rate;
+				frames = length.frames;
 			}
 		}
 		break;
