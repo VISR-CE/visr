@@ -1912,6 +1912,57 @@ static void test_an_older_build_stays_out_of_a_zone_begun_again(void)
 	device_end(&old); device_end(&new);
 }
 
+/* The class of bug: a deletion taking along what the device that deleted never knew. The profile's deletion went to its
+   saved games whatever they were by then, so another device's progress since was marked deleted, and removed there. */
+static struct device *plays_meanwhile;
+
+static void plays_on(void)
+{
+	put_saved_game(plays_meanwhile, SLOT, "c10", 9, 20);
+	CHECK(running(plays_meanwhile) == CLOUD_STATE_IDLE);
+}
+
+static void test_a_deletion_spares_a_saved_game_it_did_not_know(void)
+{
+	struct device a, b;
+	int when, told = 0;
+
+	/* 0: the other device's checkpoint came before the deletion was sent; 1: while it was; 2: an older build deletes */
+	for (when = 0; when < 3; when++)
+	{
+		if (when < 2)
+			two_in_step(&a, &b);
+		else
+		{
+			/* (in a zone the older build began, which stays open to it) */
+			cloud_reset();
+			device_make(&a, "iPhone");
+			device_make(&b, "Vision Pro");
+			put_profile(&a, SLOT, "Chief", 2, 1, 100);
+			put_saved_game(&a, SLOT, "a30", 1, 100);
+			CHECK(released_launch(&a, &told) == CLOUD_STATE_IDLE && launch(&b) == CLOUD_STATE_IDLE);
+			clock_now += 1000;
+		}
+		plays_meanwhile = &b;
+		if (when != 1)
+			plays_on();
+		game_deletes(&a, SLOT);
+		if (when == 1)
+			cloud.before_save = plays_on;
+		if (when == 2)
+			CHECK(released_launch(&a, &told) == CLOUD_STATE_IDLE && cloud_is_deleted("slot-" SLOT));
+		else
+			CHECK(running(&a) == CLOUD_STATE_PENDING && !cloud_is_deleted("slot-" SLOT) && !cloud_is_deleted(saved_game_unit(SLOT)));
+		device_restart(&b);
+		CHECK(launch(&b) == CLOUD_STATE_IDLE && file_variation(&b, SLOT, "savegame.bin") == 9 && has_file(&b, SLOT, "blam.sav"));
+		device_restart(&a);
+		launch(&a);
+		CHECK(launch(&a) == CLOUD_STATE_IDLE && same_file(&a, &b, SLOT, "blam.sav") && same_file(&a, &b, SLOT, "savegame.bin"));
+		CHECK(!cloud_is_deleted("slot-" SLOT) && !cloud_is_deleted(saved_game_unit(SLOT)));
+		device_end(&a); device_end(&b);
+	}
+}
+
 static void test_files_must_be_still(void)
 {
 	struct device a;
@@ -2295,6 +2346,7 @@ int main(int argc, char **argv)
 		{ "an older build uploads the writer's files", test_an_older_build_uploads_the_writers_files },
 		{ "updated with the writer's files there", test_updated_with_the_writers_files_there },
 		{ "a deletion waits for a failed fetch", test_a_deletion_waits_for_a_failed_fetch },
+		{ "a deletion spares a saved game it did not know", test_a_deletion_spares_a_saved_game_it_did_not_know },
 		{ "saves uploaded again by a device behind", test_saves_uploaded_again_by_a_device_behind },
 		{ "an older build stays out of a zone begun again", test_an_older_build_stays_out_of_a_zone_begun_again },
 		{ "files must be still", test_files_must_be_still },
