@@ -707,9 +707,10 @@ build leaves the GL backend out and the app always sets `display.renderer` to
 default size), follows the window when it's resized, and is letterboxed at 16:9;
 `--render-height` fixes a lower render height instead.
 
-- **Controls.** A game controller plays. Looking at the window and pinching
-  does nothing in the game; a "Connect a game controller" note shows while
-  none is connected. A keyboard's arrows, Return and Escape work the menus.
+- **Controls.** A game controller plays, or the pair of tracked controllers when
+  controller aim owns them. Looking at the window and pinching does nothing in
+  the game; a "Connect a game controller" note shows while neither is
+  connected. A keyboard's arrows, Return and Escape work the menus.
 - **Game data.** As on iPhone: the setup screen offers the Files picker, and
   an XISO placed in the app's Documents folder is imported.
 - **Closing the window pauses the game**, sound included, and reopening Halo
