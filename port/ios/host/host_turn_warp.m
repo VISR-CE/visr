@@ -104,6 +104,8 @@ static struct slot
 
 /* the game thread's copy of pacing.fallen, set once and never cleared; host_turn_warp_presenting reads it without the lock */
 static _Atomic int fallen;
+/* set by stop_clock, for the presenter's thread: its loop ends when the app leaves too, not only at a fall */
+static _Atomic int clock_stopped;
 /* host_turn_warp_presenting's answer for the frame in hand: -1 until first asked */
 static _Atomic int presenting_frame = -1;
 /* the presenter's display link and the run loop that owns it, for the fall to end them from whichever
@@ -264,10 +266,11 @@ int host_turn_warp_held_off(void)
 
 int host_turn_warp_active(void)
 {
-	static int on = -1;
+	static int on;
+	static dispatch_once_t once;
 
-	if (on < 0)
-	{
+	/* (once: marker_found takes the marker away, so a second look would answer differently) */
+	dispatch_once(&once, ^{
 		on = host_config_boolean("display.turn_warp", 0);
 #if TURN_WARP_PACING_FALLS
 		if (on && marker_found())
@@ -295,7 +298,7 @@ int host_turn_warp_active(void)
 			else
 				host_logf(HOST_LOG_INFO, "turn warp: on");
 		}
-	}
+	});
 	return on;
 }
 
@@ -848,6 +851,7 @@ static void stop_clock(void)
 {
 	CFRunLoopRef loop = atomic_load(&clock_run_loop);
 
+	atomic_store(&clock_stopped, 1);
 	if (!loop)
 		return;
 	CFRunLoopPerformBlock(loop, kCFRunLoopCommonModes, ^{
@@ -1822,7 +1826,7 @@ static void start(CAMetalLayer *layer)
 			after this thread has ended, and clearing it here would race that load */
 			atomic_store(&clock_run_loop, (CFRunLoopRef)CFRetain(CFRunLoopGetCurrent()));
 			/* (ends with the presenter: a run loop with no source left returns at once and would spin) */
-			while (!atomic_load(&fallen))
+			while (!atomic_load(&fallen) && !atomic_load(&clock_stopped))
 				@autoreleasepool { [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:NSDate.distantFuture]; }
 			[link invalidate];
 		}];
