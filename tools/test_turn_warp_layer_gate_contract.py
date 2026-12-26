@@ -1,4 +1,4 @@
-"""Every change to a CAMetalLayer in the iOS host goes through the turn-warp presenter's gate (port/ios/host, host_turn_warp.m).
+"""Every change to a CAMetalLayer in the Apple hosts goes through the turn-warp presenter's gate (host_turn_warp.m).
 
 The class of bug this guards: a presenter with no compositor feedback sharing a layer with code that changes it outside
 a common gate. The SMOOTH VIEW presenter asks the layer for drawables on its own display-link thread; a property write
@@ -21,6 +21,10 @@ inside a block that the function hands to `host_output_fence` with `output_mutat
 helper whose every call site is gated by the same rule. And in host_turn_warp.m, `nextDrawable` is reached only in
 `present`, after the pacing guard (`turn_warp_pacing_decide`) has said yes, and no present is scheduled for a later
 time.
+
+A library can write the layer too, where no scan of our sources sees it. SDL's Cocoa Metal view does at every resize,
+unless SDL_HINT_VIDEO_METAL_AUTO_RESIZE_DRAWABLE is off when the view is made: so every SDL_Metal_CreateView turns it
+off first on the native Mac and hands the view to host_macos_metal_view_ready, whose event watch does the write.
 """
 import re
 import sys
@@ -31,6 +35,8 @@ sys.path.insert(0, str(ROOT / 'tools'))
 from probekit import source as probe_source  # noqa: E402
 
 HOST = ROOT / 'port/ios/host'
+MAC_HOST = ROOT / 'port/macos'
+MAC_SERVICES = MAC_HOST / 'host_macos_services.m'
 RENDERER = HOST / 'gpu_metal.m'
 PRESENTER = HOST / 'host_turn_warp.m'
 SOURCES = ('.m', '.mm', '.c', '.cpp', '.h', '.swift')
@@ -107,13 +113,17 @@ def _scan(text):
     return sorted(set(found))
 
 
+def _sources():
+    """(path, stripped text) of every host source, the shared Apple host's and the native Mac's."""
+    for path in sorted([*HOST.rglob('*'), *MAC_HOST.rglob('*')]):
+        if path.suffix in SOURCES and path.is_file():
+            yield path, _strip(path.read_text(errors='replace'))
+
+
 def _layer_writes():
     """(file, line, offset, text) for every layer property write in the host sources, by scan."""
     writes = []
-    for path in sorted(HOST.rglob('*')):
-        if path.suffix not in SOURCES or not path.is_file():
-            continue
-        text = _strip(path.read_text(errors='replace'))
+    for path, text in _sources():
         for offset, _ in _scan(text):
             writes.append((path, text.count('\n', 0, offset) + 1, offset, text))
     return writes
@@ -168,7 +178,7 @@ def _bare_writes(text, where='snippet'):
 def test_layer_writes_are_found_in_every_host_file_that_has_them():
     files = {path.name for path, *_ in _layer_writes()}
     # a scan that went blind would pass the rule below with nothing to check
-    assert {'gpu_metal.m', 'host_orientation.m', 'host_external.m'} <= files, files
+    assert {'gpu_metal.m', 'host_orientation.m', 'host_external.m', 'host_macos_services.m'} <= files, files
 
 
 def test_the_scan_tells_layers_from_descriptors():
@@ -226,10 +236,7 @@ def test_a_block_handed_to_output_mutate_is_gated():
 
 def test_every_layer_write_is_inside_the_gate():
     bare = []
-    for path in sorted(HOST.rglob('*')):
-        if path.suffix not in SOURCES or not path.is_file():
-            continue
-        text = _strip(path.read_text(errors='replace'))
+    for path, text in _sources():
         bare += [f'{path.name}:{line} ({owner or "outside any function"})'
                  for line, owner in _bare_writes(text, str(path))]
     assert not bare, f'layer properties written outside host_turn_warp_pause/resume: {bare}'
@@ -238,16 +245,49 @@ def test_every_layer_write_is_inside_the_gate():
 def test_a_forced_layout_next_to_layer_writes_is_inside_the_gate():
     # a forced layout resizes the metal view's layer itself, so a function that gates its layer writes gates it too
     bare = []
-    for path in sorted(HOST.rglob('*')):
-        if path.suffix not in SOURCES or not path.is_file():
-            continue
-        text = _strip(path.read_text(errors='replace'))
+    for path, text in _sources():
         for name, (_, body) in _definitions(text, str(path)).items():
             if not PAUSE.search(body):
                 continue
             bare += [f'{path.name}:{name}' for m in re.finditer(r'\blayoutIfNeeded\b', body)
                      if not _gated_at(body, m.start())]
     assert not bare, f'layoutIfNeeded outside host_turn_warp_pause/resume: {bare}'
+
+
+HINT_OFF = re.compile(r'\bSDL_SetHint\s*\(\s*SDL_HINT_VIDEO_METAL_AUTO_RESIZE_DRAWABLE\s*,\s*"0"\s*\)')
+CREATE_VIEW = re.compile(r'\bSDL_Metal_CreateView\s*\(')
+
+
+def _views_sdl_resizes(text, where='snippet'):
+    """Functions that make an SDL Metal view without taking its resizing over (hint off before, hand-over after)."""
+    return [name for name, (_, body) in _definitions(text, where).items() for m in CREATE_VIEW.finditer(body)
+            if not HINT_OFF.search(body, 0, m.start())
+            or not re.search(r'\bhost_macos_metal_view_ready\s*\(', body[m.end():])]
+
+
+def test_sdl_never_writes_the_layer_behind_the_gate():
+    makers = [path.name for path, text in _sources() if CREATE_VIEW.search(text)]
+    assert makers == ['host_sdl.c'], makers
+    left = [f'{path.name}:{name}' for path, text in _sources() for name in _views_sdl_resizes(text, str(path))]
+    assert not left, f'SDL resizes the layer itself, outside host_turn_warp_pause/resume: {left}'
+    # nothing turns SDL's resizing back on
+    hints = [path.name for path, text in _sources() for _ in re.finditer('METAL_AUTO_RESIZE_DRAWABLE', text)]
+    assert hints == ['host_sdl.c'], hints
+
+
+def test_a_view_sdl_would_resize_is_found():
+    hint = 'SDL_SetHint(SDL_HINT_VIDEO_METAL_AUTO_RESIZE_DRAWABLE, "0"); '
+    create, ready = 'view = SDL_Metal_CreateView(window); ', 'host_macos_metal_view_ready(window, view); '
+    for body, expected in ((hint + create + ready, []), (create + ready, ['make']), (create + hint + ready, ['make']),
+                           (hint + create, ['make']), (hint.replace('"0"', '"1"') + create + ready, ['make'])):
+        assert _views_sdl_resizes('static void make(void) {\n' + body + '\n}\n') == expected, body
+
+
+def test_the_mac_host_resizes_the_layer_in_sdls_place():
+    functions = _functions(MAC_SERVICES)
+    assert re.search(r'SDL_AddEventWatch\(\s*metal_view_resized\b', functions['host_macos_metal_view_ready'])
+    assert {prop for _, prop in _scan('CAMetalLayer *layer;' + functions['metal_view_resized'])} == {
+        'contentsScale', 'drawableSize'}
 
 
 def _functions(path):

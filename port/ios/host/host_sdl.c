@@ -317,10 +317,19 @@ static void window_create_main(void *context)
 	/* SDL_Metal_CreateView replaces the root view; controls must attach after it. */
 	if (window && (request->flags & SDL_WINDOW_METAL))
 	{
+#if HALO_NATIVE_MAC
+		/* SDL's view would write the layer's scale and drawableSize at every resize, and SMOOTH VIEW's presenter may be
+		   using the layer then. SDL reads the hint only as it creates the view; host_macos_metal_view_ready takes over */
+		SDL_SetHint(SDL_HINT_VIDEO_METAL_AUTO_RESIZE_DRAWABLE, "0");
+#endif
 		metal_view = SDL_Metal_CreateView(window);
 		atomic_store(&metal_layer, metal_view ? SDL_Metal_GetLayer(metal_view) : NULL);
 		if (!metal_view)
 			host_logf(HOST_LOG_ERROR, "SDL_Metal_CreateView failed: %s", SDL_GetError());
+#if HALO_NATIVE_MAC
+		else
+			host_macos_metal_view_ready(window, metal_view);
+#endif
 		host_ios_touch_attach(window);
 		host_external_attach(window, 1);
 	}

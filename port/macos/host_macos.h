@@ -3,6 +3,8 @@
 const char *host_macos_data_root(void);
 void host_macos_install(void);
 void host_macos_window_ready(void *sdl_window);
+/* Keeps the layer of SDL's Metal view at the view's size and scale, in SDL's place (it is told not to). Main thread only. */
+void host_macos_metal_view_ready(void *sdl_window, void *metal_view);
 double host_macos_refresh_rate(void);
 /* Native screen pixels, available before SDL creates the game window. Main thread only. */
 void host_macos_screen_size(int *width, int *height);

@@ -101,6 +101,60 @@ static void expect_main_guard(void (^action)(void)) {
     });
     assert(guarded);
 }
+static int gate, gated_writes, watch_adds;
+void host_turn_warp_pause(void) { gate++; }
+void host_turn_warp_resume(void) { assert(gate-- > 0); }
+bool SDL_AddEventWatch(SDL_EventFilter filter, void *context) {
+    assert(filter == metal_view_resized && !context);watch_adds++;return true;
+}
+SDL_WindowID SDL_GetWindowID(SDL_Window *window) { assert(window);return 7; }
+SDL_Window *SDL_GetWindowFromID(SDL_WindowID identifier) { assert(identifier == 7);return (SDL_Window *)1; }
+static SDL_WindowFlags window_flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
+SDL_WindowFlags SDL_GetWindowFlags(SDL_Window *window) { assert(window);return window_flags; }
+@interface GatedLayer : CAMetalLayer
+@end
+static int watch_writes;
+@implementation GatedLayer
+- (void)setDrawableSize:(CGSize)size { if (watch_writes) { assert(gate > 0);gated_writes++; } [super setDrawableSize:size]; }
+- (void)setContentsScale:(CGFloat)scale { if (watch_writes) { assert(gate > 0);gated_writes++; } [super setContentsScale:scale]; }
+@end
+/* a view on a 2x display, without a window */
+@interface RetinaView : NSView
+@end
+@implementation RetinaView
+- (NSSize)convertSizeToBacking:(NSSize)size { return NSMakeSize(size.width * 2, size.height * 2); }
+@end
+static void resize_contract(void) {
+    RetinaView *view = [[RetinaView alloc] initWithFrame:NSMakeRect(0, 0, 640, 480)];
+    GatedLayer *layer = [GatedLayer layer];
+    view.layer = layer;
+    view.wantsLayer = YES;
+    host_macos_metal_view_ready((void *)1, (__bridge void *)view);
+    host_macos_metal_view_ready((void *)1, (__bridge void *)view);
+    assert(watch_adds == 1);
+    SDL_Event event = {.window = {.type = SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, .windowID = 7}};
+    watch_writes = 1;
+    [view setFrameSize:NSMakeSize(1512, 945)];
+    gated_writes = 0;
+    metal_view_resized(NULL, &event);
+    assert(!gate && gated_writes == 2);
+    assert(layer.contentsScale == 2 && CGSizeEqualToSize(layer.drawableSize, CGSizeMake(3024, 1890)));
+    metal_view_resized(NULL, &event);
+    assert(gated_writes == 2);
+    /* another window's resize and an empty view leave the layer alone */
+    [view setFrameSize:NSMakeSize(800, 600)];
+    event.window.windowID = 8;
+    metal_view_resized(NULL, &event);
+    event.window.windowID = 7;
+    [view setFrameSize:NSZeroSize];
+    metal_view_resized(NULL, &event);
+    assert(gated_writes == 2);
+    window_flags = 0;
+    [view setFrameSize:NSMakeSize(800, 600)];
+    metal_view_resized(NULL, &event);
+    assert(!gate && layer.contentsScale == 1 && CGSizeEqualToSize(layer.drawableSize, CGSizeMake(800, 600)));
+    watch_writes = 0;
+}
 int main(void) {
     @autoreleasepool {
         int width = -1, height = -1;
@@ -171,6 +225,7 @@ int main(void) {
         pending_count = 0;
         finish_requested = 1;
         assert(benchmark_notice_stopped());
+        resize_contract();
         assert(NSApp==nil);
         puts("Native service physical pixels, main-thread marshaling, cached worker rate, and normal quit contracts passed");
     }

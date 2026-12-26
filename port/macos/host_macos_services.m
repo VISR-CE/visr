@@ -15,6 +15,7 @@
 #include "host_shader_upload.h"
 #include "host_frame_counter_stats.h"
 #include "host_main_thread.h"
+#include "host_turn_warp.h"
 #include "host_modal_wait.h"
 #include "host_game_thread.h"
 #include "host_asleep_clock.h"
@@ -91,6 +92,38 @@ void host_macos_install(void) {
             host_fatal("SDL initialization: %s",SDL_GetError());
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     });
+}
+/* the game's Metal view and its window, for metal_view_resized */
+static __weak NSView *metal_view;
+static SDL_WindowID metal_window;
+/* What SDL's own view does at a resize (updateDrawableSize in SDL_cocoametalview.m), with SMOOTH VIEW's presenter kept
+   out of the layer. A watch and not the event loop: during a live resize the main thread is inside AppKit's loop. */
+static bool SDLCALL metal_view_resized(void *context, SDL_Event *event) {
+    (void)context;
+    if (event->type != SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED || event->window.windowID != metal_window) return true;
+    require_main();
+    NSView *view = metal_view;
+    CAMetalLayer *layer = (CAMetalLayer *)view.layer;
+    NSSize size = view.bounds.size, pixels = size;
+    if (!layer || size.width <= 0.0 || size.height <= 0.0) return true;
+    if (SDL_GetWindowFlags(SDL_GetWindowFromID(metal_window)) & SDL_WINDOW_HIGH_PIXEL_DENSITY)
+        pixels = [view convertSizeToBacking:size];
+    CGFloat scale = pixels.height / size.height;
+    CGSize drawable = NSSizeToCGSize(pixels);
+    if (layer.contentsScale == scale && CGSizeEqualToSize(layer.drawableSize, drawable)) return true;
+    host_turn_warp_pause();
+    layer.contentsScale = scale;
+    layer.drawableSize = drawable;
+    host_turn_warp_resume();
+    return true;
+}
+void host_macos_metal_view_ready(void *sdl_window, void *view) {
+    require_main();
+    static bool watching;
+    metal_view = (__bridge NSView *)view;
+    metal_window = SDL_GetWindowID(sdl_window);
+    if (!watching) watching = SDL_AddEventWatch(metal_view_resized, NULL);
+    if (!watching) host_logf(HOST_LOG_ERROR, "The Metal layer will not follow the window's size: %s", SDL_GetError());
 }
 void host_macos_window_ready(void *sdl_window) {
     host_main_sync(^{

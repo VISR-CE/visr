@@ -14,7 +14,20 @@ SDL_Window *SDL_CreateWindow(const char *title,int width,int height,SDL_WindowFl
     snprintf(captured_title,sizeof(captured_title),"%s",title);
     captured=flags;return (SDL_Window *)&fake_window;
 }
-SDL_MetalView SDL_Metal_CreateView(SDL_Window *window) { assert(window==(SDL_Window *)&fake_window);return &fake_window; }
+#if HALO_NATIVE_MAC
+static int resize_hint_off, view_followed;
+bool SDL_SetHint(const char *name,const char *value) {
+    if(!strcmp(name,SDL_HINT_VIDEO_METAL_AUTO_RESIZE_DRAWABLE)) resize_hint_off=!strcmp(value,"0");
+    return true;
+}
+void host_macos_metal_view_ready(void *window,void *view) { assert(window==&fake_window && view==&fake_window);view_followed=1; }
+#endif
+SDL_MetalView SDL_Metal_CreateView(SDL_Window *window) {
+#if HALO_NATIVE_MAC
+    assert(resize_hint_off);
+#endif
+    assert(window==(SDL_Window *)&fake_window);return &fake_window;
+}
 const char *SDL_GetError(void) { return "test"; }
 void host_ios_touch_attach(SDL_Window *window) { assert(window==(SDL_Window *)&fake_window); }
 void host_external_attach(void *window,int metal) { assert(window==&fake_window && metal); }
@@ -27,6 +40,7 @@ static void create(int fullscreen) {
     assert(host_sdl_create_window("Halo",1000,700,(int64_t)request));
 #if HALO_NATIVE_MAC
     assert(!strcmp(captured_title,"VISR"));
+    assert(view_followed);
     assert(!!(captured&SDL_WINDOW_FULLSCREEN)==fullscreen);
     assert(captured&SDL_WINDOW_RESIZABLE);
 #else

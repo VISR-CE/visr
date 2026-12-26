@@ -60,6 +60,20 @@ SDL_MetalView SDL_Metal_CreateView(SDL_Window *window) {
     assert(on_main && window == test_window && sequence++ == 1);
     return fail_view ? NULL : test_view;
 }
+#if HALO_NATIVE_MAC
+static int resize_hint_off;
+/* fake: the native host turns SDL's own layer resizing off, and before the view that reads the hint exists */
+bool SDL_SetHint(const char *name, const char *value) {
+    assert(on_main && sequence == 1);
+    assert(!strcmp(name, SDL_HINT_VIDEO_METAL_AUTO_RESIZE_DRAWABLE) && !strcmp(value, "0"));
+    return resize_hint_off = 1;
+}
+/* fake: the host takes the resizing over for the view it made, never for a failed one */
+void host_macos_metal_view_ready(void *window, void *view) {
+    assert(on_main && window == test_window && view == test_view && sequence == 2 && resize_hint_off);
+    resize_hint_off = 0;
+}
+#endif
 void host_ios_touch_attach(SDL_Window *window) {
     assert(on_main && window == test_window && sequence++ == 2);
 }
