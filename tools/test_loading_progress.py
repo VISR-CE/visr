@@ -101,7 +101,12 @@ static const char *config_string(const char *name) {
     return !strcmp(name, "game.loading_screen") ? "on" : "";
 }
 void platform_log(const char *format, ...);
-static short main_get_solo_level_from_name(const char *name) { (void)name; return 0; }
+/* fake: a10 is the campaign's only level here */
+static short main_get_solo_level_from_name(const char *name) { return !strcmp(name, "a10") ? 0 : -1; }
+/* fake: a Custom Edition level by its folder, as custom_edition_level_name tells one */
+static int custom_edition_level_name(const char *name) { return !strncmp(name, "custom_maps\\", 12); }
+/* fake: only the map named mission is a campaign map; the real one opens the file by name, whatever the folder */
+static int custom_edition_cache_campaign(const char *name) { return strstr(name, "mission") != NULL; }
 static void progress_bar_begin(int loaded) { (void)loaded; bar_active = 1; }
 static void progress_bar_end(void) { bar_active = 0; }
 static int progress_bar_is_active(void) { return bar_active; }
@@ -158,6 +163,13 @@ int main(void) {
     /* The bar spends time evenly: with the clock advancing and no work done it still moves, on the estimate of what is
        left, and never past where the compiles' range ends. */
     minimum = 8;
+    /* Other maps start without the screen, a Custom Edition multiplayer map too. */
+    halo_loading_screen_begin("custom_maps\\arena");
+    assert(!loading_screen.active);
+    halo_loading_screen_begin("levels\\mission");
+    assert(!loading_screen.active);
+    halo_loading_screen_begin("ui");
+    assert(!loading_screen.active);
     halo_loading_screen_begin("a10");
     now += 8000;
     halo_loading_screen_progress(&progress);
@@ -191,6 +203,14 @@ int main(void) {
     halo_loading_screen_begin("a10");
     halo_loading_screen_finish();
     assert(now - began >= 1500 && maximum_drawn <= 0.9f);
+    finish_tail();
+    /* A Custom Edition campaign's level has the same screen, wait and tail. */
+    last_t = maximum_drawn = 0;
+    began = now;
+    halo_loading_screen_begin("custom_maps\\mission");
+    assert(loading_screen.active && bar_active);
+    halo_loading_screen_finish();
+    assert(now - began >= 1500 && loading_screen.tail);
     finish_tail();
     /* Failed terminal work ends the wait without pretending the level's
        preparation reached the successful final fade. */

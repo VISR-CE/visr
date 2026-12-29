@@ -14,7 +14,8 @@ something else: reading the level (game_load) and then the Metal backend
 compiling the shaders and pipelines its list names (halo_shader_list_warm),
 during which the first frames had draws missing.
 
-So a campaign level's load holds the screen itself:
+So a campaign level's load (a Custom Edition campaign's too) holds the screen
+itself:
 
 - halo_loading_screen_begin, as main_change_map_name starts the change (a
   level picked in the menus, the next level at a level's end, a checkpoint
@@ -93,6 +94,7 @@ game.loading_screen = "on" and display.async_shaders = "on".
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "input/input.h"
+#include "custom_edition_cache.h"
 #include "../src/halo_stereo.h"
 #include "../src/compile_drain.h"
 #include "../src/halo_loading_progress.h"
@@ -365,13 +367,20 @@ static void loading_screen_start(char const *map_name, boolean network)
 #endif
 }
 
+/* the campaign's own levels, and a Custom Edition campaign's, whose names the
+campaign's list of levels does not hold; other maps start without the screen */
+static boolean loading_screen_campaign_level(char const *map_name)
+{
+	return main_get_solo_level_from_name(map_name) != NONE ||
+		(custom_edition_level_name(map_name) && custom_edition_cache_campaign(map_name));
+}
+
 void halo_loading_screen_begin(char const *map_name)
 {
-	/* (the campaign's own levels; a network game's map has its own entry,
-	halo_loading_screen_begin_network, and a Custom Edition level starts as
-	before) */
+	/* (a network game's map has its own entry,
+	halo_loading_screen_begin_network) */
 	halo_ui_pointer_gameplay_end();
-	if (loading_screen.active || main_get_solo_level_from_name(map_name) == NONE || !loading_screen_wanted())
+	if (loading_screen.active || !loading_screen_campaign_level(map_name) || !loading_screen_wanted())
 		return;
 	loading_screen_start(map_name, FALSE);
 }
