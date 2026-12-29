@@ -30,6 +30,10 @@ static void probe_clock_sleep_until(const struct timespec *until);
 #define clock_gettime(clock, now) probe_clock_now(now)
 #define clock_nanosleep(clock, flags, until, left) probe_clock_sleep_until(until)
 
+/* the settings are the probe's own as well (case_open) */
+#define config_boolean probe_config_boolean
+#define config_changes probe_config_changes
+
 #ifndef MIXER_SOURCE
 #define MIXER_SOURCE "../../linux/src/dsound_sdl.c"
 #endif
@@ -444,10 +448,85 @@ static void case_clock(void)
 	CHECK(clock_late_mixes <= 4 * 5 + 10, "%lu mixes back to back after the suspension", clock_late_mixes);
 }
 
+/* ---------- a launch with the music off, and the switches after it: the device is opened once for each category */
+
+static BOOL config_music = TRUE, config_enabled;
+static unsigned long config_changed, device_opens, device_closes;
+static BOOL device_music;
+
+int probe_config_boolean(const char *name)
+{
+	return !strcmp(name, "audio.music_enabled") ? config_music : !strcmp(name, "audio.enabled") ? config_enabled : FALSE;
+}
+
+BOOL platform_sdl_initialize(void)
+{
+	return TRUE;
+}
+
+unsigned long probe_config_changes(void)
+{
+	return config_changed;
+}
+
+static SDL_AudioStream *probe_device_open(void)
+{
+	SDL_AudioSpec spec = { SDL_AUDIO_F32, OUTPUT_CHANNELS, OUTPUT_RATE };
+	const char *hint;
+
+	audio_apply_category();
+	hint = SDL_GetHint("VISR_AUDIO_MIX_ONLY");
+	device_music = !hint || !*hint;
+	device_opens++;
+	return SDL_CreateAudioStream(&spec, &spec);
+}
+
+static void probe_device_close(SDL_AudioStream *stream)
+{
+	device_closes++;
+	SDL_DestroyAudioStream(stream);
+}
+
+static void open_check(const char *when, BOOL enabled, BOOL music, unsigned long opens, unsigned long closes)
+{
+	unsigned long was_open = device_opens, was_closed = device_closes;
+	int pass;
+
+	config_enabled = enabled;
+	config_music = music;
+	config_changed++;
+	for (pass = 0; pass < 3; pass++)
+	{
+		if (!audio_started)
+			audio_start();
+		DirectSoundDoWork();
+	}
+	CHECK(device_opens - was_open == opens && device_closes - was_closed == closes, "%s: %lu opens and %lu closes, not %lu and %lu",
+		when, device_opens - was_open, device_closes - was_closed, opens, closes);
+	CHECK(!enabled || device_music == music, "%s: the device has the other category", when);
+	CHECK((audio_driver == AUDIO_DRIVER_SDL) == enabled, "%s: driver %d", when, audio_driver);
+}
+
+static void case_open(void)
+{
+	static const struct audio_backend devices = { probe_device_open, probe_device_close };
+
+	start_over();
+	audio_backend = devices;
+	open_check("launch, music off", TRUE, FALSE, 1, 0);
+	open_check("music on", TRUE, TRUE, 1, 1);
+	open_check("another setting", TRUE, TRUE, 0, 0);
+	open_check("music off", TRUE, FALSE, 1, 1);
+	open_check("sound off", FALSE, FALSE, 0, 1);
+	open_check("music on, sound off", FALSE, TRUE, 0, 0);
+	open_check("sound on", TRUE, TRUE, 1, 0);
+	/* the clock thread is left asleep: nothing after this reads the probe's clock */
+}
+
 static const struct { const char *name; void (*run)(void); } cases[] =
 {
 	{ "tail", case_tail }, { "reuse", case_reuse }, { "stop", case_stop }, { "bus", case_bus },
-	{ "clock", case_clock },
+	{ "clock", case_clock }, { "open", case_open },
 };
 
 int main(int count, char **arguments)

@@ -22,6 +22,8 @@ BROKEN = {
     "bus": ("bus_clock += frames;", "bus_clock += frames + 1;"),
     # an hour's suspension is mixed at once when the app is back
     "clock": ("> SILENT_CLOCK_MAXIMUM_LATE_MS)", "< 0)"),
+    # a launch with the music off opens the device for the music first
+    "open": ('\t\t\taudio_music_open = config_boolean("audio.music_enabled");\n', ""),
 }
 
 

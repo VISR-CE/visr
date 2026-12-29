@@ -828,12 +828,16 @@ static int audio_driver = AUDIO_DRIVER_NONE;
 static pthread_mutex_t driver_lock = PTHREAD_MUTEX_INITIALIZER;
 /* while set the SDL callback writes silence and never calls mix() */
 static int silence_gate = 0;
+/* whether the game's music was on when the device was opened: its category follows that (audio_apply_category) */
+static BOOL audio_music_open = TRUE;
 
 static pthread_mutex_t clock_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t clock_cond = PTHREAD_COND_INITIALIZER;
 static int clock_run = 0;
 static unsigned long clock_epoch = 0;
 static BOOL clock_thread_started = FALSE;
+/* how far behind the silent clock catches up before it starts again from now */
+#define SILENT_CLOCK_MAXIMUM_LATE_MS 100
 
 /* the device backend, replaceable so a test can observe the sequence */
 struct audio_backend
@@ -869,9 +873,6 @@ static void SDLCALL audio_callback(void *userdata, SDL_AudioStream *stream, int 
 		additional_amount -= (int)(frames * OUTPUT_CHANNELS * sizeof(float));
 	}
 }
-
-/* how far behind the silent clock catches up before it starts again from now */
-#define SILENT_CLOCK_MAXIMUM_LATE_MS 100
 
 /* drains voices in real time while no device drives the mixer; holds
 clock_lock around each mix(), so taking clock_lock proves none is in flight */
@@ -977,8 +978,6 @@ static void audio_close_device(SDL_AudioStream *stream)
 	SDL_DestroyAudioStream(stream);
 }
 
-static BOOL audio_music_open = TRUE;
-
 static struct audio_backend audio_backend = { audio_open_device, audio_close_device };
 
 /* turns the device on or off with no gap: the clock covers the mixer from
@@ -997,6 +996,7 @@ static void audio_set_device(BOOL wanted)
 		{
 			SDL_ResumeAudioStreamDevice(stream);
 			audio_stream = stream;
+			audio_music_open = config_boolean("audio.music_enabled");
 			audio_clock_stop();
 			audio_driver = AUDIO_DRIVER_SDL;
 			__atomic_store_n(&silence_gate, 0, __ATOMIC_RELEASE);
@@ -1327,13 +1327,10 @@ VOID WINAPI DirectSoundDoWork(void)
 		the output back), on opens it again, with the clock covering the swap */
 		if (audio_started)
 		{
-			BOOL music = config_boolean("audio.music_enabled");
-
 			/* a music change reopens the device so the category applies */
-			if (music != audio_music_open && audio_driver == AUDIO_DRIVER_SDL)
+			if (audio_driver == AUDIO_DRIVER_SDL && config_boolean("audio.music_enabled") != audio_music_open)
 				audio_set_device(FALSE);
 			audio_set_device(config_boolean("audio.enabled") && platform_sdl_initialize());
-			audio_music_open = music;
 		}
 	}
 	streams_complete_finished();
