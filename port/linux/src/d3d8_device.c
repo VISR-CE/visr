@@ -5018,6 +5018,9 @@ long halo_screen_commit(void)
 		dynamic_changes++;
 		screen_scale[0] = scale[0];
 		screen_scale[1] = scale[1];
+		/* (a pooled target's drawn size is changed in place when it is looked up: a recent one found again by a level
+		it had before would still be the size of the level between) */
+		recent_render_targets_forget();
 		if (device.frame >= dynamic_logged_frame + 600)
 		{
 			platform_log("dynamic resolution: %lu changes; drawn at %.0fx%.0f of %.0fx%.0f", dynamic_changes,
