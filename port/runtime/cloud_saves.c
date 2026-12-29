@@ -3001,6 +3001,8 @@ static void bases_doubt(struct cloud_engine *engine)
 			(strcmp(record->tag, engine->bases[i].tag) || (strcmp(record->hash, engine->bases[i].hash) &&
 			strcmp(content_of(engine, record), engine->bases[i].hash)));
 	}
+	/* a cut download's note has no version to tell by; its files are compared with the record instead */
+	engine->receiving_count = 0;
 	engine->dirty = 1;
 }
 
@@ -3029,8 +3031,9 @@ static enum cloud_status zone_check(struct cloud_engine *engine)
 			{
 				if (!engine->epoch[0])
 					bases_doubt(engine);
-				else if (engine->base_count)
+				else
 				{
+					/* also with no base at all: a note of a cut download or a deletion is of the old zone just the same */
 					engine_log(engine, "iCloud's saves are not known to be the ones this device was in step with; everything is compared afresh");
 					bases_forget(engine);
 				}

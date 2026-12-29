@@ -78,6 +78,10 @@ MUTANTS: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {
     "zone-not-told-apart": (
         "a device keeps its bases when the zone was deleted and begun again",
         [("\tif (status == CLOUD_OK)\n\t\tstatus = zone_check(engine);\n", "")], SCENARIOS),
+    "note-outlives-its-zone": (
+        "a device whose app ended in its first download keeps the note of it when the zone was begun again",
+        [("\t\t\t\telse\n\t\t\t\t{\n\t\t\t\t\t/* also with no base", "\t\t\t\telse if (engine->base_count)\n\t\t\t\t{\n\t\t\t\t\t/* also with no base")],
+        SCENARIOS),
     "older-builds-let-in": (
         "a zone begun again stays open to builds that cannot tell it from the one before",
         [("engine->epoch[0] || !engine->record_count ? CLOUD_MARKED_FORMAT : CLOUD_MIN_FORMAT", "CLOUD_MIN_FORMAT")], SCENARIOS),

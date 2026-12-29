@@ -2139,7 +2139,7 @@ enum { PHONE, TV, PAD, ALPHA = 0, BRAVO = 1, CHIEF = 2 };
 #define ARG_TURN_OFF ((ARG_PLAIN & ~(3u << 22)) | 1u << 22)
 
 static const char *const scenario_names[] = { "reseed", "checkpoint-delete", "stuck-dismiss", "stuck-off-on", "cut-download",
-	"older-reseed", "older-delete", NULL };
+	"cut-download-reseed", "older-reseed", "older-delete", NULL };
 
 static int make_scenario(struct schedule *out, const char *name)
 {
@@ -2192,6 +2192,32 @@ static int make_scenario(struct schedule *out, const char *name)
 		add_step(out, A_ROW, PHONE, 1);
 		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
 		add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
+		add_step(out, A_LAUNCH, PAD, ARG_PLAIN);
+	}
+	else if (!strcmp(name, "cut-download-reseed"))
+	{
+		/* the iPad's app is ended in its first download, so the note of that download is all it holds; then iCloud's
+		   data is deleted, the iPhone (offline until then) begins the zone again, and the emptied Apple TV uploads the
+		   same profile, played anew. The iPad has the only one there is of the first version. Run with the end at every
+		   operation of that download. */
+		add_step(out, A_NETWORK, PHONE, 0);
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+		add_step(out, A_LEVEL, PHONE, CHIEF);
+		add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
+		add_step(out, A_LAUNCH, TV, ARG_PLAIN);
+		add_step(out, A_LEVEL, TV, BRAVO);
+		add_step(out, A_LEAVE, TV, ARG_THEN_EXIT);
+		out->sweep_step = out->count;
+		add_step(out, A_LAUNCH, PAD, ARG_PLAIN);
+		add_step(out, A_KILL, PAD, 0);
+		add_step(out, A_PURGE, TV, 0);
+		add_step(out, A_USER_DELETES, PHONE, 0);
+		add_step(out, A_NETWORK, PHONE, 0);
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+		add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
+		add_step(out, A_LAUNCH, TV, ARG_PLAIN);
+		add_step(out, A_LEVEL, TV, BRAVO);
+		add_step(out, A_LEAVE, TV, ARG_THEN_EXIT);
 		add_step(out, A_LAUNCH, PAD, ARG_PLAIN);
 	}
 	else if (!strcmp(name, "checkpoint-delete") || !strcmp(name, "older-delete"))
