@@ -2052,6 +2052,9 @@ static boolean multiplayer_type_menu_initialize(
 	gamepad gives back to the keyboard's (xinput_sdl.c's port_gamepad): its
 	going is not a controller unplugged (input_abstraction.c) */
 	player_ui_reset_single_player_local_player_controllers();
+	/* port: nor a split screen player's join, backed out of the profile screen: a
+	pick counts as a player taking part (pc_menu_local_players, the Duo's cover) */
+	player_ui_clear_multiplayer_joins();
 	return TRUE;
 }
 

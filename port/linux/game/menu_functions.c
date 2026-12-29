@@ -8008,6 +8008,33 @@ static short lobby_joining_controller(void)
 	return lobby_join.controller;
 }
 
+/* the players who picked a profile for a multiplayer game on this machine (split screen's profile screen, or a
+network game's), before or without a lobby: each counts from its pick (A) until it backs out */
+static short picked_local_player_count(void)
+{
+	short controller, count = 0;
+
+	for (controller = 0; controller < MAXIMUM_LOCAL_PLAYERS; controller++)
+		count += player_ui_local_player_wants_to_play_multiplayer(controller) ? 1 : 0;
+	return count;
+}
+
+/* (d3d8_device.c) how many players take part on this machine, in a game or on
+their way into one: the game's, the lobby's with one who is joining it, those
+who picked a profile for a multiplayer game (from the pick: the Duo's cover
+comes on with player 2's, host_duo_dual_decide), and campaign co-op's two once
+the second has a controller */
+short pc_menu_local_players(void)
+{
+	short lobby = (short)(lobby_local_player_count() + (lobby_joining_controller() != NONE ? 1 : 0));
+	short game = players_port_local_player_count();
+	short coop = player_spawn_count >= 2 && player_ui_get_single_player_local_player_controller(1) != NONE ?
+		player_spawn_count : 0;
+
+	lobby = MIN(lobby, MAXIMUM_LOCAL_PLAYERS);
+	return MAX(MAX(MAX(game, lobby), coop), picked_local_player_count());
+}
+
 /* (xinput_sdl.c) whether this machine has, or is adding, a second player: co-op,
 or split screen in a network game (a player who quit keeps their part of the
 screen until the game ends). Then one gamepad is its own controller, not
