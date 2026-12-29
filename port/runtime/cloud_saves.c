@@ -2562,8 +2562,10 @@ static void unit_sync(struct cloud_engine *engine, struct unit *unit, int remova
 				return;
 			}
 			/* (as far as can be told: where the base proves nothing, this version is kept as well, without a word,
-			   since all but always it is only the older one) */
-			if (unproven && !store_ok(engine, unit_copy_local(engine, unit, "update"), "setting aside", unit->name))
+			   since all but always it is only the older one. The same for a version of a build that cannot read what
+			   this one writes, and may have written over it without keeping it: unless that version is further along) */
+			if ((unproven || (cloud.min_format < engine->zone_format && verdict >= 0)) &&
+				!store_ok(engine, unit_copy_local(engine, unit, "update"), "setting aside", unit->name))
 				return;
 			status = unit_download(engine, slot, unit->saved_game, &cloud);
 			if (status == CLOUD_CHANGED)

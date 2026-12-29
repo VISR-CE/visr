@@ -108,6 +108,10 @@ MUTANTS: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {
     "older-delete-trusted": (
         "a saved game goes with its profile although an older build deleted it without looking",
         [("\treturn by[0] && (!strcmp(by, knew) || !strcmp(by, made));", "\treturn 1;")], SCENARIOS),
+    "older-replaces-unkept": (
+        "a version that an older build wrote over without being able to read it is replaced on its own device too, "
+        "with no copy",
+        [("(cloud.min_format < engine->zone_format && verdict >= 0)", "0")], SCENARIOS),
     "question-asked-once": (
         "a question that was closed without an answer is not asked again",
         [("\tif (engine->paused)\n\t\tquestion_ask(engine);\n", "")], SCENARIOS),

@@ -2210,11 +2210,12 @@ static void add_step(struct schedule *out, enum action action, int device, uint3
 
 enum { PHONE, TV, PAD, ALPHA = 0, BRAVO = 1, CHIEF = 2 };
 #define ARG_THEN_EXIT (ARG_PLAIN | 1u << 28)
+#define ARG_USE_OTHER (ARG_PLAIN & ~(3u << 24))
 #define ARG_DISMISS (ARG_PLAIN & ~(3u << 22))
 #define ARG_TURN_OFF ((ARG_PLAIN & ~(3u << 22)) | 1u << 22)
 
 static const char *const scenario_names[] = { "reseed", "checkpoint-delete", "stuck-dismiss", "stuck-off-on", "cut-download",
-	"cut-download-reseed", "older-reseed", "older-delete", "other-layout-delete", "full-delete", "full-delete-cut", "sixth-copy", "long-game",
+	"cut-download-reseed", "older-reseed", "older-delete", "other-layout-delete", "full-delete", "full-delete-cut", "sixth-copy", "older-swap", "long-game",
 	NULL };
 
 static int make_scenario(struct schedule *out, const char *name)
@@ -2362,6 +2363,26 @@ static int make_scenario(struct schedule *out, const char *name)
 		out->sweep_step = out->count;
 		add_step(out, A_LEAVE, PHONE, ARG_PLAIN);
 		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+	}
+	else if (!strcmp(name, "older-swap"))
+	{
+		/* the Apple TV begins the zone, so the released engine on the other two cannot read what it writes. They played the
+		   same profile, the Apple TV went on from the version that was kept, and then the player picks the other one on the
+		   older device, which sends it over the Apple TV's and keeps no copy of what it could not read */
+		out->older = 1 << PHONE | 1 << PAD;
+		add_step(out, A_LAUNCH, TV, ARG_THEN_EXIT);
+		add_step(out, A_LAUNCH, PAD, ARG_PLAIN);
+		add_step(out, A_LEVEL, PAD, BRAVO);
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+		add_step(out, A_LEVEL, PHONE, BRAVO);
+		add_step(out, A_LEAVE, PAD, ARG_THEN_EXIT);
+		add_step(out, A_LEAVE, PHONE, ARG_PLAIN);
+		add_step(out, A_LAUNCH, TV, ARG_PLAIN);
+		add_step(out, A_LEVEL, TV, BRAVO);
+		add_step(out, A_LEAVE, TV, ARG_THEN_EXIT);
+		add_step(out, A_LAUNCH, PHONE, ARG_USE_OTHER);
+		add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
+		add_step(out, A_LAUNCH, TV, ARG_PLAIN);
 	}
 	else if (!strcmp(name, "sixth-copy"))
 	{
