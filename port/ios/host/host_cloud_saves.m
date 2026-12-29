@@ -183,6 +183,51 @@ static int cloud_profile_has_container(NSString *container) {
         [(id)services isKindOfClass:NSString.class];
 }
 
+/* The Settings page's "Delete saves from iCloud": the cloud's copy goes, this device's saves stay, and the setting
+   goes off so that nothing is uploaded again unasked. The request stands until all of that is done: when iCloud cannot be
+   reached, or the app ends in between, the next launch asks again, and this run uploads nothing the player asked to be
+   rid of. */
+static void cloud_delete_requested(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (cloud_engine_delete_cloud(cloud_engine) == CLOUD_OK) {
+        [defaults setBool:NO forKey:@"cloud_saves"];
+        [defaults setBool:NO forKey:@"cloud_saves_delete"];
+        cloud_publish(@"Off");
+    } else {
+        cloud_publish(@"Waiting for iCloud");
+        host_logf(HOST_LOG_WARN, "cloud saves: could not delete the saves from iCloud now; the next launch tries again");
+    }
+    cloud_stop();
+}
+
+/* The Settings page's "Restore the last set-aside save". The request is taken back before the restore, because one that
+   went through and is made again swaps the save back. It stands for the next launch when iCloud could not be reached:
+   nothing on this device or in the cloud's current saves has changed then. */
+static void cloud_restore_requested(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    [defaults setBool:NO forKey:@"cloud_saves_restore"];
+    enum cloud_status status = cloud_engine_restore_copy(cloud_engine, NULL);
+    if (status == CLOUD_RETRY || status == CLOUD_NO_ACCOUNT) {
+        [defaults setBool:YES forKey:@"cloud_saves_restore"];
+        host_logf(HOST_LOG_WARN, "cloud saves: could not restore the set-aside save now; the next launch tries again");
+    } else if (status != CLOUD_OK)
+        host_logf(HOST_LOG_WARN, "cloud saves: there was no set-aside save to restore, or it could not be read");
+}
+
+/* The launch's work on cloud_queue: what the player asked for in Settings, then the pass that may write local saves. */
+static void cloud_launch(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (atomic_load(&cloud_active) && host_cloud_saves_enabled()) {
+        if ([defaults boolForKey:@"cloud_saves_delete"])
+            cloud_delete_requested();
+        else {
+            if ([defaults boolForKey:@"cloud_saves_restore"]) cloud_restore_requested();
+            cloud_pass(CLOUD_PASS_LAUNCH);
+        }
+    }
+    atomic_store(&cloud_launch_done, 1);
+}
+
 void host_cloud_saves_start(const char *data_root, const char *save_root) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSDictionary<NSString *, NSString *> *environment = NSProcessInfo.processInfo.environment;
@@ -246,30 +291,7 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
     atomic_store(&cloud_active, 1);
     cloud_publish(@"Checking iCloud");
     host_logf(HOST_LOG_INFO, "cloud saves: on, container %s", HALO_CLOUD_CONTAINER);
-    BOOL restore = [defaults boolForKey:@"cloud_saves_restore"], delete = [defaults boolForKey:@"cloud_saves_delete"];
-    [defaults setBool:NO forKey:@"cloud_saves_restore"];
-    [defaults setBool:NO forKey:@"cloud_saves_delete"];
-    dispatch_async(cloud_queue, ^{
-        if (!atomic_load(&cloud_active) || !host_cloud_saves_enabled()) {
-            atomic_store(&cloud_launch_done, 1);
-            return;
-        }
-        if (delete) {
-            /* the Settings page's "Delete saves from iCloud": the cloud's copy goes, this device's saves stay,
-               and the setting goes off so that nothing is uploaded again unasked */
-            if (cloud_engine_delete_cloud(cloud_engine) == CLOUD_OK) {
-                [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"cloud_saves"];
-                cloud_publish(@"Off");
-                cloud_stop();
-            } else
-                host_logf(HOST_LOG_WARN, "cloud saves: could not delete the saves from iCloud now");
-        } else {
-            if (restore && cloud_engine_restore_copy(cloud_engine, NULL) != CLOUD_OK)
-                host_logf(HOST_LOG_WARN, "cloud saves: there was no set-aside save to restore, or it could not be reached");
-            cloud_pass(CLOUD_PASS_LAUNCH);
-        }
-        atomic_store(&cloud_launch_done, 1);
-    });
+    dispatch_async(cloud_queue, ^{ cloud_launch(); });
 }
 
 /* runs block on cloud_queue and waits for it up to seconds, the main run loop running meanwhile

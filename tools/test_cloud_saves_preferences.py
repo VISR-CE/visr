@@ -11,19 +11,11 @@ from probekit import cc, source as probe_source
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.skipif(sys.platform != "darwin" or not cc.available(apple=True), reason="Foundation probe requires macOS")
-def test_host_requires_opt_in_and_reenable_waits_for_launch(tmp_path):
-    host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
-    functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
-        "cloud_publish", "cloud_stop", "host_cloud_saves_enabled",
-        "host_cloud_saves_sync_allowed",
-        "host_cloud_saves_set_enabled", "host_cloud_saves_status",
-    ])
-    # End at the first entitlement lookup. Reaching it represents cloud startup;
-    # the rest of startup needs an account and is covered by the Apple builds.
-    start = probe_source.function_in(host, "host_cloud_saves_start", "host_cloud_saves.m")
-    start = start[:start.index("    int in_profile =")] + "    startup_calls++;\n}"
-    source = r'''
+needs_foundation = pytest.mark.skipif(sys.platform != "darwin" or not cc.available(apple=True),
+                                      reason="Foundation probe requires macOS")
+
+# The start of each probe: an isolated volatile preferences domain, no account or player preferences.
+PREAMBLE = r'''
 #import <Foundation/Foundation.h>
 #include <stdatomic.h>
 #include <assert.h>
@@ -35,9 +27,7 @@ def test_host_requires_opt_in_and_reenable_waits_for_launch(tmp_path):
 static _Atomic int cloud_active;
 static dispatch_queue_t cloud_queue;
 static dispatch_source_t cloud_timer;
-static int startup_calls;
 int host_cloud_saves_enabled(void);
-/* Use an isolated volatile preferences domain: no account or player preferences. */
 @interface ProbeDefaults : NSObject
 @property(class, readonly) ProbeDefaults *standardUserDefaults;
 - (void)registerDefaults:(NSDictionary *)values;
@@ -62,6 +52,21 @@ int host_cloud_saves_enabled(void);
 - (void)setObject:(id)value forKey:(NSString *)key { stored[key] = value; }
 @end
 '''
+
+
+@needs_foundation
+def test_host_requires_opt_in_and_reenable_waits_for_launch(tmp_path):
+    host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
+    functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
+        "cloud_publish", "cloud_stop", "host_cloud_saves_enabled",
+        "host_cloud_saves_sync_allowed",
+        "host_cloud_saves_set_enabled", "host_cloud_saves_status",
+    ])
+    # End at the first entitlement lookup. Reaching it represents cloud startup;
+    # the rest of startup needs an account and is covered by the Apple builds.
+    start = probe_source.function_in(host, "host_cloud_saves_start", "host_cloud_saves.m")
+    start = start[:start.index("    int in_profile =")] + "    startup_calls++;\n}"
+    source = PREAMBLE + "static int startup_calls;\n"
     source += (functions + "\n" + start).replace("NSUserDefaults", "ProbeDefaults")
     source += r'''
 int main(void) { @autoreleasepool {
@@ -105,3 +110,84 @@ int main(void) { @autoreleasepool {
                       {"HALO_RUNNER": "1", "PROBE_SUPPRESS": "1"},
                       {"HALO_BENCHMARK_SUITE": "quick", "PROBE_SUPPRESS": "1"}]:
         subprocess.run([str(binary)], env={**environment, **overrides}, check=True)
+
+
+@needs_foundation
+def test_a_settings_request_stands_until_it_is_carried_out(tmp_path):
+    """The Settings page's recovery rows are the player's requests. One that could not reach iCloud is asked again by
+    the next launch, and one that ends with the app is not forgotten halfway."""
+    host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
+    functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
+        "cloud_publish", "cloud_stop", "host_cloud_saves_enabled", "cloud_delete_requested",
+        "cloud_restore_requested", "cloud_launch"])
+    start = probe_source.function_in(host, "host_cloud_saves_start", "host_cloud_saves.m")
+    assert "cloud_launch();" in start and "setBool" not in start, "only the launch's work may take a request back"
+    source = PREAMBLE + r'''
+#include "port/runtime/cloud_saves.h"
+#define HOST_LOG_WARN 1
+static _Atomic int cloud_launch_done;
+static struct cloud_engine *cloud_engine;
+static enum cloud_status answer;
+static int deletes, restores, passes, asked_during;
+static BOOL on(NSString *key) { return [NSUserDefaults.standardUserDefaults boolForKey:key]; }
+enum cloud_status cloud_engine_delete_cloud(struct cloud_engine *engine) {
+    (void)engine; deletes++; asked_during = on(@"cloud_saves_delete"); return answer;
+}
+enum cloud_status cloud_engine_restore_copy(struct cloud_engine *engine, const char *unit) {
+    (void)engine; (void)unit; restores++; asked_during = on(@"cloud_saves_restore"); return answer;
+}
+static void cloud_pass(enum cloud_pass pass) { assert(pass == CLOUD_PASS_LAUNCH); passes++; }
+'''
+    source = (source + functions).replace("NSUserDefaults", "ProbeDefaults")
+    source += r'''
+static void launch(enum cloud_status status) {
+    answer = status; deletes = restores = passes = 0; asked_during = -1;
+    atomic_store(&cloud_active, 1); atomic_store(&cloud_launch_done, 0);
+    cloud_launch();
+    assert(atomic_load(&cloud_launch_done));
+}
+int main(void) { @autoreleasepool {
+    ProbeDefaults *defaults = ProbeDefaults.standardUserDefaults;
+    static const enum cloud_status failures[] = { CLOUD_RETRY, CLOUD_NO_ACCOUNT, CLOUD_FAILED };
+    [defaults setBool:YES forKey:@"cloud_saves"];
+    launch(CLOUD_OK);
+    assert(passes == 1 && !deletes && !restores && atomic_load(&cloud_active));
+
+    /* a deletion that fails stands, and nothing more goes up in this run */
+    [defaults setBool:YES forKey:@"cloud_saves_delete"];
+    for (int i = 0; i < 3; i++) {
+        launch(failures[i]);
+        assert(deletes == 1 && asked_during == 1 && !passes);
+        assert(on(@"cloud_saves_delete") && on(@"cloud_saves") && !atomic_load(&cloud_active));
+        assert([[defaults stringForKey:@"cloud_saves_status"] isEqualToString:@"Waiting for iCloud"]);
+    }
+    launch(CLOUD_OK);
+    assert(deletes == 1 && asked_during == 1 && !passes);
+    assert(!on(@"cloud_saves_delete") && !on(@"cloud_saves") && !atomic_load(&cloud_active));
+
+    /* a restore is never made twice, and stands only when it could not be made */
+    [defaults setBool:YES forKey:@"cloud_saves"];
+    [defaults setBool:YES forKey:@"cloud_saves_restore"];
+    for (int i = 0; i < 2; i++) {
+        launch(failures[i]);
+        assert(restores == 1 && asked_during == 0 && passes == 1 && on(@"cloud_saves_restore"));
+    }
+    launch(CLOUD_OK);
+    assert(restores == 1 && passes == 1 && !on(@"cloud_saves_restore"));
+    [defaults setBool:YES forKey:@"cloud_saves_restore"];
+    launch(CLOUD_NOT_FOUND);
+    assert(restores == 1 && passes == 1 && !on(@"cloud_saves_restore"));
+
+    /* sync turned off before the launch's work began: the request waits with it */
+    [defaults setBool:YES forKey:@"cloud_saves_delete"];
+    [defaults setBool:NO forKey:@"cloud_saves"];
+    launch(CLOUD_OK);
+    assert(!deletes && !passes && on(@"cloud_saves_delete"));
+} return 0; }
+'''
+    path = tmp_path / "requests.m"
+    path.write_text(source)
+    binary = tmp_path / "requests"
+    cc.build([path], output=binary, apple=True, includes=["."],
+             options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"], host_stubs=True)
+    subprocess.run([str(binary)], check=True)
