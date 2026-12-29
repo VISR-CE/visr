@@ -59,7 +59,6 @@ static size_t ipv4(cursor c) {
     return (size_t)(at - c.at);
 }
 
-/* an IPv6 address (with an IPv4 tail or a zone), or a hardware address such as an audio device's */
 /* the colon before the cursor ends a label ("peer:"), and is not part of an address or a time */
 static int after_label(cursor c) {
     const char *at = c.at - 1;
@@ -68,6 +67,7 @@ static int after_label(cursor c) {
     return 0;
 }
 
+/* an IPv6 address (with an IPv4 tail or a zone), or a hardware address such as an audio device's */
 static size_t colon_address(cursor c) {
     const char *at = c.at;
     int colons = 0, doubled = 0, digits = 0, pairs = 1, run = 0;
@@ -108,7 +108,6 @@ static size_t join_link(cursor c) {
     return at - c.at > 5 ? (size_t)(at - c.at) : 0;
 }
 
-/* a folder named after somebody: the length of its name, just after the folder that holds it */
 /* the text at the cursor is inside single quotes: the nearest one before it on its line opens a quotation */
 static int in_quotes(cursor c) {
     for (const char *at = c.at; at > c.start && at[-1] != '\n'; at--)
@@ -119,6 +118,7 @@ static int in_quotes(cursor c) {
     return 0;
 }
 
+/* a folder named after somebody: the length of its name, just after the folder that holds it */
 static size_t personal_folder(cursor c) {
     static const char *const holders[] = {"/Users/", "/Volumes/", "player_profiles/", "player_profiles\\"};
     for (size_t i = 0; i < sizeof holders / sizeof *holders; i++) {
