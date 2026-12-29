@@ -117,6 +117,25 @@ static int retry_progress(void *opaque,const struct host_texture_upscale_import_
     assert([@"9000,9000,9000" writeToFile:test->capacity_path atomically:YES encoding:NSUTF8StringEncoding error:nil]);
     test->presses++;return HOST_TEXTURE_UPSCALE_TRY_AGAIN;
 }
+/* Bug class: a decision read under a lock and acted on after it is let go. The pause's timer (the main thread) lets
+   the work run while the game thread ends that same pause: whichever comes first, the work must be stopped once both
+   are done, or it runs beside the whole level. */
+static void pause_timer_meets_resume(void) {
+    dispatch_queue_t timer=dispatch_queue_create("pause-timer",DISPATCH_QUEUE_SERIAL);
+    dispatch_group_t fired=dispatch_group_create();
+    for(int i=0;i<20000;i++) {
+        static atomic_int ready;
+        atomic_store(&ready,0);
+        activity.in_game=1;activity.paused=1;activity.paused_since=now()-TEXTURE_UPSCALE_PAUSE_SECONDS-1;set_stop(YES);
+        dispatch_group_async(fired,timer,^{atomic_fetch_add(&ready,1);while(atomic_load(&ready)<2){} resume_if_allowed();});
+        while(atomic_load(&ready)<1){}
+        atomic_fetch_add(&ready,1);
+        for(volatile int spin=0;spin<i%200;spin++){}
+        host_texture_upscale_paused(0);
+        dispatch_group_wait(fired,DISPATCH_TIME_FOREVER);
+        assert(stop_flag&&atomic_load(&upscale_playing));
+    }
+}
 int main(void) {@autoreleasepool {
     char pattern[PATH_MAX];char *directory=test_mkdtemp(pattern, sizeof(pattern), "visr-upscale-driver");assert(directory);
     /* "auto" (the setting here) stays out of a measured run */
@@ -158,6 +177,7 @@ int main(void) {@autoreleasepool {
     activity.paused_since-=TEXTURE_UPSCALE_PAUSE_SECONDS;host_texture_upscale_paused(1);assert(stop_flag);
     resume_if_allowed();assert(!stop_flag&&!atomic_load(&upscale_playing));
     host_texture_upscale_paused(0);assert(stop_flag);
+    pause_timer_meets_resume();
     unsigned serial=atomic_load(&priority_serial);
     host_texture_upscale_map_will_load("levels\\b30\\b30");
     assert(!stop_flag&&[priority_snapshot() isEqual:@"b30"]&&atomic_load(&priority_serial)==serial+1);

@@ -993,8 +993,13 @@ static void resume_if_allowed(void) {
     /* (a resume already pending when the generator turned off mid-launch, host_texture_measured_run_began: nothing to resume) */
     if(!upscale_enabled)return;
     BOOL may;double wait;
-    @synchronized(activity_token){may=texture_upscale_activity_may_run(&activity,now());wait=texture_upscale_activity_wait(&activity,now());}
-    if(may){set_stop(NO);schedule_pump();return;}
+    /* (the stop is lifted under the lock: a level that starts or resumes changes activity there first and stops the work
+       after, so its stop is always the later one. Lifted outside, a pause's timer could undo it for the whole level.) */
+    @synchronized(activity_token){
+        may=texture_upscale_activity_may_run(&activity,now());wait=texture_upscale_activity_wait(&activity,now());
+        if(may)set_stop(NO);
+    }
+    if(may){schedule_pump();return;}
     if(wait>0)dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(wait*NSEC_PER_SEC)+NSEC_PER_MSEC),dispatch_get_main_queue(),^{resume_if_allowed();});
 }
 static void resume_if_allowed(void);
