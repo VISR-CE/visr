@@ -12245,10 +12245,11 @@ any. Allowed are gameplay's: AI, objects, units, devices, cinematics,
 the camera, sound, the HUD, and the game progress and checkpoints the
 shipped campaign uses. Not allowed are files, raw game state (core\),
 the console's and the developer's tools (debug, profiling, cheats,
-crash), switching maps or the game engine, the network, and the
-player's own settings. Every function the shipped maps' scripts call is
-allowed (291 of them). A function added to the table is not allowed until
-it is listed here */
+crash), restarting the map or switching the game engine, the network, and
+the player's own settings. map_name and multiplayer_map_name do less for a
+map's script than for the console (their evaluators). Every function the
+shipped maps' scripts call is allowed (291 of them). A function added to the
+table is not allowed until it is listed here */
 static boolean const hs_function_allowed_in_maps[]=
 {
 	/* the language: forms, logic, arithmetic, threads, casts */
@@ -12532,8 +12533,8 @@ static boolean const hs_function_allowed_in_maps[]=
 	TRUE, /* game_difficulty_get */
 	TRUE, /* game_difficulty_get_real */
 	FALSE, /* map_reset: restarts the map */
-	FALSE, /* map_name: switches map */
-	FALSE, /* multiplayer_map_name: switches map */
+	TRUE, /* map_name: a Custom Edition campaign's next mission only */
+	TRUE, /* multiplayer_map_name: does nothing in a map's script */
 	FALSE, /* game_difficulty_set: the next map's difficulty */
 	FALSE, /* crash: crashes */
 	TRUE, /* switch_bsp */
@@ -15008,8 +15009,43 @@ HS_EVALUATE_RETURN_BOOLEAN_NO_ARGUMENTS(player_control_action_test_move_relative
 /* port: in network co-op, also for the players the scripts can't name (coop_scripts.c) */
 HS_EVALUATE_VOID_FROM_ARGUMENTS(player_add_equipment_evaluate, struct hs_arguments_long_word_boolean, (coop_scripts_player_add_equipment(arguments->value0, arguments->value1, arguments->value2)))
 HS_EVALUATE_VOID_FROM_ARGUMENTS(debug_player_teleport_evaluate, struct hs_arguments_short_word, (debug_player_teleport(arguments->value0, arguments->value1)))
-HS_EVALUATE_VOID_STRING(main_set_map_name_evaluate, main_set_map_name)
-HS_EVALUATE_VOID_STRING(main_set_multiplayer_map_name_evaluate, main_set_multiplayer_map_name)
+/* port: the console switches to any map; a map's script may only name the next
+mission of a Custom Edition campaign (main_won_map_to_level) */
+static void main_set_map_name_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	struct hs_arguments_string *arguments = (struct hs_arguments_string *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		if (hs_runtime_thread_is_console_command(thread_index))
+			main_set_map_name(arguments->value);
+		else
+			main_won_map_to_level(arguments->value);
+		hs_return(thread_index, 0);
+	}
+	return;
+}
+
+/* port: from a map's script, nothing: a campaign has no multiplayer map to
+choose, and a host's lobby is the player's */
+static void main_set_multiplayer_map_name_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	struct hs_arguments_string *arguments = (struct hs_arguments_string *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		if (hs_runtime_thread_is_console_command(thread_index))
+			main_set_multiplayer_map_name(arguments->value);
+		hs_return(thread_index, 0);
+	}
+	return;
+}
 HS_EVALUATE_VOID_UNSIGNED_SHORT(main_set_difficulty_evaluate, main_set_difficulty)
 /* port: a campaign script still switches, and so does a player walking
 through a BSP trigger (main_switch_structure_bsp, not this). */

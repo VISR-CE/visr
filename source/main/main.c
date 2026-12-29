@@ -448,6 +448,16 @@ enum
 	_bitmap_format_x8r8g8b8 = 10,
 };
 
+/* port: a script's next mission (main_won_map_to_level) */
+enum
+{
+	/* (a network game's map name: NETWORK_GAME_MAP_NAME_LENGTH in
+	network_server_manager.c) */
+	NEXT_MISSION_NAME_SIZE = 0x80,
+	/* names refused in one level before no more are looked for */
+	MAXIMUM_NEXT_MISSION_REFUSALS = 16,
+};
+
 enum
 {
 	_text_justification_left = 0,
@@ -755,6 +765,14 @@ static struct _main_globals main_globals = { 0 };
 /* Keep the original globals layout; these clocks belong to pending requests. */
 static long main_loss_last_tick;
 static boolean main_loss_scripted; /* port: game_lost overrides the wipe policy. */
+/* port: the mission a Custom Edition campaign's script asked for next, until
+the win is acted on, and what it asked for in vain (main_won_map_to_level) */
+static struct
+{
+	char level_name[NEXT_MISSION_NAME_SIZE];
+	char refused_name[NEXT_MISSION_NAME_SIZE];
+	short refusals;
+} main_next_mission;
 /* port: checkpoint waits use simulation ticks without changing main_globals' saved layout. */
 static long main_save_last_tick;
 static boolean main_save_clock_valid;
@@ -961,6 +979,78 @@ void main_won_map(
 {
 	main_globals.saving_map = FALSE;
 	main_globals.won_map = TRUE;
+	return;
+}
+
+/* why the script's `map_name` cannot be the next mission, or NULL with its
+level name in `level_name`. The script may name a folder, as the PC game's do:
+only the file's name counts, and it is always a map in custom_maps */
+static char const *main_next_mission_resolve(
+	char const *map_name,
+	char *level_name)
+{
+	static char message[256];
+	char const *name = map_name;
+	char const *character;
+
+	for (character = map_name; *character; character++)
+	{
+		if (*character == '\\' || *character == '/')
+			name = character + 1;
+	}
+	if (!*name || *name == '.')
+		return "it is not a map's name";
+	for (character = name; *character; character++)
+	{
+		if ((unsigned char)*character < ' ' || *character == 0x7f || strchr("<>:\"|?*", *character))
+			return "it is not a map's name";
+	}
+	if (csstrlen(CUSTOM_EDITION_LEVEL_NAME_PREFIX) + csstrlen(name) >= NEXT_MISSION_NAME_SIZE)
+		return "its name is too long";
+	csstrcpy(level_name, CUSTOM_EDITION_LEVEL_NAME_PREFIX);
+	csstrcat(level_name, name);
+	if (!custom_edition_cache_present(level_name, 0, message, sizeof(message)))
+		return message;
+	if (!custom_edition_cache_campaign(level_name))
+		return "it is not a campaign map";
+
+	return NULL;
+}
+
+void main_won_map_to_level(
+	char const *map_name)
+{
+	boolean hosting = game_connection() == _game_connection_network_server && network_coop_active();
+	char level_name[NEXT_MISSION_NAME_SIZE];
+	char const *reason;
+
+	/* (a script's string is NULL where an `if` without an `else` was false) */
+	if (!map_name)
+		map_name = "";
+	/* (a script may call this every tick: what was refused is not looked for
+	or logged again, and a script with many wrong names is given up on) */
+	if (main_next_mission.level_name[0] || main_next_mission.refusals >= MAXIMUM_NEXT_MISSION_REFUSALS ||
+		(main_next_mission.refusals &&
+			!csstrncmp(main_next_mission.refused_name, map_name, sizeof(main_next_mission.refused_name) - 1)))
+	{
+		return;
+	}
+	if (!custom_edition_level_name(game_loaded_map_name()) || global_scenario_get()->type != _scenario_type_solo)
+		reason = "this is not a Custom Edition campaign map";
+	else if (game_connection() != _game_connection_local && !hosting)
+		reason = "this game's level is not the script's to change";
+	else
+		reason = main_next_mission_resolve(map_name, level_name);
+	if (reason)
+	{
+		main_next_mission.refusals++;
+		csstrncpy(main_next_mission.refused_name, map_name, sizeof(main_next_mission.refused_name) - 1);
+		main_next_mission.refused_name[sizeof(main_next_mission.refused_name) - 1] = 0;
+		error(_error_silent, "a script's map_name \"%s\" was ignored: %s", main_next_mission.refused_name, reason);
+		return;
+	}
+	csstrcpy(main_next_mission.level_name, level_name);
+	main_won_map();
 	return;
 }
 
@@ -1674,6 +1764,7 @@ static void main_new_map(
 	main_globals.skip_cinematic = FALSE;
 	main_globals.saving_map = FALSE;
 	main_globals.won_map = FALSE;
+	csmemset(&main_next_mission, 0, sizeof(main_next_mission));
 	main_globals.lost_map = FALSE;
 	main_globals.respawn = FALSE;
 	main_globals.save_core = FALSE;
@@ -2696,17 +2787,22 @@ static void main_won_map_private(
 {
 	short level;
 	short local_player_index;
+	char next_mission[NEXT_MISSION_NAME_SIZE];
 
+	/* port: a Custom Edition campaign's script may have named the next
+	mission (main_won_map_to_level) */
+	csstrcpy(next_mission, main_next_mission.level_name);
+	main_next_mission.level_name[0] = 0;
 	/* port: when a network co-op level is won, the round ends for everyone as
 	in multiplayer, back to the lobby, and the next round is the campaign's
 	next level (The Maw's: The Pillar of Autumn). A level not in the campaign
-	repeats. */
+	repeats, unless its script named the next. */
 	if (game_connection() == _game_connection_network_server && network_coop_active())
 	{
 		main_globals.won_map = FALSE;
 		level = main_get_current_solo_level();
 		player_profile_save_level_completed(0);
-		network_game_server_port_cooperative_won(level != NONE ?
+		network_game_server_port_cooperative_won(next_mission[0] ? next_mission : level != NONE ?
 			main_get_solo_level_name((level + 1) % NUMBER_OF_SINGLE_PLAYER_LEVELS) : NULL);
 		return;
 	}
@@ -2720,6 +2816,13 @@ static void main_won_map_private(
 		level = NONE;
 	for (local_player_index = 0; local_player_index < player_spawn_count; local_player_index++)
 		player_profile_save_level_completed(local_player_index);
+	if (next_mission[0])
+	{
+		/* (as ui_set_next_level starts the campaign's next level) */
+		main_set_map_name(next_mission);
+		main_disallow_persistent_storage();
+		return;
+	}
 	ui_set_next_level(level);
 	/* port: the level after one of the app's own is the app's too */
 	if (level_is_the_apps)

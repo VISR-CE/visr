@@ -969,6 +969,12 @@ boolean hs_runtime_waiting_on_call(
 	return !TEST_FLAG(caller->flags, _hs_syntax_node_script_bit) && caller->function_index == _hs_function_sleep_until;
 }
 
+boolean hs_runtime_thread_is_console_command(
+	long thread_index)
+{
+	return hs_thread_get(thread_index)->type == _hs_thread_type_console_command;
+}
+
 char const *hs_runtime_get_executing_thread_name(
 	void)
 {

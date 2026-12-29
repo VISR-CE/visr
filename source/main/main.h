@@ -59,6 +59,11 @@ void main_save_cancel(
 
 void main_won_map(
 	void);
+/* port: a map script's map_name: wins this mission of a Custom Edition
+campaign, with the custom campaign map `map_name` next. Does nothing, and says
+why in debug.txt, in any other game or for a map that cannot be played */
+void main_won_map_to_level(
+	char const *map_name);
 
 void main_lost_map(
 	void);

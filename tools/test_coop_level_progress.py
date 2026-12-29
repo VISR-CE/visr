@@ -4,6 +4,9 @@ Bug class: the last solo map chosen on this device taken for the level that is l
 levels without choosing a solo map, so the host's profile was given the last solo level instead of the one finished,
 and a finished custom campaign map gave it a campaign level nobody had played.
 
+A custom campaign's own script names its next mission (map_name): it is a win whose next level is that map, and a
+name that is no custom campaign map leaves the game as it was.
+
 The real lobby choice, network and solo loads, win and profile write run here against a fake disk of profiles."""
 from contextlib import nullcontext
 import subprocess
@@ -38,7 +41,6 @@ typedef float real;
 #define NUMBEROF(array) ((long)(sizeof(array) / sizeof((array)[0])))
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define match_assert(file, line, condition) assert(condition)
-#define error(level, ...) ((void)0)
 #define network_event(text) ((void)0)
 #define csstrncpy strncpy
 #define csstrlen strlen
@@ -71,7 +73,7 @@ struct network_game_server { short state; struct network_game game; };
 struct player_profile { byte single_player_map_flags[NUMBER_OF_SINGLE_PLAYER_LEVELS]; short last_single_player_map_played; };
 
 static struct {
-    boolean want_to_be_at_main_menu, won_map, allow_persistent_storage, defer_map_change;
+    boolean want_to_be_at_main_menu, won_map, saving_map, allow_persistent_storage, defer_map_change;
     short connection; char soloplayer_map_name[256], multiplayer_map_name[256];
 } main_globals;
 static short global_difficulty_level = 1, player_spawn_count = 1;
@@ -138,6 +140,28 @@ static void main_disallow_persistent_storage(void) { main_globals.allow_persiste
 static void main_goto_main_menu(void) {}
 void benchmark_scenario_load(const char *map, const char *difficulty);
 static void main_roll_credits(void) { credits = TRUE; }
+/* the custom maps on this device: campaign maps but for one, and one without its resource maps */
+enum { _scenario_type_solo = 0, _scenario_type_multiplayer };
+enum { _error_silent = 2 };
+struct scenario { short type; };
+static struct scenario scenario_now;
+static struct scenario *global_scenario_get(void) { return &scenario_now; }
+static short cache_looks, refusals_logged;
+static boolean custom_edition_cache_present(char const *name, long version, char *message, long size)
+{
+    static char const *const names[] = {"custom_maps\\one", "custom_maps\\two", "custom_maps\\a30", "custom_maps\\arena"};
+    unsigned long index;
+
+    assert(version == 0); cache_looks++;
+    for (index = 0; index < sizeof(names) / sizeof(*names); index++) if (!strcasecmp(name, names[index])) return TRUE;
+    snprintf(message, (size_t)size, "missing");
+    return FALSE;
+}
+static boolean custom_edition_cache_campaign(char const *name) { return strcasecmp(name, "custom_maps\\arena") != 0; }
+static void error(int priority, char const *format, ...) { assert(priority == _error_silent && format); refusals_logged++; }
+#define csstrcpy strcpy
+#define csstrcat strcat
+#define csstrncmp strncmp
 #define _strnicmp strncasecmp
 static void strlwr(char *text) { for (; *text; text++) if (*text >= 'A' && *text <= 'Z') *text += 'a' - 'A'; }
 '''
@@ -156,7 +180,15 @@ static void network_game_server_reset_to_pregame(struct network_game_server *ser
     network_game_server_cooperative_round(server);
 }
 
-/* one step of the main loop after a win, and a new solo map loaded as main_change_map_name loads it */
+/* one step of the main loop: a map script's map_name, a win acted on, and a new solo map loaded as
+main_change_map_name loads it */
+static void new_map(void)
+{
+    main_globals.won_map = FALSE; scenario_now.type = _scenario_type_solo;
+    csmemset(&main_next_mission, 0, sizeof(main_next_mission));
+}
+static void script_map_name(char const *name) { main_won_map_to_level(name); }
+static void step(void) { if (main_globals.won_map) main_won_map_private(); }
 static void win(void) { main_globals.won_map = TRUE; main_won_map_private(); }
 static void load_solo(void)
 {
@@ -169,7 +201,7 @@ static void load_solo(void)
     main_new_map_ownership(&options);
     game_dispose_from_old_map(); game_unload();
     assert(game_load(&options)); game_initialize_for_new_map();
-    main_globals.defer_map_change = FALSE;
+    main_globals.defer_map_change = FALSE; new_map();
     for (player = 0; player < player_spawn_count; player++) player_profile_save_last_level_played(player);
 }
 static void expect_untouched(char const *when)
@@ -192,7 +224,7 @@ static void open_lobby(short connection)
     server_now->game.players[0].valid = server_now->game.players[1].valid = TRUE;
 }
 static void start_round(void)
-{ active = FALSE; assert(network_game_create_game_objects(&server_now->game)); }
+{ active = FALSE; assert(network_game_create_game_objects(&server_now->game)); new_map(); }
 
 /* the profile's flags as text, a digit (its difficulty flags in hexadecimal) for each level */
 static void expect(short player, char const *flags)
@@ -269,6 +301,75 @@ int main(int argc, char **argv)
         assert(!strcmp(main_globals.soloplayer_map_name, scenario_paths[1]));
     } else if (!strcmp(name, "split-screen")) {
         play_solo(scenario_paths[4], 2, 2); win(); expect(0, "0000400000"); expect(1, "0000400000"); expect(2, "0000000000");
+    } else if (!strcmp(name, "script-chain")) {
+        /* a custom campaign's script names the next mission: the players and the difficulty go with it, no profile
+        records a stock level, and game_won in the same tick, before or after, is the same win */
+        play_solo("custom_maps\\one", 3, 2);
+        script_map_name("two"); main_won_map(); step();
+        assert(main_globals.defer_map_change && !main_globals.want_to_be_at_main_menu && !credits);
+        assert(!main_globals.allow_persistent_storage && player_spawn_count == 2 && global_difficulty_level == 3);
+        assert(!strcmp(main_globals.soloplayer_map_name, "custom_maps\\two"));
+        load_solo(); main_won_map(); script_map_name("levels\\one"); step();
+        assert(!strcmp(main_globals.soloplayer_map_name, "custom_maps\\one") && !credits);
+        /* a stock level's name is a custom map's here, and the first of two names counts */
+        load_solo(); script_map_name("data/levels/A30/a30"); script_map_name("two"); step();
+        assert(!strcmp(main_globals.soloplayer_map_name, "custom_maps\\a30"));
+        expect(0, "0000000000"); expect(1, "0000000000");
+        /* the name is not kept for a later win */
+        load_solo(); main_won_map(); step(); assert(credits && !refusals_logged);
+    } else if (!strcmp(name, "script-chain-coop")) {
+        open_lobby(_game_connection_network_server);
+        assert(ui_widget_port_cooperative_level_choose("custom_maps\\one", 3));
+        start_round(); script_map_name("two"); step();
+        assert(!strcmp(server_now->game.map.name, "custom_maps\\two") && !main_globals.defer_map_change);
+        start_round(); script_map_name("one"); step();
+        assert(!strcmp(server_now->game.map.name, "custom_maps\\one"));
+        start_round(); script_map_name("absent"); step(); /* (nothing won: the round goes on) */
+        assert(active && !strcmp(server_now->game.map.name, "custom_maps\\one"));
+        expect(0, "0000000000");
+        /* a client, or a versus game's host, is not the one to change the level */
+        main_globals.connection = _game_connection_network_client;
+        script_map_name("two"); assert(!main_globals.won_map);
+    } else if (!strcmp(name, "script-refused")) {
+        static char const *const bad[] = {
+            "", ".", "..", "..\\", "maps/", ".hidden", "absent", "arena", "o:ne", "one\n", "*", "one?", "\177", "\"one\""};
+        char long_name[400];
+        unsigned long index;
+
+        for (index = 0; index < sizeof(bad) / sizeof(*bad); index++) {
+            play_solo("custom_maps\\one", 1, 1); script_map_name(bad[index]);
+            assert(!main_globals.won_map && refusals_logged == (short)index + 1);
+        }
+        memset(long_name, 'x', sizeof(long_name)); long_name[sizeof(long_name) - 1] = 0; cache_looks = 0;
+        play_solo("custom_maps\\one", 1, 1);
+        script_map_name(long_name); script_map_name(long_name);
+        long_name[128 - sizeof("custom_maps\\") + 1] = 0;
+        script_map_name(long_name);
+        assert(!cache_looks && !main_globals.won_map);
+        long_name[128 - sizeof("custom_maps\\")] = 0;
+        script_map_name(long_name); assert(cache_looks == 1);
+        /* a stock level's script, and a custom multiplayer map's */
+        play_solo(scenario_paths[2], 1, 1); script_map_name("two"); assert(!main_globals.won_map);
+        play_solo("custom_maps\\arena", 1, 1); scenario_now.type = _scenario_type_multiplayer;
+        script_map_name("two"); assert(!main_globals.won_map);
+    } else if (!strcmp(name, "script-no-string")) {
+        /* a string that is NULL (an `if` without an `else`): refused as no name is, after another refusal too */
+        play_solo("custom_maps\\one", 1, 1); script_map_name(NULL);
+        assert(!main_globals.won_map && refusals_logged == 1); script_map_name(NULL); assert(refusals_logged == 1);
+        script_map_name("absent"); script_map_name(NULL); assert(!main_globals.won_map && refusals_logged == 3);
+    } else if (!strcmp(name, "script-loops")) {
+        /* a script that asks every tick: one look and one line for a wrong name, and an end to many wrong names */
+        char other[16];
+
+        play_solo("custom_maps\\one", 1, 1);
+        for (level = 0; level < 1000; level++) script_map_name("absent");
+        assert(cache_looks == 1 && refusals_logged == 1);
+        for (level = 0; level < 1000; level++) { snprintf(other, sizeof(other), "absent%d", level); script_map_name(other); }
+        assert(cache_looks == 16 && refusals_logged == 16);
+        play_solo("custom_maps\\one", 1, 1); cache_looks = 0;
+        for (level = 0; level < 1000; level++) script_map_name("one");
+        assert(cache_looks == 1); step();
+        assert(!strcmp(main_globals.soloplayer_map_name, "custom_maps\\one") && main_globals.defer_map_change);
     } else if (!strcmp(name, "keeps-progress")) {
         memset(&disk[0].single_player_map_flags, 1, 10); records[0] = disk[0];
         open_lobby(_game_connection_network_server);
@@ -304,9 +405,21 @@ int main(int argc, char **argv)
 }
 '''
 
-CASES = {"campaign": True, "any-order": True, "quit": True, "custom": True, "solo": True, "won-twice": True,
-         "split-screen": False, "keeps-progress": True,
-         "apps-level": False, "not-the-players-run": False}  # whether the old source of the name fails it
+# the faults that fail each
+CASES = {**{case: {"last-solo-map"} for case in ("campaign", "any-order", "quit", "custom", "solo", "won-twice",
+                                                 "keeps-progress")},
+         "split-screen": set(), "apps-level": set(), "not-the-players-run": set(), "script-refused": set(),
+         "script-no-string": {"no-string-unchecked"},
+         "script-chain": {"script-unheard"}, "script-loops": {"script-unheard"},
+         "script-chain-coop": {"script-unheard", "last-solo-map"}}
+
+FAULTS = {
+    "fixed": (None, ""),
+    "last-solo-map": (("return main_get_solo_level_from_name(game_loaded_map_name());",
+                       "return main_get_solo_level_from_name(main_globals.soloplayer_map_name);"), "profile 0 has"),
+    # a win as it was before a script could name the next mission
+    "script-unheard": (("csstrcpy(next_mission, main_next_mission.level_name);", "next_mission[0] = 0;"), ""),
+    "no-string-unchecked": (("\tif (!map_name)\n\t\tmap_name = \"\";\n", ""), "")}
 
 
 def program():
@@ -331,25 +444,27 @@ def program():
         (SERVER, "network_game_server_port_set_cooperative"),
         (SERVER, "network_game_server_port_cooperative_won"), (SERVER, "network_game_server_cooperative_round"))]
     scenes, driver = SCENES.split("\n/* one step of the main loop", 1)
-    return "\n".join([*parts, scenes, probe_source.function(MAIN, "main_won_map_private"),
+    assert "csmemset(&main_next_mission, 0, sizeof(main_next_mission));" in probe_source.function(MAIN, "main_new_map")
+    parts += [probe_source.enumeration(MAIN, "NEXT_MISSION_NAME_SIZE"),
+              probe_source.block(MAIN, "static struct\n{\n\tchar level_name[NEXT_MISSION_NAME_SIZE];") + " main_next_mission;"]
+    return "\n".join([*parts, scenes, *(probe_source.function(MAIN, name) for name in (
+                          "main_won_map", "main_next_mission_resolve", "main_won_map_to_level", "main_won_map_private")),
                       "/* one step of the main loop" + driver])
 
 
-@pytest.fixture(scope="module", params=["fixed", "last-solo-map"])
+@pytest.fixture(scope="module", params=FAULTS)
 def probe(request, tmp_path_factory):
-    old = request.param == "last-solo-map"
-    fault = probe_source.mutating(MAIN, "return main_get_solo_level_from_name(game_loaded_map_name());",
-                                  "return main_get_solo_level_from_name(main_globals.soloplayer_map_name);")
-    with fault if old else nullcontext():
-        return old, compile_probe(tmp_path_factory.mktemp("progress"), program())
+    fault, _ = FAULTS[request.param]
+    with probe_source.mutating(MAIN, *fault) if fault else nullcontext():
+        return request.param, compile_probe(tmp_path_factory.mktemp("progress"), program())
 
 
 @pytest.mark.parametrize("case", CASES)
-def test_profile_records_the_level_finished(probe, case):
-    old, binary = probe
+def test_level_a_finished_game_leaves(probe, case):
+    fault, binary = probe
     result = subprocess.run([str(binary), case], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
-    if old and CASES[case]:
-        assert result.returncode == 1 and "profile 0 has" in result.stderr, result.stderr
+    if fault in CASES[case]:
+        assert result.returncode and FAULTS[fault][1] in result.stderr, result.stderr
     else:
         assert result.returncode == 0, result.stderr
 

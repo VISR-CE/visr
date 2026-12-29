@@ -196,6 +196,10 @@ long hs_runtime_evaluate(
 is a sleep_until's condition (hs_runtime.c) */
 boolean hs_runtime_waiting_on_call(
 	void);
+/* port: whether the thread evaluates a console's expression, not a script or
+global of the map (hs_runtime.c) */
+boolean hs_runtime_thread_is_console_command(
+	long thread_index);
 char const *hs_runtime_get_executing_thread_name(
 	void);
 boolean hs_wake_by_name(
