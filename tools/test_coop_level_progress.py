@@ -185,7 +185,6 @@ main_change_map_name loads it */
 static void new_map(void)
 {
     main_globals.won_map = FALSE; scenario_now.type = _scenario_type_solo;
-    csmemset(&main_next_mission, 0, sizeof(main_next_mission));
 }
 static void script_map_name(char const *name) { main_won_map_to_level(name); }
 static void step(void) { if (main_globals.won_map) main_won_map_private(); }
@@ -318,6 +317,8 @@ int main(int argc, char **argv)
         /* the name is not kept for a later win */
         load_solo(); main_won_map(); step(); assert(credits && !refusals_logged);
     } else if (!strcmp(name, "script-chain-coop")) {
+        char other[16];
+
         open_lobby(_game_connection_network_server);
         assert(ui_widget_port_cooperative_level_choose("custom_maps\\one", 3));
         start_round(); script_map_name("two"); step();
@@ -326,6 +327,12 @@ int main(int argc, char **argv)
         assert(!strcmp(server_now->game.map.name, "custom_maps\\one"));
         start_round(); script_map_name("absent"); step(); /* (nothing won: the round goes on) */
         assert(active && !strcmp(server_now->game.map.name, "custom_maps\\one"));
+        /* what one round's script asked for in vain is not held against the next round's */
+        for (level = 0; level < 1000; level++) { snprintf(other, sizeof(other), "absent%d", level); script_map_name(other); }
+        assert(refusals_logged == 16);
+        start_round(); script_map_name("absent999"); assert(refusals_logged == 17);
+        script_map_name("two"); step();
+        assert(!strcmp(server_now->game.map.name, "custom_maps\\two"));
         expect(0, "0000000000");
         /* a client, or a versus game's host, is not the one to change the level */
         main_globals.connection = _game_connection_network_client;
@@ -426,7 +433,7 @@ def program():
     parts = [PRELUDE,
              probe_source.structure(GAME, "game_options"),
              probe_source.structure(GAME, "game_runtime_globals_prefix"),
-             "static struct game_runtime_globals_prefix *game_globals;",
+             "static struct game_runtime_globals_prefix *game_globals;", "void main_next_mission_forget(void);",
              "static char const *" + probe_source.block(MAIN, "scenario_paths[10] =") + ";",
              '#define CUSTOM_EDITION_LEVEL_NAME_PREFIX "custom_maps\\\\"']
     parts += [probe_source.function(path, name) for path, name in (
@@ -444,9 +451,9 @@ def program():
         (SERVER, "network_game_server_port_set_cooperative"),
         (SERVER, "network_game_server_port_cooperative_won"), (SERVER, "network_game_server_cooperative_round"))]
     scenes, driver = SCENES.split("\n/* one step of the main loop", 1)
-    assert "csmemset(&main_next_mission, 0, sizeof(main_next_mission));" in probe_source.function(MAIN, "main_new_map")
     parts += [probe_source.enumeration(MAIN, "NEXT_MISSION_NAME_SIZE"),
-              probe_source.block(MAIN, "static struct\n{\n\tchar level_name[NEXT_MISSION_NAME_SIZE];") + " main_next_mission;"]
+              probe_source.block(MAIN, "static struct\n{\n\tchar level_name[NEXT_MISSION_NAME_SIZE];") + " main_next_mission;",
+              probe_source.function(MAIN, "main_next_mission_forget")]
     return "\n".join([*parts, scenes, *(probe_source.function(MAIN, name) for name in (
                           "main_won_map", "main_next_mission_resolve", "main_won_map_to_level", "main_won_map_private")),
                       "/* one step of the main loop" + driver])

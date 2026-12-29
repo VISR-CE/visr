@@ -65,6 +65,10 @@ why in debug.txt, in any other game or for a map that cannot be played */
 void main_won_map_to_level(
 	char const *map_name);
 
+/* port: a map is being loaded: what the last one's script asked for is over */
+void main_next_mission_forget(
+	void);
+
 void main_lost_map(
 	void);
 /* port: scripted loss must not use the co-op wipe policy. */

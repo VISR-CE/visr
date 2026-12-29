@@ -770,6 +770,7 @@ boolean game_load(
 		0x194,
 		game_options_verify(options));
 
+	main_next_mission_forget();
 	random_seed_debug_log(TRUE);
 	csmemcpy(&game_globals->options, options, sizeof(*options));
 	/* port: before tags, resource preparation and the new map's warmup. */

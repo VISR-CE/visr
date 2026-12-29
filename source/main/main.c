@@ -1017,6 +1017,13 @@ static char const *main_next_mission_resolve(
 	return NULL;
 }
 
+void main_next_mission_forget(
+	void)
+{
+	csmemset(&main_next_mission, 0, sizeof(main_next_mission));
+	return;
+}
+
 void main_won_map_to_level(
 	char const *map_name)
 {
@@ -1771,7 +1778,6 @@ static void main_new_map(
 	main_globals.skip_cinematic = FALSE;
 	main_globals.saving_map = FALSE;
 	main_globals.won_map = FALSE;
-	csmemset(&main_next_mission, 0, sizeof(main_next_mission));
 	main_globals.lost_map = FALSE;
 	main_globals.respawn = FALSE;
 	main_globals.save_core = FALSE;
