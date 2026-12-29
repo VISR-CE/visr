@@ -86,6 +86,17 @@ static inline uint64_t texture_cache_projected_entry(const struct texture_policy
 {
 	return (uint64_t)d->width * d->height * d->scale * d->scale * 2 + 4096;
 }
+/* Whether a decision's replacement can be made in the generator's working set: channels is 3, or 4 with alpha, and
+   maximum_side is the largest side a record holds (TEXTURE_RECORD_MAXIMUM_DIMENSION). One that does not fit stays
+   the original. */
+static inline int texture_cache_upscale_fits(const struct texture_policy_decision *d, unsigned channels,
+	uint32_t maximum_side)
+{
+	const uint64_t width = (uint64_t)d->width * d->scale, height = (uint64_t)d->height * d->scale;
+
+	return (uint64_t)d->width * d->height <= 1024ull * 1024 && width <= maximum_side && height <= maximum_side &&
+		width * height * channels * sizeof(float) <= 256ull << 20;
+}
 
 /* the manifest: <directory>/manifest.tsv, one record per line; load returns 0 with *records malloc'd and *count set (a missing manifest: 0 records), or -1 if it exists but cannot be read (no records) */
 int texture_cache_manifest_load(const char *directory, struct texture_cache_record **records, size_t *count);

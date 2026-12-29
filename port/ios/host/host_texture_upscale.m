@@ -513,10 +513,8 @@ static int generate_source(void *opaque,const struct host_texture_source *source
         exported=export_enabled&&texture_log[key(d->hash,d->width,d->height)]!=nil;
     }
     if(current&&(!export_enabled||exported))return 0;
-    uint64_t top_width=(uint64_t)d->width*d->scale,top_height=(uint64_t)d->height*d->scale;
     unsigned channels=alpha!=TEXTURE_UPSCALE_ALPHA_NONE||d->treatment==TEXTURE_POLICY_MULTIPURPOSE?4:3;
-    if((uint64_t)d->width*d->height>(1024ull*1024)||top_width>TEXTURE_RECORD_MAXIMUM_DIMENSION||top_height>TEXTURE_RECORD_MAXIMUM_DIMENSION||
-        top_width*top_height*channels*sizeof(float)>(256ull<<20)) {
+    if(!texture_cache_upscale_fits(d,channels,TEXTURE_RECORD_MAXIMUM_DIMENSION)) {
         desired.result=TEXTURE_POLICY_ORIGINAL;
         @synchronized(state_token){context->failed=!publish_record(&desired);
         texture_log[key(d->hash,d->width,d->height)]=@{@"hash":[NSString stringWithFormat:@"%016llx",(unsigned long long)d->hash],
