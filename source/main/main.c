@@ -405,8 +405,12 @@ symbols in this file:
 #include "tag_files/files.h"
 #include "custom_edition_cache.h" /* port: custom_edition_level_name */
 #include "saved_game_persist.h" /* port */
+#include "halo_ui_surface.h" /* port: halo_viewed_player_count */
 
 #ifdef HALO_IOS
+/* port: each view's shape on its own display */
+#include "../../port/linux/src/duo_view_bounds.h" /* not on the guest include path */
+#include "halo_view_display.h"
 /* port: a signed data pack stays in trial until a rendered menu or world frame
 is presented. Loading screens use main_pregame_render instead. */
 void host_data_updates_frame_ready(int ready);
@@ -1606,6 +1610,34 @@ void compute_window_bounds(
 		1359,
 		player_index<num_players);
 	safe_frame_inset = num_players>1 ? 4 : 0;
+#ifdef HALO_IOS
+	/* port: Duo presents each player's crop on a different display. Shape the
+	windows before render_camera_build_frustum_bounds derives their aspects. */
+	if (num_players == 2)
+	{
+		/* (each view's own display: view 0, player 1's, and view 1; which is the cover is HALO_VIEW_COVER) */
+		struct halo_view_display first, second;
+		struct duo_view_bounds bounds[2];
+		rectangle2d frame = halo_screen_of_views() ? rasterizer_globals.reserved04.screen_bounds :
+			rasterizer_globals.reserved04.frame_bounds;
+		if (halo_view_display(0, &first) && halo_view_display(1, &second) &&
+			duo_view_bounds_stack(1, frame.x1 - frame.x0, frame.y1 - frame.y0,
+				first.aspect, second.aspect, bounds))
+		{
+			struct duo_view_bounds view = bounds[player_index];
+			pixel_bounds->x0 = frame.x0 + view.x0;
+			pixel_bounds->x1 = frame.x0 + view.x1;
+			pixel_bounds->y0 = frame.y0 + view.y0;
+			pixel_bounds->y1 = frame.y0 + view.y1;
+			*safe_frame_bounds = *pixel_bounds;
+			safe_frame_bounds->x0 += safe_frame_inset;
+			safe_frame_bounds->x1 -= safe_frame_inset;
+			safe_frame_bounds->y0 += safe_frame_inset;
+			safe_frame_bounds->y1 -= safe_frame_inset;
+			return;
+		}
+	}
+#endif
 	first_player_spans_two_columns = FALSE;
 	compute_subframe_counts(
 		num_players,
@@ -1692,7 +1724,7 @@ short main_get_window_count(
 {
 	boolean single_window = game_engine_force_single_screen() || cinematic_in_progress();
 
-	return mp_benchmark_probe_windows(PIN(local_player_count(), 1, MAXIMUM_WINDOWS), single_window,
+	return mp_benchmark_probe_windows(PIN(halo_viewed_player_count(), 1, MAXIMUM_WINDOWS), single_window,
 		mp_benchmark_probe_active());
 }
 
@@ -2299,6 +2331,9 @@ void main_pregame_render(
 				0.75f * render_camera_get_adjusted_field_of_view_tangent(
 					DEGREES_TO_RADIANS(80.0f)),
 				1.0f);
+#ifdef HALO_IOS
+		halo_view_displays_latch(); /* port: as main_game_render does */
+#endif
 		compute_window_bounds(
 			0,
 			1,
@@ -3869,6 +3904,9 @@ static void main_game_render(
 	short last_local_player_index;
 
 	MAIN_CPU_PHASE(7, 0);
+#ifdef HALO_IOS
+	halo_view_displays_latch(); /* port: one answer for the frame's windows, HUD and menus */
+#endif
 	lock_global_random_seed();
 	halo_render_random_begin(); /* port: render_random.c */
 	collision_log_continue_period(TRUE);
@@ -3876,7 +3914,7 @@ static void main_game_render(
 	force_single_screen = game_engine_force_single_screen();
 	last_local_player_index = NONE;
 
-	window_count = PIN(local_player_count(), 1, MAXIMUM_LOCAL_PLAYERS);
+	window_count = PIN(halo_viewed_player_count(), 1, MAXIMUM_LOCAL_PLAYERS); /* port: (a closed Duo's one view) */
 	player_window_count = mp_benchmark_probe_windows(window_count, force_single_screen || cinematic_in_progress(),
 		mp_benchmark_probe_active());
 	window_count = player_window_count;

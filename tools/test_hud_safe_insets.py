@@ -58,6 +58,17 @@ static int log_count;
 #define platform_log(...) (++log_count)
 static long get_return_eip(void) { return 0; }
 static long fast_ftol(real x) { return (long)x; }
+#ifdef HALO_IOS
+/* compute_window_bounds' Duo two-screen shapes (display.two_screens), inactive here */
+struct duo_view_bounds { int x0, y0, x1, y1; };
+/* fake: the Duo two-screen layout is inactive in this probe */
+struct halo_view_display { float aspect, insets[4]; };
+static _Bool halo_view_display(int view, struct halo_view_display *out) { (void)view; (void)out; return 0; }
+static unsigned char halo_screen_of_views(void) { return 0; }
+#define HALO_VIEW_HOLES 4
+static int duo_view_bounds_stack(int active, int width, int height, double cover, double upright,
+    struct duo_view_bounds out[2]) { (void)active; (void)width; (void)height; (void)cover; (void)upright; (void)out; return 0; }
+#endif
 static real hud_globals_get_scale(boolean multiplayer) { (void)multiplayer; return 1; }
 static void halo_hud_group_corner(short corner) { (void)corner; }
 /* fake: hud_clear.c is its own test's (test_hud_clear.py) */

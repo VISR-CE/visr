@@ -75,6 +75,7 @@ symbols in this file:
 #include "text/draw_string.h"
 #include "text/text_group.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
+#include "halo_ui_surface.h" /* port: halo_ui_surface_width */
 #include "../../port/linux/src/port_config.h" /* port: pending profiles at cinematic boundaries */
 
 /* ---------- constants */
@@ -643,7 +644,7 @@ void cinematic_render(
 					them so they keep their place relative to its sides */
 					static rectangle2d wide_bounds;
 					short shift = (short)(((title_bounds->x0 + title_bounds->x1) / 2) *
-						(halo_screen_width() - 640) / 640);
+						(halo_ui_surface_width() - 640) / 640);
 
 					wide_bounds = *title_bounds;
 					wide_bounds.x0 += shift;

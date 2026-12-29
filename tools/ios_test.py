@@ -366,6 +366,15 @@ probe('posture-layout-probe', ['port/ios/tests/posture_layout_probe.c'],
 probe('duo-dual-policy-probe', ['port/ios/tests/duo_dual_policy_probe.c', 'port/ios/host/host_duo_dual_policy.c',
     'port/linux/src/duo_view_bounds.c'],
     sanitize=True, includes=['port/ios/host', 'port/linux/src'])
+# and the guest's view observation and window shaping, extracted from their sources
+(BUILD / 'duo_viewports_under_test.inc').write_text(
+    probe_source.inline('port/linux/src/d3d8_device.c', 'halo_render_scene_begin'))
+(BUILD / 'duo_window_bounds_under_test.inc').write_text(
+    probe_source.inline('source/main/main.c', 'compute_subframe_counts') + '\n' +
+    probe_source.inline('source/main/main.c', 'compute_window_bounds'))
+probe('duo-viewports-probe', ['port/ios/tests/duo_viewports_probe.c', 'port/linux/src/duo_view_bounds.c',
+    'port/ios/host/host_duo_dual_policy.c'],
+    std='c11', extra_warnings=True, sanitize=True, includes=[BUILD, 'port/linux/src', 'port/ios/host'])
 
 probe('panel-probe', ['port/ios/tests/panel_probe.c'],
     flags=['-O2', '-fsanitize=address,undefined', '--include-directory=port/ios/host'])

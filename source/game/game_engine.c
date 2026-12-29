@@ -590,6 +590,7 @@ struct network_game *network_game_server_get_game(struct network_game_server *se
 #include "text/unicode.h"
 #include "units/bipeds.h"
 #include "units/units.h"
+#include "halo_ui_surface.h" /* port: halo_viewed_player_count */
 #include "custom_edition_cache.h" /* port: port/linux/game/custom_edition_cache.c */
 
 /* network_game_globals.c's */
@@ -2175,7 +2176,7 @@ static void game_engine_rasterize_in_game_score(
 
 	/* port: a full-screen view's its own, as is the campaign's
 	(game_engine_rasterize_scoreboard) */
-	if (local_player_count() <= 1 || !game_engine)
+	if (halo_viewed_player_count() <= 1 || !game_engine)
 	{
 		game_engine_rasterize_scoreboard(player_index, alpha);
 		return;
@@ -3590,7 +3591,7 @@ static void game_engine_post_rasterize_in_game(
 
 		game_engine_rasterize_in_game_score(player_index, alpha);
 	}
-	else if (local_player_count() <= 1)
+	else if (halo_viewed_player_count() <= 1)
 	{
 		/* (port: the full-screen scoreboard's scroll forgotten) */
 		game_engine_scoreboard_closed();

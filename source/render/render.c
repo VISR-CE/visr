@@ -596,9 +596,14 @@ static void render_window(
 			halo_render_scene_end();
 			interface_draw_hud();
 			rasterizer_screen_flash();
-			halo_screen_ui_offset(TRUE);
-			render_ui_widgets(local_player_index, &rasterizer_camera->viewport_bounds);
-			halo_screen_ui_offset(FALSE);
+			{
+				rectangle2d ui_bounds = rasterizer_camera->viewport_bounds;
+
+				/* port: in a layout for the view's own display, if it has one */
+				halo_screen_ui_begin(render.window_index, &ui_bounds);
+				render_ui_widgets(local_player_index, &ui_bounds);
+				halo_screen_ui_end();
+			}
 		}
 		else
 		{
