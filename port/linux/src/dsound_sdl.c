@@ -553,7 +553,12 @@ static void mix_voice(struct sdl_stream *stream, float *output, unsigned long fr
 	/* (a stereo voice panned towards its sound: voice_gains) */
 	BOOL positioned = stream->channels == 2 && stream->stereo_positioned;
 
-	if (stream->paused || !stream->packet_count || !stream->sample_rate)
+	/* a stream with no packets still has the end of its sound to play: the
+	low pass reads ahead, so the last frame is taken before it is heard, and
+	the game's thread can complete the packet in between. A voice that never
+	took a frame has nothing */
+	if (stream->paused || !stream->sample_rate
+		|| (!stream->packet_count && stream->voice.history_count == AUDIO_VOICE_LEAD))
 		return;
 	step = (double)(stream->frequency ? stream->frequency : stream->sample_rate) / OUTPUT_RATE;
 	/* the low pass narrowed for a voice taking frames faster than the output
@@ -1209,7 +1214,8 @@ static HRESULT STDMETHODCALLTYPE stream_process(IDirectSoundStream *object, LPCX
 		*input->pdwCompletedSize = 0;
 	if (!stream->packet_count)
 	{
-		/* a stream that ran dry starts over */
+		/* a stream that ran dry starts over, cutting what mix_voice still had
+		to play: this may be another sound, at another gain */
 		stream->cursor = 0;
 		resampler_reset(stream);
 		stream->gains_valid = FALSE;
