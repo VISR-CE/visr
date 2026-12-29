@@ -33,6 +33,9 @@ float host_turn_warp_take(void);
 /* ...and up, as of the same take; SCALE is the next frames' pitch over yaw rate, negative for an inverted stick */
 float host_turn_warp_take_pitch(float scale);
 float host_turn_warp_rate_pitch(void);
+/* the touch controls' look stick, as it moves: AXIS 0 right and 1 up, -1 to 1. The turn warp's own look sample merges it
+with the controller's right stick as the game's pad read does (host_axis_merge.h) */
+void host_turn_warp_touch_look(int axis, float value);
 /* the mouse: its motion in pixels as the host's events bring it (FED, at once, the
 display's refreshes re-aim by it) and as the game drains it from them (DRAINED); the game's take, once a tick: radians
 of facing a pixel makes (the game's own mouse mapping: sensitivity, inversion and zoom) and the pixels drained but not

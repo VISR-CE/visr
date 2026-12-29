@@ -15,6 +15,7 @@ float host_turn_warp_take(void) { return 0.0f; }
 float host_turn_warp_rate(void) { return 0.0f; }
 float host_turn_warp_take_pitch(float scale) { (void)scale; return 0.0f; }
 float host_turn_warp_rate_pitch(void) { return 0.0f; }
+void host_turn_warp_touch_look(int axis, float value) { (void)axis, (void)value; }
 void host_turn_warp_mouse_fed(float x, float y) { (void)x, (void)y; }
 void host_turn_warp_look(const float *values, int count) { (void)values, (void)count; }
 float host_turn_warp_overscan_drawn(void) { return 1.0f; }
@@ -57,6 +58,7 @@ void host_turn_warp_label(char *text, size_t size) { if (size) text[0] = 0; }
 #include <simd/simd.h>
 #include <stdatomic.h>
 #include "ios_host.h"
+#include "host_axis_merge.h"
 #if HALO_NATIVE_MAC
 #include "host_macos.h"
 #endif
@@ -720,6 +722,14 @@ void host_turn_warp_scene(id<MTLTexture> scene, id<MTLTexture> depth, float cont
 
 /* ---------- the re-aim (its shader and passes: turn_warp_encode.h) */
 
+/* the touch controls' look stick, right and up: set on main as the finger moves, read at each sample */
+static _Atomic float touch_look[2];
+
+void host_turn_warp_touch_look(int axis, float value)
+{
+	atomic_store_explicit(&touch_look[axis], fmaxf(-1.0f, fminf(1.0f, value)), memory_order_relaxed);
+}
+
 /* left and right, and up; each -1 to 1: the controller's right stick */
 static simd_float2 pad_stick(void);
 
@@ -727,6 +737,8 @@ static simd_float2 stick(void)
 {
 	simd_float2 pad = pad_stick();
 
+	pad.x = host_axis_merge(atomic_load_explicit(&touch_look[0], memory_order_relaxed), pad.x);
+	pad.y = host_axis_merge(atomic_load_explicit(&touch_look[1], memory_order_relaxed), pad.y);
 	stick_from_pad = fabsf(pad.x) > 0.1f || fabsf(pad.y) > 0.1f;
 	return pad;
 }

@@ -389,6 +389,8 @@ __attribute__((weak)) float host_turn_warp_take_pitch(float scale)
 __attribute__((weak)) id<MTLTexture> host_turn_warp_target(CAMetalLayer *layer)
 { fprintf(stderr, "host_stubs: probe called host_turn_warp_target without defining it\n"); abort(); }
 #endif
+__attribute__((weak)) void host_turn_warp_touch_look(int axis, float value)
+{ }
 #if (defined(__OBJC__) && HALO_TURN_WARP_HOST)
 __attribute__((weak)) void host_turn_warp_wait(void)
 { }

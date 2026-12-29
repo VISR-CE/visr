@@ -11,6 +11,7 @@
 #include "host_touch_latch.h"
 #include "host_touch_controller.h"
 #include "host_gamepad_merge.h"
+#include "host_turn_warp.h"
 #include "host_posture_layout.h"
 #include "host_menu_pointer.h"
 #include "host_audio_output.h"
@@ -57,6 +58,9 @@ static void axis_state(int axis, float value) {
     if(value>0 && axis>=SDL_GAMEPAD_AXIS_LEFT_TRIGGER && axis<=SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
         host_touch_latch_press(&trigger_latches[axis-SDL_GAMEPAD_AXIS_LEFT_TRIGGER]);
     if(touch_joystick) SDL_SetJoystickVirtualAxis(touch_joystick,axis,(Sint16)(fmaxf(-1,fminf(1,value))*32767));
+    /* the turn warp samples the look stick between the game's reads: it needs this one too (up positive there) */
+    if(axis==SDL_GAMEPAD_AXIS_RIGHTX)host_turn_warp_touch_look(0,value);
+    if(axis==SDL_GAMEPAD_AXIS_RIGHTY)host_turn_warp_touch_look(1,-value);
 }
 void host_ios_touch_initialize(void) {
     SDL_VirtualJoystickDesc desc;
@@ -113,7 +117,7 @@ int host_ios_gamepad_axis(SDL_Gamepad *pad,int axis) {
     if(physical) {
         int other=SDL_GetGamepadAxis(physical,axis);
         if(abs(other)>9000)atomic_store(&glyph_touch_active,0);
-        if(abs(other)>abs(value))value=other;
+        value=(int)host_axis_merge(value,other);
     }
     return value;
 }

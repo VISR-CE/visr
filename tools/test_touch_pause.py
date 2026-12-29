@@ -92,6 +92,9 @@ static void SDL_SetJoystickVirtualAxis(SDL_Gamepad *pad, int axis, Sint16 value)
     /* SDL maps the virtual joystick's signed trigger range to 0..32767. */
     pad->axes[axis] = axis >= SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? (value + 32767) / 2 : value;
 }
+static float warp_look[2];
+/* fake: the turn warp's copy of the look stick (host_turn_warp.m) */
+void host_turn_warp_touch_look(int axis, float value) { warp_look[axis] = value; }
 __SETTERS__
 __READER__
 __FRAME_RESET__
@@ -273,6 +276,14 @@ int main(void) {
     host_ios_touch_frame();
     assert(host_ios_gamepad_button(&touch, SDL_GAMEPAD_BUTTON_WEST) == 1);
     host_ios_touch_reset();
+
+    /* The turn warp follows the look stick alone (up positive), and a reset lets it go. */
+    axis_state(SDL_GAMEPAD_AXIS_LEFTX, 1); axis_state(SDL_GAMEPAD_AXIS_LEFTY, 1);
+    assert(warp_look[0] == 0 && warp_look[1] == 0);
+    axis_state(SDL_GAMEPAD_AXIS_RIGHTX, 0.5f); axis_state(SDL_GAMEPAD_AXIS_RIGHTY, 1);
+    assert(warp_look[0] == 0.5f && warp_look[1] == -1);
+    host_ios_touch_reset();
+    assert(warp_look[0] == 0 && warp_look[1] == 0);
 
     /* Touch latches cannot press a separate hardware pad. */
     button_state(SDL_GAMEPAD_BUTTON_SOUTH, YES); button_state(SDL_GAMEPAD_BUTTON_SOUTH, NO);

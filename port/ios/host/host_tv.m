@@ -192,7 +192,7 @@ int host_ios_gamepad_axis(SDL_Gamepad *pad,int axis) {
     SDL_Gamepad *physical=host_gamepad_merge_is_virtual(&merge,pad)?host_gamepad_merge_primary(&merge):NULL;
     if(physical) {
         int other=SDL_GetGamepadAxis(physical,axis);
-        if(abs(other)>abs(value))value=other;
+        value=(int)host_axis_merge(value,other);
     }
     return value;
 }

@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include "host_axis_merge.h"
 
 struct host_gamepad_merge {
     SDL_JoystickID virtual_id;
