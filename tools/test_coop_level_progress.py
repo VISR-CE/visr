@@ -121,7 +121,7 @@ static void halo_workload_decide(void) {}
 static void halo_loading_screen_begin_network(char const *name) { (void)name; }
 static void halo_loading_screen_finish(void) {}
 static void halo_loading_screen_cancel(void) {}
-static void game_precache_new_map(char const *name, boolean blocking) { (void)name; (void)blocking; }
+static boolean game_precache_new_map(char const *name, boolean blocking) { (void)name; (void)blocking; return TRUE; }
 static void main_menu_unload(void) {}
 static void game_dispose_from_old_map(void) { active = FALSE; }
 static void game_initialize_for_new_map(void) { active = TRUE; }

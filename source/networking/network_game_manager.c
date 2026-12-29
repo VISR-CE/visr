@@ -772,6 +772,7 @@ boolean network_game_create_game_objects(
 {
 	long player_index;
 	struct game_options options;
+	boolean precached;
 
 	match_assert(
 		"c:\\halo\\SOURCE\\networking\\network_game_manager.c",
@@ -805,7 +806,7 @@ boolean network_game_create_game_objects(
 	level is read and its shaders and pipelines are compiled
 	(port/linux/game/loading_screen.c) */
 	halo_loading_screen_begin_network(options.map_name);
-	game_precache_new_map(options.map_name, TRUE);
+	precached = game_precache_new_map(options.map_name, TRUE);
 	main_menu_unload();
 
 	/* port: and whenever a map is loaded. After a game the client is back in
@@ -826,7 +827,9 @@ boolean network_game_create_game_objects(
 		game_set_game_variant_options(&game->variant_options);
 	}
 
-	if (game_load(&options))
+	/* port: a map there was no room to prepare is not loaded, and the player
+	is told at the main menu */
+	if (precached && game_load(&options))
 	{
 		game->local_data.game_objects_loaded = TRUE;
 		game_initialize_for_new_map();

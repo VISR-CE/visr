@@ -193,6 +193,7 @@ struct game_options;
 #include "profile_console.h"
 #endif
 #include "cseries/profile_sections.h"
+#include "halo_code_text.h"
 /* port: tick_verify.c's (debug.verify_once_a_tick) */
 void tick_verify_begin(void);
 void tick_verify_end(void);
@@ -914,7 +915,7 @@ void game_unload(
 		while (!map_status);
 
 		ui_widgets_close_all();
-		if (map_status == 2)
+		if (map_status == 2 && !cache_files_precache_storage_full())
 			display_error_damaged_media();
 		cache_files_precache_map_end();
 	}
@@ -972,7 +973,27 @@ void game_dispose(
 	return;
 }
 
-void game_precache_new_map(
+/* port: the map asked for could not be written to its cache file, this
+device's storage being full: nothing waits for it any longer, and the player
+is told so once the main menu is there. The caller goes to the main menu. */
+static void game_precache_refused_storage_full(
+	char const *map_name)
+{
+	struct game_runtime_globals_prefix *globals = game_globals;
+
+	error(_error_silent, "not enough free storage to prepare the map '%s'", map_name);
+	globals->map_load_in_progress = FALSE;
+	globals->loading_progress = 1.0f;
+	main_queue_map_name(NULL);
+	ui_widgets_close_all();
+	display_error_string_when_main_menu_loaded(HALO_TEXT_MAP_STORAGE_FULL);
+
+	return;
+}
+
+/* port: FALSE when the map cannot be loaded, this device's storage being
+full (only a blocking load tells the player): the map must not be loaded */
+boolean game_precache_new_map(
 	char *map_name,
 	boolean blocking)
 {
@@ -1005,6 +1026,12 @@ void game_precache_new_map(
 		if (!cache_files_precache_in_progress() &&
 			!cache_files_precache_map_begin(map_name, blocking))
 		{
+			if (cache_files_precache_storage_full())
+			{
+				if (blocking)
+					game_precache_refused_storage_full(map_name);
+				return FALSE;
+			}
 			error(
 				_error_silent,
 				"shouldn't be here... map '%s' doesn't exist",
@@ -1045,9 +1072,17 @@ void game_precache_new_map(
 
 			progress_bar_end();
 			ui_widgets_close_all();
-			if (map_status == _cached_map_file_failed)
+			if (map_status == _cached_map_file_failed &&
+				!cache_files_precache_storage_full())
+			{
 				display_error_damaged_media();
+			}
 			cache_files_precache_map_end();
+			if (cache_files_precache_storage_full())
+			{
+				game_precache_refused_storage_full(map_name);
+				return FALSE;
+			}
 			match_assert(
 				"c:\\halo\\SOURCE\\game\\game.c",
 				0x11A,
@@ -1072,7 +1107,7 @@ void game_precache_new_map(
 			player_ui_remember_player1_profile(TRUE);
 	}
 
-	return;
+	return TRUE;
 }
 
 void game_dispose_from_old_map(

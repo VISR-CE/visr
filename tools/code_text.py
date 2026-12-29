@@ -32,6 +32,7 @@ HEADER = ROOT / 'port/linux/include/halo_code_text.h'
 LIST = 'xbox/strings/code_text'
 
 # (name, English). Why this build cannot join a game: the game's kind, its options, its map, its host's answer.
+# Then a map this device has no room to prepare.
 ENTRIES = (
     ('JOIN_REFUSAL_KIND_UNKNOWN', 'This game has an unknown game kind.'),
     ('JOIN_REFUSAL_HARDCORE', 'Hardcore rules are not supported by VISR.'),
@@ -50,6 +51,7 @@ ENTRIES = (
     ('JOIN_REFUSAL_LINK_INVALID', 'This server rejected your Discord link, which VISR does not support yet.'),
     ('JOIN_REFUSAL_ADDRESS_LIMIT', 'Too many players from your address are in this game.'),
     ('JOIN_REFUSAL_SERVER', 'The server refused your join request.'),
+    ('MAP_STORAGE_FULL', 'There is not enough free storage to load this map. Free up some space, and then try again.'),
 )
 
 

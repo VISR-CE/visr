@@ -1448,6 +1448,7 @@ this_server_doesn_t_allow_vpn_co_93802b = "This server doesn't allow VPN connect
 this_server_rejected_your_discor_3b7167 = "This server rejected your Discord link, which VISR does not support yet."
 too_many_players_from_your_addre_447327 = "Too many players from your address are in this game."
 the_server_refused_your_join_request = "The server refused your join request."
+there_is_not_enough_free_storage_d518ac = "There is not enough free storage to load this map. Free up some space, and then try again."
 
 [xbox.multiplayer_shared.xbox_strings_common_button_captions]
 back = "BACK"

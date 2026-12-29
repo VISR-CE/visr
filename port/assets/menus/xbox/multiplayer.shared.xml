@@ -1215,6 +1215,7 @@
 		<string text="This server rejected your Discord link, which VISR does not support yet." id="xbox.multiplayer_shared.xbox_strings_code_text.this_server_rejected_your_discor_3b7167" />
 		<string text="Too many players from your address are in this game." id="xbox.multiplayer_shared.xbox_strings_code_text.too_many_players_from_your_addre_447327" />
 		<string text="The server refused your join request." id="xbox.multiplayer_shared.xbox_strings_code_text.the_server_refused_your_join_request" />
+		<string text="There is not enough free storage to load this map. Free up some space, and then try again." id="xbox.multiplayer_shared.xbox_strings_code_text.there_is_not_enough_free_storage_d518ac" />
 	</strings>
 	<widget name="xbox/error/confirm_delete_profile/legend/b_butn" type="container" width="112" height="53">
 		<data input="port dialog legend update" />

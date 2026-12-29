@@ -1247,7 +1247,7 @@ static void main_queue_map_private(
 	void)
 {
 	real progress;
-	if (cache_files_precache_in_progress() && cache_files_precache_map_status(&progress) == 1)
+	if (cache_files_precache_in_progress() && cache_files_precache_map_status(&progress) != 0)
 		cache_files_precache_map_end();
 	if (!cache_files_precache_in_progress())
 	{
@@ -1841,6 +1841,7 @@ static void main_change_map_name(
 		{
 			struct game_options options;
 			short local_player_index;
+			boolean precached;
 
 			game_options_new(&options);
 			csstrncpy(
@@ -1853,15 +1854,34 @@ static void main_change_map_name(
 			(port/linux/game/loading_screen.c) */
 			halo_loading_screen_begin(options.map_name);
 			game_dispose_from_old_map();
-			game_precache_new_map(options.map_name, TRUE);
+			precached = game_precache_new_map(options.map_name, TRUE);
 			game_unload();
-			main_new_map(&options);
-
-			for (local_player_index = 0;
-				local_player_index < player_spawn_count;
-				local_player_index++)
+			if (precached)
 			{
-				player_profile_save_last_level_played(local_player_index);
+				main_new_map(&options);
+
+				for (local_player_index = 0;
+					local_player_index < player_spawn_count;
+					local_player_index++)
+				{
+					player_profile_save_last_level_played(local_player_index);
+				}
+			}
+			else
+			{
+				/* port: no room for the map: to the main menu, which tells
+				the player. No map is loaded until then, so nothing asked of
+				the last one is done (main_new_map forgets these) */
+				halo_loading_screen_cancel();
+				main_globals.defer_map_change = FALSE;
+				main_globals.reset_map = FALSE;
+				main_globals.revert_map = FALSE;
+				main_globals.skip_cinematic = FALSE;
+				main_globals.won_map = FALSE;
+				main_globals.lost_map = FALSE;
+				main_globals.save_core = FALSE;
+				main_globals.load_core = FALSE;
+				main_goto_main_menu();
 			}
 		}
 
@@ -2208,7 +2228,10 @@ void main_load_ui_scenario(
 {
 	struct game_options options;
 
-	game_precache_new_map("levels\\ui\\ui", TRUE);
+	/* port: without room for the main menu's own map there is no menu to
+	return to or to tell the player in */
+	if (!game_precache_new_map("levels\\ui\\ui", TRUE))
+		display_error_damaged_media();
 	match_assert("c:\\halo\\SOURCE\\main\\main.c", 1092,
 		!main_globals.main_menu_scenario_loaded);
 	game_options_new(&options);
@@ -3341,8 +3364,7 @@ static void main_menu_art_warm(
 	game_options_new(&options);
 	csstrncpy(options.map_name, "levels\\ui\\ui", NUMBEROF(options.map_name) - 1);
 	options.map_name[NUMBEROF(options.map_name) - 1] = 0;
-	game_precache_new_map(options.map_name, TRUE);
-	if (game_load(&options))
+	if (game_precache_new_map(options.map_name, TRUE) && game_load(&options))
 		pc_menu_art_extract();
 	else
 	{
@@ -3391,9 +3413,16 @@ static void main_setup_connection(
 			NUMBEROF(options.map_name) - 1);
 		options.map_name[NUMBEROF(options.map_name) - 1] = 0;
 		options.difficulty = global_difficulty_level;
-		game_precache_new_map(options.map_name, TRUE);
-		game_dispose_from_old_map();
-		main_new_map(&options);
+		if (game_precache_new_map(options.map_name, TRUE))
+		{
+			game_dispose_from_old_map();
+			main_new_map(&options);
+		}
+		else
+		{
+			main_globals.want_to_be_at_main_menu = TRUE;
+			main_menu_load();
+		}
 	}
 
 	return;

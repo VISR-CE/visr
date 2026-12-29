@@ -28,6 +28,7 @@ enum halo_code_text
 	HALO_CODE_TEXT_JOIN_REFUSAL_LINK_INVALID,
 	HALO_CODE_TEXT_JOIN_REFUSAL_ADDRESS_LIMIT,
 	HALO_CODE_TEXT_JOIN_REFUSAL_SERVER,
+	HALO_CODE_TEXT_MAP_STORAGE_FULL,
 	HALO_CODE_TEXT_COUNT
 };
 
@@ -48,6 +49,7 @@ enum halo_code_text
 #define HALO_TEXT_JOIN_REFUSAL_LINK_INVALID "This server rejected your Discord link, which VISR does not support yet."
 #define HALO_TEXT_JOIN_REFUSAL_ADDRESS_LIMIT "Too many players from your address are in this game."
 #define HALO_TEXT_JOIN_REFUSAL_SERVER "The server refused your join request."
+#define HALO_TEXT_MAP_STORAGE_FULL "There is not enough free storage to load this map. Free up some space, and then try again."
 
 /* the English of an entry, or NULL */
 static inline char const *halo_code_text_english(int entry)
@@ -71,6 +73,7 @@ static inline char const *halo_code_text_english(int entry)
 		HALO_TEXT_JOIN_REFUSAL_LINK_INVALID,
 		HALO_TEXT_JOIN_REFUSAL_ADDRESS_LIMIT,
 		HALO_TEXT_JOIN_REFUSAL_SERVER,
+		HALO_TEXT_MAP_STORAGE_FULL,
 	};
 
 	return entry >= 0 && entry < HALO_CODE_TEXT_COUNT ? english[entry] : NULL;

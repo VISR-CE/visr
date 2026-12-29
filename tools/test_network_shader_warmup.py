@@ -45,12 +45,12 @@ static struct { char map[256]; unsigned long alias_count; BOOL roles_listed, sha
 static unsigned long shader_list_warm_lists(void) { return 0; }
 static struct { int gl_ready; } device;
 static struct { int msl; } shader_dialect;
-static int connection, load_ok, spawn_ok, initialized, spawned;
+static int precache_ok = 1, loads, connection, load_ok, spawn_ok, initialized, spawned;
 int config_boolean(const char *key);
 static void game_options_new(struct game_options *o) { memset(o, 0, sizeof(*o)); }
 static int game_connection(void) { return connection; }
 static int network_game_get_random_seed(void) { return 7; }
-static void game_precache_new_map(const char *name, int force) { (void)name; (void)force; }
+static int game_precache_new_map(const char *name, int force) { (void)name; (void)force; return precache_ok; }
 static void main_menu_unload(void) {}
 static int game_in_progress(void) { return 0; }
 static int game_map_loaded(void) { return 1; }
@@ -58,7 +58,7 @@ static void game_dispose_from_old_map(void) {}
 static void game_unload(void) {}
 static void game_set_game_variant(void *v) { (void)v; }
 static void game_set_game_variant_options(void *v) { (void)v; }
-static int game_load(struct game_options *o) { (void)o; return load_ok; }
+static int game_load(struct game_options *o) { (void)o; loads++; return load_ok; }
 static void game_initialize_for_new_map(void) { initialized++; }
 static int network_player_is_valid(struct network_player *p) { return p->valid; }
 static int network_game_spawn_player(struct network_player *p) { (void)p; spawned++; return spawn_ok; }
@@ -104,6 +104,12 @@ int main(void) {
     assert(!network_game_create_game_objects(&game));
     assert(screens_begun == 2 && screens_finished == 0 && screens_cancelled == 2);
     assert(!strcmp(shader_list.map, "ui"));
+    /* no room to prepare the map: it is not loaded */
+    precache_ok = 0;
+    spawn_ok = 1;
+    loads = 0;
+    assert(!network_game_create_game_objects(&game));
+    assert(!loads && screens_begun == 3 && screens_finished == 0 && screens_cancelled == 3);
     puts("PASS: network map attribution, repeat loads and failed loads");
 }
 '''
