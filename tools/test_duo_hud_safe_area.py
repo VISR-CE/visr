@@ -147,6 +147,36 @@ static void check_whole_frames(void) {
     }
     halo_view_displays_latch();
 }
+/* ordinary split screen is where it was before views had displays of their own: for two to four players, in views of
+   even and odd sizes at any position, the HUD's window is its margin in from every side, the centered anchor (the
+   reticle's) is the middle of that window, and nav points circle a window of that size, to the unit */
+static void check_ordinary_split(void) {
+    halo_view_displays_latch();
+    CHECK(!halo_views_separate());
+    hud_full_layout_held = TRUE;
+    for (players = 2; players <= 4; players++)
+    for (int size = 0; size < 64; size++)
+    for (int place = 0; place < 4; place++) {
+        rectangle2d v = {.x0 = (short)(52 + place * 101), .y0 = (short)(36 + place * 67)};
+        v.x1 = (short)(v.x0 + 290 + size); v.y1 = (short)(v.y0 + 200 + size / 2);
+        render.window_index = (short)(place % players);
+        hud_full_layout_saved.render_viewport_bounds = hud_full_layout_saved.rasterizer_viewport_bounds = v;
+        real scale = hud_split_hud_scale();
+        hud_full_layout_apply(scale);
+        rectangle2d outer = render.camera.viewport_bounds, window = render.camera.window_bounds;
+        long margin = MAX(1, (long)((players == 2 ? 0.03f : 0.05f) * (v.y1 - v.y0)));
+        margin = (long)(margin / scale);
+        CHECK(window.x0 == outer.x0 + margin && window.x1 == outer.x1 - margin);
+        CHECK(window.y0 == outer.y0 + margin && window.y1 == outer.y1 - margin);
+        point2d center = anchor(_hud_anchor_center);
+        CHECK(center.x == (short)((window.x1 + window.x0) / 2) - outer.x0);
+        CHECK(center.y == (short)((window.y1 + window.y0) / 2) - outer.y0);
+        short reach_x, reach_y;
+        hud_window_reach(&reach_x, &reach_y);
+        CHECK(reach_x == window.x1 - window.x0 && reach_y == window.y1 - window.y0);
+    }
+    hud_full_layout_held = FALSE;
+}
 int main(int argc, char **argv) {
     (void)argc;
     check_whole_frames();
@@ -158,6 +188,7 @@ int main(int argc, char **argv) {
     changes++;
     tested_scale = atof(argv[1]);
     tested_two_screens_scale = atof(argv[2]);
+    check_ordinary_split();
     const rectangle2d views[2] = {{.x0=200, .y0=36, .x1=505, .y1=240}, {.x0=200, .y0=240, .x1=505, .y1=444}};
     rasterizer_globals.reserved04.frame_bounds = (rectangle2d){.x0=52, .y0=36, .x1=653, .y1=444};
     unsigned seed = 7;
