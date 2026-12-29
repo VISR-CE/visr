@@ -1064,10 +1064,12 @@ char const *ui_widget_port_start_map_name(char const *disc_map_name)
 	return taken;
 }
 
-/* a flow that names a disc map itself (a new campaign) drops any custom map left from an earlier solo start */
+/* a flow that names a disc map itself (a new campaign) drops everything an earlier flow left for SELECT DIFFICULTY:
+the custom map of a solo start, and the step a host's picker declared when the menus were torn down under that screen
+(a join, a lost connection) before its start or the picker's back ran */
 void ui_widget_port_forget_solo_map(void)
 {
-	difficulty_next.map_name[0] = 0;
+	difficulty_next_reset();
 }
 
 /* the map a solo game is played in, for the game's SELECT DIFFICULTY screen to start */

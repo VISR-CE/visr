@@ -183,6 +183,20 @@ int main(void)
         assert(ui_widget_port_difficulty_next(&list, &deleted));
         assert(!strcmp(ui_widget_port_start_map_name("levels\\a10\\a10"), "levels\\a10\\a10"));
     }
+    /* a host's campaign map armed Server Setup, then the menus were torn down under SELECT DIFFICULTY (a join, a lost
+    connection) with neither the start nor the picker's back run: a new campaign's start is the solo start, never the
+    step a flow left behind */
+    assert(choose(HALO_MAP_TABS_HOST, MAP_KIND_SINGLEPLAYER, 1));
+    assert(difficulty_next.next == DIFFICULTY_NEXT_SERVER_SETUP);
+    ui_widget_port_forget_solo_map();
+    {
+        boolean deleted = FALSE;
+
+        coop = -1;
+        opened = NULL;
+        assert(difficulty_next.next == DIFFICULTY_NEXT_START);
+        assert(!ui_widget_port_difficulty_next(&list, &deleted) && coop == -1 && !opened && !deleted);
+    }
     /* every entry x every family and source it offers: choose, then the difficulty screen's START through the game's
     own start_new_game, starts exactly the chosen map with the chosen connection; a failed co-op setup starts nothing */
     for (entry = HALO_MAP_TABS_HOST; entry <= HALO_MAP_TABS_CUSTOM_CAMPAIGN; entry++)
