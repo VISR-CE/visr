@@ -102,29 +102,73 @@ static void frame_repeat_apply(void);
 not the predicted optimal input time, so a frame opened late shows in the lead */
 static CFTimeInterval open_input;
 
-/* forgets the open frame, ending its submission first when asked */
-static void frame_forget(int end)
+/* presents a drawable with nothing drawn into it */
+static void drawable_present_blank(id<MTLCommandQueue> queue, cp_drawable_t drawable)
+{
+	id<MTLCommandBuffer> commands = [queue commandBuffer];
+
+	for (size_t texture = 0; texture < cp_drawable_get_texture_count(drawable); texture++)
+	{
+		MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+		id<MTLTexture> color = cp_drawable_get_color_texture(drawable, texture);
+		id<MTLTexture> depth = cp_drawable_get_depth_texture(drawable, texture);
+
+		pass.colorAttachments[0].texture = color;
+		pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+		pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+		pass.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
+		pass.depthAttachment.texture = depth;
+		pass.depthAttachment.loadAction = MTLLoadActionClear;
+		pass.depthAttachment.storeAction = MTLStoreActionStore;
+		pass.depthAttachment.clearDepth = 0.0;
+		if (depth.pixelFormat == MTLPixelFormatDepth32Float_Stencil8)
+		{
+			pass.stencilAttachment.texture = depth;
+			pass.stencilAttachment.loadAction = MTLLoadActionClear;
+			pass.stencilAttachment.storeAction = MTLStoreActionDontCare;
+		}
+		/* (a layered drawable's views are its slices) */
+		if (color.textureType == MTLTextureType2DArray)
+			pass.renderTargetArrayLength = color.arrayLength;
+		[[commands renderCommandEncoderWithDescriptor:pass] endEncoding];
+	}
+	cp_drawable_encode_present(drawable, commands);
+	[commands commit];
+}
+
+/* Every way the open frame is given up comes here, because the Compositor allows only two. It has three frames, and
+taking one that was never ended aborts the app; so does ending one with a drawable that was never presented. So a frame
+given up early has its drawables presented blank and is ended. Only a frame of a closed space is left as it is: its
+renderer is never asked for a frame again. */
+static void frame_finish(void)
 {
 	static atomic_int waits_logged;
+	static id<MTLCommandQueue> blank_queue;
 
-	if (open_frame && end)
+	if (!open_frame)
+		return;
+	int closed = !layer_renderer || cp_layer_renderer_get_state(layer_renderer) == cp_layer_renderer_state_invalidated;
+	int unpresented = 0;
+	for (size_t index = 0; index < open_count; index++)
+	{
+		if (cp_drawable_get_state(open_drawables[index]) == cp_drawable_state_presenting)
+			continue;
+		unpresented = 1;
+		if (closed)
+			break;
+		if (!blank_queue)
+			blank_queue = [cp_layer_renderer_get_device(layer_renderer) newCommandQueue];
+		drawable_present_blank(blank_queue, open_drawables[index]);
+	}
+	if (!closed || !unpresented)
 		cp_frame_end_submission(open_frame);
 	/* (the frame was host_main_thread.h's no-wait zone on this thread; a wait made on main inside one is logged once) */
-	if (open_frame)
-		host_main_wait_allow_in(HOST_MAIN_WAIT_OPEN_FRAME);
+	host_main_wait_allow_in(HOST_MAIN_WAIT_OPEN_FRAME);
 	open_frame = NULL;
 	open_count = 0;
 	if (host_main_forbidden_waits_in(HOST_MAIN_WAIT_OPEN_FRAME) && !atomic_exchange(&waits_logged, 1))
 		host_logf(HOST_LOG_ERROR, "theater: host_main_sync inside an open frame (%lu so far): the wait on the main "
 			"thread adds to the frame's latency", host_main_forbidden_waits_in(HOST_MAIN_WAIT_OPEN_FRAME));
-}
-
-/* The space closed under the open frame. With the game thread the frame's submission is ended (a submission that
-was started gets its end); with the game on main the frame is forgotten without one, as it always was, until a
-headset run with debug.game_thread off has shown the end is safe there too. */
-static void frame_drop(void)
-{
-	frame_forget(host_game_thread_enabled());
 }
 
 /* the layer's nearest allowed near plane (Theater.swift), 0 until it says */
@@ -823,13 +867,13 @@ int host_theater_active(void)
 
 		if (kept)
 		{
-			frame_drop();
+			frame_finish();
 			host_theater_adopt(kept);
 			CFRelease(kept);
 			return 1;
 		}
 		host_logf(HOST_LOG_INFO, "theater: the immersive space closed; back to the window");
-		frame_drop();
+		frame_finish();
 		/* Ordering the presenters depend on: with no layer here, no present is in flight when the space opens
 		again, and host_theater_attach starts a worker that rewrites the pipelines' globals. presenter_prepare_ready
 		and presenter_prepare_warm read `built` after loading the building mark without a lock
@@ -1035,13 +1079,13 @@ int host_theater_frame_begin(int fresh)
 		if (open_frame && !fresh)
 			return 1;
 		/* a frame that began and never presented (a game frame that drew
-		nothing): ended unpresented, so its old anchors aren't handed out */
+		nothing): finished blank, so its old anchors aren't handed out */
 		if (open_frame)
 		{
 			static unsigned long stale;
 
 			if (stale++ == 0)
-				host_logf(HOST_LOG_INFO, "theater: a frame began and never presented; it's ended unpresented");
+				host_logf(HOST_LOG_INFO, "theater: a frame began and never presented; it's finished blank");
 			host_theater_frame_end();
 		}
 		/* only the game's own frame begin takes a waiting renderer up; the present's (fresh 0) is mid game frame */
@@ -1120,7 +1164,7 @@ int host_theater_frame_ready(void)
 	host_theater_active returns the game to the window */
 	if (!host_theater_active() || cp_layer_renderer_get_state(layer_renderer) != cp_layer_renderer_state_running)
 	{
-		frame_drop();
+		frame_finish();
 		return 0;
 	}
 	/* (host_theater_active may have changed renderers, which drops the frame) */
@@ -1199,14 +1243,14 @@ int host_theater_frame_repeat(void)
 
 void host_theater_frame_end(void)
 {
-	frame_forget(1);
+	frame_finish();
 }
 
 /* host_exit and host_fatal: the open frame is ended only from the thread that owns it */
 void host_theater_frame_end_if_owner(void)
 {
 	if (on_loop_thread())
-		frame_forget(1);
+		frame_finish();
 }
 
 void host_theater_frame_end_for_hold(void)
@@ -1218,38 +1262,7 @@ void host_theater_frame_end_for_hold(void)
 void host_theater_frame_end_empty(id<MTLCommandQueue> queue, size_t first)
 {
 	for (size_t index = first; open_frame && index < open_count; index++)
-	{
-		cp_drawable_t drawable = open_drawables[index];
-		id<MTLCommandBuffer> commands = [queue commandBuffer];
-
-		for (size_t texture = 0; texture < cp_drawable_get_texture_count(drawable); texture++)
-		{
-			MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
-			id<MTLTexture> color = cp_drawable_get_color_texture(drawable, texture);
-			id<MTLTexture> depth = cp_drawable_get_depth_texture(drawable, texture);
-
-			pass.colorAttachments[0].texture = color;
-			pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-			pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-			pass.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
-			pass.depthAttachment.texture = depth;
-			pass.depthAttachment.loadAction = MTLLoadActionClear;
-			pass.depthAttachment.storeAction = MTLStoreActionStore;
-			pass.depthAttachment.clearDepth = 0.0;
-			if (depth.pixelFormat == MTLPixelFormatDepth32Float_Stencil8)
-			{
-				pass.stencilAttachment.texture = depth;
-				pass.stencilAttachment.loadAction = MTLLoadActionClear;
-				pass.stencilAttachment.storeAction = MTLStoreActionDontCare;
-			}
-			/* (a layered drawable's views are its slices) */
-			if (color.textureType == MTLTextureType2DArray)
-				pass.renderTargetArrayLength = color.arrayLength;
-			[[commands renderCommandEncoderWithDescriptor:pass] endEncoding];
-		}
-		cp_drawable_encode_present(drawable, commands);
-		[commands commit];
-	}
+		drawable_present_blank(queue, open_drawables[index]);
 	host_theater_frame_end();
 }
 
