@@ -6198,8 +6198,6 @@ struct shader_list_name
 static struct
 {
 	char map[64];
-	struct shader_list_name *names;
-	unsigned long name_count;
 	const char *record_directory;
 	int record_checked;
 	/* the hashes of the lines in record_map's file, so none goes in twice */
@@ -6239,34 +6237,20 @@ static int shader_observation_replaces_record(void)
 }
 #endif
 
-/* The guest keeps bookkeeping bounded too: a shader hook never grows storage.
-   Saturation skips contribution and leaves rendering unaffected. */
-#ifdef HALO_ILP32
-#define SHADER_OBSERVATION_NAMES 16384
-static struct shader_list_name observation_names[SHADER_OBSERVATION_NAMES];
-#endif
+/* One table whether or not observations are collected: that changes at a map's load, and a shader made before it (the
+   launch's warm-up) is never made again to be named in another table. The table is fixed because a shader hook never
+   grows storage; a shader past it goes unnamed, which skips its contribution and leaves rendering unaffected. */
+#define SHADER_LIST_NAMES 16384
+static struct shader_list_name shader_list_names[SHADER_LIST_NAMES];
+/* one past the highest handle asked for */
+static unsigned long shader_list_name_count;
 static struct shader_list_name *shader_list_name(gpu_shader shader)
 {
-	if (!shader)
+	if (!shader || shader >= SHADER_LIST_NAMES)
 		return NULL;
-#ifdef HALO_ILP32
-	if (observation_capture)
-	{
-		if (shader >= SHADER_OBSERVATION_NAMES) return NULL;
-		return &observation_names[shader];
-	}
-#endif
-	if (shader >= shader_list.name_count)
-	{
-		unsigned long count = shader_list.name_count ? shader_list.name_count : 1024;
-
-		while (count <= shader)
-			count *= 2;
-		shader_list.names = realloc(shader_list.names, count * sizeof(*shader_list.names));
-		memset(shader_list.names + shader_list.name_count, 0, (count - shader_list.name_count) * sizeof(*shader_list.names));
-		shader_list.name_count = count;
-	}
-	return &shader_list.names[shader];
+	if (shader >= shader_list_name_count)
+		shader_list_name_count = shader + 1;
+	return &shader_list_names[shader];
 }
 
 static BOOL shader_list_recorded(uint64_t hash)
@@ -6648,17 +6632,9 @@ static gpu_shader shader_list_pixel(uint64_t hash)
 			return shader_list.aliases[index].shader;
 	}
 
-#ifdef HALO_ILP32
-	if (observation_capture)
+	for (index = 1; index < shader_list_name_count; index++)
 	{
-		for (index = 1; index < SHADER_OBSERVATION_NAMES; index++)
-			if (observation_names[index].kind == 2 && observation_names[index].hash == hash) return (gpu_shader)index;
-		return 0;
-	}
-#endif
-	for (index = 1; index < shader_list.name_count; index++)
-	{
-		if (shader_list.names[index].kind == 2 && shader_list.names[index].hash == hash)
+		if (shader_list_names[index].kind == 2 && shader_list_names[index].hash == hash)
 			return (gpu_shader)index;
 	}
 	return 0;
