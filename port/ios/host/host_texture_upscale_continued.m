@@ -14,6 +14,7 @@
 #include "host_texture_upscale.h"
 #include "ios_host.h"
 #include "texture_upscale_continued.h"
+#include "host_player_text.h"
 
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_VISION
 #import <UIKit/UIKit.h>
@@ -104,7 +105,7 @@ static void submit(void) API_AVAILABLE(ios(26.0)) {
         return;
     }
     BGContinuedProcessingTaskRequest *request = [[BGContinuedProcessingTaskRequest alloc] initWithIdentifier:identifier
-        title:@"Upscaling textures" subtitle:@"Halo: Combat Evolved"];
+        title:host_player_text(_text_import_upscaling) subtitle:@"Halo: Combat Evolved"];
     /* run now or not at all: a request queued behind others would start after the player came back */
     request.strategy = BGContinuedProcessingTaskRequestSubmissionStrategyFail;
     request.requiredResources = BGContinuedProcessingTaskRequestResourcesDefault;

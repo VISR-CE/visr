@@ -3,6 +3,8 @@
 from pathlib import Path
 import re
 
+import player_text
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -29,7 +31,8 @@ def main():
     menu = text('port/macos/host_macos_menu.m')
     for title, key, mask in (('Release Mouse', 'm', 'control_command'), ('Back', '[', 'command'),
                              ('Enter Full Screen', 'f', 'control_command')):
-        assert re.search(r'@"%s", @selector\(\w+:\), @"%s", %s' % (re.escape(title), re.escape(key), mask), menu), title
+        items = re.findall(r'shortcut_item\((.+?), @selector\(\w+:\), @"%s", %s\b' % (re.escape(key), mask), menu)
+        assert title in [player_text.shown(item) for item in items], title
     print('Mac shortcut gating and menu items passed')
 
 

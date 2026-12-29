@@ -36,6 +36,7 @@ waits for it unless the player skips. One texture at a time; the manifest is the
 #include "menu_difficulty.h"
 #include "texture_upscale_big.h"
 #include "loading_picture_upscaled.h"
+#include "host_player_text.h"
 #include <sys/stat.h>
 #include <stdatomic.h>
 #include <sys/statvfs.h>
@@ -1523,10 +1524,11 @@ int host_texture_upscale_level_ready(void) {
 void host_texture_upscale_status(char *text,size_t size) {
     if(!size)return;
     text[0]=0;
-    if(upscale_mode==TEXTURE_UPSCALE_MODE_AUTO&&!profile_upscales){snprintf(text,size,"Not used on this device");return;}
+    if(upscale_mode==TEXTURE_UPSCALE_MODE_AUTO&&!profile_upscales){snprintf(text,size,"%s",player_text(_text_upscale_not_used));return;}
     if(!upscale_enabled||!catalog_ready)return;
     struct texture_cache_progress p=progress_of(nil);
-    snprintf(text,size,"%zu of %zu ready",p.ready,p.textures);
+    player_text_fill(text,size,_text_upscale_ready,
+        PLAYER_TEXT_NUMBER("ready",(long)p.ready),PLAYER_TEXT_NUMBER("textures",(long)p.textures));
 }
 /* the cache folder for the game's reader (guest_host.h) and the Settings app's pane */
 void host_texture_cache_directory(char *text,unsigned long size) {

@@ -15,6 +15,7 @@
 #include "host_gamepad_merge.h"
 #include "host_pad_latch.h"
 #include "host_touch_latch.h"
+#include "host_player_text.h"
 #include <stdlib.h>
 
 /* The Siri Remote isn't a joystick (host_main.m), so SDL delivers its presses
@@ -140,7 +141,7 @@ void host_ios_touch_attach(SDL_Window *window) {
         [native makeKeyAndVisible];
 #if TARGET_OS_VISION
         controller_note=[UILabel new];
-        controller_note.text=@"Connect a game controller to play Halo.";
+        controller_note.text=host_player_text(_text_touch_connect_controller);
         controller_note.font=[UIFont preferredFontForTextStyle:UIFontTextStyleTitle2];
         controller_note.textColor=UIColor.whiteColor;
         controller_note.hidden=atomic_load(&note_hidden)==1;

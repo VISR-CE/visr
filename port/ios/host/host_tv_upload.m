@@ -9,6 +9,7 @@
 #import "host_text.h"
 #include "ios_host.h"
 #include "xiso.h"
+#include "host_player_text.h"
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
@@ -73,7 +74,7 @@ void host_tv_status_set(enum import_state state,uint64_t done,uint64_t total,NSS
 }
 
 void host_tv_status_importing(const char *file,uint64_t done,uint64_t total) {
-    host_tv_status_set(import_extracting,done,total,[@"Importing " stringByAppendingString:host_text(file)]);
+    host_tv_status_set(import_extracting,done,total,host_player_text_filled(_text_tv_upload_importing,PLAYER_TEXT_STRING("file",file)));
 }
 
 NSString *host_tv_status(struct host_tv_status *out) {
@@ -231,21 +232,21 @@ static BOOL upload_append(HaloUploadRequest *request,const void *bytes,size_t si
     uint64_t remaining=request.length-request.received;
     if(size>remaining)size=(size_t)remaining;
     if(!image_write(request.fd,bytes,size,request.received)) {
-        upload_failed(request,@"The Apple TV ran out of storage while receiving the disc image.");
-        respond_text(request.connection,507,@"The Apple TV ran out of storage.");
+        upload_failed(request,host_player_text(_text_tv_upload_storage_receiving));
+        respond_text(request.connection,507,host_player_text(_text_tv_upload_storage));
         return NO;
     }
     request.received+=size;request.heard=uptime();
     image_plan(request.fd,request.received,request.length);
-    host_tv_status_set(import_receiving,request.received,request.length,@"Receiving the disc image…");
+    host_tv_status_set(import_receiving,request.received,request.length,host_player_text(_text_tv_upload_receiving));
     return YES;
 }
 
 static void upload_finish(HaloUploadRequest *request) {
     close(request.fd);request.fd=-1;
     host_logf(HOST_LOG_INFO,"upload received: %llu bytes",(unsigned long long)request.received);
-    host_tv_status_set(import_extracting,0,0,@"Received. Checking the disc image…");
-    respond_text(request.connection,200,@"Received.");
+    host_tv_status_set(import_extracting,0,0,host_player_text(_text_tv_upload_checking));
+    respond_text(request.connection,200,host_player_text(_text_tv_upload_received));
     received();
 }
 
@@ -255,7 +256,7 @@ static void watch_upload(HaloUploadRequest *request) {
     if(request.fd<0)return;
     double left=request.heard+HOST_TV_UPLOAD_STALL_SECONDS-uptime();
     if(left<=0) {
-        upload_failed(request,@"The upload stopped before the whole disc image arrived. Try again.");
+        upload_failed(request,host_player_text(_text_tv_upload_stopped));
         nw_connection_cancel(request.connection);return;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(left*NSEC_PER_SEC)+NSEC_PER_MSEC),server_queue,^{watch_upload(request);});
@@ -272,7 +273,7 @@ static void receive_body(HaloUploadRequest *request) {
         if(!ok)return;
         if(request.received==request.length){upload_finish(request);return;}
         if(error || complete) {
-            upload_failed(request,@"The upload stopped before the whole disc image arrived. Try again.");
+            upload_failed(request,host_player_text(_text_tv_upload_stopped));
             nw_connection_cancel(request.connection);return;
         }
         receive_body(request);
@@ -301,14 +302,14 @@ static void new_code(void) {
 static BOOL code_accepted(nw_connection_t connection,NSString *code) {
     char given[sizeof(pairing_code)]={0};
     const char *text=code.UTF8String;
-    if(!text || !*text) {respond_text(connection,403,@"That code doesn't match the one on the TV.");return NO;}
-    if(uptime()<codes_after) {respond_text(connection,429,@"Too many wrong codes. Wait a few seconds, then enter the code the TV shows now.");return NO;}
+    if(!text || !*text) {respond_text(connection,403,host_player_text(_text_tv_upload_wrong_code));return NO;}
+    if(uptime()<codes_after) {respond_text(connection,429,host_player_text(_text_tv_upload_too_many));return NO;}
     BOOL whole=strlcpy(given,text,sizeof(given))==sizeof(given)-1;
     if(!timingsafe_bcmp(given,pairing_code,sizeof(given)) && whole)return YES;
-    if(++wrong_codes<WRONG_CODES) {respond_text(connection,403,@"That code doesn't match the one on the TV.");return NO;}
+    if(++wrong_codes<WRONG_CODES) {respond_text(connection,403,host_player_text(_text_tv_upload_wrong_code));return NO;}
     new_code();codes_after=uptime()+HOST_TV_UPLOAD_WAIT_SECONDS;
     host_logf(HOST_LOG_WARN,"upload: %d wrong codes; the TV shows a new one",WRONG_CODES);
-    respond_text(connection,403,@"That code doesn't match the one on the TV. The TV shows a new code now.");
+    respond_text(connection,403,host_player_text(_text_tv_upload_new_code));
     return NO;
 }
 
@@ -321,25 +322,27 @@ static void start_upload(HaloUploadRequest *request,NSArray<NSString *> *lines,N
     pthread_mutex_lock(&status_lock);enum import_state state=status.state;pthread_mutex_unlock(&status_lock);
     uint64_t available=xiso_free_space(upload_path.stringByDeletingLastPathComponent.fileSystemRepresentation);
     /* (before the code, so that nobody guesses, or changes the code on the TV, while the player's image arrives) */
-    if(state!=import_waiting && state!=import_failed) {respond_text(connection,409,@"The Apple TV is already importing a disc image.");return;}
+    if(state!=import_waiting && state!=import_failed) {respond_text(connection,409,host_player_text(_text_tv_upload_busy));return;}
     if(!code_accepted(connection,code))return;
-    if(size<IMAGE_MINIMUM || size>IMAGE_MAXIMUM) {respond_text(connection,413,@"That file isn't the size of an Xbox disc image.");return;}
+    if(size<IMAGE_MINIMUM || size>IMAGE_MAXIMUM) {respond_text(connection,413,host_player_text(_text_tv_upload_wrong_size));return;}
     if(available<IMPORT_FREE) {
         host_logf(HOST_LOG_ERROR,"upload refused: %llu MB free, %llu needed",available>>20,IMPORT_FREE>>20);
-        respond_text(connection,507,[NSString stringWithFormat:@"The Apple TV needs %.1f GB free for this import and has %.1f.",
-            IMPORT_FREE/1e9,available/1e9]);return;
+        char needed[32],free_now[32];
+        snprintf(needed,sizeof(needed),"%.1f",IMPORT_FREE/1e9);snprintf(free_now,sizeof(free_now),"%.1f",available/1e9);
+        respond_text(connection,507,host_player_text_filled(_text_tv_upload_needs_space,
+            PLAYER_TEXT_STRING("needed",needed),PLAYER_TEXT_STRING("available",free_now)));return;
     }
     request.fd=open(upload_path.fileSystemRepresentation,O_RDWR|O_CREAT|O_TRUNC,0600);
     /* (the image's full length from the start: what the plan leaves out stays a hole) */
     if(request.fd<0 || ftruncate(request.fd,(off_t)size)) {
         if(request.fd>=0){close(request.fd);request.fd=-1;}
-        respond_text(connection,507,@"Could not store the disc image on the Apple TV.");return;
+        respond_text(connection,507,host_player_text(_text_tv_upload_cannot_store));return;
     }
     plan_count=0;plan_tried=0;
     host_logf(HOST_LOG_INFO,"upload: %llu MB free on the Apple TV",available>>20);
     request.length=size;request.received=0;request.heard=uptime();
     host_logf(HOST_LOG_INFO,"upload started: %llu bytes",size);
-    host_tv_status_set(import_receiving,0,size,@"Receiving the disc image…");
+    host_tv_status_set(import_receiving,0,size,host_player_text(_text_tv_upload_receiving));
     if(expect && [expect caseInsensitiveCompare:@"100-continue"]==NSOrderedSame) {
         dispatch_data_t data=dispatch_data_create("HTTP/1.1 100 Continue\r\n\r\n",25,server_queue,DISPATCH_DATA_DESTRUCTOR_DEFAULT);
         nw_connection_send(connection,data,NW_CONNECTION_DEFAULT_MESSAGE_CONTEXT,true,^(nw_error_t error){(void)error;});
@@ -403,7 +406,7 @@ static void handle_request(HaloUploadRequest *request,NSString *head,NSData *res
     NSString *method=words.count>1?words[0]:@"",*path=words.count>1?words[1]:@"";
     path=[path componentsSeparatedByString:@"?"].firstObject;
     if(!own_host(header_value(lines,@"Host")))
-        respond_text(connection,403,@"Open the address shown on the TV.");
+        respond_text(connection,403,host_player_text(_text_tv_upload_open_address));
     else if([method isEqualToString:@"GET"] && [path isEqualToString:@"/"])
         respond(connection,200,@"text/html; charset=utf-8",page);
     else if([method isEqualToString:@"GET"] && [path isEqualToString:@"/status"])
@@ -411,7 +414,7 @@ static void handle_request(HaloUploadRequest *request,NSString *head,NSData *res
     else if([method isEqualToString:@"PUT"] && [path isEqualToString:@"/upload"])
         start_upload(request,lines,rest);
     else
-        respond_text(connection,404,@"Not found.");
+        respond_text(connection,404,host_player_text(_text_tv_upload_not_found));
 }
 
 static void receive_header(HaloUploadRequest *request) {
@@ -425,7 +428,7 @@ static void receive_header(HaloUploadRequest *request) {
             NSString *head=[[NSString alloc] initWithData:[request.header subdataWithRange:NSMakeRange(0,end.location)] encoding:NSUTF8StringEncoding];
             NSData *rest=[request.header subdataWithRange:NSMakeRange(end.location+4,request.header.length-end.location-4)];
             request.header=nil;
-            if(!head){respond_text(request.connection,400,@"Bad request.");return;}
+            if(!head){respond_text(request.connection,400,host_player_text(_text_tv_upload_bad_request));return;}
             handle_request(request,head,rest);
             return;
         }
@@ -449,7 +452,7 @@ static void start_listener(const char *port) {
     nw_parameters_t parameters=nw_parameters_create_secure_tcp(NW_PARAMETERS_DISABLE_PROTOCOL,NW_PARAMETERS_DEFAULT_CONFIGURATION);
     nw_parameters_set_reuse_local_address(parameters,true);
     nw_listener_t created=nw_listener_create_with_port(port,parameters);
-    if(!created) {host_tv_status_set(import_failed,0,0,@"Could not start the import server.");return;}
+    if(!created) {host_tv_status_set(import_failed,0,0,host_player_text(_text_tv_upload_server_failed));return;}
     listener=created;
     nw_listener_set_queue(created,server_queue);
     nw_listener_set_new_connection_handler(created,^(nw_connection_t connection){accept_connection(connection);});
@@ -458,12 +461,12 @@ static void start_listener(const char *port) {
         if(state==nw_listener_state_ready) {
             server_port=nw_listener_get_port(created);
             host_logf(HOST_LOG_INFO,"import server listening on port %u",server_port);
-            host_tv_status_set(import_waiting,0,0,@"Waiting for the disc image…");
+            host_tv_status_set(import_waiting,0,0,host_player_text(_text_tv_upload_waiting));
         } else if(state==nw_listener_state_failed && created==listener) {
             nw_listener_cancel(created);
             /* The usual port is taken: let the system pick one. */
             if(strcmp(port,"0"))start_listener("0");
-            else host_tv_status_set(import_failed,0,0,@"Could not start the import server.");
+            else host_tv_status_set(import_failed,0,0,host_player_text(_text_tv_upload_server_failed));
         }
     });
     nw_listener_start(created);

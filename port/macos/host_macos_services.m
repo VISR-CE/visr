@@ -21,6 +21,7 @@
 #include "host_modal_wait.h"
 #include "host_game_thread.h"
 #include "host_asleep_clock.h"
+#include "../ios/host/host_player_text.h"
 #include <stdatomic.h>
 #include <math.h>
 #include <stdio.h>
@@ -152,11 +153,11 @@ void host_macos_window_ready(void *sdl_window) {
         NSMenuItem *application = [NSMenuItem new];
         [bar addItem:application];
         NSMenu *menu = [[NSMenu alloc] initWithTitle:@"VISR"];
-        NSMenuItem *about = [[NSMenuItem alloc] initWithTitle:@"About VISR" action:@selector(about:) keyEquivalent:@""];
+        NSMenuItem *about = [[NSMenuItem alloc] initWithTitle:host_player_text(_text_mac_about) action:@selector(about:) keyEquivalent:@""];
         about.target = actions;
         [menu addItem:about];
         [menu addItem:NSMenuItem.separatorItem];
-        NSMenuItem *quit = [[NSMenuItem alloc] initWithTitle:@"Quit VISR" action:@selector(quit:) keyEquivalent:@"q"];
+        NSMenuItem *quit = [[NSMenuItem alloc] initWithTitle:host_player_text(_text_mac_quit) action:@selector(quit:) keyEquivalent:@"q"];
         quit.target = actions;
         [menu addItem:quit];
         application.submenu = menu;
@@ -217,7 +218,7 @@ int host_alert(const char *title, const char *message, const char *first, const 
     }
     NSAlert *alert = [NSAlert new];
     alert.messageText = host_text(title ?: "VISR"); alert.informativeText = host_text(message);
-    [alert addButtonWithTitle:host_text(first ?: "OK")];
+    [alert addButtonWithTitle:host_text(first ?: player_text(_text_common_ok))];
     if (second) [alert addButtonWithTitle:host_text(second)];
     modal_depth++;
     NSModalResponse result = [alert runModal];
@@ -332,8 +333,9 @@ static void benchmark_progress_refresh(void) {
     if (benchmark_progress_view.hidden) return;
     char detail[512];
     host_benchmark_progress_detail(&progress, detail, sizeof(detail));
-    benchmark_progress_label.stringValue = [NSString stringWithFormat:@"%@\n\n%@\n\nBenchmark running — please don’t close the app",
-        host_text(progress.title[0] ? progress.title : "Getting ready"), host_text(detail)];
+    benchmark_progress_label.stringValue = [NSString stringWithFormat:@"%@\n\n%@\n\n%@",
+        host_text(progress.title[0] ? progress.title : player_text(_text_benchmark_getting_ready)), host_text(detail),
+        host_player_text(_text_benchmark_keep_open)];
 }
 void host_benchmark_overlay_presented(int presented) {
     void (^update)(void) = ^{ benchmark_progress_view.hidden = presented != 0; benchmark_progress_refresh(); };
@@ -376,7 +378,7 @@ void host_benchmark_overlay_show(int visible) {
 void host_benchmark_page(const char *path, const char *summary, const char *code, int minutes) {
     (void)code; (void)minutes;
     host_logf(HOST_LOG_INFO, "benchmark report: " HOST_LOG_PRIVATE, path);
-    host_alert("Benchmark complete", summary, "OK", NULL);
+    host_alert(player_text(_text_mac_benchmark_complete), summary, player_text(_text_common_ok), NULL);
 }
 
 /* The shared bounded statistics keep asynchronous GPU samples on their producer thread. */

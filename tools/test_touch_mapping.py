@@ -3,6 +3,8 @@
 from pathlib import Path
 import re
 
+import player_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,8 +23,9 @@ def touch_actions():
         r"preferences->game_control_to_xbox_buttons\[_game_control_(\w+)\] = _gamepad_(\w+);", defaults))
     actions = {}
     for title, button, axis in re.findall(
-        r'\[self addButton:@"([^"]+)" label:@"[^"]+" button:(\w+) axis:([\w-]+)\];', overlay
+        r'\[self addButton:(@"[^"]+"|host_player_text\(\w+\)) label:.+? button:(\w+) axis:([\w-]+)\];', overlay
     ):
+        title = player_text.shown(title)
         if axis != "-1":
             xbox = "analog_button_" + axis.removeprefix("SDL_GAMEPAD_AXIS_").lower()
         elif button in analog:

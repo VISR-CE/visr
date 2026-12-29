@@ -12,6 +12,7 @@
 #include "host_game_thread.h"
 #include "posix.h"
 #import "host_qr.h"
+#include "host_player_text.h"
 #if !TARGET_OS_TV
 #import "host_orientation.h"
 #endif
@@ -129,7 +130,7 @@ static atomic_int invite_up;
     self.qr.layer.magnificationFilter = kCAFilterNearest;
     self.qr.layer.minificationFilter = kCAFilterNearest;
     self.qr.isAccessibilityElement = YES;
-    self.qr.accessibilityLabel = @"Invite QR code";
+    self.qr.accessibilityLabel = host_player_text(_text_invite_qr_code);
     UIStackView *details = [UIStackView new];
     details.axis = UILayoutConstraintAxisVertical;
     details.alignment = UIStackViewAlignmentFill;
@@ -183,7 +184,7 @@ static atomic_int invite_up;
 - (void)refresh {
     if (!self.isViewLoaded) return;
     self.qr.image = host_qr_image(self.link.uppercaseString, 12, 4);
-    self.codeLabel.text = self.code.length ? self.code : @"Join code unavailable";
+    self.codeLabel.text = self.code.length ? self.code : host_player_text(_text_invite_code_unavailable);
 }
 - (void)share {
     posix_share_link(self.link.UTF8String);

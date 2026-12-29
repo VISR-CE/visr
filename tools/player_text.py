@@ -73,6 +73,13 @@ def constant(identifier):
     return '_text_' + identifier.split('.', 1)[1].replace('.', '_')
 
 
+def shown(expression):
+    """The English of a host file's title: @"..." itself, or host_player_text(_text_...) looked up."""
+    if match := re.fullmatch(r'(?:host_)?player_text\((\w+)\)', expression):
+        return {constant(identifier): text for identifier, text in entries().items()}[match.group(1)]
+    return expression.removeprefix('@').strip('"')
+
+
 def c_string(text):
     """A C string literal. Other bytes than ASCII are octal, which ends after three digits where hex would not."""
     escaped = {'\\': '\\\\', '"': '\\"', '\n': '\\n'}

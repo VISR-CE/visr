@@ -5,6 +5,7 @@ probe can check the rules without the app. */
 #include <string.h>
 #include <stdio.h>
 #include "stock_maps.h"
+#include "../linux/include/halo_player_text.h"
 
 /* The order the work goes through the maps: the main menu's map first (2026-10-26: the main menu's textures
    are the first thing the player sees, so they are made before anything else), then the campaign in order, then the
@@ -105,10 +106,10 @@ static inline int texture_upscale_end_retries_on_timer(enum texture_upscale_end 
 
 /* What the import screen says when the phase ended because a gate refused the work, with a second, smaller line: NULL
    for any other end. */
-#define TEXTURE_UPSCALE_IMPORT_NO_STORAGE "Not enough free storage to upscale textures"
-#define TEXTURE_UPSCALE_IMPORT_NO_STORAGE_DETAIL "VISR will try again when space is available."
-#define TEXTURE_UPSCALE_IMPORT_TOO_WARM "Device is too warm to upscale textures"
-#define TEXTURE_UPSCALE_IMPORT_TOO_WARM_DETAIL "VISR will try again when it cools down."
+#define TEXTURE_UPSCALE_IMPORT_NO_STORAGE player_text(_text_upscale_no_storage)
+#define TEXTURE_UPSCALE_IMPORT_NO_STORAGE_DETAIL player_text(_text_upscale_no_storage_detail)
+#define TEXTURE_UPSCALE_IMPORT_TOO_WARM player_text(_text_upscale_too_warm)
+#define TEXTURE_UPSCALE_IMPORT_TOO_WARM_DETAIL player_text(_text_upscale_too_warm_detail)
 static inline const char *texture_upscale_import_end_message(enum texture_upscale_end end)
 {
 	return end == TEXTURE_UPSCALE_END_REFUSED_STORAGE ? TEXTURE_UPSCALE_IMPORT_NO_STORAGE :
@@ -131,16 +132,16 @@ static inline int texture_upscale_import_retry_outcome(enum texture_upscale_end 
 }
 static inline const char *texture_upscale_import_retry_note(enum texture_upscale_end end)
 {
-	return end == TEXTURE_UPSCALE_END_REFUSED_STORAGE ? "Still not enough free storage." :
-		end == TEXTURE_UPSCALE_END_REFUSED_THERMAL ? "Still too warm." : NULL;
+	return end == TEXTURE_UPSCALE_END_REFUSED_STORAGE ? player_text(_text_upscale_still_no_storage) :
+		end == TEXTURE_UPSCALE_END_REFUSED_THERMAL ? player_text(_text_upscale_still_too_warm) : NULL;
 }
 
 /* Mac hosts supply Finder-formatted counts; keep the retry sentence identical in both UIs. */
 static inline void texture_upscale_import_storage_line(char *out, size_t size, const char *found,
 	const char *needed, int retry)
 {
-	snprintf(out, size, "%sFound %s free; upscaling needs %s.",
-		retry ? "Still not enough free storage. " : "", found, needed);
+	player_text_fill(out, size, retry ? _text_upscale_storage_line_retry : _text_upscale_storage_line,
+		PLAYER_TEXT_STRING("found", found), PLAYER_TEXT_STRING("needed", needed));
 }
 
 /* debug.texture_upscale_generate */
@@ -277,7 +278,7 @@ static inline int texture_upscale_level_skip_names_button(int menus_follow_contr
    anywhere skips. */
 static inline const char *texture_upscale_level_skip_note(int controller)
 {
-	return controller ? "Press A to Skip" : "Skip";
+	return controller ? player_text(_text_upscale_skip_controller) : player_text(_text_upscale_skip);
 }
 
 /* Whether the import screen's "Upscaling textures" bar shows on this launch for a game imported before it existed: only

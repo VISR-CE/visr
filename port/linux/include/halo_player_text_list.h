@@ -47,6 +47,8 @@
 	X(_text_common_normal, "code.common.normal", "Normal") \
 	X(_text_common_heroic, "code.common.heroic", "Heroic") \
 	X(_text_common_legendary, "code.common.legendary", "Legendary") \
+	X(_text_common_cancel, "code.common.cancel", "Cancel") \
+	X(_text_common_quit, "code.common.quit", "Quit") \
 	X(_text_cloud_saves_off, "code.cloud_saves.off", "Off") \
 	X(_text_cloud_saves_next_launch, "code.cloud_saves.next_launch", "Starts next launch") \
 	X(_text_cloud_saves_checking, "code.cloud_saves.checking", "Checking iCloud") \
@@ -166,6 +168,79 @@
 	X(_text_benchmark_not_kept, "code.benchmark.not_kept", "Could not queue this report. Keep this screen open; the original report is retained.") \
 	X(_text_benchmark_saved_one, "code.benchmark.saved_one", "{count} report saved on this device. Upload will retry automatically.") \
 	X(_text_benchmark_saved_many, "code.benchmark.saved_many", "{count} reports saved on this device. Upload will retry automatically.") \
-	X(_text_benchmark_uploaded, "code.benchmark.uploaded", "Benchmark data uploaded.")
+	X(_text_benchmark_uploaded, "code.benchmark.uploaded", "Benchmark data uploaded.") \
+	X(_text_touch_move, "code.touch.move", "MOVE") \
+	X(_text_touch_look, "code.touch.look", "LOOK") \
+	X(_text_touch_a, "code.touch.a", "A \342\200\224 Jump or select") \
+	X(_text_touch_b, "code.touch.b", "B \342\200\224 Melee or back") \
+	X(_text_touch_x, "code.touch.x", "X \342\200\224 Reload or use") \
+	X(_text_touch_y, "code.touch.y", "Y \342\200\224 Switch weapon") \
+	X(_text_touch_fire_button, "code.touch.fire_button", "FIRE") \
+	X(_text_touch_fire, "code.touch.fire", "Fire") \
+	X(_text_touch_grenade_button, "code.touch.grenade_button", "GRENADE") \
+	X(_text_touch_grenade, "code.touch.grenade", "Throw grenade") \
+	X(_text_touch_menu_up, "code.touch.menu_up", "Menu up") \
+	X(_text_touch_menu_down, "code.touch.menu_down", "Menu down") \
+	X(_text_touch_menu_left, "code.touch.menu_left", "Menu left") \
+	X(_text_touch_menu_right, "code.touch.menu_right", "Menu right") \
+	X(_text_touch_pause_button, "code.touch.pause_button", "PAUSE") \
+	X(_text_touch_pause, "code.touch.pause", "Pause or start") \
+	X(_text_touch_crouch_button, "code.touch.crouch_button", "CROUCH") \
+	X(_text_touch_crouch, "code.touch.crouch", "Crouch") \
+	X(_text_touch_zoom_button, "code.touch.zoom_button", "ZOOM") \
+	X(_text_touch_zoom, "code.touch.zoom", "Zoom") \
+	X(_text_touch_light_button, "code.touch.light_button", "LIGHT") \
+	X(_text_touch_light, "code.touch.light", "Flashlight") \
+	X(_text_touch_swap_button, "code.touch.swap_button", "SWAP G") \
+	X(_text_touch_swap, "code.touch.swap", "Switch grenade") \
+	X(_text_touch_hide_controls, "code.touch.hide_controls", "Hide controls") \
+	X(_text_touch_show_controls, "code.touch.show_controls", "Show controls") \
+	X(_text_touch_fov, "code.touch.fov", "FOV") \
+	X(_text_touch_pause_label, "code.touch.pause_label", "Pause") \
+	X(_text_touch_connect_controller, "code.touch.connect_controller", "Connect a game controller to play Halo.") \
+	X(_text_invite_qr_code, "code.invite.qr_code", "Invite QR code") \
+	X(_text_invite_code_unavailable, "code.invite.code_unavailable", "Join code unavailable") \
+	X(_text_invite_not_an_invite, "code.invite.not_an_invite", "That link isn't a Halo invite, or it's from an older version of the game.") \
+	X(_text_tv_upload_importing, "code.tv_upload.importing", "Importing {file}") \
+	X(_text_tv_upload_storage_receiving, "code.tv_upload.storage_receiving", "The Apple TV ran out of storage while receiving the disc image.") \
+	X(_text_tv_upload_storage, "code.tv_upload.storage", "The Apple TV ran out of storage.") \
+	X(_text_tv_upload_receiving, "code.tv_upload.receiving", "Receiving the disc image\342\200\246") \
+	X(_text_tv_upload_checking, "code.tv_upload.checking", "Received. Checking the disc image\342\200\246") \
+	X(_text_tv_upload_received, "code.tv_upload.received", "Received.") \
+	X(_text_tv_upload_stopped, "code.tv_upload.stopped", "The upload stopped before the whole disc image arrived. Try again.") \
+	X(_text_tv_upload_wrong_code, "code.tv_upload.wrong_code", "That code doesn't match the one on the TV.") \
+	X(_text_tv_upload_too_many, "code.tv_upload.too_many", "Too many wrong codes. Wait a few seconds, then enter the code the TV shows now.") \
+	X(_text_tv_upload_new_code, "code.tv_upload.new_code", "That code doesn't match the one on the TV. The TV shows a new code now.") \
+	X(_text_tv_upload_busy, "code.tv_upload.busy", "The Apple TV is already importing a disc image.") \
+	X(_text_tv_upload_wrong_size, "code.tv_upload.wrong_size", "That file isn't the size of an Xbox disc image.") \
+	X(_text_tv_upload_needs_space, "code.tv_upload.needs_space", "The Apple TV needs {needed} GB free for this import and has {available}.") \
+	X(_text_tv_upload_cannot_store, "code.tv_upload.cannot_store", "Could not store the disc image on the Apple TV.") \
+	X(_text_tv_upload_open_address, "code.tv_upload.open_address", "Open the address shown on the TV.") \
+	X(_text_tv_upload_not_found, "code.tv_upload.not_found", "Not found.") \
+	X(_text_tv_upload_bad_request, "code.tv_upload.bad_request", "Bad request.") \
+	X(_text_tv_upload_server_failed, "code.tv_upload.server_failed", "Could not start the import server.") \
+	X(_text_tv_upload_waiting, "code.tv_upload.waiting", "Waiting for the disc image\342\200\246") \
+	X(_text_upscale_no_storage, "code.upscale.no_storage", "Not enough free storage to upscale textures") \
+	X(_text_upscale_no_storage_detail, "code.upscale.no_storage_detail", "VISR will try again when space is available.") \
+	X(_text_upscale_too_warm, "code.upscale.too_warm", "Device is too warm to upscale textures") \
+	X(_text_upscale_too_warm_detail, "code.upscale.too_warm_detail", "VISR will try again when it cools down.") \
+	X(_text_upscale_still_no_storage, "code.upscale.still_no_storage", "Still not enough free storage.") \
+	X(_text_upscale_still_too_warm, "code.upscale.still_too_warm", "Still too warm.") \
+	X(_text_upscale_storage_line, "code.upscale.storage_line", "Found {found} free; upscaling needs {needed}.") \
+	X(_text_upscale_storage_line_retry, "code.upscale.storage_line_retry", "Still not enough free storage. Found {found} free; upscaling needs {needed}.") \
+	X(_text_upscale_skip_controller, "code.upscale.skip_controller", "Press A to Skip") \
+	X(_text_upscale_skip, "code.upscale.skip", "Skip") \
+	X(_text_upscale_not_used, "code.upscale.not_used", "Not used on this device") \
+	X(_text_upscale_ready, "code.upscale.ready", "{ready} of {textures} ready") \
+	X(_text_mac_exit_full_screen, "code.mac.exit_full_screen", "Exit Full Screen") \
+	X(_text_mac_enter_full_screen, "code.mac.enter_full_screen", "Enter Full Screen") \
+	X(_text_mac_release_mouse, "code.mac.release_mouse", "Release Mouse") \
+	X(_text_mac_capture_mouse, "code.mac.capture_mouse", "Capture Mouse") \
+	X(_text_mac_game_menu, "code.mac.game_menu", "Game") \
+	X(_text_mac_back, "code.mac.back", "Back") \
+	X(_text_mac_view_menu, "code.mac.view_menu", "View") \
+	X(_text_mac_about, "code.mac.about", "About VISR") \
+	X(_text_mac_quit, "code.mac.quit", "Quit VISR") \
+	X(_text_mac_benchmark_complete, "code.mac.benchmark_complete", "Benchmark complete")
 
 #endif

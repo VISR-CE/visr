@@ -7,6 +7,7 @@
 #include "host_macos.h"
 #include "host_macos_shortcuts.h"
 #include "host.h"
+#include "../ios/host/host_player_text.h"
 
 static NSWindow *game_window_for_menu(void) {
     SDL_Window *window = host_sdl_window();
@@ -39,12 +40,12 @@ static NSWindow *game_window_for_menu(void) {
     NSWindow *window = game_window_for_menu();
     if (item.action == @selector(toggleFullScreen:)) {
         BOOL full = (window.styleMask & NSWindowStyleMaskFullScreen) != 0;
-        item.title = full ? @"Exit Full Screen" : @"Enter Full Screen";
+        item.title = full ? host_player_text(_text_mac_exit_full_screen) : host_player_text(_text_mac_enter_full_screen);
         return window != nil;
     }
     if (item.action == @selector(toggleMouse:)) {
         SDL_Window *sdl = host_sdl_window();
-        item.title = sdl && SDL_GetWindowRelativeMouseMode(sdl) ? @"Release Mouse" : @"Capture Mouse";
+        item.title = sdl && SDL_GetWindowRelativeMouseMode(sdl) ? host_player_text(_text_mac_release_mouse) : host_player_text(_text_mac_capture_mouse);
         return sdl != NULL;
     }
     if (item.action == @selector(goBack:)) return host_sdl_window() != NULL;
@@ -65,14 +66,14 @@ void host_macos_menu_add(NSMenu *bar) {
     if (!actions) actions = [VISRMacMenuActions new];
     NSEventModifierFlags command = NSEventModifierFlagCommand,
         control_command = NSEventModifierFlagControl | NSEventModifierFlagCommand;
-    NSMenu *game = [[NSMenu alloc] initWithTitle:@"Game"];
-    [game addItem:shortcut_item(@"Release Mouse", @selector(toggleMouse:), @"m", control_command, actions)];
-    [game addItem:shortcut_item(@"Back", @selector(goBack:), @"[", command, actions)];
+    NSMenu *game = [[NSMenu alloc] initWithTitle:host_player_text(_text_mac_game_menu)];
+    [game addItem:shortcut_item(host_player_text(_text_mac_release_mouse), @selector(toggleMouse:), @"m", control_command, actions)];
+    [game addItem:shortcut_item(host_player_text(_text_mac_back), @selector(goBack:), @"[", command, actions)];
     NSMenuItem *game_item = [NSMenuItem new];
     game_item.submenu = game;
     [bar addItem:game_item];
-    NSMenu *view = [[NSMenu alloc] initWithTitle:@"View"];
-    [view addItem:shortcut_item(@"Enter Full Screen", @selector(toggleFullScreen:), @"f", control_command, actions)];
+    NSMenu *view = [[NSMenu alloc] initWithTitle:host_player_text(_text_mac_view_menu)];
+    [view addItem:shortcut_item(host_player_text(_text_mac_enter_full_screen), @selector(toggleFullScreen:), @"f", control_command, actions)];
     NSMenuItem *view_item = [NSMenuItem new];
     view_item.submenu = view;
     [bar addItem:view_item];

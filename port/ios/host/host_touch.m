@@ -17,6 +17,7 @@
 #include "host_menu_pointer.h"
 #include "host_audio_output.h"
 #include "host_config.h"
+#include "host_player_text.h"
 
 static struct host_touch_replay_gate replay_gate;
 static void touch_replay_ui_update(void);
@@ -279,25 +280,25 @@ static void touch_latency_watch(void) {
     if(!(self=[super initWithFrame:frame]))return nil;
     self.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
     self.multipleTouchEnabled=YES;self.buttons=[NSMutableArray array];
-    self.moveStick=[[HaloStick alloc]init];self.moveStick.firstAxis=SDL_GAMEPAD_AXIS_LEFTX;self.moveStick.caption=@"MOVE";
-    self.lookStick=[[HaloStick alloc]init];self.lookStick.firstAxis=SDL_GAMEPAD_AXIS_RIGHTX;self.lookStick.caption=@"LOOK";
+    self.moveStick=[[HaloStick alloc]init];self.moveStick.firstAxis=SDL_GAMEPAD_AXIS_LEFTX;self.moveStick.caption=host_player_text(_text_touch_move);
+    self.lookStick=[[HaloStick alloc]init];self.lookStick.firstAxis=SDL_GAMEPAD_AXIS_RIGHTX;self.lookStick.caption=host_player_text(_text_touch_look);
     for(HaloStick *s in @[self.moveStick,self.lookStick]){s.backgroundColor=UIColor.clearColor;s.isAccessibilityElement=YES;s.accessibilityLabel=s.caption;[self addSubview:s];}
-    [self addButton:@"A" label:@"A — Jump or select" button:SDL_GAMEPAD_BUTTON_SOUTH axis:-1];
-    [self addButton:@"B" label:@"B — Melee or back" button:SDL_GAMEPAD_BUTTON_EAST axis:-1];
-    [self addButton:@"X" label:@"X — Reload or use" button:SDL_GAMEPAD_BUTTON_WEST axis:-1];
-    [self addButton:@"Y" label:@"Y — Switch weapon" button:SDL_GAMEPAD_BUTTON_NORTH axis:-1];
-    [self addButton:@"FIRE" label:@"Fire" button:0 axis:SDL_GAMEPAD_AXIS_RIGHT_TRIGGER];
-    [self addButton:@"GRENADE" label:@"Throw grenade" button:0 axis:SDL_GAMEPAD_AXIS_LEFT_TRIGGER];
-    [self addButton:@"↑" label:@"Menu up" button:SDL_GAMEPAD_BUTTON_DPAD_UP axis:-1];
-    [self addButton:@"↓" label:@"Menu down" button:SDL_GAMEPAD_BUTTON_DPAD_DOWN axis:-1];
-    [self addButton:@"←" label:@"Menu left" button:SDL_GAMEPAD_BUTTON_DPAD_LEFT axis:-1];
-    [self addButton:@"→" label:@"Menu right" button:SDL_GAMEPAD_BUTTON_DPAD_RIGHT axis:-1];
-    [self addButton:@"PAUSE" label:@"Pause or start" button:SDL_GAMEPAD_BUTTON_START axis:-1];
-    [self addButton:@"CROUCH" label:@"Crouch" button:SDL_GAMEPAD_BUTTON_LEFT_STICK axis:-1];
-    [self addButton:@"ZOOM" label:@"Zoom" button:SDL_GAMEPAD_BUTTON_RIGHT_STICK axis:-1];
-    [self addButton:@"LIGHT" label:@"Flashlight" button:SDL_GAMEPAD_BUTTON_LEFT_SHOULDER axis:-1];
-    [self addButton:@"SWAP G" label:@"Switch grenade" button:SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER axis:-1];
-    self.toggle=[UIButton buttonWithType:UIButtonTypeSystem];[self.toggle setTitle:@"Hide controls" forState:UIControlStateNormal];
+    [self addButton:@"A" label:host_player_text(_text_touch_a) button:SDL_GAMEPAD_BUTTON_SOUTH axis:-1];
+    [self addButton:@"B" label:host_player_text(_text_touch_b) button:SDL_GAMEPAD_BUTTON_EAST axis:-1];
+    [self addButton:@"X" label:host_player_text(_text_touch_x) button:SDL_GAMEPAD_BUTTON_WEST axis:-1];
+    [self addButton:@"Y" label:host_player_text(_text_touch_y) button:SDL_GAMEPAD_BUTTON_NORTH axis:-1];
+    [self addButton:host_player_text(_text_touch_fire_button) label:host_player_text(_text_touch_fire) button:0 axis:SDL_GAMEPAD_AXIS_RIGHT_TRIGGER];
+    [self addButton:host_player_text(_text_touch_grenade_button) label:host_player_text(_text_touch_grenade) button:0 axis:SDL_GAMEPAD_AXIS_LEFT_TRIGGER];
+    [self addButton:@"↑" label:host_player_text(_text_touch_menu_up) button:SDL_GAMEPAD_BUTTON_DPAD_UP axis:-1];
+    [self addButton:@"↓" label:host_player_text(_text_touch_menu_down) button:SDL_GAMEPAD_BUTTON_DPAD_DOWN axis:-1];
+    [self addButton:@"←" label:host_player_text(_text_touch_menu_left) button:SDL_GAMEPAD_BUTTON_DPAD_LEFT axis:-1];
+    [self addButton:@"→" label:host_player_text(_text_touch_menu_right) button:SDL_GAMEPAD_BUTTON_DPAD_RIGHT axis:-1];
+    [self addButton:host_player_text(_text_touch_pause_button) label:host_player_text(_text_touch_pause) button:SDL_GAMEPAD_BUTTON_START axis:-1];
+    [self addButton:host_player_text(_text_touch_crouch_button) label:host_player_text(_text_touch_crouch) button:SDL_GAMEPAD_BUTTON_LEFT_STICK axis:-1];
+    [self addButton:host_player_text(_text_touch_zoom_button) label:host_player_text(_text_touch_zoom) button:SDL_GAMEPAD_BUTTON_RIGHT_STICK axis:-1];
+    [self addButton:host_player_text(_text_touch_light_button) label:host_player_text(_text_touch_light) button:SDL_GAMEPAD_BUTTON_LEFT_SHOULDER axis:-1];
+    [self addButton:host_player_text(_text_touch_swap_button) label:host_player_text(_text_touch_swap) button:SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER axis:-1];
+    self.toggle=[UIButton buttonWithType:UIButtonTypeSystem];[self.toggle setTitle:host_player_text(_text_touch_hide_controls) forState:UIControlStateNormal];
     [self.toggle setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];self.toggle.titleLabel.font=[UIFont systemFontOfSize:12];
     self.toggle.backgroundColor=[UIColor colorWithWhite:0 alpha:.3];self.toggle.layer.cornerRadius=12;
     [self.toggle addTarget:self action:@selector(toggleControls) forControlEvents:UIControlEventTouchUpInside];[self addSubview:self.toggle];
@@ -328,7 +329,7 @@ static void touch_latency_watch(void) {
     for(HaloButton *button in self.buttons)button.hidden=hidden||menu;
     self.toggle.hidden=self.laptop||self.controllerHidden||menu;
     atomic_store(&controls_showing,!self.laptop&&!self.controllerHidden);
-    [self.toggle setTitle:self.manuallyHidden?@"Show controls":@"Hide controls" forState:UIControlStateNormal];
+    [self.toggle setTitle:self.manuallyHidden?host_player_text(_text_touch_show_controls):host_player_text(_text_touch_hide_controls) forState:UIControlStateNormal];
     [self updateFovButton];
     /* the guest pumps the run loop without letting it wait: commit now, not at the next touch */
     [CATransaction flush];
@@ -338,7 +339,7 @@ static void touch_latency_watch(void) {
 - (void)makeFovButton {
     if(!host_config_boolean("debug.portrait_fov_button",0))return;
     self.fovButton=[UIButton buttonWithType:UIButtonTypeCustom];
-    [self.fovButton setTitle:@"FOV" forState:UIControlStateNormal];
+    [self.fovButton setTitle:host_player_text(_text_touch_fov) forState:UIControlStateNormal];
     [self.fovButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     self.fovButton.titleLabel.font=[UIFont boldSystemFontOfSize:13];
     self.fovButton.backgroundColor=[UIColor colorWithWhite:0 alpha:.45];self.fovButton.layer.cornerRadius=15;
@@ -383,7 +384,7 @@ static void touch_latency_watch(void) {
     [self.posturePause setTitle:@"Ⅱ" forState:UIControlStateNormal];
     [self.posturePause setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     self.posturePause.titleLabel.font=[UIFont systemFontOfSize:22];
-    self.posturePause.accessibilityLabel=@"Pause";
+    self.posturePause.accessibilityLabel=host_player_text(_text_touch_pause_label);
 }
 - (void)posturePausePressed { host_ios_touch_pause(); }
 - (void)updatePosture {

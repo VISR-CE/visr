@@ -16,6 +16,7 @@ from a link on, it goes there whether or not the file was made before launch. */
 #include "host_join_link.h"
 #include "host_config.h"
 #include "ios_host.h"
+#include "../../linux/include/halo_player_text.h"
 #include <SDL3/SDL.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -142,5 +143,5 @@ void host_join_link_poll(void)
 	}
 	host_logf(HOST_LOG_INFO, "join link: told the player a halo: link is not a join link");
 	host_sdl_show_simple_message_box(SDL_MESSAGEBOX_INFORMATION, "Halo",
-		"That link isn't a Halo invite, or it's from an older version of the game.");
+		player_text(_text_invite_not_an_invite));
 }

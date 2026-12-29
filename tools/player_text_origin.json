@@ -311,6 +311,9 @@
  "code.cloud_saves.waiting": [
   "Waiting for iCloud"
  ],
+ "code.common.cancel": [
+  "Cancel"
+ ],
  "code.common.easy": [
   "Easy"
  ],
@@ -325,6 +328,9 @@
  ],
  "code.common.ok": [
   "OK"
+ ],
+ "code.common.quit": [
+  "Quit"
  ],
  "code.data_updates.downloading": [
   "Downloading benchmark recordings…"
@@ -468,6 +474,15 @@
   "Upscaling textures · %d%%",
   "Upscaling textures · %u%%"
  ],
+ "code.invite.code_unavailable": [
+  "Join code unavailable"
+ ],
+ "code.invite.not_an_invite": [
+  "That link isn't a Halo invite, or it's from an older version of the game."
+ ],
+ "code.invite.qr_code": [
+  "Invite QR code"
+ ],
  "code.log_send.no_connection": [
   "NOT SENT. NO CONNECTION"
  ],
@@ -488,5 +503,215 @@
  ],
  "code.log_send.try_again": [
   "NOT SENT. TRY AGAIN"
+ ],
+ "code.mac.about": [
+  "About VISR"
+ ],
+ "code.mac.back": [
+  "Back"
+ ],
+ "code.mac.benchmark_complete": [
+  "Benchmark complete"
+ ],
+ "code.mac.capture_mouse": [
+  "Capture Mouse"
+ ],
+ "code.mac.enter_full_screen": [
+  "Enter Full Screen"
+ ],
+ "code.mac.exit_full_screen": [
+  "Exit Full Screen"
+ ],
+ "code.mac.game_menu": [
+  "Game"
+ ],
+ "code.mac.quit": [
+  "Quit VISR"
+ ],
+ "code.mac.release_mouse": [
+  "Release Mouse"
+ ],
+ "code.mac.view_menu": [
+  "View"
+ ],
+ "code.touch.a": [
+  "A — Jump or select"
+ ],
+ "code.touch.b": [
+  "B — Melee or back"
+ ],
+ "code.touch.connect_controller": [
+  "Connect a game controller to play Halo."
+ ],
+ "code.touch.crouch": [
+  "Crouch"
+ ],
+ "code.touch.crouch_button": [
+  "CROUCH"
+ ],
+ "code.touch.fire": [
+  "Fire"
+ ],
+ "code.touch.fire_button": [
+  "FIRE"
+ ],
+ "code.touch.fov": [
+  "FOV"
+ ],
+ "code.touch.grenade": [
+  "Throw grenade"
+ ],
+ "code.touch.grenade_button": [
+  "GRENADE"
+ ],
+ "code.touch.hide_controls": [
+  "Hide controls"
+ ],
+ "code.touch.light": [
+  "Flashlight"
+ ],
+ "code.touch.light_button": [
+  "LIGHT"
+ ],
+ "code.touch.look": [
+  "LOOK"
+ ],
+ "code.touch.menu_down": [
+  "Menu down"
+ ],
+ "code.touch.menu_left": [
+  "Menu left"
+ ],
+ "code.touch.menu_right": [
+  "Menu right"
+ ],
+ "code.touch.menu_up": [
+  "Menu up"
+ ],
+ "code.touch.move": [
+  "MOVE"
+ ],
+ "code.touch.pause": [
+  "Pause or start"
+ ],
+ "code.touch.pause_button": [
+  "PAUSE"
+ ],
+ "code.touch.pause_label": [
+  "Pause"
+ ],
+ "code.touch.show_controls": [
+  "Show controls"
+ ],
+ "code.touch.swap": [
+  "Switch grenade"
+ ],
+ "code.touch.swap_button": [
+  "SWAP G"
+ ],
+ "code.touch.x": [
+  "X — Reload or use"
+ ],
+ "code.touch.y": [
+  "Y — Switch weapon"
+ ],
+ "code.touch.zoom": [
+  "Zoom"
+ ],
+ "code.touch.zoom_button": [
+  "ZOOM"
+ ],
+ "code.tv_upload.bad_request": [
+  "Bad request."
+ ],
+ "code.tv_upload.busy": [
+  "The Apple TV is already importing a disc image."
+ ],
+ "code.tv_upload.cannot_store": [
+  "Could not store the disc image on the Apple TV."
+ ],
+ "code.tv_upload.checking": [
+  "Received. Checking the disc image…"
+ ],
+ "code.tv_upload.importing": [
+  "Importing %@"
+ ],
+ "code.tv_upload.needs_space": [
+  "The Apple TV needs %.1f GB free for this import and has %.1f."
+ ],
+ "code.tv_upload.new_code": [
+  "That code doesn't match the one on the TV. The TV shows a new code now."
+ ],
+ "code.tv_upload.not_found": [
+  "Not found."
+ ],
+ "code.tv_upload.open_address": [
+  "Open the address shown on the TV."
+ ],
+ "code.tv_upload.received": [
+  "Received."
+ ],
+ "code.tv_upload.receiving": [
+  "Receiving the disc image…"
+ ],
+ "code.tv_upload.server_failed": [
+  "Could not start the import server."
+ ],
+ "code.tv_upload.stopped": [
+  "The upload stopped before the whole disc image arrived. Try again."
+ ],
+ "code.tv_upload.storage": [
+  "The Apple TV ran out of storage."
+ ],
+ "code.tv_upload.storage_receiving": [
+  "The Apple TV ran out of storage while receiving the disc image."
+ ],
+ "code.tv_upload.too_many": [
+  "Too many wrong codes. Wait a few seconds, then enter the code the TV shows now."
+ ],
+ "code.tv_upload.waiting": [
+  "Waiting for the disc image…"
+ ],
+ "code.tv_upload.wrong_code": [
+  "That code doesn't match the one on the TV."
+ ],
+ "code.tv_upload.wrong_size": [
+  "That file isn't the size of an Xbox disc image."
+ ],
+ "code.upscale.no_storage": [
+  "Not enough free storage to upscale textures"
+ ],
+ "code.upscale.no_storage_detail": [
+  "VISR will try again when space is available."
+ ],
+ "code.upscale.not_used": [
+  "Not used on this device"
+ ],
+ "code.upscale.ready": [
+  "%zu of %zu ready"
+ ],
+ "code.upscale.skip": [
+  "Skip"
+ ],
+ "code.upscale.skip_controller": [
+  "Press A to Skip"
+ ],
+ "code.upscale.still_no_storage": [
+  "Still not enough free storage."
+ ],
+ "code.upscale.still_too_warm": [
+  "Still too warm."
+ ],
+ "code.upscale.storage_line": [
+  "Found %s free; upscaling needs %s."
+ ],
+ "code.upscale.storage_line_retry": [
+  "Still not enough free storage. Found %s free; upscaling needs %s."
+ ],
+ "code.upscale.too_warm": [
+  "Device is too warm to upscale textures"
+ ],
+ "code.upscale.too_warm_detail": [
+  "VISR will try again when it cools down."
  ]
 }

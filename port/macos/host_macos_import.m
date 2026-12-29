@@ -165,7 +165,7 @@ static void upscale_phase(NSString *root) {
                 NSString *needText=[NSByteCountFormatter stringFromByteCount:(int64_t)needed countStyle:NSByteCountFormatterCountStyleFile];
                 char line[512];
                 texture_upscale_import_storage_line(line,sizeof(line),freeText.UTF8String,needText.UTF8String,note!=NULL);
-                detailText=[host_text(line) stringByAppendingString:@"\n" TEXTURE_UPSCALE_IMPORT_NO_STORAGE_DETAIL];
+                detailText=[NSString stringWithFormat:@"%@\n%@",host_text(line),host_text(TEXTURE_UPSCALE_IMPORT_NO_STORAGE_DETAIL)];
             }
             bar.alphaValue=message?0:1;detail.alphaValue=message?1:0;detail.hidden=NO;detail.stringValue=detailText;
             start.frame=NSMakeRect(message?341:275,22,130,24);
@@ -388,7 +388,7 @@ static BOOL import_disc(NSURL *url, NSString *root, BOOL save_bookmark, NSString
     host_main_sync(^{
         dialog = [NSAlert new]; dialog.messageText = host_player_text(_text_import_mac_importing);
         dialog.informativeText = host_player_text(_text_import_mac_unchanged);
-        [dialog addButtonWithTitle:@"Cancel"];
+        [dialog addButtonWithTitle:host_player_text(_text_common_cancel)];
         NSProgressIndicator *spinner = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(0, 0, 240, 20)];
         spinner.indeterminate = YES; spinner.style = NSProgressIndicatorStyleBar;
         spinner.accessibilityLabel = host_player_text(_text_import_mac_progress);
@@ -487,6 +487,6 @@ void host_ios_prepare_assets(const char *directory) {
             host_logf(HOST_LOG_WARN, "Import from the remembered disc image failed: %s", failure.UTF8String);
             continue;
         }
-        if (host_alert(player_text(_text_import_mac_failed_title), failure.UTF8String, player_text(_text_import_try_again), "Quit") != 0) host_exit(0);
+        if (host_alert(player_text(_text_import_mac_failed_title), failure.UTF8String, player_text(_text_import_try_again), player_text(_text_common_quit)) != 0) host_exit(0);
     }
 }

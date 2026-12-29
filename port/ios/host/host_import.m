@@ -134,7 +134,7 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
         NSString *needed=[NSByteCountFormatter stringFromByteCount:(int64_t)status->needed_bytes countStyle:NSByteCountFormatterCountStyleFile];
         char line[512];
         texture_upscale_import_storage_line(line,sizeof(line),found.UTF8String,needed.UTF8String,status->retry_note!=NULL);
-        detail=[host_text(line) stringByAppendingString:@"\n" TEXTURE_UPSCALE_IMPORT_NO_STORAGE_DETAIL];
+        detail=[NSString stringWithFormat:@"%@\n%@",host_text(line),host_text(TEXTURE_UPSCALE_IMPORT_NO_STORAGE_DETAIL)];
     }
 #endif
     BOOL can_retry=status->can_retry;
