@@ -1424,6 +1424,16 @@ static void particle_system_update(
 	return;
 }
 
+/* port: the most sprites one state of a particle builds, which is what
+	build_sprites_begin has to set aside. build_sprite_rotational cross-fades
+	a face sprite and an edge sprite, so it can build two; the Xbox set aside
+	two for every type. */
+static short particle_system_type_sprites_per_state(
+	struct particle_system_type const *type_definition)
+{
+	return type_definition->complex_sprite_render_mode==_particle_system_type_complex_sprite_render_mode_rotational ? 2 : 1;
+}
+
 static void particle_system_render(
 	long system_index)
 {
@@ -1610,8 +1620,7 @@ static void particle_system_render(
 
 						build_sprites_begin(
 							&sprite_data,
-							/* port: the one sprite built below; the Xbox set aside two */
-							1,
+							particle_system_type_sprites_per_state(type_definition),
 							state_definition->bitmaps.index,
 							shader,
 							/* port: camera-facing sprites take soft edges (halo_soft_particles_prepare) */
@@ -1673,8 +1682,7 @@ static void particle_system_render(
 
 						build_sprites_begin(
 							&sprite_data,
-							/* port: the one sprite built below; the Xbox set aside two */
-							1,
+							particle_system_type_sprites_per_state(type_definition),
 							transition_state_definition->bitmaps.index,
 							transition_shader,
 							/* port: camera-facing sprites take soft edges (halo_soft_particles_prepare) */
