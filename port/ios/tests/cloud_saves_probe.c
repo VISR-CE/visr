@@ -2714,10 +2714,15 @@ static void test_copies_are_pruned(void)
 		CHECK(running(&a) == CLOUD_STATE_IDLE);
 		put_profile(&b, SLOT, "Chief", 2, 100 + round, 40);
 		CHECK(running(&b) == CLOUD_STATE_IDLE);
-		CHECK(launch(&a) == CLOUD_STATE_IDLE && notices(&b, NULL) == 1);
+		CHECK(launch(&a) == CLOUD_STATE_IDLE);
 		clock_now += 100;
 	}
-	CHECK(cloud_copies("slot-" SLOT) == CLOUD_MAX_COPIES);
+	/* none is removed while the player has not said which to keep, by either device */
+	CHECK(cloud_copies("slot-" SLOT) == CLOUD_MAX_COPIES + 3);
+	/* once answered, the device that set them aside removes the oldest; the other leaves them alone */
+	CHECK(notices(&b, NULL) > 0);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && cloud_copies("slot-" SLOT) == CLOUD_MAX_COPIES + 3);
+	CHECK(launch(&b) == CLOUD_STATE_IDLE && cloud_copies("slot-" SLOT) == CLOUD_MAX_COPIES);
 	/* the newest is among those kept */
 	device_restart(&a);
 	CHECK(cloud_engine_restore_copy(a.engine, "slot-" SLOT) == CLOUD_OK &&
