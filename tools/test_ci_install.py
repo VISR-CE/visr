@@ -88,7 +88,7 @@ class Script:
 @pytest.mark.parametrize("manager", sorted(ci_install.ATTEMPT_SECONDS))
 def test_the_worst_case_fits_the_step(manager):
     commands = Script(*[(0, 10**6)] * 20)
-    assert not ci_install.install(manager, ["clang"], commands.run, commands.clock)
+    assert not ci_install.install(manager, ["cmake"], commands.run, commands.clock)
     # each attempt ends at its first stopped command, and a stopped command may take STOP_SECONDS more to go away
     stops = ci_install.STOP_SECONDS * len(commands.commands)
     # Popen's own path waits once after each of the two signals
@@ -99,14 +99,14 @@ def test_the_worst_case_fits_the_step(manager):
 
 def test_a_good_install_runs_once_and_a_failed_one_starts_over_clean():
     good = Script()
-    assert ci_install.install("apt", ["clang", "lld"], good.run, good.clock)
-    assert good.commands == ci_install.install_commands("apt", ["clang", "lld"])
+    assert ci_install.install("apt", ["cmake", "ninja"], good.run, good.clock)
+    assert good.commands == ci_install.install_commands("apt", ["cmake", "ninja"])
     stalled = Script((0, 5), (0, 10**6))
-    assert ci_install.install("apt", ["clang"], stalled.run, stalled.clock)
-    attempt = ci_install.install_commands("apt", ["clang"])
+    assert ci_install.install("apt", ["cmake"], stalled.run, stalled.clock)
+    attempt = ci_install.install_commands("apt", ["cmake"])
     assert stalled.commands == attempt + ci_install.clean_commands("apt") + attempt
     failed = Script((100, 1), *[(0, 1)] * 3, (100, 1))
-    assert not ci_install.install("apt", ["clang"], failed.run, failed.clock)
+    assert not ci_install.install("apt", ["cmake"], failed.run, failed.clock)
 
 
 # A command that starts a child which ignores the polite signal, writes the child's process id, and waits.
