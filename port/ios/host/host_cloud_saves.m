@@ -64,6 +64,8 @@ static void cloud_publish(NSString *status) {
         forKey:@"cloud_saves_status"];
 }
 
+static void cloud_publish_waiting(void) { cloud_publish(@"Waiting for iCloud"); }
+
 static void cloud_publish_state(enum cloud_state state) {
     if (!atomic_load(&cloud_active)) return;
     /* The menus draw this line with the disc's fonts, which have no letter for a region's own digits or AM and PM
@@ -75,7 +77,7 @@ static void cloud_publish_state(enum cloud_state state) {
     switch (state) {
     case CLOUD_STATE_IDLE:
         cloud_publish([NSString stringWithFormat:@"Up to date · %d save%s · %@", slots, slots == 1 ? "" : "s", time]); break;
-    case CLOUD_STATE_PENDING: cloud_publish(@"Waiting for iCloud"); break;
+    case CLOUD_STATE_PENDING: cloud_publish_waiting(); break;
     case CLOUD_STATE_NO_ACCOUNT: cloud_publish(@"Not signed in to iCloud"); break;
     case CLOUD_STATE_QUOTA: cloud_publish(@"iCloud storage is full"); break;
     case CLOUD_STATE_ACCOUNT_CHANGED: cloud_publish(@"Paused: another iCloud account"); break;
@@ -194,7 +196,7 @@ static void cloud_delete_requested(void) {
         [defaults setBool:NO forKey:@"cloud_saves_delete"];
         cloud_publish(@"Off");
     } else {
-        cloud_publish(@"Waiting for iCloud");
+        cloud_publish_waiting();
         host_logf(HOST_LOG_WARN, "cloud saves: could not delete the saves from iCloud now; the next launch tries again");
     }
     cloud_stop();
