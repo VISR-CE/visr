@@ -1,4 +1,5 @@
 """The host's camera and team rules: off by default, sent in the game settings, read from the host."""
+import json
 import subprocess
 import sys
 import tempfile
@@ -8,33 +9,28 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
 from probekit import cc  # noqa: E402
-from probekit.source import function  # noqa: E402
-from settings_schema import config_settings  # noqa: E402
+from probekit.source import assert_reaches, body, calls_in_order, enumeration, function  # noqa: E402
 
 RULES = ('network.follow_camera', 'network.team_changes')
 
 
 def test_host_rules_default_off_and_reach_the_server():
-    settings = config_settings()
+    schema = json.loads((ROOT / 'port/settings/config.schema.json').read_text())
     for name in RULES:
-        assert settings[name]['default'] is False
-    start = function('port/linux/game/menu_functions.c', 'server_start')
-    call = start[start.index('network_game_server_port_set_host_options('):]
-    call = call[:call.index(';')]
-    assert [call.index(f'config_boolean("{name}")') for name in RULES] == \
-        sorted(call.index(f'config_boolean("{name}")') for name in RULES)
-    # (both kinds of hosting, before the gametype is applied)
-    assert start.index('set_host_options(') < start.index('if (hosting_cooperative())')
+        table, key = name.split('.')
+        assert schema['properties'][table]['properties'][key]['default'] is False
+    # (in the parameters' order, for both kinds of hosting, before the gametype is applied)
+    start = body('port/linux/game/menu_functions.c', 'server_start')
+    assert calls_in_order(start, 'network_game_server_port_set_host_options(',
+                          *(f'config_boolean("{name}")' for name in RULES), 'hosting_cooperative()')
 
 
 def test_host_rule_flags_and_camera_delay():
-    header = (ROOT / 'source/networking/network_game_manager.h').read_text()
-    start = header.index('enum\n{', header.index("/* port: network_game's cooperative_flags */"))
-    flags = header[start:header.index('};', start) + 2]
-    body = '\n'.join(function('source/networking/network_game_manager.c', name) for name in
+    flags = enumeration('source/networking/network_game_manager.h', '_network_game_allow_follow_camera_bit')
+    rules = '\n'.join(function('source/networking/network_game_manager.c', name) for name in
                      ('network_game_allow_follow_camera', 'network_game_allow_team_changes'))
-    body += function('source/networking/network_server_manager.c', 'network_game_server_port_set_host_options')
-    body += function('source/camera/dead_camera.c', 'dead_camera_new')
+    rules += function('source/networking/network_server_manager.c', 'network_game_server_port_set_host_options')
+    rules += function('source/camera/dead_camera.c', 'dead_camera_new')
     probe = r'''
 #include <assert.h>
 #include <float.h>
@@ -88,7 +84,7 @@ int main(void) {
  active=&server.game; server.state=2; sends=0; network_game_server_port_set_host_options(0,0); assert(!sends);
  return 0;
 }
-'''.replace('/* FUNCTIONS */', flags + '\n' + body)
+'''.replace('/* FUNCTIONS */', flags + '\n' + rules)
     with tempfile.TemporaryDirectory() as folder:
         source = Path(folder) / 'probe.c'
         binary = Path(folder) / 'probe'
@@ -142,6 +138,6 @@ int main(void) {
         source.write_text(probe)
         cc.build([source], output=binary, std='c11')
         subprocess.run([str(binary)], check=True)
-    admission = function('source/networking/network_server_message_handler.c',
-                         'network_game_server_handle_message_client_player_settings_request')
-    assert 'if (network_game_server_lobby_is_open(server))' in admission
+    assert_reaches('source/networking/network_server_message_handler.c',
+                   'network_game_server_handle_message_client_player_settings_request',
+                   'network_game_server_lobby_is_open(server)', depth=0)
