@@ -84,3 +84,5 @@ def test_a_replay_without_drift_or_build_is_not_reported_as_drift():
         "recorded on build unknown: no random seeds to check")
     assert "LEFT" not in verdict({"replay": {"recorded_build": "1.2", "seed_checks": 5, "seed_misses": 0}})
     assert "LEFT THE ROUTE" in verdict({"replay": {"seed_checks": 5, "left_route": True, "worst_route_distance": 3}})
+    unchecked = verdict({"replay": {"seed_checks": 5, "seed_misses": 2, "left_route": None, "worst_route_distance": None}})
+    assert "LEFT THE TAKE" in unchecked and "route not checked" in unchecked

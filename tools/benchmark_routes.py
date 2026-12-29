@@ -105,14 +105,15 @@ def replay_verdict(run):
     if not isinstance(replay, dict):
         return None
     recorded = f"recorded on build {replay.get('recorded_build') or 'unknown'}"
+    worst = replay.get("worst_route_distance")
+    route = "route not checked" if worst is None else f"worst route distance {worst:.2f}"
     misses, checks = replay.get("seed_misses", 0), replay.get("seed_checks", 0)
     if misses:
         first = replay.get("first_seed_miss") or {}
         return (f"{recorded}: LEFT THE TAKE: {misses} of {checks} random seeds differed, first at segment "
-                f"{first.get('segment')}, tick {first.get('tick')}; worst route distance "
-                f"{replay.get('worst_route_distance', 0):.2f}")
+                f"{first.get('segment')}, tick {first.get('tick')}; {route}")
     if replay.get("left_route"):
-        return f"{recorded}: LEFT THE ROUTE: worst distance {replay.get('worst_route_distance', 0):.2f}"
+        return f"{recorded}: LEFT THE ROUTE: {route}"
     return f"{recorded}: " + (f"all {checks} random seeds matched" if checks else "no random seeds to check")
 
 

@@ -741,7 +741,7 @@ static void next_run(void)
 	suite.route_due = 0.0;
 	suite.checks[0] = 0;
 	suite.next_check = suite.checks;
-	suite.worst_distance = 0.0;
+	suite.worst_distance = BENCHMARK_REPLAY_NO_ROUTE;
 	suite.diverged = 0;
 	platform_log("benchmark suite: %s", text);
 	enter(suite_loading);

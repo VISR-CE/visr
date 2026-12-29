@@ -7,6 +7,8 @@
 #include <string.h>
 
 #define BENCHMARK_REPLAY_JSON_SIZE 320
+/* the worst distance of a run that compared no route point (a take without a .checks file) */
+#define BENCHMARK_REPLAY_NO_ROUTE (-1.0)
 
 struct benchmark_replay {
     /* the .route's "version"; empty when the take does not name one (the first recordings have no such line) */
@@ -52,17 +54,18 @@ static inline void benchmark_replay_text(const struct benchmark_replay *replay, 
             replay->first_miss_segment, replay->first_miss_tick);
 }
 
-/* the "replay" object of a suite run; distances are in world units */
+/* the "replay" object of a suite run; distances are in world units, and null when no route was compared */
 static inline int benchmark_replay_json(const struct benchmark_replay *replay, double worst_distance, int drifted,
     char *json, size_t size) {
-    char build[40] = "null", first[64] = "null";
+    char build[40] = "null", first[64] = "null", worst[32] = "null";
     int length;
     if (replay->recorded_build[0]) snprintf(build, sizeof(build), "\"%s\"", replay->recorded_build);
     if (replay->seed_misses)
         snprintf(first, sizeof(first), "{\"segment\":%ld,\"tick\":%ld}", replay->first_miss_segment, replay->first_miss_tick);
+    if (worst_distance >= 0.0) snprintf(worst, sizeof(worst), "%.2f", worst_distance);
     length = snprintf(json, size, "{\"recorded_build\":%s,\"seed_checks\":%ld,\"seed_misses\":%ld,"
-        "\"first_seed_miss\":%s,\"worst_route_distance\":%.2f,\"left_route\":%s}", build, replay->seed_checks,
-        replay->seed_misses, first, worst_distance, drifted ? "true" : "false");
+        "\"first_seed_miss\":%s,\"worst_route_distance\":%s,\"left_route\":%s}", build, replay->seed_checks,
+        replay->seed_misses, first, worst, worst_distance < 0.0 ? "null" : drifted ? "true" : "false");
     return length > 0 && (size_t)length < size;
 }
 #endif
