@@ -118,7 +118,7 @@ def test_a_settings_request_stands_until_it_is_carried_out(tmp_path):
     the next launch, and one that ends with the app is not forgotten halfway."""
     host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
     functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
-        "cloud_publish", "cloud_stop", "host_cloud_saves_enabled", "cloud_delete_requested",
+        "cloud_publish", "cloud_publish_waiting", "cloud_stop", "host_cloud_saves_enabled", "cloud_delete_requested",
         "cloud_restore_requested", "cloud_launch"])
     start = probe_source.function_in(host, "host_cloud_saves_start", "host_cloud_saves.m")
     assert probe_source.calls_in_order(start, "cloud_launch()") and "setBool" not in start, "only the launch's work may take a request back"
