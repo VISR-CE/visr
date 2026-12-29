@@ -24,6 +24,7 @@ map's content hash as its fake copy here has it (stock_file).
 #include <stdint.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #include "cache_file_formats.h"
@@ -1059,6 +1060,29 @@ static void case_catalog_replaced(void)
 	CHECK(!piece_sendable(connection, 0, 0), "a replaced file's piece is sendable");
 	CHECK(!serving_file_size(connection, 0), "a replaced file has a size to send");
 	CHECK(!block_read(connection, &serving, block, &bytes), "a replaced file's block is read");
+
+	/* (and the community map put back as it was, its time written too, is
+	hashed again and sent) */
+	{
+		struct stat before;
+		struct timeval times[2];
+		byte header[CACHE_FILE_HEADER_BYTES];
+
+		community_file("restored.map", "restored");
+		fake_path(path, "restored.map");
+		CHECK(!stat(path, &before), "a community map is not written");
+		CHECK(catalog_takes("restored.map", _map_share_file_map), "a community map is not sent");
+		sleep(1);
+		/* (a resource map's header: refused before it is hashed) */
+		resource_header(header, 2);
+		file_write("restored.map", header, FAKE_FILE_BYTES);
+		CHECK(!catalog_takes("restored.map", _map_share_file_map), "sounds.map is sent in a community map's place");
+		community_file("restored.map", "restored");
+		memset(times, 0, sizeof(times));
+		times[0].tv_sec = times[1].tv_sec = before.st_mtime;
+		CHECK(!utimes(path, times), "a time written is not put back");
+		CHECK(catalog_takes("restored.map", _map_share_file_map), "a community map put back is not sent");
+	}
 }
 
 /* a stock map is hashed once: its content, kept for its size and time

@@ -630,6 +630,10 @@ short map_share_file_hash(
 	{
 		if (file)
 		{
+			/* (its stamp was the last file's: one put back with its old
+			time written is hashed again) */
+			file->size = 0;
+			file->modified = 0;
 			file->ready = FALSE;
 			file->failed = TRUE;
 		}
