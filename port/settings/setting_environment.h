@@ -152,6 +152,7 @@ static const struct setting_environment setting_environments[] = {
 	{ "debug.network_test_players", "HALO_NETWORK_TEST_PLAYERS", _setting_environment_value },
 	{ "debug.network_test_public", "HALO_NETWORK_TEST_PUBLIC", _setting_environment_value },
 	{ "debug.network_test_score", "HALO_NETWORK_TEST_SCORE", _setting_environment_value },
+	{ "debug.network_test_seed", "HALO_NETWORK_TEST_SEED", _setting_environment_value },
 	{ "debug.network_test_shoot", "HALO_NETWORK_TEST_SHOOT", _setting_environment_value },
 	{ "debug.network_test_start", "HALO_NETWORK_TEST_START", _setting_environment_value },
 	{ "debug.network_test_vehicle", "HALO_NETWORK_TEST_VEHICLE", _setting_environment_value },

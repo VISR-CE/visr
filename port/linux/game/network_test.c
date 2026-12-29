@@ -39,10 +39,14 @@ and debug.network_test_pickup (the last player stands on a weapon lying
 about that many seconds in, and a joining machine's player holds the action
 button a second later, to pick it up).
 
+debug.network_test_seed gives the host's game the same random values in
+every launch and every build.
+
 Called from the main loop every frame (main.c).
 */
 
 #include "cseries.h"
+#include "math/real_math.h"
 #include "main/main.h"
 #include "interface/player_ui.h"
 #include "interface/ui_widget.h"
@@ -1437,6 +1441,19 @@ static void network_test_browse_observe(void)
 	previous_count = count;
 }
 
+/* A hosted game takes the players' names, their armor colors and its own random seed from the machine's local random
+numbers, which start at another value in each launch and each build: debug.network_test_seed starts them at a known one. */
+static void network_test_pin_random_numbers(
+	void)
+{
+	long seed = (long)config_integer("debug.network_test_seed");
+
+	if (!seed)
+		return;
+	*get_global_local_random_seed_address() = (unsigned long)seed;
+	platform_log("network test: the local random numbers start at %ld", seed);
+}
+
 void network_test_update(
 	boolean main_menu_loaded,
 	real seconds)
@@ -1690,6 +1707,7 @@ void network_test_update(
 			}
 #endif
 			main_set_multiplayer_map_name(network_test.map_name);
+			network_test_pin_random_numbers();
 			player_ui_fast_setup_network_server();
 			platform_log("network test: hosting %s", network_test.map_name);
 			/* (in the server browser, as Create Game > Internet's PUBLIC) */

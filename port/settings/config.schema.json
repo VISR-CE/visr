@@ -2771,6 +2771,17 @@
             "desktop"
           ]
         },
+        "network_test_seed": {
+          "type": "integer",
+          "default": 0,
+          "description": "Starts the local random numbers of an automated test host at this value just before it hosts, so that two builds give the game the same names, armor colors and random seed and their pictures can be compared; 0 leaves them.",
+          "x-environment": "HALO_NETWORK_TEST_SEED",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
         "network_test_kill": {
           "type": "number",
           "default": 0.0,

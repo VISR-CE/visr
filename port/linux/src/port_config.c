@@ -1714,6 +1714,10 @@ static const struct config_setting config_settings[] =
 		"The players an automated test host has on its own computer (split screen):\n"
 		"controller 1 and the next ones, which debug.test_input plays when no gamepad\n"
 		"is connected to them." },
+	{ "debug.network_test_seed", _config_integer, "0", "HALO_NETWORK_TEST_SEED", _environment_value, _platform_all,
+		"Starts the local random numbers of an automated test host at this value just\n"
+		"before it hosts, so that two builds give the game the same names, armor\n"
+		"colors and random seed and their pictures can be compared; 0 leaves them." },
 	{ "debug.network_test_kill", _config_real, "0.0", "HALO_NETWORK_TEST_KILL", _environment_value, _platform_all,
 		"Every this many seconds an automated test host kills its last player; 0 never." },
 	{ "debug.network_test_score", _config_integer, "0", "HALO_NETWORK_TEST_SCORE", _environment_value, _platform_all,
