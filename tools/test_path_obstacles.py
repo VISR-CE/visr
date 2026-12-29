@@ -22,6 +22,7 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
 from probekit import cc  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
 
@@ -502,7 +503,7 @@ def build(folder, before=None, after=None):
 
 
 def run(probe, mode):
-    result = subprocess.run([str(probe), mode], capture_output=True, text=True, timeout=60)
+    result = subprocess.run([str(probe), mode], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
     return result.returncode, result.stdout + result.stderr
 
 
