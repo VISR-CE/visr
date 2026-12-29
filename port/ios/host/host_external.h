@@ -59,6 +59,11 @@ int host_gpu_output(void *layer, void *screen, int width, int height);
 void host_external_output_resize(void *layer, int width, int height);
 /* host_sdl.c: close and reopen the output streams (and so the device) after an audio route change. */
 void host_sdl_audio_route_changed(void);
+/* host_sdl.c: the same on a queue of its own, after `activate` made the audio session active; `done` (or NULL) runs
+   last. Returns at once. With no stream open only `done` runs. `why` is a string literal. */
+void host_sdl_audio_reopen(const char *why, void (*activate)(const char *why), void (*done)(void));
+/* host_sdl.c: 1 from a reopen's request to its end; takes no lock. */
+int host_sdl_audio_reopening(void);
 int host_sdl_audio_any_open(void);
 int host_sdl_audio_open_count(void);
 int host_thread_count(void);

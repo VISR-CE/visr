@@ -811,19 +811,33 @@ static void label_layout(void) {
 /* Sound back on the route the system has now (the player's own pick in the output menu is one), after a route
    change, an interruption's end, a media services reset or a stall: the session made active again (the system
    deactivates it in an interruption, and SDL activates it only when its first device opens), then every stream
-   and the device under them closed and opened again on that route. */
-static void audio_reopen(const char *why) {
-    NSError *error=nil;
-    /* sound off: no device is open and the session belongs to other apps, so leave it alone */
-    if(!host_sdl_audio_any_open()) {
-        host_logf(HOST_LOG_INFO,"audio route: no sound device open, nothing to reopen (%s)",why);
-        return;
+   and the device under them closed and opened again on that route. All of it, and `done` after it, runs off the main
+   thread (host_sdl_audio_reopen): the game waits for this poll every frame. With sound off no device is open and the
+   session belongs to other apps, so it stays as it is. */
+static void audio_activate(const char *why) {
+    @autoreleasepool {
+        NSError *error=nil;
+        if(![AVAudioSession.sharedInstance setActive:YES error:&error])
+            host_logf(HOST_LOG_WARN,"audio route: cannot make the audio session active (%s): %s",why,
+                error.localizedDescription.UTF8String);
+        host_logf(HOST_LOG_INFO,"audio route: reopening the sound device (%s), output %s",why,
+            audio_route_text().UTF8String);
     }
-    if(![AVAudioSession.sharedInstance setActive:YES error:&error])
-        host_logf(HOST_LOG_WARN,"audio route: cannot make the audio session active (%s): %s",why,
-            error.localizedDescription.UTF8String);
-    host_logf(HOST_LOG_INFO,"audio route: reopening the sound device (%s), output %s",why,audio_route_text().UTF8String);
-    host_sdl_audio_route_changed();
+}
+static void audio_reopen(const char *why, void (*done)(void)) {
+    host_sdl_audio_reopen(why,audio_activate,done);
+}
+/* What the system gives the game on the route it has now. */
+static void audio_route_log(void) {
+    @autoreleasepool {
+        AVAudioSession *audio=AVAudioSession.sharedInstance;
+        host_logf(HOST_LOG_INFO,"audio route: category=%s mode=%s output=%s rate=%.0f Hz latency=%.3f s",
+            audio.category.UTF8String,audio.mode.UTF8String,audio_route_text().UTF8String,
+            audio.sampleRate,audio.outputLatency);
+        char granted[256];
+        host_audio_session_describe(granted,sizeof(granted));
+        host_logf(HOST_LOG_INFO,"audio route: timing: %s",granted);
+    }
 }
 /* An interruption whose end never came: let go of its hold once the sound runs again or the system gives the audio
    session back. The session keeps its category and options (with the game's music off it mixes with the player's
@@ -850,7 +864,7 @@ static void audio_hold_poll(unsigned long long now) {
     if(!atomic_compare_exchange_strong(&audio_interrupted,&token,0))return;
     host_logf(HOST_LOG_INFO,"audio route: the interruption is over though the system never said so (%s)",
         silent?"it gives the sound back":"the sound is running");
-    if(silent)audio_reopen("an interruption ended without notice");
+    if(silent)audio_reopen("an interruption ended without notice",NULL);
 }
 #endif
 /* The built-in display's safe-area insets as fractions of the window (left, right, top, bottom), for the HUD's frame:
@@ -1038,18 +1052,16 @@ static void host_external_poll_main(void) {
     host_ios_touch_posture_changed();
 #endif
     safe_insets_refresh();
-    if(atomic_exchange(&audio_changed,0)) {
+    /* (a change during a reopen waits for its end: the reopen itself changes the route's rate) */
+    if(!host_sdl_audio_reopening() && atomic_exchange(&audio_changed,0)) {
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST
         AVAudioSession *audio=AVAudioSession.sharedInstance;
         int recover=atomic_exchange(&audio_recover,0);
         if(host_audio_route_update(&audio_route,audio_route_text().UTF8String,audio.sampleRate,
             (int)audio.outputNumberOfChannels,audio_route_external(),recover))
-            audio_reopen(recover?"the system's audio came back":"the route changed to or from an external output, or its format changed");
-        host_logf(HOST_LOG_INFO,"audio route: category=%s mode=%s output=%s rate=%.0f Hz latency=%.3f s",
-            audio.category.UTF8String,audio.mode.UTF8String,audio_route_text().UTF8String,
-            audio.sampleRate,audio.outputLatency);
-        {char granted[256];host_audio_session_describe(granted,sizeof(granted));
-            host_logf(HOST_LOG_INFO,"audio route: timing: %s",granted);}
+            audio_reopen(recover?"the system's audio came back":"the route changed to or from an external output, or its format changed",
+                audio_route_log);
+        else audio_route_log();
         if(candidate_screen) {
             pthread_mutex_lock(&snapshot_lock);
             snprintf(snapshot.name,sizeof(snapshot.name),"%s",port_name().UTF8String);
@@ -1061,8 +1073,9 @@ static void host_external_poll_main(void) {
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST
     /* A stream that should be playing (not paused by the game or the background) whose device has stopped asking
        for sound: no callback for 1.5 s, whatever the game's sound was. A silent game still gets its callbacks, so
-       quiet moments never count, and a system interruption never does while it holds (host_audio_stall.h). */
-    {
+       quiet moments never count, and a system interruption never does while it holds (host_audio_stall.h). Nothing
+       here runs during a reopen: its streams have no callbacks yet, and what it asks would wait for the reopen. */
+    if(!host_sdl_audio_reopening()) {
         static unsigned long long stall_checked, test_reopened;
         static struct host_audio_stall stall;
         static int was_interrupted;
@@ -1082,7 +1095,7 @@ static void host_external_poll_main(void) {
             if(!test_reopened)test_reopened=now;
             else if(now-test_reopened>=(unsigned long long)(test_every*1e9)) {
                 test_reopened=now;
-                audio_reopen("debug.audio_reopen_test");
+                audio_reopen("debug.audio_reopen_test",NULL);
             }
         }
         /* (debug.audio_cycle: the sound streams and threads the app holds, every 2 s, beside the cycle's own log lines) */
@@ -1097,7 +1110,7 @@ static void host_external_poll_main(void) {
         if(now-stall_checked>=250*SDL_NS_PER_MS) {
             stall_checked=now;
             if(host_audio_stall_due(&stall,now,interrupted,!interrupted && host_sdl_audio_stalled(now)))
-                audio_reopen("the sound device stopped asking for sound for 1.5 s");
+                audio_reopen("the sound device stopped asking for sound for 1.5 s",NULL);
         }
     }
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270000

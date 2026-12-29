@@ -14,6 +14,7 @@ so the audio callback is handed to a thread that has one.
 #include <mach/mach_time.h>
 #include <TargetConditionals.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <dispatch/dispatch.h>
 #if TARGET_OS_VISION
 #include "host_theater.h"
 #include "host_stereo.h"
@@ -1275,11 +1276,12 @@ static struct audio_binding *audio_bindings[4];
    route at its current rate and channel count.
 
    audio_life_lock guards audio_streams and audio_bindings, and keeps the streams and bindings in
-   them alive: the game thread opens and closes them, main pauses, resumes, checks and reopens them. The order is
-   audio_life_lock, then SDL's own device and stream locks, then a binding's lock, then the guest mixer's;
-   handle_lock is taken alone or inside audio_life_lock and holds nothing else. So nothing the audio callback or
-   its worker runs may take audio_life_lock: whoever holds it may be waiting for that callback to finish. Nor may
-   its holder wait for the main thread. The callback itself never waits for it. */
+   them alive: the game thread opens and closes them, main pauses, resumes and checks them, and the
+   reopen queue (host_sdl_audio_reopen) reopens them. The order is audio_life_lock, then SDL's own
+   device and stream locks, then a binding's lock, then the guest mixer's; handle_lock is taken alone
+   or inside audio_life_lock and holds nothing else. So nothing the audio callback or its worker runs
+   may take audio_life_lock: whoever holds it may be waiting for that callback to finish. Nor may its
+   holder wait for the main thread. The callback itself never waits for it. */
 static pthread_mutex_t audio_life_lock=PTHREAD_MUTEX_INITIALIZER;
 
 static void audio_route_changed_locked(void)
@@ -1347,8 +1349,59 @@ static int audio_any_open_locked(void)
     return 0;
 }
 
+/* A reopen takes the system 100 ms and more, and the game waits for the main thread every frame, so it runs on a
+   queue of its own, one at a time. `activate` makes the audio session active: it runs under audio_life_lock, so the
+   guest cannot close its last stream between the check for one and the activation, and not at all while no stream is
+   open. `done`, which may be NULL, runs last whether or not anything was reopened. Neither may wait for the main
+   thread. `why` is kept until then: a string literal. */
+struct audio_reopen_request {
+    const char *why;
+    void (*activate)(const char *why);
+    void (*done)(void);
+};
+static atomic_int audio_reopenings;
+
+static void audio_reopen_job(void *context)
+{
+    struct audio_reopen_request request=*(struct audio_reopen_request *)context;
+    free(context);
+    pthread_mutex_lock(&audio_life_lock);
+    if(audio_any_open_locked()) {
+        request.activate(request.why);
+        audio_route_changed_locked();
+    } else host_logf(HOST_LOG_INFO,"audio route: no sound device open, nothing to reopen (%s)",request.why);
+    pthread_mutex_unlock(&audio_life_lock);
+    if(request.done)request.done();
+    atomic_fetch_sub(&audio_reopenings,1);
+}
+
+static dispatch_queue_t audio_reopen_queue;
+static void audio_reopen_queue_make(void *context)
+{
+    (void)context;
+    audio_reopen_queue=dispatch_queue_create("audio reopen",
+        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL,QOS_CLASS_USER_INITIATED,0));
+}
+
+void host_sdl_audio_reopen(const char *why, void (*activate)(const char *why), void (*done)(void))
+{
+    static dispatch_once_t once;
+    dispatch_once_f(&once,NULL,audio_reopen_queue_make);
+    struct audio_reopen_request *request=malloc(sizeof(*request));
+    if(!request)return;
+    *request=(struct audio_reopen_request){why,activate,done};
+    atomic_fetch_add(&audio_reopenings,1);
+    dispatch_async_f(audio_reopen_queue,request,audio_reopen_job);
+}
+
+/* 1 from a reopen's request to its end. Takes no lock. */
+int host_sdl_audio_reopening(void)
+{
+    return atomic_load(&audio_reopenings)>0;
+}
+
 /* 1 while the guest has any sound stream open. With sound off nothing is open and the audio session belongs to
-   other apps, so nothing here may make it active (host_external.m's audio_reopen asks first). */
+   other apps, so nothing here may make it active (host_external.m's audio_hold_poll and the reopen above ask first). */
 int host_sdl_audio_any_open(void)
 {
     pthread_mutex_lock(&audio_life_lock);

@@ -170,6 +170,51 @@ static void test_failed_reopen(void)
 	expect(!host_sdl_audio_any_open() && !host_sdl_audio_stalled(SDL_GetTicksNS()), "a closed device asks for nothing");
 }
 
+static atomic_int requested, activations, activated_after_request, reopens_done;
+
+/* The system taking its time: the session is active only once the caller has gone on, or never (the wait's limit). */
+static void slow_activation(const char *why)
+{
+	(void)why;
+	atomic_store(&activated_after_request, TEST_WAIT_UNTIL(atomic_load(&requested)));
+	atomic_fetch_add(&activations, 1);
+}
+
+static void quick_activation(const char *why)
+{
+	(void)why;
+	atomic_fetch_add(&activations, 1);
+}
+
+static void reopen_done(void)
+{
+	atomic_fetch_add(&reopens_done, 1);
+}
+
+/* The main thread asks for a reopen while the game waits for it. The class: a thread the game waits for never waits
+   for the sound device. */
+static void test_reopen_beside_the_caller(void)
+{
+	uint32_t handle = playing_stream();
+	int reopening;
+
+	expect(mixes_come(), "the stream plays");
+	host_sdl_audio_reopen("a slow route", slow_activation, reopen_done);
+	reopening = host_sdl_audio_reopening();
+	atomic_store(&requested, 1);
+	expect(TEST_WAIT_UNTIL(!host_sdl_audio_reopening()), "the reopen ends");
+	expect(atomic_load(&activated_after_request), "the caller goes on while the system makes the session active");
+	expect(reopening, "a reopen counts from its request");
+	expect(atomic_load(&activations) == 1 && atomic_load(&reopens_done) == 1, "the session is made active once, and its report made");
+	expect(mixes_come(), "the reopened stream plays");
+	host_sdl_destroy_audio_stream(handle);
+	/* sound off: the session belongs to other apps */
+	host_sdl_audio_reopen("sound off", quick_activation, reopen_done);
+	expect(TEST_WAIT_UNTIL(!host_sdl_audio_reopening()), "a reopen with no device ends");
+	expect(atomic_load(&activations) == 1, "with no device open the session is left alone");
+	expect(atomic_load(&reopens_done) == 2, "and the route is still reported");
+}
+
 int main(void)
 {
 	pthread_t game;
@@ -178,6 +223,7 @@ int main(void)
 	SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
 	assert(SDL_Init(SDL_INIT_AUDIO));
 	test_failed_reopen();
+	test_reopen_beside_the_caller();
 	assert(!pthread_create(&game, NULL, game_thread, &passes.passes[0]));
 	thread_passes_start(&passes, 1);
 	for (int step = 0; thread_passes_continue(&passes, step, 60); step++)
@@ -186,12 +232,15 @@ int main(void)
 		host_sdl_audio_pause(0);
 		host_sdl_audio_touch();
 		(void)host_sdl_audio_stalled(SDL_GetTicksNS());
-		if (step % 10 == 0)
+		if (step % 20 == 0)
 			host_sdl_audio_route_changed();
+		else if (step % 10 == 0 && !host_sdl_audio_reopening())
+			host_sdl_audio_reopen("beside the game", quick_activation, NULL);
 		sched_yield();
 	}
 	atomic_store(&stop, 1);
 	assert(!pthread_join(game, NULL));
+	expect(TEST_WAIT_UNTIL(!host_sdl_audio_reopening()), "the last reopen ends");
 	assert(!host_sdl_audio_any_open());
 	printf("PASS: %ld sound toggles beside the app's pauses, stall checks and route changes, %lu mixes\n",
 		thread_passes_finish(&passes), atomic_load(&mixes));
