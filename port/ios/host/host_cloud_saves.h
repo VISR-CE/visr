@@ -5,6 +5,8 @@
 #ifndef HOST_CLOUD_SAVES_H
 #define HOST_CLOUD_SAVES_H
 
+#include "../../linux/include/halo_player_text.h"
+
 #if HALO_CLOUD_SAVES
 /* The Settings app and guest menu share this device-local opt-in preference.
    Enabling waits for the next launch; disabling stops subsequent sync passes. */
@@ -33,7 +35,7 @@ int host_cloudkit_store(const char *container, struct cloud_store *store);
 #else
 static inline int host_cloud_saves_enabled(void) { return 0; }
 static inline void host_cloud_saves_set_enabled(int enabled) { (void)enabled; }
-static inline const char *host_cloud_saves_status(void) { return "Not available in this build"; }
+static inline const char *host_cloud_saves_status(void) { return player_text(_text_cloud_saves_unavailable); }
 static inline void host_cloud_saves_start(const char *data_root, const char *save_root) { (void)data_root; (void)save_root; }
 static inline void host_cloud_saves_before_game(void) {}
 static inline void host_cloud_saves_directory_removed(const char *path) { (void)path; }

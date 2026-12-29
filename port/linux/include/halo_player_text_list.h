@@ -41,6 +41,44 @@
 	X(_text_import_mac_pictures, "code.import.mac_pictures", "Preparing map pictures") \
 	X(_text_import_mac_choose, "code.import.mac_choose", "Select an original Xbox PAL or NTSC-US ISO or XISO. No game files are included.") \
 	X(_text_import_mac_failed, "code.import.mac_failed", "The import did not complete.") \
-	X(_text_import_mac_unchanged, "code.import.mac_unchanged", "Your original disc image stays unchanged.")
+	X(_text_import_mac_unchanged, "code.import.mac_unchanged", "Your original disc image stays unchanged.") \
+	X(_text_common_ok, "code.common.ok", "OK") \
+	X(_text_common_easy, "code.common.easy", "Easy") \
+	X(_text_common_normal, "code.common.normal", "Normal") \
+	X(_text_common_heroic, "code.common.heroic", "Heroic") \
+	X(_text_common_legendary, "code.common.legendary", "Legendary") \
+	X(_text_cloud_saves_off, "code.cloud_saves.off", "Off") \
+	X(_text_cloud_saves_next_launch, "code.cloud_saves.next_launch", "Starts next launch") \
+	X(_text_cloud_saves_checking, "code.cloud_saves.checking", "Checking iCloud") \
+	X(_text_cloud_saves_up_to_date_one, "code.cloud_saves.up_to_date_one", "Up to date \302\267 {count} save \302\267 {time}") \
+	X(_text_cloud_saves_up_to_date_many, "code.cloud_saves.up_to_date_many", "Up to date \302\267 {count} saves \302\267 {time}") \
+	X(_text_cloud_saves_waiting, "code.cloud_saves.waiting", "Waiting for iCloud") \
+	X(_text_cloud_saves_no_account, "code.cloud_saves.no_account", "Not signed in to iCloud") \
+	X(_text_cloud_saves_full, "code.cloud_saves.full", "iCloud storage is full") \
+	X(_text_cloud_saves_other_account, "code.cloud_saves.other_account", "Paused: another iCloud account") \
+	X(_text_cloud_saves_deleted, "code.cloud_saves.deleted", "Paused: saves were deleted from iCloud") \
+	X(_text_cloud_saves_newer, "code.cloud_saves.newer", "Some saves need a newer VISR") \
+	X(_text_cloud_saves_unavailable, "code.cloud_saves.unavailable", "Not available in this build") \
+	X(_text_cloud_saves_title, "code.cloud_saves.title", "iCloud saves") \
+	X(_text_cloud_saves_this_device, "code.cloud_saves.this_device", "this device") \
+	X(_text_cloud_saves_another_device, "code.cloud_saves.another_device", "another device") \
+	X(_text_cloud_saves_levels_one, "code.cloud_saves.levels_one", "{device} \342\200\224 {levels} level finished") \
+	X(_text_cloud_saves_levels_many, "code.cloud_saves.levels_many", "{device} \342\200\224 {levels} levels finished") \
+	X(_text_cloud_saves_checkpoint, "code.cloud_saves.checkpoint", "{device} \342\200\224 checkpoint on {level}") \
+	X(_text_cloud_saves_checkpoint_difficulty, "code.cloud_saves.checkpoint_difficulty", "{device} \342\200\224 checkpoint on {level}, {difficulty}") \
+	X(_text_cloud_saves_unnamed_profile, "code.cloud_saves.unnamed_profile", "a profile") \
+	X(_text_cloud_saves_unnamed_save, "code.cloud_saves.unnamed_save", "A save") \
+	X(_text_cloud_saves_conflict_checkpoint, "code.cloud_saves.conflict_checkpoint", "The saved checkpoint of \342\200\234{profile}\342\200\235 was played on two devices.\n\nKept: {kept}.\nSet aside: {aside}.") \
+	X(_text_cloud_saves_conflict_save, "code.cloud_saves.conflict_save", "\342\200\234{save}\342\200\235 was played on two devices.\n\nKept: {kept}.\nSet aside: {aside}.") \
+	X(_text_cloud_saves_use_other, "code.cloud_saves.use_other", "Use the other one") \
+	X(_text_cloud_saves_other_not_fetched, "code.cloud_saves.other_not_fetched", "The other one could not be fetched from iCloud now. It is still there: turn on \342\200\234Restore the last set-aside save\342\200\235 in VISR's page in Settings to try again.") \
+	X(_text_cloud_saves_storage_full, "code.cloud_saves.storage_full", "Your iCloud storage is full. Saves on this device are not being copied to iCloud until there is space.") \
+	X(_text_cloud_saves_newer_left_alone, "code.cloud_saves.newer_left_alone", "Some saves in iCloud were made by a newer version of VISR. They are left alone on this device until VISR is updated here.") \
+	X(_text_cloud_saves_account_changed, "code.cloud_saves.account_changed", "This device is signed in to a different iCloud account than the one its saves were synced with.") \
+	X(_text_cloud_saves_account_keep_here, "code.cloud_saves.account_keep_here", "Keep them on this device only") \
+	X(_text_cloud_saves_account_add, "code.cloud_saves.account_add", "Add them to this account") \
+	X(_text_cloud_saves_cloud_deleted, "code.cloud_saves.cloud_deleted", "VISR's saves were deleted from iCloud. The saves on this device are untouched.") \
+	X(_text_cloud_saves_turn_off, "code.cloud_saves.turn_off", "Turn iCloud saves off") \
+	X(_text_cloud_saves_upload_again, "code.cloud_saves.upload_again", "Upload them again")
 
 #endif

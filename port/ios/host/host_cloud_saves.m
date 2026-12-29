@@ -25,6 +25,7 @@
 #include "cloud_saves.h"
 #include "guest_image.h"
 #include "../../linux/include/halo_port_limits.h"
+#include "host_player_text.h"
 
 #define CLOUD_SCAN_SECONDS 15
 #define CLOUD_WAIT_SECONDS 8           /* at launch, on a device that has saves */
@@ -61,11 +62,11 @@ static void cloud_write_end(void *context) {
 
 /* the Settings page's status line */
 static void cloud_publish(NSString *status) {
-    [NSUserDefaults.standardUserDefaults setObject:host_cloud_saves_enabled() ? status : @"Off"
+    [NSUserDefaults.standardUserDefaults setObject:host_cloud_saves_enabled() ? status : host_player_text(_text_cloud_saves_off)
         forKey:@"cloud_saves_status"];
 }
 
-static void cloud_publish_waiting(void) { cloud_publish(@"Waiting for iCloud"); }
+static void cloud_publish_waiting(void) { cloud_publish(host_player_text(_text_cloud_saves_waiting)); }
 
 static void cloud_publish_state(enum cloud_state state) {
     if (!atomic_load(&cloud_active)) return;
@@ -77,14 +78,16 @@ static void cloud_publish_state(enum cloud_state state) {
     int slots = cloud_engine_synced_slots(cloud_engine);
     switch (state) {
     case CLOUD_STATE_IDLE:
-        cloud_publish([NSString stringWithFormat:@"Up to date · %d save%s · %@", slots, slots == 1 ? "" : "s", time]); break;
+        cloud_publish(host_player_text_filled(slots == 1 ? _text_cloud_saves_up_to_date_one : _text_cloud_saves_up_to_date_many,
+            PLAYER_TEXT_NUMBER("count", slots), PLAYER_TEXT_STRING("time", time.UTF8String)));
+        break;
     case CLOUD_STATE_PENDING: cloud_publish_waiting(); break;
-    case CLOUD_STATE_NO_ACCOUNT: cloud_publish(@"Not signed in to iCloud"); break;
-    case CLOUD_STATE_QUOTA: cloud_publish(@"iCloud storage is full"); break;
-    case CLOUD_STATE_ACCOUNT_CHANGED: cloud_publish(@"Paused: another iCloud account"); break;
-    case CLOUD_STATE_CLOUD_DELETED: cloud_publish(@"Paused: saves were deleted from iCloud"); break;
-    case CLOUD_STATE_NEWER_FORMAT: cloud_publish(@"Some saves need a newer VISR"); break;
-    case CLOUD_STATE_FAILED: cloud_publish(@"Not available in this build"); break;
+    case CLOUD_STATE_NO_ACCOUNT: cloud_publish(host_player_text(_text_cloud_saves_no_account)); break;
+    case CLOUD_STATE_QUOTA: cloud_publish(host_player_text(_text_cloud_saves_full)); break;
+    case CLOUD_STATE_ACCOUNT_CHANGED: cloud_publish(host_player_text(_text_cloud_saves_other_account)); break;
+    case CLOUD_STATE_CLOUD_DELETED: cloud_publish(host_player_text(_text_cloud_saves_deleted)); break;
+    case CLOUD_STATE_NEWER_FORMAT: cloud_publish(host_player_text(_text_cloud_saves_newer)); break;
+    case CLOUD_STATE_FAILED: cloud_publish(host_player_text(_text_cloud_saves_unavailable)); break;
     }
 }
 
@@ -102,7 +105,7 @@ int host_cloud_saves_sync_allowed(void) {
     if (!host_cloud_saves_enabled()) {
         /* A Settings-app change must also latch this run off before a later reenable. */
         if (atomic_exchange(&cloud_active, 0)) {
-            cloud_publish(@"Off");
+            cloud_publish(host_player_text(_text_cloud_saves_off));
             if (cloud_queue) dispatch_async(cloud_queue, ^{ cloud_stop(); });
         }
         return 0;
@@ -115,20 +118,20 @@ void host_cloud_saves_set_enabled(int enabled) {
     if (!enabled) {
         /* Close the gate before returning to the guest; queued passes must see the change. */
         atomic_store(&cloud_active, 0);
-        cloud_publish(@"Off");
+        cloud_publish(host_player_text(_text_cloud_saves_off));
         if (cloud_queue) dispatch_async(cloud_queue, ^{ cloud_stop(); });
     } else if (!atomic_load(&cloud_active)) {
-        cloud_publish(@"Starts next launch");
+        cloud_publish(host_player_text(_text_cloud_saves_next_launch));
     }
 }
 
 const char *host_cloud_saves_status(void) {
     static _Thread_local char status[512];
     NSString *value = host_cloud_saves_enabled() ?
-        [NSUserDefaults.standardUserDefaults stringForKey:@"cloud_saves_status"] : @"Off";
+        [NSUserDefaults.standardUserDefaults stringForKey:@"cloud_saves_status"] : host_player_text(_text_cloud_saves_off);
     if (host_cloud_saves_enabled() && !atomic_load(&cloud_active) &&
-            (!value.length || [value isEqualToString:@"Off"])) value = @"Starts next launch";
-    snprintf(status, sizeof(status), "%s", (value ?: @"Starts next launch").UTF8String);
+            (!value.length || [value isEqualToString:host_player_text(_text_cloud_saves_off)])) value = host_player_text(_text_cloud_saves_next_launch);
+    snprintf(status, sizeof(status), "%s", (value ?: host_player_text(_text_cloud_saves_next_launch)).UTF8String);
     return status;
 }
 
@@ -261,7 +264,7 @@ static void cloud_delete_requested(enum cloud_request_turn turn) {
     if (turn == CLOUD_REQUEST_RUN && cloud_engine_delete_cloud(cloud_engine) == CLOUD_OK) {
         [defaults setBool:NO forKey:@"cloud_saves"];
         cloud_request_over(@"cloud_saves_delete", NULL);
-        cloud_publish(@"Off");
+        cloud_publish(host_player_text(_text_cloud_saves_off));
     } else {
         cloud_publish_waiting();
         host_logf(HOST_LOG_WARN, "cloud saves: could not delete the saves from iCloud now; the next launch tries again");
@@ -309,7 +312,7 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSDictionary<NSString *, NSString *> *environment = NSProcessInfo.processInfo.environment;
     [defaults registerDefaults:@{ @"cloud_saves": @NO, @"cloud_saves_restore": @NO, @"cloud_saves_delete": @NO,
-        @"cloud_saves_status": @"Off" }];
+        @"cloud_saves_status": host_player_text(_text_cloud_saves_off) }];
     /* a test run (tools/mac_run.py) plays with a data folder of its own and must not reach an account */
     if (environment[@"HALO_RUNNER"] || [environment[@"HALO_BENCHMARK_SUITE"] length] || [environment[@"HALO_CLOUD_SAVES"] isEqualToString:@"0"]) {
         host_logf(HOST_LOG_INFO, "cloud saves: off for this run");
@@ -317,7 +320,7 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
     }
     if (!host_cloud_saves_enabled()) {
         cloud_requests_dropped();
-        cloud_publish(@"Off");
+        cloud_publish(host_player_text(_text_cloud_saves_off));
         host_logf(HOST_LOG_INFO, "cloud saves: off in Settings");
         return;
     }
@@ -328,7 +331,7 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
 #endif
     if (in_profile <= 0) {
         cloud_requests_dropped();
-        cloud_publish(@"Not available in this build");
+        cloud_publish(host_player_text(_text_cloud_saves_unavailable));
         host_logf(HOST_LOG_INFO, "cloud saves: off, this app's signature does not carry the iCloud container %s",
             HALO_CLOUD_CONTAINER);
         return;
@@ -336,7 +339,7 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
     struct cloud_store store;
     if (!host_cloudkit_store(HALO_CLOUD_CONTAINER, &store)) {
         cloud_requests_dropped();
-        cloud_publish(@"Not available in this build");
+        cloud_publish(host_player_text(_text_cloud_saves_unavailable));
         return;
     }
     /* the bookkeeping, in a folder of its own that device backups leave out: a device restored
@@ -369,7 +372,7 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
     cloud_queue = dispatch_queue_create("visr.cloud-saves",
         dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     atomic_store(&cloud_active, 1);
-    cloud_publish(@"Checking iCloud");
+    cloud_publish(host_player_text(_text_cloud_saves_checking));
     host_logf(HOST_LOG_INFO, "cloud saves: on, container %s", HALO_CLOUD_CONTAINER);
     dispatch_async(cloud_queue, ^{ cloud_launch(); });
 }
@@ -407,7 +410,7 @@ static int cloud_ask(NSString *message, const char *first, const char *second) {
     SDL_MessageBoxButtonData buttons[2] = {
         { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, first },
         { 0, 1, second } };
-    SDL_MessageBoxData box = { SDL_MESSAGEBOX_INFORMATION, NULL, "iCloud saves", message.UTF8String, second ? 2 : 1,
+    SDL_MessageBoxData box = { SDL_MESSAGEBOX_INFORMATION, NULL, player_text(_text_cloud_saves_title), message.UTF8String, second ? 2 : 1,
         buttons, NULL };
     int pressed = 0;
     /* SDL's box runs UIKit's loop on the drawing thread, and UIKit raises from its own interval when an animation
@@ -421,14 +424,19 @@ static int cloud_ask(NSString *message, const char *first, const char *second) {
 }
 
 static NSString *cloud_describe(const struct cloud_summary *summary, BOOL this_device, BOOL saved_game) {
-    static NSString *const difficulties[] = { @"Easy", @"Normal", @"Heroic", @"Legendary" };
-    NSString *who = this_device ? @"this device" : (summary->device[0] ? @(summary->device) : @"another device");
+    static const enum player_text_entry difficulties[] = { _text_common_easy, _text_common_normal, _text_common_heroic,
+        _text_common_legendary };
+    const char *who = this_device ? player_text(_text_cloud_saves_this_device) :
+        summary->device[0] ? summary->device : player_text(_text_cloud_saves_another_device);
     if (!saved_game)
-        return [NSString stringWithFormat:@"%@ — %d level%s finished", who, summary->levels, summary->levels == 1 ? "" : "s"];
-    NSString *title = @(cloud_level_title(summary->checkpoint_map)) ?: @"a level";
+        return host_player_text_filled(summary->levels == 1 ? _text_cloud_saves_levels_one : _text_cloud_saves_levels_many,
+            PLAYER_TEXT_STRING("device", who), PLAYER_TEXT_NUMBER("levels", summary->levels));
+    const char *title = cloud_level_title(summary->checkpoint_map);
     return summary->difficulty >= 0 && summary->difficulty < 4 ?
-        [NSString stringWithFormat:@"%@ — checkpoint on %@, %@", who, title, difficulties[summary->difficulty]] :
-        [NSString stringWithFormat:@"%@ — checkpoint on %@", who, title];
+        host_player_text_filled(_text_cloud_saves_checkpoint_difficulty, PLAYER_TEXT_STRING("device", who),
+            PLAYER_TEXT_STRING("level", title), PLAYER_TEXT_STRING("difficulty", player_text(difficulties[summary->difficulty]))) :
+        host_player_text_filled(_text_cloud_saves_checkpoint, PLAYER_TEXT_STRING("device", who),
+            PLAYER_TEXT_STRING("level", title));
 }
 
 /* what the passes so far left for the player, before the game starts */
@@ -442,44 +450,46 @@ static void cloud_show_notices(void) {
         switch (current.kind) {
         case CLOUD_NOTICE_CONFLICT: {
             BOOL saved_game = !strncmp(current.unit, "save-", 5);
-            NSString *name = current.kept.player[0] ? @(current.kept.player) : nil;
-            NSString *message = [NSString stringWithFormat:@"%@ played on two devices.\n\nKept: %@.\nSet aside: %@.",
-                saved_game ? [NSString stringWithFormat:@"The saved checkpoint of “%@” was", name ?: @"a profile"] :
-                    [NSString stringWithFormat:@"“%@” was", name ?: @"A save"],
-                cloud_describe(&current.kept, current.kept_local, saved_game),
-                cloud_describe(&current.aside, !current.kept_local, saved_game)];
-            if (cloud_ask(message, "OK", "Use the other one") == 1) {
+            const char *name = current.kept.player[0] ? current.kept.player : NULL;
+            NSString *kept = cloud_describe(&current.kept, current.kept_local, saved_game);
+            NSString *aside = cloud_describe(&current.aside, !current.kept_local, saved_game);
+            NSString *message = saved_game ?
+                host_player_text_filled(_text_cloud_saves_conflict_checkpoint,
+                    PLAYER_TEXT_STRING("profile", name ?: player_text(_text_cloud_saves_unnamed_profile)),
+                    PLAYER_TEXT_STRING("kept", kept.UTF8String), PLAYER_TEXT_STRING("aside", aside.UTF8String)) :
+                host_player_text_filled(_text_cloud_saves_conflict_save,
+                    PLAYER_TEXT_STRING("save", name ?: player_text(_text_cloud_saves_unnamed_save)),
+                    PLAYER_TEXT_STRING("kept", kept.UTF8String), PLAYER_TEXT_STRING("aside", aside.UTF8String));
+            if (cloud_ask(message, player_text(_text_common_ok), player_text(_text_cloud_saves_use_other)) == 1) {
                 __block enum cloud_status status = CLOUD_RETRY;
                 if (!cloud_wait(CLOUD_ANSWER_SECONDS, ^{ status = cloud_engine_restore_copy(cloud_engine, current.unit); }) ||
                     status != CLOUD_OK)
-                    cloud_ask(@"The other one could not be fetched from iCloud now. It is still there: turn on "
-                        "“Restore the last set-aside save” in VISR's page in Settings to try again.", "OK", NULL);
+                    cloud_ask(host_player_text(_text_cloud_saves_other_not_fetched), player_text(_text_common_ok), NULL);
             }
             break;
         }
         case CLOUD_NOTICE_QUOTA:
-            cloud_ask(@"Your iCloud storage is full. Saves on this device are not being copied to iCloud until there is space.",
-                "OK", NULL);
+            cloud_ask(host_player_text(_text_cloud_saves_storage_full),
+                player_text(_text_common_ok), NULL);
             break;
         case CLOUD_NOTICE_NEWER_FORMAT:
-            cloud_ask(@"Some saves in iCloud were made by a newer version of VISR. They are left alone on this device until "
-                "VISR is updated here.", "OK", NULL);
+            cloud_ask(host_player_text(_text_cloud_saves_newer_left_alone), player_text(_text_common_ok), NULL);
             break;
         case CLOUD_NOTICE_ACCOUNT_CHANGED:
         case CLOUD_NOTICE_CLOUD_DELETED: {
             BOOL account = current.kind == CLOUD_NOTICE_ACCOUNT_CHANGED;
             int carry_on = account ?
-                cloud_ask(@"This device is signed in to a different iCloud account than the one its saves were synced with.",
-                    "Keep them on this device only", "Add them to this account") :
-                cloud_ask(@"VISR's saves were deleted from iCloud. The saves on this device are untouched.",
-                    "Turn iCloud saves off", "Upload them again");
+                cloud_ask(host_player_text(_text_cloud_saves_account_changed),
+                    player_text(_text_cloud_saves_account_keep_here), player_text(_text_cloud_saves_account_add)) :
+                cloud_ask(host_player_text(_text_cloud_saves_cloud_deleted),
+                    player_text(_text_cloud_saves_turn_off), player_text(_text_cloud_saves_upload_again));
             cloud_wait(CLOUD_ANSWER_SECONDS, ^{
                 cloud_engine_answer(cloud_engine, carry_on);
                 if (carry_on)
                     cloud_pass(CLOUD_PASS_LAUNCH);
                 else {
                     [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"cloud_saves"];
-                    cloud_publish(@"Off");
+                    cloud_publish(host_player_text(_text_cloud_saves_off));
                     cloud_stop();
                 }
             });
@@ -558,7 +568,7 @@ void host_cloud_saves_before_game(void) {
             (void)note;
             if (atomic_load(&cloud_active) && ![NSUserDefaults.standardUserDefaults boolForKey:@"cloud_saves"]) {
                 host_logf(HOST_LOG_INFO, "cloud saves: turned off in Settings");
-                cloud_publish(@"Off");
+                cloud_publish(host_player_text(_text_cloud_saves_off));
                 atomic_store(&cloud_active, 0);
                 dispatch_async(cloud_queue, ^{ cloud_stop(); });
             }
