@@ -1605,6 +1605,23 @@ def test_each_check_of_a_halo_pc_cache_refuses_alone(report_tool, tmp_path, case
     assert not {"tag_count", "scenario_tag", "model_data", "resource_maps_needed", "tag_groups"} & set(report)
 
 
+def test_a_halo_pc_cache_has_the_same_model_data_limit(report_tool, tmp_path):
+    cache, path = write_pc_cache(tmp_path)
+    length = HEADER_BYTES + 0x1000 + 0x10000000
+    patched(path, 0x08, "<I", length)
+    with open(path, "r+b") as handle:  # (sparse: the zeros are never written)
+        handle.truncate(length)
+        for size, message in (
+            (0x0FFFFFFF, "the model data is too large (the most the game loads is 0xFFFFFFE bytes)"),
+            (0x0FFFFFFE, "ok"),
+        ):
+            handle.seek(cache.where["index"] + 0x20)
+            handle.write(struct.pack("<I", size))
+            handle.flush()
+            _, report = report_one(report_tool, path)
+            assert report["inspect"] == message, hex(size)
+
+
 PC_CACHE_DAMAGE_PROBE = r"""
 #include "cache_file_formats.h"
 #include <stdio.h>
