@@ -160,6 +160,9 @@ void host_theater_ornament(void *controller, int shown);
 /* 1 while the game's window is put away because VR is open: its scene's
 closing isn't the player closing the game (host_main.m) */
 int host_theater_window_parked(void);
+/* what the space's layer says of the player seeing the game (enum host_lifecycle_layer, host_lifecycle_state.h);
+any thread */
+int host_theater_layer_state(void);
 /* debug.test_theater_reopen (host_sdl.c): leaves VR if the space is open,
 else presses Enter VR */
 void host_theater_test_toggle(void);

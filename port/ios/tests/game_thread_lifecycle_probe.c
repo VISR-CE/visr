@@ -76,44 +76,59 @@ static void *hold(void *unused)
 enum { RECHECK = HOST_LIFECYCLE_RECHECK, BACK = HOST_LIFECYCLE_GAME_BACKGROUND, FORE = HOST_LIFECYCLE_GAME_FOREGROUND };
 enum { NONE = HOST_LIFECYCLE_SCENE_UNKNOWN, BG = HOST_LIFECYCLE_SCENE_BACKGROUND, INACTIVE = HOST_LIFECYCLE_SCENE_INACTIVE,
        ACTIVE = HOST_LIFECYCLE_SCENE_ACTIVE };
+enum { NO_LAYER = HOST_LIFECYCLE_LAYER_NONE, PAUSED = HOST_LIFECYCLE_LAYER_PAUSED, LIVE = HOST_LIFECYCLE_LAYER_LIVE };
 enum { STAY = HOST_LIFECYCLE_STAY, HOLD = HOST_LIFECYCLE_HOLD, WAKE = HOST_LIFECYCLE_WAKE };
-struct step { unsigned long long at; int event, scene, parked, app_active, want, held, suspect; };
+struct step { unsigned long long at; int event, scene, parked, app_active, want, held, suspect, layer; };
 static const struct sequence { const char *name; struct step steps[9]; } sequences[] = {
-    {"both notifications", {{1000, BACK, BG, 0, 0, HOLD, 1, 0}, {1500, RECHECK, BG, 0, 0, STAY, 1, 0},
-        {9000, FORE, BG, 0, 0, WAKE, 0, 0}, {9010, RECHECK, BG, 0, 0, STAY, 0, 0}, {9100, RECHECK, ACTIVE, 0, 1, STAY, 0, 0},
-        {9600, RECHECK, ACTIVE, 0, 1, STAY, 0, 0}}},
-    {"the foreground names another scene", {{1000, BACK, BG, 0, 0, HOLD, 1, 0}, {9000, RECHECK, INACTIVE, 0, 0, WAKE, 0, 0},
-        {9100, RECHECK, ACTIVE, 0, 1, STAY, 0, 0}}},
-    {"no foreground notification", {{1000, BACK, BG, 0, 0, HOLD, 1, 0}, {8500, RECHECK, BG, 0, 0, STAY, 1, 0},
-        {9000, RECHECK, ACTIVE, 0, 1, WAKE, 0, 0}}},
-    {"no scene at the foreground, a new one later", {{1000, BACK, BG, 0, 0, HOLD, 1, 0}, {9000, RECHECK, NONE, 0, 1, STAY, 1, 0},
-        {9500, RECHECK, NONE, 0, 1, STAY, 1, 0}, {10000, RECHECK, ACTIVE, 0, 1, WAKE, 0, 0}}},
-    {"no scene yet", {{1000, RECHECK, NONE, 0, 0, STAY, 0, 0}, {1100, RECHECK, NONE, 0, 1, STAY, 0, 0},
-        {1200, RECHECK, INACTIVE, 0, 0, STAY, 0, 0}}},
-    {"another scene is active, the game's is not", {{1000, BACK, BG, 0, 1, HOLD, 1, 0}, {1500, RECHECK, BG, 0, 1, STAY, 1, 0},
-        {3400, RECHECK, BG, 0, 1, STAY, 1, 0}, {3500, RECHECK, BG, 0, 1, STAY, 1, 1}, {4000, RECHECK, BG, 0, 0, STAY, 1, 0},
-        {4500, RECHECK, BG, 0, 1, STAY, 1, 0}, {6500, RECHECK, NONE, 0, 1, STAY, 1, 1}, {7000, BACK, BG, 0, 1, HOLD, 1, 0}}},
-    {"another scene goes to the background", {{1000, RECHECK, ACTIVE, 0, 1, STAY, 0, 0}, {1500, RECHECK, INACTIVE, 0, 0, STAY, 0, 0}}},
-    {"a background no notification told of", {{1000, RECHECK, ACTIVE, 0, 1, STAY, 0, 0}, {2000, RECHECK, BG, 0, 0, HOLD, 1, 0},
-        {2010, RECHECK, INACTIVE, 0, 0, WAKE, 0, 0}}},
-    {"quick there, back and there again", {{1000, BACK, BG, 0, 0, HOLD, 1, 0}, {1050, FORE, BG, 0, 0, WAKE, 0, 0},
-        {1100, BACK, BG, 0, 0, HOLD, 1, 0}, {1150, RECHECK, BG, 0, 0, STAY, 1, 0}, {1650, RECHECK, BG, 0, 0, STAY, 1, 0},
-        {2000, FORE, BG, 0, 0, WAKE, 0, 0}, {2600, RECHECK, ACTIVE, 0, 1, STAY, 0, 0}}},
-    {"quick, the second background unannounced", {{1000, BACK, BG, 0, 0, HOLD, 1, 0}, {1050, FORE, BG, 0, 0, WAKE, 0, 0},
-        {1100, RECHECK, BG, 0, 0, STAY, 0, 0}, {1600, RECHECK, BG, 0, 0, HOLD, 1, 0}}},
-    {"a state that lags the background notification", {{1000, BACK, INACTIVE, 0, 0, HOLD, 1, 0},
-        {1010, RECHECK, INACTIVE, 0, 0, STAY, 1, 0}, {1500, RECHECK, BG, 0, 0, STAY, 1, 0}}},
-    {"the window put away for VR", {{1000, BACK, ACTIVE, 1, 1, STAY, 0, 0}, {1500, RECHECK, ACTIVE, 1, 1, STAY, 0, 0},
-        {2000, RECHECK, BG, 1, 0, STAY, 0, 0}, {3000, FORE, NONE, 0, 1, STAY, 0, 0}, {3600, RECHECK, ACTIVE, 0, 1, STAY, 0, 0}}},
-    {"put away while held", {{1000, BACK, BG, 0, 0, HOLD, 1, 0}, {2000, RECHECK, BG, 1, 0, STAY, 1, 0},
-        {2500, RECHECK, NONE, 1, 1, STAY, 1, 0}, {3000, RECHECK, ACTIVE, 1, 1, WAKE, 0, 0}}},
+    {"both notifications", {{1000, BACK, BG, 0, 0, HOLD, 1, 0, NO_LAYER}, {1500, RECHECK, BG, 0, 0, STAY, 1, 0, NO_LAYER},
+        {9000, FORE, BG, 0, 0, WAKE, 0, 0, NO_LAYER}, {9010, RECHECK, BG, 0, 0, STAY, 0, 0, NO_LAYER}, {9100, RECHECK, ACTIVE, 0, 1, STAY, 0, 0, NO_LAYER},
+        {9600, RECHECK, ACTIVE, 0, 1, STAY, 0, 0, NO_LAYER}}},
+    {"the foreground names another scene", {{1000, BACK, BG, 0, 0, HOLD, 1, 0, NO_LAYER}, {9000, RECHECK, INACTIVE, 0, 0, WAKE, 0, 0, NO_LAYER},
+        {9100, RECHECK, ACTIVE, 0, 1, STAY, 0, 0, NO_LAYER}}},
+    {"no foreground notification", {{1000, BACK, BG, 0, 0, HOLD, 1, 0, NO_LAYER}, {8500, RECHECK, BG, 0, 0, STAY, 1, 0, NO_LAYER},
+        {9000, RECHECK, ACTIVE, 0, 1, WAKE, 0, 0, NO_LAYER}}},
+    {"no scene at the foreground, a new one later", {{1000, BACK, BG, 0, 0, HOLD, 1, 0, NO_LAYER}, {9000, RECHECK, NONE, 0, 1, STAY, 1, 0, NO_LAYER},
+        {9500, RECHECK, NONE, 0, 1, STAY, 1, 0, NO_LAYER}, {10000, RECHECK, ACTIVE, 0, 1, WAKE, 0, 0, NO_LAYER}}},
+    {"no scene yet", {{1000, RECHECK, NONE, 0, 0, STAY, 0, 0, NO_LAYER}, {1100, RECHECK, NONE, 0, 1, STAY, 0, 0, NO_LAYER},
+        {1200, RECHECK, INACTIVE, 0, 0, STAY, 0, 0, NO_LAYER}}},
+    {"another scene is active, the game's is not", {{1000, BACK, BG, 0, 1, HOLD, 1, 0, NO_LAYER}, {1500, RECHECK, BG, 0, 1, STAY, 1, 0, NO_LAYER},
+        {3400, RECHECK, BG, 0, 1, STAY, 1, 0, NO_LAYER}, {3500, RECHECK, BG, 0, 1, STAY, 1, 1, NO_LAYER}, {4000, RECHECK, BG, 0, 0, STAY, 1, 0, NO_LAYER},
+        {4500, RECHECK, BG, 0, 1, STAY, 1, 0, NO_LAYER}, {6500, RECHECK, NONE, 0, 1, STAY, 1, 1, NO_LAYER}, {7000, BACK, BG, 0, 1, HOLD, 1, 0, NO_LAYER}}},
+    {"another scene goes to the background", {{1000, RECHECK, ACTIVE, 0, 1, STAY, 0, 0, NO_LAYER}, {1500, RECHECK, INACTIVE, 0, 0, STAY, 0, 0, NO_LAYER}}},
+    {"a background no notification told of", {{1000, RECHECK, ACTIVE, 0, 1, STAY, 0, 0, NO_LAYER}, {2000, RECHECK, BG, 0, 0, HOLD, 1, 0, NO_LAYER},
+        {2010, RECHECK, INACTIVE, 0, 0, WAKE, 0, 0, NO_LAYER}}},
+    {"quick there, back and there again", {{1000, BACK, BG, 0, 0, HOLD, 1, 0, NO_LAYER}, {1050, FORE, BG, 0, 0, WAKE, 0, 0, NO_LAYER},
+        {1100, BACK, BG, 0, 0, HOLD, 1, 0, NO_LAYER}, {1150, RECHECK, BG, 0, 0, STAY, 1, 0, NO_LAYER}, {1650, RECHECK, BG, 0, 0, STAY, 1, 0, NO_LAYER},
+        {2000, FORE, BG, 0, 0, WAKE, 0, 0, NO_LAYER}, {2600, RECHECK, ACTIVE, 0, 1, STAY, 0, 0, NO_LAYER}}},
+    {"quick, the second background unannounced", {{1000, BACK, BG, 0, 0, HOLD, 1, 0, NO_LAYER}, {1050, FORE, BG, 0, 0, WAKE, 0, 0, NO_LAYER},
+        {1100, RECHECK, BG, 0, 0, STAY, 0, 0, NO_LAYER}, {1600, RECHECK, BG, 0, 0, HOLD, 1, 0, NO_LAYER}}},
+    {"a state that lags the background notification", {{1000, BACK, INACTIVE, 0, 0, HOLD, 1, 0, NO_LAYER},
+        {1010, RECHECK, INACTIVE, 0, 0, STAY, 1, 0, NO_LAYER}, {1500, RECHECK, BG, 0, 0, STAY, 1, 0, NO_LAYER}}},
+    {"the window put away for VR", {{1000, BACK, ACTIVE, 1, 1, STAY, 0, 0, NO_LAYER}, {1500, RECHECK, ACTIVE, 1, 1, STAY, 0, 0, NO_LAYER},
+        {2000, RECHECK, BG, 1, 0, STAY, 0, 0, NO_LAYER}, {3000, FORE, NONE, 0, 1, STAY, 0, 0, NO_LAYER}, {3600, RECHECK, ACTIVE, 0, 1, STAY, 0, 0, NO_LAYER}}},
+    {"put away while held", {{1000, BACK, BG, 0, 0, HOLD, 1, 0, NO_LAYER}, {2000, RECHECK, BG, 1, 0, STAY, 1, 0, NO_LAYER},
+        {2500, RECHECK, NONE, 1, 1, STAY, 1, 0, NO_LAYER}, {3000, RECHECK, ACTIVE, 1, 1, WAKE, 0, 0, NO_LAYER}}},
+    /* the headset off in VR: every scene stays active, or none is; the layer decides, and its hold is no freeze */
+    {"the headset off and on", {{1000, RECHECK, ACTIVE, 1, 1, STAY, 0, 0, PAUSED}, {1400, RECHECK, ACTIVE, 1, 1, STAY, 0, 0, PAUSED},
+        {1500, RECHECK, ACTIVE, 1, 1, HOLD, 1, 0, PAUSED}, {3000, RECHECK, ACTIVE, 1, 1, STAY, 1, 0, PAUSED},
+        {9000, FORE, ACTIVE, 1, 1, STAY, 1, 0, PAUSED}, {9100, RECHECK, ACTIVE, 1, 1, STAY, 1, 0, PAUSED},
+        {9200, RECHECK, BG, 1, 0, WAKE, 0, 0, LIVE}, {9300, RECHECK, ACTIVE, 1, 1, STAY, 0, 0, LIVE}}},
+    {"a pause that doesn't last", {{1000, RECHECK, ACTIVE, 1, 1, STAY, 0, 0, PAUSED}, {1300, RECHECK, ACTIVE, 1, 1, STAY, 0, 0, LIVE},
+        {1600, RECHECK, ACTIVE, 1, 1, STAY, 0, 0, PAUSED}, {2000, RECHECK, ACTIVE, 1, 1, STAY, 0, 0, PAUSED}}},
+    {"two short pauses far apart", {{1000, RECHECK, ACTIVE, 1, 1, STAY, 0, 0, PAUSED}, {1300, RECHECK, ACTIVE, 1, 1, STAY, 0, 0, PAUSED},
+        {60000, RECHECK, ACTIVE, 1, 1, STAY, 0, 0, PAUSED}, {60300, RECHECK, ACTIVE, 1, 1, STAY, 0, 0, PAUSED},
+        {60600, RECHECK, ACTIVE, 1, 1, HOLD, 1, 0, PAUSED}}},
+    {"the headset off, then VR closes", {{1000, RECHECK, BG, 1, 0, STAY, 0, 0, PAUSED}, {1400, RECHECK, BG, 1, 0, STAY, 0, 0, PAUSED},
+        {1600, RECHECK, BG, 1, 0, HOLD, 1, 0, PAUSED},
+        {5000, RECHECK, BG, 1, 0, WAKE, 0, 0, LIVE}}},
 };
 static void decisions(void)
 {
     for (unsigned i = 0; i < sizeof(sequences) / sizeof(sequences[0]); i++) {
         struct host_lifecycle_state state = {0};
         for (const struct step *step = sequences[i].steps; step < sequences[i].steps + 9 && step->at; step++) {
-            struct host_lifecycle_view view = {(enum host_lifecycle_scene)step->scene, step->parked, step->app_active, step->at};
+            struct host_lifecycle_view view = {(enum host_lifecycle_scene)step->scene, step->parked, step->app_active, step->at,
+                (enum host_lifecycle_layer)step->layer};
             int got = (int)host_lifecycle_decide(&state, (enum host_lifecycle_event)step->event, &view);
             int suspect = host_lifecycle_hold_suspect(&state, step->at);
             if (got == step->want && state.held == step->held && suspect == step->suspect) continue;
@@ -129,7 +144,7 @@ static void decisions(void)
             for (int before = NONE; before <= ACTIVE; before++)
                 for (int after = NONE; after <= ACTIVE; after++) {
                     struct host_lifecycle_state state = {0};
-                    struct host_lifecycle_view view = {(enum host_lifecycle_scene)before, 0, 0, 1000};
+                    struct host_lifecycle_view view = {(enum host_lifecycle_scene)before, 0, 0, 1000, HOST_LIFECYCLE_LAYER_NONE};
                     host_lifecycle_decide(&state, (enum host_lifecycle_event)first, &view);
                     view.now += 20;
                     host_lifecycle_decide(&state, (enum host_lifecycle_event)second, &view);

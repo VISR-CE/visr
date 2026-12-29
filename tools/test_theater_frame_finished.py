@@ -18,9 +18,12 @@ from probekit import cc, source  # noqa: E402
 
 THEATER = ROOT / 'port/ios/host/host_theater.m'
 FUNCTIONS = ('drawable_present_blank', 'frame_finish', 'host_theater_frame_end', 'host_theater_frame_end_if_owner',
-             'host_theater_frame_end_for_hold', 'host_theater_frame_end_empty', 'host_theater_frame_ready')
+             'host_theater_frame_end_for_hold', 'host_theater_frame_end_empty', 'host_theater_layer_state', 'layer_pause_tell', 'host_theater_frame_ready')
 PRELUDE = r'''
 #import <Metal/Metal.h>
+#include <os/lock.h>
+#import <QuartzCore/QuartzCore.h>
+#include "host_lifecycle_state.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -67,12 +70,19 @@ static int host_game_thread_enabled(void) { return game_thread; }
 static int on_loop_thread(void) { return 1; }
 static struct renderer space;
 static cp_layer_renderer_t layer_renderer = &space;
+static cp_layer_renderer_t layer_seen = &space;
+static os_unfair_lock layer_seen_lock = OS_UNFAIR_LOCK_INIT;
+static _Atomic int layer_pause_holds;
+static int network_game, tellings;
+static int menu_in_network_game(void) { return network_game; }
+static void host_lifecycle_layer_paused(void) { tellings++; }
+static int host_theater_window_parked(void) { return 1; }
 static int host_theater_active(void) { return layer_renderer != NULL; }
 static cp_frame_t open_frame;
 static size_t open_count;
 static cp_drawable_t open_drawables[4];
 '''
-MAIN = r'''
+TAKE = r'''
 static void take(void)
 {
 	struct frame *frame = &space.ring[space.next++ % 3];
@@ -87,6 +97,8 @@ static void take(void)
 		open_drawables[index] = &frame->drawables[index];
 	}
 }
+'''
+MAIN = r'''
 int main(int count, char **arguments)
 {
 	int way = atoi(arguments[1]);
@@ -119,22 +131,22 @@ int main(int count, char **arguments)
 '''
 
 
-def _source(edit=None):
+def _source(edit=None, main=MAIN):
     text = ''.join(source.function(THEATER, name) for name in FUNCTIONS)
     if edit:
         assert edit[0] in text, edit[0]
         text = text.replace(*edit)
-    return PRELUDE + text + MAIN
+    return PRELUDE + text + TAKE + main
 
 
 @pytest.fixture(scope='module')
 def build(tmp_path_factory):
-    def make(edit=None):
+    def make(edit=None, main=MAIN):
         folder = tmp_path_factory.mktemp('theater')
         path = folder / 'probe.m'
-        path.write_text(_source(edit))
+        path.write_text(_source(edit, main))
         cc.build([path], output=folder / 'probe', std='gnu11', relaxed=['unused-function', 'unused-parameter'],
-                 options=['-fobjc-arc', '-framework', 'Metal', '-framework', 'Foundation'])
+                 includes=[ROOT / 'port/ios/host'], options=['-fobjc-arc', '-framework', 'QuartzCore', '-framework', 'Metal', '-framework', 'Foundation'])
         return folder / 'probe'
     return make
 
@@ -162,6 +174,38 @@ def test_every_way_out_of_an_open_frame_is_one_the_compositor_allows(build):
 ])
 def test_the_probe_notices_a_frame_left_unfinished(build, edit, way, caught):
     assert caught in _run(build(edit), way, 1).stderr
+
+
+HEADSET_OFF = r'''
+int main(int count, char **arguments)
+{
+	network_game = atoi(arguments[1]);
+	space.state = cp_layer_renderer_state_running;
+	take();
+	if (host_theater_layer_state() != HOST_LIFECYCLE_LAYER_LIVE) return 1;
+	space.state = cp_layer_renderer_state_paused;
+	CFTimeInterval began = CACurrentMediaTime();
+	for (int frame = 0; frame < 50; frame++)
+	{
+		if (host_theater_frame_ready()) return 2;
+		layer_pause_tell();                               /* (as the frame begin does) */
+	}
+	/* (told at a pace, not at each of the loop's turns) */
+	if (tellings < 1 || tellings > 1 + (CACurrentMediaTime() - began) * 1000.0 / HOST_LIFECYCLE_LAYER_RECHECK_MS) return 3;
+	if (host_theater_layer_state() != (network_game ? HOST_LIFECYCLE_LAYER_NONE : HOST_LIFECYCLE_LAYER_PAUSED)) return 4;
+	space.state = cp_layer_renderer_state_running;
+	return host_theater_layer_state() == HOST_LIFECYCLE_LAYER_LIVE ? 0 : 5;
+}
+'''
+
+
+@needs_apple
+def test_a_paused_layer_tells_the_hold(build):
+    """Bug class: a state in which the player cannot see the game that the hold doesn't know of."""
+    probe = build(main=HEADSET_OFF)
+    assert _run(probe, 0, 1).returncode == 0
+    assert _run(probe, 1, 1).returncode == 0, 'a network game plays on for the others'
+    assert 'layer_pause_tell();' in source.function(THEATER, 'host_theater_frame_begin')
 
 
 def test_one_place_gives_the_open_frame_up():

@@ -72,15 +72,18 @@ int host_game_scene_state(void);
 /* host_theater.m: the game's window is put away while VR is open; its scene
 going to the background and closing isn't the game going to the background */
 int host_theater_window_parked(void);
+/* host_theater.m: what the space's layer says of the player seeing the game (enum host_lifecycle_layer) */
+int host_theater_layer_state(void);
 #else
 static int host_theater_window_parked(void) { return 0; }
+static int host_theater_layer_state(void) { return HOST_LIFECYCLE_LAYER_NONE; }
 #endif
 
 static void lifecycle_event(enum host_lifecycle_event event);
 
 /* The game holds from here on. Again for a second background notification in
-one hold: the system's time is asked for anew. */
-static void background_enter(void) {
+one hold: the system's time is asked for anew. layer_paused: held because the headset is off. */
+static void background_enter(int layer_paused) {
     if(host_game_thread_enabled())host_lifecycle_wait_set(&foreground_wait,&backgrounded,1);
     else atomic_store(&backgrounded,1);
     pthread_mutex_lock(&background_lock);
@@ -101,9 +104,14 @@ static void background_enter(void) {
     host_save_writer_wait_in_background(10);
     /* (common modes: it also fires in the loop host_lifecycle_hold pumps, and under a UIKit dialog) */
     if(!recheck_timer){
-        recheck_timer=[NSTimer timerWithTimeInterval:HOST_LIFECYCLE_RECHECK_MS/1000.0 repeats:YES
+        recheck_timer=[NSTimer timerWithTimeInterval:
+            (layer_paused?HOST_LIFECYCLE_LAYER_RECHECK_MS:HOST_LIFECYCLE_RECHECK_MS)/1000.0 repeats:YES
             block:^(NSTimer *timer){(void)timer;lifecycle_event(HOST_LIFECYCLE_RECHECK);}];
         [NSRunLoop.mainRunLoop addTimer:recheck_timer forMode:NSRunLoopCommonModes];
+    }
+    if(layer_paused){
+        host_logf(HOST_LOG_INFO,"the headset is off (the space's layer is paused): audio paused, the game holds at its next frame");
+        return;
     }
     NSTimeInterval remaining=UIApplication.sharedApplication.backgroundTimeRemaining;
     /* (the system says how long only once the app is in the background: a huge number before) */
@@ -147,12 +155,14 @@ static void lifecycle_event(enum host_lifecycle_event event) {
         .window_parked=host_theater_window_parked(),
         .app_active=UIApplication.sharedApplication.applicationState==UIApplicationStateActive,
         .now=monotonic_milliseconds(),
+        .layer=(enum host_lifecycle_layer)host_theater_layer_state(),
     };
     enum host_lifecycle_step step=host_lifecycle_decide(&lifecycle,event,&view);
     if(step==HOST_LIFECYCLE_HOLD)
-        background_enter();
+        background_enter(view.layer==HOST_LIFECYCLE_LAYER_PAUSED);
     else if(step==HOST_LIFECYCLE_WAKE)
         background_leave(event==HOST_LIFECYCLE_GAME_FOREGROUND?"":
+            view.layer==HOST_LIFECYCLE_LAYER_LIVE?" (the space's layer is no longer paused)":
             " (its scene is in the foreground, though no notification said so)");
     else if(event==HOST_LIFECYCLE_GAME_BACKGROUND)
         host_logf(HOST_LOG_INFO,"the game's put-away window went to the background; VR plays on");
@@ -205,6 +215,11 @@ void host_lifecycle_install(void) {
             usingBlock:^(NSNotification *notification){(void)notification;lifecycle_event(HOST_LIFECYCLE_RECHECK);}];
     /* the game's scene may have gone to the background before anything listened */
     lifecycle_event(HOST_LIFECYCLE_RECHECK);
+}
+
+/* (visionOS; the game's thread) the headset going on or off changes no scene of ours, so no notification says it */
+void host_lifecycle_layer_paused(void) {
+    host_main_async(^{ lifecycle_event(HOST_LIFECYCLE_RECHECK); });
 }
 
 int host_lifecycle_held_on_screen(void) {

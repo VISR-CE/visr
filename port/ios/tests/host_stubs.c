@@ -1913,6 +1913,8 @@ __attribute__((weak)) void host_theater_warm(id<MTLDevice> device)
 #endif
 __attribute__((weak)) int host_theater_window_parked(void)
 { fprintf(stderr, "host_stubs: probe called host_theater_window_parked without defining it\n"); abort(); }
+__attribute__((weak)) int host_theater_layer_state(void)
+{ fprintf(stderr, "host_stubs: probe called host_theater_layer_state without defining it\n"); abort(); }
 __attribute__((weak)) int host_thread_count(void)
 { fprintf(stderr, "host_stubs: probe called host_thread_count without defining it\n"); abort(); }
 __attribute__((weak)) void host_thread_cpu_frame(void)

@@ -19,6 +19,7 @@ to read the eyes' poses and presents it full view. */
 #include "host_theater.h"
 #include "host_scene_role.h"
 #include "host_launch_gate.h"
+#include "host_lifecycle_state.h"
 #include "host_foveation_scale.h"
 #include "host_stereo.h"
 #include "host_stereo_entry.h"
@@ -33,6 +34,7 @@ to read the eyes' poses and presents it full view. */
 #include <stdatomic.h>
 #include <string.h>
 #include <pthread.h>
+#include <os/lock.h>
 #include "metal_compile_calls.h"
 #include "presenter_prepare.h"
 
@@ -475,6 +477,55 @@ int host_theater_window_parked(void)
 	return parked_window != nil;
 }
 
+/* The headset off. The immersive space's layer pauses then while no scene changes state, so the game would play on
+unseen (host_lifecycle_state.h). layer_renderer belongs to the game's thread; the main thread, which decides the hold,
+reads this second reference. */
+static os_unfair_lock layer_seen_lock = OS_UNFAIR_LOCK_INIT;
+static cp_layer_renderer_t layer_seen;
+/* whether the paused layer may hold the game: not a network game, which goes on for the others. The game's thread
+writes it, since only that one may ask the network game. */
+static _Atomic int layer_pause_holds;
+
+/* the one way layer_renderer changes */
+static void layer_renderer_set(cp_layer_renderer_t renderer)
+{
+	layer_renderer = renderer;
+	os_unfair_lock_lock(&layer_seen_lock);
+	layer_seen = renderer;
+	os_unfair_lock_unlock(&layer_seen_lock);
+}
+
+int host_theater_layer_state(void)
+{
+	os_unfair_lock_lock(&layer_seen_lock);
+	cp_layer_renderer_t renderer = layer_seen;
+	os_unfair_lock_unlock(&layer_seen_lock);
+
+	/* (with the window still there, its own scene says whether the player sees the game) */
+	if (!renderer || !host_theater_window_parked())
+		return HOST_LIFECYCLE_LAYER_NONE;
+	if (cp_layer_renderer_get_state(renderer) != cp_layer_renderer_state_paused)
+		return HOST_LIFECYCLE_LAYER_LIVE;
+	return atomic_load(&layer_pause_holds) ? HOST_LIFECYCLE_LAYER_PAUSED : HOST_LIFECYCLE_LAYER_NONE;
+}
+
+/* the game (menu_functions.c): 1 in a network game or its lobby, as its host or a player */
+int menu_in_network_game(void);
+
+/* the game's thread, each frame the open layer doesn't run */
+static void layer_pause_tell(void)
+{
+	static CFTimeInterval told;
+	CFTimeInterval now = CACurrentMediaTime();
+
+	if (cp_layer_renderer_get_state(layer_renderer) != cp_layer_renderer_state_paused ||
+		now - told < HOST_LIFECYCLE_LAYER_RECHECK_MS / 1000.0)
+		return;
+	told = now;
+	atomic_store(&layer_pause_holds, !menu_in_network_game());
+	host_lifecycle_layer_paused();
+}
+
 static void window_adopt(UIWindowScene *scene)
 {
 	UIWindow *window = parked_window;
@@ -767,7 +818,7 @@ static void host_theater_adopt(void *renderer)
 		}
 	}
 #endif
-	layer_renderer = (__bridge cp_layer_renderer_t)renderer;
+	layer_renderer_set((__bridge cp_layer_renderer_t)renderer);
 	pthread_mutex_lock(&foveation_lock);
 	memcpy(foveation_layout, foveation_layout_new, sizeof(foveation_layout));
 	memcpy(foveation_offered, foveation_offered_new, sizeof(foveation_offered));
@@ -879,7 +930,7 @@ int host_theater_active(void)
 		and presenter_prepare_warm read `built` after loading the building mark without a lock
 		(presenter_prepare.h), which is safe only while that holds. So the layer goes here, before any reattach,
 		and must stay ordered before that worker can run. */
-		layer_renderer = nil;
+		layer_renderer_set(nil);
 		atomic_store(&renderer_open, 0);
 		window_hidden(NO);
 		/* nothing tracks the room in the window: stop ARKit until the space
@@ -1097,8 +1148,13 @@ int host_theater_frame_begin(int fresh)
 			loop_thread = pthread_self();
 			atomic_store(&loop_thread_known, 1);
 		}
-		if (!host_theater_active() || cp_layer_renderer_get_state(layer_renderer) != cp_layer_renderer_state_running)
+		if (!host_theater_active())
 			return 0;
+		if (cp_layer_renderer_get_state(layer_renderer) != cp_layer_renderer_state_running)
+		{
+			layer_pause_tell();
+			return 0;
+		}
 		/* waits for the Compositor's next frame, which paces the game to it */
 		frame_repeat_apply();
 		CFTimeInterval wait_began = CACurrentMediaTime();
