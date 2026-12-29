@@ -767,8 +767,7 @@ static void roster_text(char *text, int size, const struct delta_announce *annou
 
 int delta_announce_form(char *form, int size, const struct delta_announce *announce)
 {
-	/* (each entry: "|", a team of up to 2 digits and a sign, ":", a name) */
-	char roster[DELTA_MAXIMUM_ROSTER * (DELTA_ROSTER_NAME_SIZE + 6) + 1];
+	char roster[DELTA_ROSTER_TEXT_SIZE];
 	int length = 0, index;
 	char platform_key[17], capabilities[9];
 	static const char hex[] = "0123456789abcdef";

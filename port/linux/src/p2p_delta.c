@@ -53,7 +53,8 @@ enum
 	QUIT_WAIT = 6000,
 	URL_SIZE = 256,
 	ERROR_SIZE = 160,
-	FORM_SIZE = 640,
+	/* a withdrawal: only the invite */
+	WITHDRAW_FORM_SIZE = 256,
 };
 
 static struct
@@ -241,7 +242,7 @@ static int announce_request(const char *path, const char *form, int form_size, i
 game in 75 seconds) */
 static void withdraw(const char *invite, int timeout)
 {
-	char form[FORM_SIZE];
+	char form[WITHDRAW_FORM_SIZE];
 	int length = delta_withdraw_form(form, sizeof(form), invite);
 	int ok;
 
@@ -270,7 +271,7 @@ static void announce_pass(void)
 		break;
 	case DELTA_STEP_ANNOUNCE:
 	{
-		char form[FORM_SIZE];
+		char form[DELTA_ANNOUNCE_FORM_SIZE];
 		int length = delta_announce_form(form, sizeof(form), &wanted);
 		int ok = 0, status;
 		int was_listed = delta.announce.listed;

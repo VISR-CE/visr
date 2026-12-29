@@ -1,6 +1,7 @@
 /* The thread that asks Delta's list (port/linux/src/p2p_delta.c) against a stand-in server, for tools/test_delta.py:
    browsing, announcing, an invite that changes, a game that ends, and quitting. The rest of internet play is
-   stood in for here. Usage: delta_worker_check (the server's address in HALO_DELTA_URL) */
+   stood in for here. Usage: delta_worker_check [full] (the server's address in HALO_DELTA_URL); full announces one
+   game with every field as long as it gets */
 #include "p2p_internal.h"
 #include "delta_list.h"
 
@@ -101,8 +102,39 @@ static void phase(const char *name)
 	usleep(2000 * 1000);
 }
 
-int main(void)
+/* a full game whose texts are all of characters the form writes as three bytes */
+static void host_full(void)
 {
+	int index;
+
+	host("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", DELTA_MAXIMUM_ROSTER);
+	pthread_mutex_lock(&p2p_lock);
+	memset(hosted.name, '#', DELTA_NAME_SIZE);
+	memset(hosted.map, '#', DELTA_MAP_SIZE);
+	strcpy(hosted.arch, "arm64");
+	memset(hosted.build, '#', sizeof(hosted.build) - 1);
+	hosted.roster_count = DELTA_MAXIMUM_ROSTER;
+	for (index = 0; index < DELTA_MAXIMUM_ROSTER; index++)
+	{
+		hosted.roster[index].team = DELTA_MAXIMUM_ROSTER_TEAM;
+		memset(hosted.roster[index].name, '#', DELTA_ROSTER_NAME_SIZE);
+	}
+	pthread_mutex_unlock(&p2p_lock);
+}
+
+int main(int argument_count, char **arguments)
+{
+	if (argument_count > 1 && !strcmp(arguments[1], "full"))
+	{
+		announce_setting = 1;
+		host_full();
+		pthread_mutex_lock(&p2p_lock);
+		p2p_delta_update();
+		pthread_mutex_unlock(&p2p_lock);
+		phase("announced full");
+		p2p_delta_quit();
+		return 0;
+	}
 	pthread_mutex_lock(&p2p_lock);
 	p2p_delta_browse(1);
 	p2p_delta_update();

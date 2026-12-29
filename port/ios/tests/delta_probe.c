@@ -4,6 +4,7 @@
 #include "delta_platform.h"
 #include "halo_network_join.h"
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -314,7 +315,7 @@ int main(void)
 		bad.roster_count = -3;
 		assert(delta_announce_form(form, sizeof(form), &bad) > 0 && strstr(form, "&roster=") + 8 == form + strlen(form));
 		{
-			char big[2048];
+			char big[DELTA_ANNOUNCE_FORM_SIZE];
 			struct delta_announce full = announce;
 
 			full.roster_count = DELTA_MAXIMUM_ROSTER;
@@ -326,6 +327,19 @@ int main(void)
 			}
 			assert(delta_announce_form(big, sizeof(big), &full) > 0);
 			assert(strstr(big, "15%3AWWWWWWWWWWW") && !strstr(strstr(big, "&roster="), "%7C%7C"));
+			/* every field as long as it gets fits in the size given to callers */
+			memset(full.invite, '#', DELTA_INVITE_DIGITS);
+			memset(full.name, '#', DELTA_NAME_SIZE);
+			memset(full.map, '#', DELTA_MAP_SIZE);
+			memset(full.build, '#', DELTA_BUILD_SIZE);
+			full.invite[DELTA_INVITE_DIGITS] = full.name[DELTA_NAME_SIZE] = full.map[DELTA_MAP_SIZE] = 0;
+			full.build[DELTA_BUILD_SIZE] = 0;
+			strcpy(full.arch, "arm64");
+			full.engine = full.players = full.maximum_players = full.version = INT_MIN;
+			full.delta = 255;
+			for (index = 0; index < DELTA_MAXIMUM_ROSTER; index++)
+				memset(full.roster[index].name, '#', DELTA_ROSTER_NAME_SIZE);
+			assert(delta_announce_form(big, sizeof(big), &full) > 0);
 		}
 		assert(!delta_announce_form(NULL, sizeof(form), &announce));
 		assert(!delta_announce_form(form, sizeof(form), NULL));

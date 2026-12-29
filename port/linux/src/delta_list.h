@@ -36,6 +36,17 @@ enum
 	DELTA_MAXIMUM_ROSTER = 16,
 	/* the highest team index a roster entry may name (the game has 16) */
 	DELTA_MAXIMUM_ROSTER_TEAM = 15,
+	/* the longest host CPU name and build text announced */
+	DELTA_ARCH_SIZE = 5,
+	DELTA_BUILD_SIZE = 63,
+	/* the roster as text, with its end (each entry: "|", a team of up to 2
+	digits and a sign, ":", a name) */
+	DELTA_ROSTER_TEXT_SIZE = DELTA_MAXIMUM_ROSTER * (DELTA_ROSTER_NAME_SIZE + 6) + 1,
+	/* the most delta_announce_form writes, with its end: every text at three
+	bytes a character, and the keys, numbers and hex digits (at most 203
+	bytes). A new field must be added here */
+	DELTA_ANNOUNCE_FORM_SIZE = 3 * (DELTA_INVITE_DIGITS + DELTA_NAME_SIZE + DELTA_MAP_SIZE + DELTA_ARCH_SIZE +
+		DELTA_BUILD_SIZE + DELTA_ROSTER_TEXT_SIZE) + 256,
 };
 
 /* a player of a game's roster: its team (-1 in a game without teams) and its
@@ -92,8 +103,8 @@ struct delta_announce
 	int version;
 	int delta; /* 0 until Delta Peer runs */
 	unsigned char platform_key[8];
-	char arch[6];
-	char build[64];
+	char arch[DELTA_ARCH_SIZE + 1];
+	char build[DELTA_BUILD_SIZE + 1];
 	unsigned int capabilities;
 	/* its players (roster_count entries), sent last as "team:name" pairs
 	joined by "|"; a name with "|", ":" or a character that is not
@@ -105,7 +116,8 @@ struct delta_announce
 /* the body of POST /v1/announce (application/x-www-form-urlencoded) for it:
 the game fields plus delta, platform_key, arch, build and capabilities, and
 the roster last. Machines, profile and stats are omitted. Returns its length, or 0
-for invalid host fields or if it does not fit in size */
+for invalid host fields or if it does not fit in size (DELTA_ANNOUNCE_FORM_SIZE
+always fits) */
 int delta_announce_form(char *form, int size, const struct delta_announce *announce);
 /* the body of POST /v1/withdraw for an invite */
 int delta_withdraw_form(char *form, int size, const char *invite);

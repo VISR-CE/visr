@@ -6,6 +6,7 @@ import json
 import subprocess
 import threading
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -245,6 +246,18 @@ def test_only_this_machine_may_be_plain(transport, server):
                             capture_output=True, text=True, timeout=PROBE_RUN_SECONDS, env=TEST_ENV)
     assert result.stdout.startswith("status=0\n")
     assert [item["path"] for item in server.requests].count("/v1/games") == 1
+
+
+def test_the_thread_announces_a_full_game_with_the_longest_texts(worker, server):
+    """The thread's buffer holds the most the form writes: a game is not left off the list for its players' names."""
+    result = subprocess.run([str(worker), "full"], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS,
+                            env={**TEST_ENV, "HALO_DELTA_URL": f"http://127.0.0.1:{server.server_address[1]}/"})
+    assert result.returncode == 0, result.stdout + result.stderr
+    announced = [item["body"] for item in server.requests if item["path"] == "/v1/announce"]
+    assert len(announced) == 1, result.stdout
+    fields = urllib.parse.parse_qs(announced[0], strict_parsing=True)
+    assert fields["name"] == ["#" * 32] and fields["map"] == ["#" * 32] and fields["build"] == ["#" * 63]
+    assert fields["roster"] == ["|".join(["15:" + "#" * 11] * 16)]
 
 
 def test_the_thread_browses_announces_and_withdraws(worker, server):
