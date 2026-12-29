@@ -57,7 +57,12 @@ static NSData *Index(NSInteger sequence, NSData *raw, NSData *compressed, NSInte
     NSString *path=self.request.URL.path;
     @synchronized(counts) { counts[path]=@([counts[path] integerValue]+1); }
     NSData *data=responses[path];
-    NSHTTPURLResponse *response=[[NSHTTPURLResponse alloc] initWithURL:self.request.URL statusCode:data?200:404 HTTPVersion:@"HTTP/1.1" headerFields:@{}];
+    /* The feed host tags every file with a hash of its bytes and answers 304 to a request that names that tag. */
+    NSString *tag=data?[NSString stringWithFormat:@"\"%@\"",SHA(data)]:nil;
+    NSInteger status=!data?404:[[self.request valueForHTTPHeaderField:@"If-None-Match"] isEqualToString:tag]?304:200;
+    if (status==200) @synchronized(counts) { NSString *body=[@"body " stringByAppendingString:path]; counts[body]=@([counts[body] integerValue]+1); }
+    if (status==304) data=nil;
+    NSHTTPURLResponse *response=[[NSHTTPURLResponse alloc] initWithURL:self.request.URL statusCode:status HTTPVersion:@"HTTP/1.1" headerFields:tag?@{@"ETag":tag}:@{}];
     [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
     if (data) for (NSUInteger offset=0;offset<data.length;offset+=4096)
         [self.client URLProtocol:self didLoadData:[data subdataWithRange:NSMakeRange(offset,MIN(4096,data.length-offset))]];
@@ -82,7 +87,7 @@ static void Update(HostDataPackStore *store,NSData *index) {
     CHECK(![store valueForKey:@"session"],"bounded acquisition finishes");
 }
 static NSInteger BlobRequests(void) {
-    NSInteger n=0; @synchronized(counts) { for (NSString *path in counts) if ([path containsString:@"recording-blobs"]) n+=[counts[path] integerValue]; } return n;
+    NSInteger n=0; @synchronized(counts) { for (NSString *path in counts) if ([path hasPrefix:@"/packs/recording-blobs"]) n+=[counts[path] integerValue]; } return n;
 }
 int main(int argc, char **argv) { @autoreleasepool {
     uint8_t seed[32]={9}; crypto_ed25519_key_pair(secret,public,seed);
@@ -164,6 +169,13 @@ int main(int argc, char **argv) { @autoreleasepool {
     }
     /* Bug class: a refused download fetched again at every menu retry. An archive whose bytes are not the signed ones is
      * asked for twice in a run at most, however often the feed is checked; another archive, and the next launch, ask. */
+    /* A signed catalog this build's validator refuses: nothing about it changes until another one is published. */
+    NSData *unusable=Archive(@{@"z.input":Bytes(@"other\n")}), *unusableXZ=XZ(unusable);
+    NSData *unusableIndex=Index(29,unusable,unusableXZ,0);
+    [counts removeAllObjects];
+    for (int retry=0;retry<6;retry++) Update(store,unusableIndex);
+    CHECK([counts[@"/packs/recordings-x.json"] integerValue]==6, "every retry still asks the feed");
+    CHECK([counts[@"body /packs/recordings-x.json"] integerValue]==1 && BlobRequests()==1, "a refused catalog and its archive are downloaded once, not at every retry");
     NSData *other=Archive(@{@"a.input":Bytes(@"other\n")}), *otherXZ=XZ(other);
     NSData *damagedIndex=Index(30,other,otherXZ,0);
     NSMutableData *damaged=[otherXZ mutableCopy]; ((unsigned char *)damaged.mutableBytes)[damaged.length/2]^=0x40;

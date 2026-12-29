@@ -245,6 +245,9 @@ static NSDictionary *PackArchiveExpand(NSData *compressed, NSArray *descriptor) 
 @property(atomic, readwrite) NSTimeInterval resourceTimeout;
 @property(atomic, readwrite) BOOL lastFeedSuperseded;
 @property(nonatomic) BOOL statusRefused;
+// The signed manifest this check's feed answer carried; nil until its signature is verified.
+@property(nonatomic) NSDictionary *feedManifest;
+@property(nonatomic) BOOL askedRefused, refusedUnchanged;
 @end
 
 @implementation HostDataPackStore
@@ -350,7 +353,7 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
         // install: every cached generation goes, so none is activated without the state that admitted it.
         host_logf(HOST_LOG_INFO, "data-packs: %s state %s; starting the store over", _kind.UTF8String, stateMissing ? "is missing (cache purged, or first launch)" : "is unreadable or does not match this build");
         for (NSString *name in [manager contentsOfDirectoryAtPath:_root error:NULL]) {
-            if (([self generationName:name] && name.length) || PackStaleStage(name) || [name isEqual:@"state.json"] || [name isEqual:@"feed-validator.txt"] || [name isEqual:@"refused.txt"] || [name isEqual:@"damaged.txt"]) {
+            if (([self generationName:name] && name.length) || PackStaleStage(name) || [name isEqual:@"state.json"] || [name isEqual:@"feed-validator.txt"] || [name isEqual:@"refused-validator.txt"] || [name isEqual:@"refused.txt"] || [name isEqual:@"damaged.txt"]) {
                 NSError *removal = nil;
                 if (![manager removeItemAtPath:[self generationPath:name] error:&removal]) {
                     host_logf(HOST_LOG_WARN, "data-packs: %s store unavailable (cannot remove %s: %s)", _kind.UTF8String, name.UTF8String, removal.localizedDescription.UTF8String ?: "unknown error");
@@ -551,7 +554,7 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     [self forgetGeneration:name state:state reason:damaged ? "its files are damaged" : "its files are missing"];
 }
 - (void)prune {
-    NSMutableSet *keep = [NSMutableSet setWithObjects:_state[@"active"], _state[@"healthy"], _state[@"pending"], @"state.json", @"feed-validator.txt", @"refused.txt", @"damaged.txt", nil];
+    NSMutableSet *keep = [NSMutableSet setWithObjects:_state[@"active"], _state[@"healthy"], _state[@"pending"], @"state.json", @"feed-validator.txt", @"refused-validator.txt", @"refused.txt", @"damaged.txt", nil];
     [keep unionSet:_menuGenerations ?: [NSSet set]];
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:_root error:NULL]) {
         if (![keep containsObject:name] && ([self generationName:name] || PackStaleStage(name))) [NSFileManager.defaultManager removeItemAtPath:[self generationPath:name] error:NULL];
@@ -728,10 +731,12 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     }
     return nil;
 }
-- (BOOL)stageEnvelope:(NSData *)data error:(NSError **)error { @synchronized(self) {
+- (BOOL)stageEnvelope:(NSData *)data error:(NSError **)error { return [self stageEnvelope:data authenticated:NULL error:error]; }
+- (BOOL)stageEnvelope:(NSData *)data authenticated:(NSDictionary **)manifest error:(NSError **)error { @synchronized(self) {
     if (!_stateValid && ![self openStore]) return PackError(error, @"Pack state is unavailable or malformed");
     NSDictionary *authenticated = nil;
     NSDictionary *pack = [self verifyEnvelope:data authenticated:&authenticated error:error];
+    if (manifest) *manifest = authenticated;
     if (!pack) {
         if (authenticated) [self rejectManifest:authenticated];
         return NO;
@@ -822,6 +827,16 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     BOOL installed = [installedName length] && [self generationIntact:installedName];
     return parts.count == 2 && installed && [parts[0] isEqual:[_state[@"highest"] stringValue]] ? parts[1] : nil;
 }
+// A signed feed that cannot be used (refused for its content, or already seen) stays unusable until it changes. The file
+// holds its sequence, payload hash and ETag, a line each. It applies only while that exact envelope is used up, so a
+// store that started over asks for the full feed.
+- (NSString *)refusedValidatorPath { return [_root stringByAppendingPathComponent:@"refused-validator.txt"]; }
+- (NSString *)refusedValidator {
+    NSString *text = [NSString stringWithContentsOfFile:self.refusedValidatorPath encoding:NSUTF8StringEncoding error:NULL];
+    NSArray *parts = [text componentsSeparatedByString:@"\n"];
+    if (parts.count != 3 || !PackMatches(parts[0], @"^[0-9]{1,16}\\z")) return nil;
+    return [self sequenceUsed:@{@"sequence": @([parts[0] longLongValue]), @"sha256": parts[1]}] ? parts[2] : nil;
+}
 - (void)checkForUpdateAtURL:(NSURL *)url { [self checkForUpdateAtURL:url completion:nil]; }
 - (void)checkForUpdateAtURL:(NSURL *)url completion:(void (^)(BOOL))completion { @synchronized(self) {
     if (!_stateValid && !_session) [self openStore];
@@ -842,6 +857,7 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
         return;
     }
     _updateCompletion = [completion copy]; _notModified = NO; self.lastFeedStatus = 0; self.lastFeedSuperseded = NO; _statusRefused = NO;
+    _feedManifest = nil; _refusedUnchanged = NO;
     NSURLSessionConfiguration *configuration = NSURLSessionConfiguration.ephemeralSessionConfiguration;
     configuration.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
     configuration.URLCache = nil; configuration.HTTPCookieStorage = nil; configuration.URLCredentialStorage = nil;
@@ -854,7 +870,10 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     _session = [NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:nil];
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
     [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-    NSString *validator = [self savedValidator];
+    // The refused feed is the newer answer of the two.
+    NSString *validator = [self refusedValidator];
+    _askedRefused = validator.length > 0;
+    if (!_askedRefused) validator = [self savedValidator];
     if (validator.length) [request setValue:validator forHTTPHeaderField:@"If-None-Match"];
     [[_session dataTaskWithRequest:request] resume];
 } }
@@ -911,7 +930,8 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
 }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler { @synchronized(self) {
     NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? [(NSHTTPURLResponse *)response statusCode] : 0;
-    _notModified = !_mapName && status == 304 && [self savedValidator].length;
+    _refusedUnchanged = !_mapName && status == 304 && _askedRefused;
+    _notModified = !_mapName && status == 304 && !_askedRefused && [self savedValidator].length;
     NSString *etag = status == 200 ? [(NSHTTPURLResponse *)response valueForHTTPHeaderField:@"ETag"] : nil;
     if (!_mapName) _responseValidator = etag.length && etag.length <= 256 && PackMatches(etag, @"^(W/)?\"[\\x21\\x23-\\x7e]*\"\\z") ? etag : nil;
     if (!_mapName) self.lastFeedStatus = status;
@@ -940,13 +960,14 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     (void)task;
     NSError *stageError = nil;
     BOOL staged = NO;
-    if (error && !_notModified && !_statusRefused) host_logf(HOST_LOG_WARN, "data-packs: %s feed check ended (%s); keeping the current snapshot", _kind.UTF8String, error.localizedDescription.UTF8String);
+    if (error && !_notModified && !_refusedUnchanged && !_statusRefused) host_logf(HOST_LOG_WARN, "data-packs: %s feed check ended (%s); keeping the current snapshot", _kind.UTF8String, error.localizedDescription.UTF8String);
     else if (!error && _responseAccepted) @autoreleasepool {
         if (self.indexed) {
             BOOL archiveDone = NO;
             if (!_indexPack) {
                 NSDictionary *authenticated = nil;
                 _indexPack = [self verifyEnvelope:_download authenticated:&authenticated error:&stageError];
+                _feedManifest = authenticated;
                 if (!_indexPack && authenticated) [self rejectManifest:authenticated];
                 if (_indexPack && [self sequenceUsed:_indexPack[@"manifest"]]) {
                     _indexPack = nil; PackError(&stageError, @"Pack sequence was already seen");
@@ -966,10 +987,20 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
                 if (_indexPack) staged = [self stageVerifiedEnvelope:_indexEnvelope pack:_indexPack files:_mapFiles error:&stageError];
                 else PackError(&stageError, @"A file it needs arrived damaged twice and is not downloaded again in this run");
             }
-        } else staged = [self stageEnvelope:_download error:&stageError];
+        } else {
+            NSDictionary *authenticated = nil;
+            staged = [self stageEnvelope:_download authenticated:&authenticated error:&stageError];
+            _feedManifest = authenticated;
+        }
         if (staged) {
+            [NSFileManager.defaultManager removeItemAtPath:self.refusedValidatorPath error:NULL];
             if (_responseValidator) [[NSString stringWithFormat:@"%@\n%@", _state[@"highest"], _responseValidator] writeToFile:self.validatorPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-        } else host_logf(HOST_LOG_WARN, "data-packs: %s feed not staged (%s); keeping the current snapshot", _kind.UTF8String, stageError.localizedDescription.UTF8String);
+        } else {
+            host_logf(HOST_LOG_WARN, "data-packs: %s feed not staged (%s); keeping the current snapshot", _kind.UTF8String, stageError.localizedDescription.UTF8String);
+            // A superseded pack is left out: its sequence stays unused, and its caller needs that answer at every check.
+            if (_responseValidator && _feedManifest && !self.lastFeedSuperseded && [self sequenceUsed:_feedManifest])
+                [[NSString stringWithFormat:@"%@\n%@\n%@", _feedManifest[@"sequence"], _feedManifest[@"sha256"], _responseValidator] writeToFile:self.refusedValidatorPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        }
     }
     self.downloadReceived = 0; self.downloadExpected = 0;
     NSMutableArray<void (^)(BOOL)> *completions = [NSMutableArray array];
@@ -978,7 +1009,7 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     BOOL success = staged || _notModified;
     _updateCompletion = nil; _joinedCompletions = nil;
     for (void (^completion)(BOOL) in completions) dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ completion(success); });
-    _download = nil; _session = nil; _indexEnvelope = nil; _indexPack = nil; _mapFiles = nil; _mapName = nil; _feedURL = nil;
+    _download = nil; _session = nil; _indexEnvelope = nil; _indexPack = nil; _mapFiles = nil; _mapName = nil; _feedURL = nil; _feedManifest = nil;
     [session finishTasksAndInvalidate];
 } }
 @end

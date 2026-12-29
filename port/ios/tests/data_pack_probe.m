@@ -49,6 +49,7 @@ static NSInteger requests;
 static NSData *networkEnvelope;
 static NSInteger networkStatus = 200;
 static NSInteger notModified;
+static NSString *networkETag = @"\"feed-1\"";
 static BOOL networkFails;
 @interface PackProtocol : NSURLProtocol
 @end
@@ -58,10 +59,10 @@ static BOOL networkFails;
 - (void)startLoading {
     requests++;
     if (networkFails) { [self.client URLProtocol:self didFailWithError:[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorTimedOut userInfo:nil]]; return; }
-    BOOL matches = [[self.request valueForHTTPHeaderField:@"If-None-Match"] isEqual:@"\"feed-1\""];
+    BOOL matches = [[self.request valueForHTTPHeaderField:@"If-None-Match"] isEqual:networkETag];
     NSInteger status = matches ? 304 : networkStatus;
     if (matches) notModified++;
-    NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:self.request.URL statusCode:status HTTPVersion:@"HTTP/1.1" headerFields:@{@"Content-Type": @"application/json", @"ETag": @"\"feed-1\""}];
+    NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:self.request.URL statusCode:status HTTPVersion:@"HTTP/1.1" headerFields:@{@"Content-Type": @"application/json", @"ETag": networkETag}];
     [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
     if (status == 200) [self.client URLProtocol:self didLoadData:networkEnvelope];
     [self.client URLProtocolDidFinishLoading:self];
@@ -73,6 +74,15 @@ static NSURLSessionConfiguration *ProbeConfiguration(id object, SEL selector) {
     NSURLSessionConfiguration *configuration = ((id (*)(id, SEL))originalConfiguration)(object, selector);
     configuration.protocolClasses = @[PackProtocol.class];
     return configuration;
+}
+// One finished feed check: the completion's answer, with the store ready for the next check.
+static BOOL Check(HostDataPackStore *store) {
+    __block BOOL answer = NO;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    [store checkForUpdateAtURL:[NSURL URLWithString:@"https://packs.invalid/profiles.json"] completion:^(BOOL success) { answer = success; dispatch_semaphore_signal(done); }];
+    CHECK(dispatch_semaphore_wait(done, TEST_WAIT_SEMAPHORE_TIMEOUT) == 0, "a feed check completes");
+    TEST_WAIT_UNTIL(![store valueForKey:@"session"]);
+    return answer;
 }
 static void WaitForPending(NSString *root) {
     TEST_WAIT_UNTIL([[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:[root stringByAppendingPathComponent:@"state.json"]] options:0 error:NULL][@"pending"] length]);
@@ -464,6 +474,54 @@ int main(int argc, const char **argv) { @autoreleasepool {
         purged = Store(purgedRoot);
         CHECK(![[purged beginLaunch] isEqual:@"/bundled"], "purged 304: the re-downloaded pack activates");
         [NSFileManager.defaultManager removeItemAtPath:purgedRoot error:NULL];
+    }
+    // Bug class: an answer that cannot change is downloaded in full at every retry. A signed pack refused for its content
+    // stays refused, so the feed is asked only whether it has changed.
+    {
+        networkFails = NO; networkStatus = 200; networkETag = @"\"refused-1\"";
+        NSString *refusedRoot = NewRoot();
+        HostDataPackStore *(^refusing)(void) = ^{
+            return [[HostDataPackStore alloc] initWithRoot:refusedRoot bundled:@"/bundled" kind:@"profiles" channel:@"stable"
+                publicKey:[NSData dataWithBytes:publicKey length:32] compatibility:@"profiles-1"
+                validator:^BOOL(NSString *folder, NSError **error) { (void)folder; (void)error; return NO; }];
+        };
+        NSString *marker = [refusedRoot stringByAppendingPathComponent:@"refused-validator.txt"];
+        HostDataPackStore *store = refusing();
+        [store beginLaunch];
+        networkEnvelope = Envelope(5, nil, nil);
+        NSInteger before = notModified;
+        CHECK(!Check(store) && notModified == before, "refused feed: the first check downloads the pack and refuses it");
+        CHECK(!Check(store) && !Check(store) && notModified == before + 2, "refused feed: later checks only ask whether the feed changed");
+        CHECK(store.lastFeedStatus == 304, "refused feed: the unchanged answer is reported as it came");
+        store = refusing(); [store beginLaunch];
+        CHECK(!Check(store) && notModified == before + 3, "refused feed: the next launch remembers it");
+        CHECK([[store beginLaunch] isEqual:@"/bundled"], "refused feed: nothing is installed");
+        // A changed feed is downloaded, and one that can be used replaces the note.
+        networkETag = @"\"refused-2\""; networkEnvelope = Envelope(6, nil, nil);
+        CHECK(!Check(store) && notModified == before + 3 && !Check(store) && notModified == before + 4, "refused feed: a changed feed is downloaded once");
+        networkETag = @"\"good-3\""; networkEnvelope = Envelope(7, nil, nil);
+        store = Store(refusedRoot); [store beginLaunch];
+        CHECK(Check(store) && ![NSFileManager.defaultManager fileExistsAtPath:marker], "refused feed: a newer valid pack is taken");
+        WaitForPending(refusedRoot);
+        store = Store(refusedRoot); [store beginLaunch]; [store markHealthy];
+        CHECK(Check(store) && notModified == before + 5, "refused feed: the installed pack's own validator is used again");
+        // The state behind the note is gone: the same feed is asked for in full.
+        networkETag = @"\"refused-4\""; networkEnvelope = Envelope(8, nil, nil);
+        store = refusing(); [store beginLaunch]; CHECK(!Check(store), "refused feed: the fourth feed is refused");
+        CHECK([NSFileManager.defaultManager fileExistsAtPath:marker], "refused feed: the note is kept beside the state");
+        [NSFileManager.defaultManager removeItemAtPath:[refusedRoot stringByAppendingPathComponent:@"refused.txt"] error:NULL];
+        before = notModified;
+        store = refusing(); [store beginLaunch]; Check(store);
+        CHECK(notModified == before, "refused feed: a note without its refusal is not used");
+        [NSFileManager.defaultManager removeItemAtPath:refusedRoot error:NULL];
+        // Bytes that carry no valid signature (a sign-in page answering for the feed) say nothing about the feed.
+        NSString *portalRoot = NewRoot();
+        store = Store(portalRoot); [store beginLaunch];
+        networkETag = @"\"portal\""; networkEnvelope = [@"<html>Sign in</html>" dataUsingEncoding:NSUTF8StringEncoding];
+        CHECK(!Check(store) && !Check(store) && notModified == before, "refused feed: an unsigned answer is never remembered");
+        networkETag = @"\"feed-1\""; networkEnvelope = Envelope(1, nil, nil);
+        CHECK(Check(store), "refused feed: the real feed is taken once the page is gone");
+        [NSFileManager.defaultManager removeItemAtPath:portalRoot error:NULL];
     }
     // A valid recording library may exceed both former aggregate/download caps.
     @autoreleasepool {
