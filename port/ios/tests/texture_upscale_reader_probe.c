@@ -99,6 +99,38 @@ void texture_upscale_reader_probe(const char *directory, uint32_t format, const 
         assert(!texture_override_cache_find(&reference, 0x71, 4, 4, &levels, &fallback));
         texture_override_cache_map_loaded(0);
         assert(!live_textures);
+        /* both sets listed (bug class: one unusable file hides a usable one). A texture both list is drawn from its
+        upscaled record, from the repaired one while the upscaled is damaged or gone, and as the map has it only when
+        neither can be used */
+        for (int damage = 0; damage < 4; damage++)
+        {
+            int upscaled_bad = damage & 1, repaired_bad = damage & 2;
+
+            out = fopen(plain, "wb"); assert(out);
+            assert(fwrite(record, 1, upscaled_bad ? size - 1 : size, out) == (upscaled_bad ? size - 1 : size));
+            assert(!fclose(out));
+            out = fopen(repaired, "wb"); assert(out);
+            assert(fwrite(record, 1, repaired_bad ? 3 : size, out) == (repaired_bad ? 3 : size)); assert(!fclose(out));
+            texture_override_cache_record_sets(1, 1);
+            assert(texture_override_cache_records(directory, format, "") == 1);
+            texture_override_cache_map_loaded(1);
+            memset(&reference, 0, sizeof(reference)); levels = 0; uploaded_levels = 0; uploaded_bytes = 0;
+            assert(!texture_override_cache_find(&reference, 0x71, 4, 4, &levels, &fallback) == (damage == 3));
+            assert(live_textures == (damage != 3) && uploaded_bytes == (damage != 3 ? expected_layout.payload_size : 0));
+            assert(texture_override_cache()->bytes == uploaded_bytes);
+            texture_override_cache_map_loaded(0);
+            assert(!live_textures);
+        }
+        assert(!remove(plain));
+        out = fopen(repaired, "wb"); assert(out);
+        assert(fwrite(record, 1, size, out) == size); assert(!fclose(out));
+        assert(texture_override_cache_records(directory, format, "") == 1);
+        texture_override_cache_map_loaded(1);
+        memset(&reference, 0, sizeof(reference)); levels = 0; uploaded_levels = 0; uploaded_bytes = 0;
+        assert(texture_override_cache_find(&reference, 0x71, 4, 4, &levels, &fallback) && live_textures == 1);
+        texture_override_cache_map_loaded(0);
+        out = fopen(plain, "wb"); assert(out);
+        assert(fwrite(record, 1, size, out) == size); assert(!fclose(out));
         remove(repaired); remove(repaired_manifest);
         texture_override_cache_record_sets(1, 0);
     }

@@ -31,6 +31,10 @@ struct record_entry
 	uint32_t width, height;
 	/* 0: the upscaled textures' manifest, 1: the repaired textures' */
 	uint32_t source;
+	/* an upscaled entry's texture is in the repaired textures' manifest too, under this recipe: what to draw if the
+	upscaled record cannot be used */
+	uint32_t has_repaired;
+	uint64_t repaired_recipe_key;
 };
 static struct record_entry *record_entries;
 static size_t record_entry_count;
@@ -94,20 +98,27 @@ static int by_record_key(const void *a, const void *b)
 	return texture ? texture : (x->source > y->source) - (x->source < y->source);
 }
 
-/* the sorted list without the repeats of a key: the first of each stays */
+/* the sorted list without the repeats of a key: the first of each stays, and remembers the repaired record behind it */
 static void drop_repeats(void)
 {
 	size_t at, kept = 0;
 
 	for (at = 0; at < record_entry_count; at++)
+	{
 		if (!kept || record_entries[at].hash != record_entries[kept - 1].hash ||
 			record_entries[at].width != record_entries[kept - 1].width ||
 			record_entries[at].height != record_entries[kept - 1].height)
 			record_entries[kept++] = record_entries[at];
+		else if (record_entries[at].source && !record_entries[kept - 1].source)
+		{
+			record_entries[kept - 1].has_repaired = 1;
+			record_entries[kept - 1].repaired_recipe_key = record_entries[at].recipe_key;
+		}
+	}
 	record_entry_count = kept;
 }
 
-static const struct record_entry *record_entry(uint64_t hash, uint32_t width, uint32_t height);
+static struct record_entry *record_entry(uint64_t hash, uint32_t width, uint32_t height);
 
 void texture_override_cache_record_sets(int upscaled, int repaired)
 {
@@ -130,7 +141,7 @@ static int read_manifest(const char *name, size_t *capacity, uint32_t source)
 	bytes) */
 	while (fgets(line, sizeof(line), file))
 	{
-		struct record_entry entry;
+		struct record_entry entry = { 0 };
 		unsigned result, treatment;
 		uint64_t global, bytes;
 
@@ -196,9 +207,9 @@ refreshed:
 	return record_entry_count;
 }
 
-static const struct record_entry *record_entry(uint64_t hash, uint32_t width, uint32_t height)
+static struct record_entry *record_entry(uint64_t hash, uint32_t width, uint32_t height)
 {
-	struct record_entry key = { hash, 0, width, height, 0 };
+	struct record_entry key = { .hash = hash, .width = width, .height = height };
 
 	/* (by the texture alone: the list holds one entry per texture, and the key's source would miss the repaired ones) */
 	return record_entry_count ? bsearch(&key, record_entries, record_entry_count, sizeof(*record_entries),
@@ -243,13 +254,13 @@ double texture_override_cache_take_read_milliseconds(unsigned long *count)
 /* reads the record's file, <hash>.rgba in its set's folder, into a texture,
 if the file can stand for a texture of the record's size and the budget has
 room for it. The header is checked before any of the pixels are read */
-/* reads a cache record (texture_record.h) into a texture, as load does a file of the folder */
-static void load_record(struct texture_replacement *record)
+/* reads the cache record an entry lists (texture_record.h) into a texture, as load does a file of the folder. Returns 0,
+with nothing kept, if the record cannot be used; 1 if it is loaded or waits for room */
+static int load_listed_record(struct texture_replacement *record, const struct record_entry *entry)
 {
 	struct texture_record_layout layout;
 	struct gpu_texture_description description = { 0 };
 	unsigned char header[TEXTURE_RECORD_FIXED_SIZE + 16 * TEXTURE_RECORD_MAXIMUM_LEVELS];
-	const struct record_entry *entry = record_entry(record->hash, record->width, record->height);
 	char path[1024];
 	unsigned char *bytes;
 	const char *problem = NULL;
@@ -261,14 +272,11 @@ static void load_record(struct texture_replacement *record)
 	uint32_t level;
 	int length;
 
-	length = entry ? texture_record_file_path(path, sizeof(path), directories[0], record->hash, record->width,
-		record->height, entry->source ? TEXTURE_RECORD_REPAIRED : TEXTURE_RECORD_UPSCALED) : 0;
-	file = entry && length > 0 && (size_t)length < sizeof(path) ? fopen(path, "rb") : NULL;
+	length = texture_record_file_path(path, sizeof(path), directories[0], record->hash, record->width,
+		record->height, entry->source ? TEXTURE_RECORD_REPAIRED : TEXTURE_RECORD_UPSCALED);
+	file = length > 0 && (size_t)length < sizeof(path) ? fopen(path, "rb") : NULL;
 	if (!file)
-	{
-		texture_replacement_loaded(&cache, record, 0, 0);
-		return;
-	}
+		return 0;
 	if (fseek(file, 0, SEEK_END) || (size = ftell(file)) < TEXTURE_RECORD_FIXED_SIZE || fseek(file, 0, SEEK_SET))
 		problem = "shorter than its header";
 	if (!problem)
@@ -289,14 +297,13 @@ static void load_record(struct texture_replacement *record)
 	{
 		platform_log("texture cache %016llx: %s is %s; not drawn", (unsigned long long)record->hash, path, problem);
 		fclose(file);
-		texture_replacement_loaded(&cache, record, 0, 0);
-		return;
+		return 0;
 	}
 	if (!texture_replacement_admit(&cache, record, (uint64_t)layout.payload_size))
 	{
 		/* no room: the texture is drawn as the map has it until a later try finds some */
 		fclose(file);
-		return;
+		return 1;
 	}
 	bytes = malloc((size_t)layout.payload_size);
 	if (!bytes || fread(bytes, 1, (size_t)layout.payload_size, file) != (size_t)layout.payload_size ||
@@ -306,8 +313,7 @@ static void load_record(struct texture_replacement *record)
 			problem ? ": " : "", problem ? problem : "");
 		fclose(file);
 		free(bytes);
-		texture_replacement_loaded(&cache, record, 0, 0);
-		return;
+		return 0;
 	}
 	fclose(file);
 	description.type = GPU_TEXTURE_2D;
@@ -336,11 +342,34 @@ static void load_record(struct texture_replacement *record)
 			(double)layout.payload_size / (1024.0 * 1024.0), (unsigned long)record->width,
 			(unsigned long)record->height, entry->source ? "repaired" : "upscaled");
 	else
+	{
 		platform_log("texture cache %016llx: the device made no texture for %s", (unsigned long long)record->hash, path);
+		return 0;
+	}
 	record->recipe_key = layout.recipe_key;
 	texture_replacement_loaded(&cache, record, texture, layout.levels);
 	read_milliseconds += now_milliseconds() - began;
 	reads++;
+	return 1;
+}
+
+/* a texture's record: the upscaled one, or the repaired one while that cannot be used. The entry then stays on the
+repaired record until the manifests are read again */
+static void load_record(struct texture_replacement *record)
+{
+	struct record_entry *entry = record_entry(record->hash, record->width, record->height);
+
+	if (entry && load_listed_record(record, entry))
+		return;
+	if (entry && entry->has_repaired)
+	{
+		entry->source = 1;
+		entry->recipe_key = entry->repaired_recipe_key;
+		entry->has_repaired = 0;
+		if (load_listed_record(record, entry))
+			return;
+	}
+	texture_replacement_loaded(&cache, record, 0, 0);
 }
 
 static void load(struct texture_replacement *record)
