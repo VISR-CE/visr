@@ -2487,8 +2487,7 @@
           "x-platforms": [
             "apple",
             "desktop"
-          ],
-          "x-live": false
+          ]
         },
         "split_tracker_scale": {
           "type": "number",
@@ -2499,8 +2498,7 @@
           "x-platforms": [
             "apple",
             "desktop"
-          ],
-          "x-live": false
+          ]
         },
         "halt_screen": {
           "type": "boolean",

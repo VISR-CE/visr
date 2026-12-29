@@ -2529,8 +2529,6 @@ static const char *const config_launch_only[] =
 	"debug.game_thread",
 	"debug.visionos_game_thread",
 	"debug.split_hud_margin",
-	"debug.split_hud_scale",
-	"debug.split_tracker_scale",
 	"debug.language",
 	"debug.dynamic_resolution_lines",
 	"debug.dynamic_resolution_validate",
