@@ -2571,8 +2571,6 @@ static boolean dsound_channel_queue_packet(
 				long remaining_size= sound->samples.size-channel->sample_offset;
 				HRESULT result;
 
-				channel->packet_count++;
-
 				packet.pvBuffer= (byte *)sound->cache_base_address+channel->sample_offset;
 				packet.pdwCompletedSize= NULL;
 				packet.pdwStatus= NULL;
@@ -2629,6 +2627,11 @@ static boolean dsound_channel_queue_packet(
 					if (result>=0)
 					{
 						sound_cache_sound_hardware_lock(sound);
+
+						/* port: only a packet the stream has is counted (one that
+						was empty or refused never completes, and kept the count
+						from reaching zero) */
+						channel->packet_count++;
 
 						queued= TRUE;
 					}
@@ -2688,6 +2691,16 @@ static void dsound_channel_fill(
 		{
 			break;
 		}
+	}
+
+	/* port: only a packet's completion makes a channel idle, so one with no
+	packets is idle now (a sound whose last packets were flushed when the game
+	resumed, or finished while it was paused, kept its channel for good) */
+	if (channel->packet_count==0)
+	{
+		channel->state= _sound_channel_idle;
+		channel->playing_permutation= NULL;
+		channel->queued_permutation= NULL;
 	}
 
 	return;
