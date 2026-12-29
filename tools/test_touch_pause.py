@@ -91,9 +91,11 @@ static int SDL_GetGamepadButton(SDL_Gamepad *pad, int button) { return pad->butt
 static SDL_JoystickID SDL_GetGamepadID(SDL_Gamepad *pad) { return pad->id; }
 static int SDL_GetGamepadAxis(SDL_Gamepad *pad, int axis) { return pad->axes[axis]; }
 static SDL_Gamepad *SDL_GetGamepadFromID(SDL_JoystickID id) { assert(id == 2); return &hardware; }
-/* the hardware controller's own latch (host_pad_latch.h, tested by pad_latch_probe.c) with no press waiting */
+/* fake: the latch (host_pad_latch.h, tested by pad_latch_probe.c) with no press waiting */
 static int host_pad_button(SDL_Gamepad *pad, int button) { return SDL_GetGamepadButton(pad, button); }
+/* fake: as above, for the triggers */
 static int host_pad_axis(SDL_Gamepad *pad, int axis) { return SDL_GetGamepadAxis(pad, axis); }
+/* fake: nothing is ever waiting */
 static void host_pad_latch_reset(void) {}
 __PRIMARY_PAD__
 static int __attribute__((unused)) SDL_GetHintBoolean(const char *name, int fallback) {

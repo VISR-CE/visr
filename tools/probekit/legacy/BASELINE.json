@@ -234,7 +234,7 @@
   "test_menu_description_focus.py": 1,
   "test_menu_focus.py": 3,
   "test_menu_graphics.py": 4,
-  "test_menu_legend_policy.py": 29,
+  "test_menu_legend_policy.py": 27,
   "test_menu_screen_log.py": 2,
   "test_menu_server_setup.py": 9,
   "test_menu_tap_targets.py": 9,

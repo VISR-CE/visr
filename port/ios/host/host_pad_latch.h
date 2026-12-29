@@ -10,7 +10,7 @@
    makes no event and stays unseen. */
 #ifndef HALO_HOST_PAD_LATCH_H
 #define HALO_HOST_PAD_LATCH_H
-#include <SDL3/SDL_gamepad.h>
+typedef struct SDL_Gamepad SDL_Gamepad; /* as SDL_gamepad.h has it: the shared probe stubs build without SDL */
 
 /* A press nothing reads (the game is loading) is dropped after this long, so it cannot act late. */
 #define HOST_PAD_LATCH_MAX_NS 250000000ull

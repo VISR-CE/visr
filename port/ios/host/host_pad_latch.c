@@ -1,6 +1,7 @@
 #include "host_pad_latch.h"
 #include "host_touch_latch.h"
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_timer.h>
 #include <stdint.h>
 

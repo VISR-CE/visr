@@ -248,6 +248,7 @@ probe('game-thread-output-probe', ['port/ios/tests/game_thread_output_probe.c'],
     flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host',
     f'-I{BUILD}'])
 sdl_flags = shlex.split(subprocess.check_output(['pkg-config', '--cflags', '--libs', 'sdl3'], text=True))
+sdl = cc.package('sdl3')
 sdl_headers = shlex.split(subprocess.check_output(['pkg-config', '--cflags', 'sdl3'], text=True))
 (BUILD / 'game_thread_next_event.inc').write_text(
     probe_source.inline('port/ios/host/host_sdl.c', 'next_event') + '\n' +
@@ -296,12 +297,11 @@ probe('controller-age-probe', ['port/ios/tests/controller_age_probe.c', 'port/io
     '-Iport/runtime/include', *sdl_headers])
 # a press shorter than a guest input frame, on real SDL virtual pads; `plain` reads SDL directly and has to miss it
 probe('pad-latch-probe', ['port/ios/tests/pad_latch_probe.c', 'port/ios/host/host_pad_latch.c'],
-    flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host',
-    *sdl_flags])
+    includes=['port/ios/host', *sdl['includes']], libs=sdl['libs'], sanitize=True, options=['-O2', *sdl['options']])
 execute([BUILD / 'pad-latch-probe', 'plain'])
 # which controller is which player's (host_gamepad_seats.h), in every order they can drop out and come back
 probe('gamepad-seats-probe', ['port/ios/tests/gamepad_seats_probe.c'],
-    flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host'])
+    includes=['port/ios/host'], sanitize=True, options=['-O2'])
 # player one's merged pad (host_gamepad_merge.h) with real SDL virtual pads: its ports, and its shared
 # state read on other threads while enumerations change it, under the thread sanitizer too
 for sanitizer in ('thread', 'address,undefined'):
@@ -328,7 +328,6 @@ for sanitizer in ('thread', 'address,undefined'):
 probe('audio-probe', ['port/ios/tests/audio_probe.c'],
     flags=['-O2', '-DHALO_IOS=1', '-Iport/ios/host', '-Iport/ios/host', '-Iport/runtime/include', '-Wl,-dead_strip',
     *sdl_flags])
-sdl = cc.package('sdl3')
 # the stream table shared by the game thread and main (host_sdl.c, audio_life_lock), under the thread sanitizer
 probe('audio-life-probe', ['port/ios/tests/audio_life_probe.c'], includes=['port/ios/host', 'port/runtime/include', *sdl['includes']],
     defines=['HALO_IOS=1'], libs=sdl['libs'], options=['-O1', '-g', '-fsanitize=thread', '-Wl,-dead_strip', *sdl['options']])

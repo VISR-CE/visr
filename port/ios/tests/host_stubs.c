@@ -432,6 +432,7 @@ __attribute__((weak)) void host_turn_warp_wait(void)
 #include "host_main_sync_log.h"
 #include "host_natpmp.h"
 #include "host_open_website.h"
+#include "host_pad_latch.h"
 #include "host_perf_hooks.h"
 #include "host_perf_metal.h"
 #include "host_perf_reports.h"
@@ -1174,6 +1175,14 @@ __attribute__((weak)) struct host_menu_pointer * host_menu_pointer_shared(void)
 __attribute__((weak)) int host_native_thread_create(void *(*function)(void *), void *argument, size_t stack_size)
 { fprintf(stderr, "host_stubs: probe called host_native_thread_create without defining it\n"); abort(); }
 __attribute__((weak)) void host_open_website(int page)
+{ }
+__attribute__((weak)) int host_pad_axis(SDL_Gamepad *pad, int axis)
+{ fprintf(stderr, "host_stubs: probe called host_pad_axis without defining it\n"); abort(); }
+__attribute__((weak)) int host_pad_button(SDL_Gamepad *pad, int button)
+{ fprintf(stderr, "host_stubs: probe called host_pad_button without defining it\n"); abort(); }
+__attribute__((weak)) void host_pad_latch_frame(int blocked)
+{ }
+__attribute__((weak)) void host_pad_latch_reset(void)
 { }
 __attribute__((weak)) void host_perf_hooks_budget(uint64_t budget_us)
 { }
