@@ -10,12 +10,12 @@ fills the atlas within a frame: the glyph that does not fit is not drawn that fr
 draws sampled, and the next frame starts over with every glyph drawable again.
 
 A frame never puts up more than the 16 MB of one whole atlas (main's cap), however large the glyphs (the biggest
-font at 4K and Vision Pro pixel scales) and however many fit, and a change of pixel scale after text was drawn
-waits for the next frame instead of emptying the atlas under earlier draws.
+font at 4K and Vision Pro pixel scales) and however many fit, and text drawn at two pixel scales in one frame (two displays) keeps both
+sizes of its glyphs in the atlas.
 
 The controls are built from the current source with one guard removed each (no `git show`, so they run in a
-shallow checkout): without the budget a frame goes over 16 MB, without the deferral a scale change overwrites
-texels an earlier draw sampled, and with one upload a frame the later strings' glyphs are missing.
+shallow checkout): without the budget a frame goes over 16 MB, without the deferral a full atlas overwrites
+texels an earlier draw sampled, without the scale in the key the second display gets the first one's glyphs, and with one upload a frame the later strings' glyphs are missing.
 """
 from pathlib import Path
 import re
@@ -217,7 +217,7 @@ int main(void)
 	/* the atlas fills within a frame: earlier draws keep what they sampled, the glyph that does not fit waits
 	for the next frame, which starts over */
 	begin();
-	for (step = 0; step < 400 && full_at < 0; step++)
+	for (step = 0; step < 400 && full_at < 0 && !overwrites; step++)
 	{
 		char text[4] = { 0 };
 		unsigned long code = 0x400 + step; /* Cyrillic and onward at 480 pixels a capital: a few rows fill the atlas */
@@ -237,31 +237,37 @@ int main(void)
 	printf("filled=%d\n", filled);
 	printf("missing_while_filling=%d\n", missing_in_frame);
 	printf("overwrites_after_fill=%d\n", overwrites);
+	if (overwrites) /* proven broken: the phases below would only repaint the atlas over and over */
+		return 0;
 	begin();
 	later = draw(font, "SELECT PROFILE");
 	printf("next_frame_drawable=%d\n", later);
 	printf("next_frame_missing=%ld\n", missing_texels());
 	printf("fill_max_frame_bytes=%llu\n", max_frame_bytes);
 
-	/* the pixel scale changes after text was drawn this frame: the glyph is not drawn and the atlas keeps what
-	earlier draws sampled; the next frame empties it and draws at the new scale */
+	/* two displays with different pixel scales draw text in one frame: each scale gets its own glyphs at once, and
+	going back to the first scale finds its glyphs again and uploads nothing */
 	{
-		int before = overwrites, same_frame, next;
-		float old_scale = atlas_scale;
+		int before = overwrites, second;
+		unsigned long uploaded_before;
+		struct text_hires_glyph first, other, again;
 
 		begin();
 		draw(font, "AB");
+		text_hires_glyph(font, 'A', &first);
 		probe_scale = 3.0f;
-		same_frame = draw(font, "CD");
-		printf("scale_same_frame_drawable=%d\n", same_frame);
-		printf("scale_same_frame_kept=%d\n", atlas_scale == old_scale);
-		printf("scale_same_frame_missing=%ld\n", missing_texels());
-		printf("scale_same_frame_overwrites=%d\n", overwrites - before);
-		begin();
-		next = draw(font, "CD");
-		printf("scale_next_frame_drawable=%d\n", next);
-		printf("scale_next_frame_adopted=%d\n", atlas_scale == 3.0f);
+		second = draw(font, "AB");
+		text_hires_glyph(font, 'A', &other);
+		printf("scale_second_drawable=%d\n", second);
+		printf("scale_second_missing=%ld\n", missing_texels());
+		printf("scale_second_is_its_own=%d\n", memcmp(&first, &other, sizeof first) != 0);
 		probe_scale = 2.0f;
+		uploaded_before = uploaded;
+		printf("scale_first_again_drawable=%d\n", draw(font, "AB"));
+		text_hires_glyph(font, 'A', &again);
+		printf("scale_first_again_uploaded=%lu\n", (unsigned long)(uploaded - uploaded_before));
+		printf("scale_first_again_same=%d\n", memcmp(&first, &again, sizeof first) == 0);
+		printf("scale_overwrites=%d\n", overwrites - before);
 	}
 
 	/* the worst case: the biggest font at the pixel scales of 1x, a phone, 4K and Vision Pro, a frame asking for
@@ -339,18 +345,19 @@ def test_a_frame_never_puts_up_more_than_one_atlas(tmp_path):
     assert results["worst_glyphs_drawn"] > 0  # the budget defers glyphs, it does not starve the text
 
 
-def test_a_scale_change_after_drawing_waits_for_the_next_frame(tmp_path):
+def test_two_pixel_scales_share_a_frame(tmp_path):
     results = run_probe(tmp_path, SOURCE.read_text(), "scale")
-    assert results["scale_same_frame_drawable"] == 0
-    assert results["scale_same_frame_kept"] == 1
-    assert results["scale_same_frame_missing"] == 0
-    assert results["scale_next_frame_drawable"] == 2
-    assert results["scale_next_frame_adopted"] == 1
-    assert results["scale_same_frame_overwrites"] == 0
+    assert results["scale_second_drawable"] == 2
+    assert results["scale_second_missing"] == 0
+    assert results["scale_second_is_its_own"] == 1
+    assert results["scale_first_again_drawable"] == 2
+    assert results["scale_first_again_uploaded"] == 0
+    assert results["scale_first_again_same"] == 1
+    assert results["scale_overwrites"] == 0
 
 
-def mutated(old: str, new: str) -> str:
-    text = SOURCE.read_text()
+def mutated(old: str, new: str, text: str | None = None) -> str:
+    text = SOURCE.read_text() if text is None else text
     assert text.count(old) == 1, old
     return text.replace(old, new)
 
@@ -362,8 +369,13 @@ def test_control_without_the_budget_goes_over(tmp_path):
 
 
 def test_control_without_the_deferral_overwrites(tmp_path):
-    results = run_probe(tmp_path, mutated("else if (scale != atlas_scale && !atlas_full(scale))",
-                                          "else if (scale != atlas_scale && (atlas_reset(scale), 0))"),
-                        "no_deferral")
-    assert results["scale_same_frame_missing"] > 0 or results["scale_same_frame_overwrites"] > 0
+    # without the budget too: a glyph over the budget would empty the atlas and try again forever
+    no_budget = mutated("if (!upload_fits(pack_y, pack_y + height + 2 * ATLAS_PADDING))", "if (0)")
+    results = run_probe(tmp_path, mutated("	if (drew_this_frame)\n	{\n		reset_pending = 1;",
+                                          "	if (0)\n	{\n		reset_pending = 1;", no_budget), "no_deferral")
+    assert results["overwrites_after_fill"] > 0
 
+
+def test_control_without_the_scale_in_the_key_draws_the_wrong_size(tmp_path):
+    results = run_probe(tmp_path, mutated("glyphs[slot].scale == scale", "1"), "no_scale_key")
+    assert results["scale_second_is_its_own"] == 0

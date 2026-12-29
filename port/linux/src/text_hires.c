@@ -55,11 +55,11 @@ static struct
 	short x, y, width, height;
 	short left, top;    /* the glyph's corner, in pixels from the pen on the baseline */
 	float advance;      /* in units of the 480 lines */
-	float pixels;       /* its pixels for each unit */
+	float scale;        /* the surface's pixels for each unit, part of its key: two displays may alternate in a frame */
+	float pixels;       /* its own pixels for each unit */
 } glyphs[GLYPH_CACHE_SIZE];
 
 static unsigned char *atlas;
-static float atlas_scale;   /* the pixels per unit its glyphs have */
 static int pack_x, pack_y, pack_row_height;
 static int dirty_top = ATLAS_SIZE, dirty_bottom;
 static unsigned long placeholder_data, placeholder_width, placeholder_height;
@@ -68,7 +68,6 @@ static gpu_texture atlas_texture;
 the atlas this frame (text_hires_begin_frame clears it); the atlas filled after that, so it empties
 at the next frame's start, not under the draws already made from it */
 static int whole_pending = 1, drew_this_frame, reset_pending;
-static float pending_scale;   /* the scale the deferred reset empties the atlas for */
 /* bytes put up this frame: never over UPLOAD_BUDGET, the one whole 16 MB upload main makes in a
 frame, however many glyphs the frame asks for (the texture's first whole upload counts as all of it) */
 static unsigned long frame_uploaded;
@@ -100,7 +99,7 @@ int text_hires_enabled(void)
 }
 
 /* the atlas emptied: every glyph to be rasterized again */
-static void atlas_reset(float scale)
+static void atlas_reset(void)
 {
 	long index;
 
@@ -110,7 +109,6 @@ static void atlas_reset(float scale)
 		memset(atlas, 0, ATLAS_SIZE * ATLAS_SIZE);
 	for (index = 0; index < GLYPH_CACHE_SIZE; index++)
 		glyphs[index].font = -1;
-	atlas_scale = scale;
 	pack_x = pack_y = pack_row_height = 0;
 	/* the texture, uploaded whole once, keeps the old glyphs in rows nothing samples: a glyph is
 	only sampled from the rows its shelf puts up, so an emptied atlas puts up rows, not 16 MB */
@@ -121,15 +119,14 @@ static void atlas_reset(float scale)
 
 /* the atlas is full: emptied now, or at the next frame's start when this frame has already
 drawn from it (a glyph that does not fit is then missing for this one frame) */
-static int atlas_full(float scale)
+static int atlas_full(void)
 {
 	if (drew_this_frame)
 	{
 		reset_pending = 1;
-		pending_scale = scale;
 		return 0;
 	}
-	atlas_reset(scale);
+	atlas_reset();
 	return 1;
 }
 
@@ -226,21 +223,18 @@ int text_hires_glyph(long font, unsigned long code, struct text_hires_glyph *gly
 	if (font < 0 || font >= font_count || fonts[font].scale <= 0.0f || !placeholder_data || scale <= 0.0f)
 		return 0;
 	if (!atlas)
-		atlas_reset(scale);
-	else if (scale != atlas_scale && !atlas_full(scale))
-		return 0;	/* (the scale changed after text was drawn this frame: the atlas empties at the next frame's start) */
+		atlas_reset();
 	if (!atlas)
 		return 0;
-	if (reset_pending)
-		pending_scale = scale;
 	slot = ((unsigned long)font * 2654435761UL ^ code * 40503UL) & (GLYPH_CACHE_SIZE - 1);
 	for (probe = 0; probe < GLYPH_CACHE_SIZE; probe++, slot = (slot + 1) & (GLYPH_CACHE_SIZE - 1))
 	{
-		if (glyphs[slot].font == -1 || (glyphs[slot].font == font && glyphs[slot].code == code))
+		if (glyphs[slot].font == -1 || (glyphs[slot].font == font && glyphs[slot].code == code &&
+			glyphs[slot].scale == scale))
 			break;
 	}
 	if (probe == GLYPH_CACHE_SIZE)
-		return atlas_full(scale) ? text_hires_glyph(font, code, glyph) : 0;
+		return atlas_full() ? text_hires_glyph(font, code, glyph) : 0;
 	if (glyphs[slot].font == -1)
 	{
 		/* rasterized now */
@@ -267,7 +261,7 @@ int text_hires_glyph(long font, unsigned long code, struct text_hires_glyph *gly
 				pack_row_height = 0;
 			}
 			if (pack_y + height + 2 * ATLAS_PADDING > ATLAS_SIZE)
-				return atlas_full(scale) ? text_hires_glyph(font, code, glyph) : 0;
+				return atlas_full() ? text_hires_glyph(font, code, glyph) : 0;
 			if (!upload_fits(pack_y, pack_y + height + 2 * ATLAS_PADDING))
 				return 0;	/* (put up next frame, when this frame's budget is spent) */
 			stbtt_MakeGlyphBitmap(&fonts[font].info,
@@ -280,6 +274,7 @@ int text_hires_glyph(long font, unsigned long code, struct text_hires_glyph *gly
 		}
 		glyphs[slot].font = font;
 		glyphs[slot].code = code;
+		glyphs[slot].scale = scale;
 		glyphs[slot].x = (short)(pack_x + ATLAS_PADDING);
 		glyphs[slot].y = (short)(pack_y + ATLAS_PADDING);
 		glyphs[slot].width = (short)(width > 0 && height > 0 ? width : 0);
@@ -316,7 +311,7 @@ void text_hires_begin_frame(void)
 	drew_this_frame = 0;
 	frame_uploaded = 0;
 	if (reset_pending && atlas)
-		atlas_reset(pending_scale > 0.0f ? pending_scale : atlas_scale);
+		atlas_reset();
 }
 
 void text_hires_register_atlas(const unsigned long *texture, unsigned long width, unsigned long height)
