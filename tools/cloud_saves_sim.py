@@ -97,9 +97,14 @@ MUTANTS: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {
     "delete-drops-unheld-saves": (
         "a profile's deletion takes along a saved game this device only saw listed, without setting it aside",
         [("\t\t\tstatus = saved_games_keep_unheld(engine, slot);", "\t\t\tstatus = CLOUD_OK;")], SCENARIOS),
+    "delete-note-unnamed": (
+        "a note left by an app that ended before removing it is read again, although the state file names it",
+        [("!(note[0] && !strcmp(note, engine->deletes_note)) && fgets", "fgets")], SCENARIOS),
     "delete-note-read-again": (
-        "a deletion note that could not be written off is read again by the same engine, after the profile was made anew",
-        [("\tif (engine->deletes_taken)\n\t{\n\t\t/* already read", "\tif (0)\n\t{\n\t\t/* already read")], SCENARIOS),
+        "a deletion note that could not be written off is read again by the same engine, after the profile was made anew "
+        "(an earlier build's note, which has no name: a named one is also known by it)",
+        [("\t\tif (line[0] == '#')\n", "\t\tif (0)\n"),
+         ("\tif (engine->deletes_taken)\n\t{\n\t\t/* already read", "\tif (0)\n\t{\n\t\t/* already read")], SCENARIOS),
     "older-delete-trusted": (
         "a saved game goes with its profile although an older build deleted it without looking",
         [("\treturn by[0] && (!strcmp(by, knew) || !strcmp(by, made));", "\treturn 1;")], SCENARIOS),

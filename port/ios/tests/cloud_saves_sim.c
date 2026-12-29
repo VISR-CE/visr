@@ -2214,7 +2214,7 @@ enum { PHONE, TV, PAD, ALPHA = 0, BRAVO = 1, CHIEF = 2 };
 #define ARG_TURN_OFF ((ARG_PLAIN & ~(3u << 22)) | 1u << 22)
 
 static const char *const scenario_names[] = { "reseed", "checkpoint-delete", "stuck-dismiss", "stuck-off-on", "cut-download",
-	"cut-download-reseed", "older-reseed", "older-delete", "other-layout-delete", "full-delete", "sixth-copy", "long-game",
+	"cut-download-reseed", "older-reseed", "older-delete", "other-layout-delete", "full-delete", "full-delete-cut", "sixth-copy", "long-game",
 	NULL };
 
 static int make_scenario(struct schedule *out, const char *name)
@@ -2344,6 +2344,23 @@ static int make_scenario(struct schedule *out, const char *name)
 		add_step(out, A_LEAVE, PHONE, ARG_PLAIN);
 		add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
 		add_step(out, A_DISK, PHONE, 0);
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+	}
+	else if (!strcmp(name, "full-delete-cut"))
+	{
+		/* the same, but there is room again while the app runs, and the app is ended at every operation of the pass that
+		   writes down that the deletion was taken: also between that and removing the note */
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+		add_step(out, A_LEVEL, PHONE, BRAVO);
+		add_step(out, A_LEAVE, PHONE, ARG_PLAIN);
+		add_step(out, A_DELETE, PHONE, BRAVO);
+		add_step(out, A_LEVEL, PHONE, BRAVO);
+		add_step(out, A_DISK, PHONE, 0);
+		add_step(out, A_LEAVE, PHONE, ARG_PLAIN);
+		add_step(out, A_LEAVE, PHONE, ARG_PLAIN);
+		add_step(out, A_DISK, PHONE, 0);
+		out->sweep_step = out->count;
+		add_step(out, A_LEAVE, PHONE, ARG_PLAIN);
 		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
 	}
 	else if (!strcmp(name, "sixth-copy"))
