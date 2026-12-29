@@ -957,25 +957,46 @@ static void check_variable_only(void)
 	config_workload_set(0, "campaign");
 }
 
-/* the other setting of the variable workload alone, read as scene_class.c reads it: the encode thread starts for a
-variable map and stops for the next campaign map, and a profile cannot start it for both */
-static void check_variable_only_encode_thread(void)
+/* display.encode_thread, the variable workload's other key: scene_class.c hands the host the value of the scene class
+in force (host_encode_thread_scene), so that read is "thread" while a map is variable and "off" everywhere else, and
+the setting and config.toml keep "off". debug.encode_thread, which gpu_queue_mode_choose puts over it, stays empty. */
+static void check_encode_thread_workload(void)
 {
-	char text[8];
+	/* a device without a profile, one whose profile turns the thread on, one whose profile tries it for every map */
+	static const struct { const char *values; const char *variable; int refused; } cases[] = {
+		{ TV_MODEL, "off", 0 },
+		{ TV_MODEL "display.encode_thread\tthread\tmodel Apple TV HD\tvariable\n", "thread", 0 },
+		{ TV_MODEL "display.encode_thread\tthread\tmodel Apple TV HD\n", "off", 1 },
+	};
+	static const char refusal[] = "the device profile sets display.encode_thread outside the variable workload, which it cannot; ignored";
+	char text[32];
 
+	for (size_t index = 0; index < sizeof(cases) / sizeof(*cases); index++)
+	{
+		fresh();
+		launch(cases[index].values);
+		assert(!!strstr(logged, refusal) == cases[index].refused);
+		for (int step = 0; step < 3; step++)
+		{
+			const int variable = step == 1;
+
+			config_workload_set(variable, variable ? "multiplayer map" : "campaign");
+			config_scene_string("display.encode_thread", CONFIG_SCENE_GAMEPLAY, text, sizeof(text));
+			assert(!strcmp(text, variable ? cases[index].variable : "off"));
+			assert(!strcmp(config_string("display.encode_thread"), "off") && !*config_string("debug.encode_thread"));
+		}
+		assert(!file_has(path, "\nencode_thread = \"thread\"\n"));
+	}
+	/* a chosen value is the value in both workloads, over the profile's */
 	fresh();
-	launch(TV_MODEL "display.encode_thread\tthread\tmodel Apple TV HD\tvariable\n");
-	assert(!strstr(logged, "display.encode_thread outside the variable workload"));
-	assert(!config_scene_string("display.encode_thread", CONFIG_SCENE_GAMEPLAY, text, sizeof(text)) && !strcmp(text, "off"));
+	launch(cases[1].values);
+	assert(config_write("display.encode_thread", "thread"));
+	config_scene_string("display.encode_thread", CONFIG_SCENE_GAMEPLAY, text, sizeof(text));
+	assert(!strcmp(text, "thread"));
 	config_workload_set(1, "multiplayer map");
-	assert(config_scene_string("display.encode_thread", CONFIG_SCENE_GAMEPLAY, text, sizeof(text)) && !strcmp(text, "thread"));
-	assert(!strcmp(config_string("display.encode_thread"), "off"));
+	config_scene_string("display.encode_thread", CONFIG_SCENE_GAMEPLAY, text, sizeof(text));
+	assert(!strcmp(text, "thread"));
 	config_workload_set(0, "campaign");
-	assert(!config_scene_string("display.encode_thread", CONFIG_SCENE_GAMEPLAY, text, sizeof(text)) && !strcmp(text, "off"));
-	fresh();
-	launch(TV_MODEL "display.encode_thread\tthread\tmodel Apple TV HD\n");
-	assert(strstr(logged, "the device profile sets display.encode_thread outside the variable workload, which it cannot; ignored"));
-	assert(!config_scene_string("display.encode_thread", CONFIG_SCENE_GAMEPLAY, text, sizeof(text)) && !strcmp(text, "off"));
 }
 
 /* display.scene_precision, a profile key for both workloads (port_profile_keys.h): the renderer reads the gameplay value
@@ -1449,7 +1470,7 @@ int main(void)
 	check_external();
 	check_workload();
 	check_variable_only();
-	check_variable_only_encode_thread();
+	check_encode_thread_workload();
 	check_scene_precision_workloads();
 	check_workload_frame_rate();
 	check_effect_resolution_migration();
