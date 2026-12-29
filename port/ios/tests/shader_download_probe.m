@@ -177,7 +177,9 @@ int main(void) { @autoreleasepool {
     store=Store(root); [store beginLaunch];
     CHECK([[store metadata][@"sequence"] integerValue]==20,"complete trial activates");
     store=Store(root); [store beginLaunch];
-    CHECK([[store metadata][@"sequence"] integerValue]==4,"unhealthy trial rolls back");
+    CHECK([[store metadata][@"sequence"] integerValue]==20,"a trial one launch did not finish is given another");
+    store=Store(root); [store beginLaunch];
+    CHECK([[store metadata][@"sequence"] integerValue]==4,"a trial two launches did not finish rolls back");
     /* Bug class: a refused download fetched again at every check. A map served damaged is asked for twice in a run, and once
      * it is given up on, the maps sorted before it are not downloaded again for an update that cannot be staged. */
     NSData *early=[@"# early a10\nvs 0000000000000004 1 0\n" dataUsingEncoding:NSUTF8StringEncoding];
