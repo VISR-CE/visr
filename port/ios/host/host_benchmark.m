@@ -1370,7 +1370,7 @@ static void install_scenes(NSArray<NSString *> *only) {
     catalog_note = @"";
     if (filter_count > BENCHMARK_SCENES_MAXIMUM) {
         catalog_status = @"unavailable";
-        catalog_note = @"Too many benchmark cases were selected.";
+        catalog_note = HOST_REPORT_CATALOG_TOO_MANY;
         plan.scene_count = 0;
         plan.scenes = selected;
         return;
@@ -1380,8 +1380,7 @@ static void install_scenes(NSArray<NSString *> *only) {
     if (!loaded || ![loaded_sha isEqualToString:pinned_snapshot[@"identity"][@"catalog_sha256"]]) {
         catalog_status = @"unavailable";
         /* the system's wording can hold a path, so the report says which of the two it was and the log has the words */
-        catalog_note = error ? @"The signed benchmark catalog could not be loaded." :
-            @"The signed benchmark catalog identity does not match the snapshot.";
+        catalog_note = error ? HOST_REPORT_CATALOG_UNLOADED : HOST_REPORT_CATALOG_MISMATCH;
         if (error) host_logf(HOST_LOG_INFO, "benchmark: catalog unavailable: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
         else host_logf(HOST_LOG_INFO, "benchmark: catalog unavailable: %s", catalog_note.UTF8String);
         plan.scene_count = 0;
@@ -1393,7 +1392,7 @@ static void install_scenes(NSArray<NSString *> *only) {
         only ? filters : NULL, filter_count, selected, BENCHMARK_SCENES_MAXIMUM);
     if (count <= 0) {
         catalog_status = @"unavailable";
-        catalog_note = count < 0 ? @"The catalog case list exceeded runtime capacity." : @"No catalog cases matched this selection.";
+        catalog_note = count < 0 ? HOST_REPORT_CATALOG_OVERFLOW : HOST_REPORT_CATALOG_NO_MATCH;
         host_logf(HOST_LOG_INFO, "benchmark: %s", catalog_note.UTF8String);
         count = 0;
     }

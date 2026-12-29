@@ -104,6 +104,12 @@ def test_the_report_checks_every_setting_it_quotes():
 
 def test_the_reports_notes_are_our_own_sentences():
     text = code("host_benchmark.m")
+    # a sentence the sent copy does not know would be replaced, so every note is one of the header's
+    notes = re.findall(r"\bcatalog_note = ([^;]*);", text)
+    known = probe_source.function(HOST / "host_report_text.h", "host_report_catalog_note")
+    listed = set(re.findall(r"HOST_REPORT_CATALOG_\w+", known))
+    assert set(re.findall(r"HOST_REPORT_CATALOG_\w+", " ".join(notes))) == listed
+    assert [note for note in notes if '"' in note] == ['@""']
     for name in ("catalog_note", "catalog_status"):
         for value in re.findall(rf"\b{name} = ([^;]*);", text):
             assert not re.search(r"localizedDescription|\.reason\b", value), value

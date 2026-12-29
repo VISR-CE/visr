@@ -2,6 +2,7 @@
 #import "host_benchmark_snapshot.h"
 #import <CommonCrypto/CommonDigest.h>
 #include "host_recording_pack.h"
+#import "host_report_text.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -198,13 +199,9 @@ failed:
 
 /* Capture files are append-only records of compilation requests, not shader source or game assets. */
 NSDictionary *host_benchmark_shader_snapshot(NSString *folder, NSString *map) {
-    NSMutableDictionary *result = [@{ @"format": @1, @"map": map ?: @"", @"status": @"unavailable" } mutableCopy];
-    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789_"];
-    if (!map.length || map.length > 48 || [map rangeOfCharacterFromSet:allowed.invertedSet].location != NSNotFound) {
-        /* the report carries this block: text that is not a map name stays out of it */
-        if (map.length) result[@"map"] = @"other";
-        result[@"status"] = @"invalid_map"; return result;
-    }
+    NSMutableDictionary *result = [@{ @"format": @1, @"map": host_report_map_name(map), @"status": @"unavailable" } mutableCopy];
+    /* the report carries this block: text that is not a map name stays out of it */
+    if (!map.length || ![result[@"map"] isEqual:map]) { result[@"status"] = @"invalid_map"; return result; }
     if (!folder.length) { result[@"status"] = @"disabled"; return result; }
     int fd = open(folder.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
     if (fd < 0) { if (errno == ENOENT) result[@"status"] = @"missing"; return result; }
