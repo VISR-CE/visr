@@ -861,11 +861,12 @@ def test_grid_capacity_check_finds_a_field_past_the_grid():
 def test_every_kept_widget_is_let_go_when_it_is_deleted():
     """Bug class: a pointer kept to a deleted widget, whose memory the next screen's widgets reuse. Every widget the
     menu code keeps in file-scope state is named, by its state and member, in the engine's deletion hook."""
-    text = (ROOT / MENU).read_text(encoding="latin-1")
-    structs = re.findall(r"^static struct(?: \w+)?\s*\n?\{\n(.*?)^\} (\w+)", text, re.M | re.S)
-    kept = {(name, member) for body, name in structs
-            for member in re.findall(r"^\tstruct widget_instance \*(\w+);", body, re.M)}
-    kept |= {(name, "") for name in re.findall(r"^static struct widget_instance \*(\w+)(?: = NULL)?;", text, re.M)}
+    text = probe_source.read(MENU)
+    kept = {(name, member) for name, _, _, body in probe_source.static_variables_in(text)
+            for member in probe_source.members_in(body, "struct widget_instance")}
+    kept |= {(name.split("=")[0].strip(), "")
+             for name in probe_source.members_in(text, "static struct widget_instance")}
+    kept.discard(("last_screen", ""))  # only compared with the current screen's address, never read through
     assert {("text_field", "row"), ("map_list", "grid_list"), ("chip_bindings", "row")} <= kept
     hook = probe_source.function(ROOT / MENU, "ui_widget_port_widget_deleted")
     hook += probe_source.function(ROOT / MENU, "text_field_editing")

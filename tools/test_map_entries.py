@@ -272,9 +272,9 @@ def handler_names():
     """The game's event handler functions in table order, which is how the disc's screens name them."""
     import re
 
-    text = HANDLERS.read_text()
-    table = text[text.index('event_handler_function_list =\n'):]
-    return re.findall(r'\w+', re.sub(r'/\*.*?\*/', '', table[table.index('{') + 1:table.index('}')], flags=re.S))
+    table = probe_source.block(HANDLERS, 'event_handler_function_list =')
+    names = re.sub(r'/\*.*?\*/', '', table, flags=re.S).partition('=')[2].split('}')[0]
+    return re.findall(r'\w+', names)
 
 
 def difficulty_screen_starts():

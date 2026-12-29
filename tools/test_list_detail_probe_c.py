@@ -47,6 +47,10 @@ struct widget_instance {
     wchar_t text[64];
 };
 /* META ENUMS */
+/* fakes: what a deleted widget is also let go from, none of it on this screen */
+static struct { struct widget_instance *grid_list; } map_list;
+static boolean text_field_editing(struct widget_instance *row) { (void)row; return FALSE; }
+static void text_field_end(boolean keep) { (void)keep; }
 static int ui_widget_port_draws_focus(enum halo_menu_focus_item kind, int focused) { (void)kind; return focused; } /* fake: a controller's */
 struct halo_menu_meta { long chip_row; unsigned char chip, chip_group, chip_part, panel; };
 /* the menus' data for the probe's tags: 1 to 7 a tab's parts (their chip_part), 10 the chip row (Down to 11, the list),

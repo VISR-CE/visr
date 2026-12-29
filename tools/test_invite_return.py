@@ -147,4 +147,4 @@ def test_back_from_an_invite_puts_the_interrupted_flow_back(tmp_path):
 
 
 def test_the_main_menu_forgets_an_interrupted_flow():
-    assert "menu_invite_return_forget();" in source.function(MENU_EVENTS, "main_menu_initialize")
+    source.assert_reaches(MENU_EVENTS, "main_menu_initialize", "menu_invite_return_forget(")
