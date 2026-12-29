@@ -1,11 +1,13 @@
 """Private text in the game's log: SEND LOG uploads the log, so free text that names somebody (a device, a player,
 an audio route, a join code) is logged inside HOST_LOG_PRIVATE, and the upload takes it out (host_log_redact.c)."""
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from probekit import source
+from probekit import cc, source
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST_FOLDERS = ('port/ios/host', 'port/macos')
@@ -179,11 +181,27 @@ def test_guest_code_is_checked_where_it_reaches_the_log():
     assert list(unmarked(Path('a.c'), text, GUEST_CALL)) == ['a.c:1: map_name']
 
 
-def test_the_failure_format_marks_the_systems_words():
-    header = (ROOT / 'port/ios/host/host.h').read_text()
-    assert re.search(r'#define HOST_LOG_FAILURE "%s %ld " HOST_LOG_PRIVATE\n', header)
-    values = re.search(r'#define HOST_LOG_FAILURE_OF\(error\) \\\n(.*)', header).group(1)
-    assert [('localizedDescription' in value) for value in values.split(',') if 'error)' in value] == [False, False, True]
+FAILURE_DRIVER = r"""
+#import <Foundation/Foundation.h>
+#include "host.h"
+int main(void) {
+    NSError *error = [NSError errorWithDomain:@"a.domain" code:-7
+        userInfo:@{NSLocalizedDescriptionKey: @"Sam's Disk is full"}];
+    printf("not saved: " HOST_LOG_FAILURE "\n", HOST_LOG_FAILURE_OF(error));
+    error = nil;
+    printf("not saved: " HOST_LOG_FAILURE "\n", HOST_LOG_FAILURE_OF(error));
+}
+"""
+
+
+@pytest.mark.skipif(sys.platform != 'darwin' or not cc.available(apple=True), reason='needs Foundation')
+def test_the_failure_format_marks_the_systems_words(tmp_path):
+    (tmp_path / 'driver.m').write_text(FAILURE_DRIVER)
+    cc.build([tmp_path / 'driver.m'], output=tmp_path / 'driver',
+             includes=[ROOT / 'port/ios/host', ROOT / 'port/runtime/include'],
+             options=['-fobjc-arc', '-framework', 'Foundation'], apple=True)
+    lines = subprocess.run([tmp_path / 'driver'], check=True, capture_output=True, text=True).stdout.splitlines()
+    assert lines == ["not saved: a.domain -7 [private Sam's Disk is full]", 'not saved: no error given 0 [private ]']
 
 
 def test_sent_logs_are_redacted():
