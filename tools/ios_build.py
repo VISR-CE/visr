@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.parse
 
 if __package__:
@@ -428,8 +429,7 @@ def main():
     command.append(f'-DHALO_BENCHMARK_ROUTES={routes.upper()}')
     # a new CFBundleVersion each build, so an install over the app replaces it (on an Apple TV that keeps
     # the imported maps: an uninstall would take them, and the upload with them)
-    import time
-    command.append(f'-DHALO_BUILD_NUMBER={args.build_number or time.strftime("%Y%m%d.%H%M%S")}')
+    command.append(build_number_definition(args))
     # An empty override restores Git-derived dev metadata in a reused release build directory.
     command.append(f'-DHALO_MARKETING_VERSION={args.marketing_version or ""}')
     run(*command)
@@ -641,6 +641,11 @@ def source_commit(root=ROOT):
     return commit.stdout.strip() + ('+changes' if git('status', '--porcelain', '--untracked-files=no').stdout.strip() else '')
 
 
+def build_number_definition(args):
+    """CFBundleVersion for every target: the one asked for, or the time of the build"""
+    return f'-DHALO_BUILD_NUMBER={args.build_number or time.strftime("%Y%m%d.%H%M%S")}'
+
+
 def capture_definitions(args):
     """the CMake definitions of --render-capture: the option, and the commit its captures name (only with the option,
     so no other build's objects depend on the commit)"""
@@ -760,7 +765,6 @@ def build_mac(args, cloud, data_packs=()):
     build=mac_build_folder()
     renderer = args.renderer.upper() if args.renderer else 'BOTH'
     frameworks = opengles_framework(ROOT/'build/mac/frameworks') if renderer == 'BOTH' else ''
-    import time
     routes = args.benchmark_routes or 'on'
     run('cmake','-S','port/ios','-B',build,'-G','Xcode','-DCMAKE_SYSTEM_NAME=iOS','-DCMAKE_OSX_SYSROOT=iphoneos',
         '-DCMAKE_OSX_ARCHITECTURES=arm64','-DCMAKE_OSX_DEPLOYMENT_TARGET=16.0',f'-DHALO_BUNDLE_IDENTIFIER={args.bundle_id}',
@@ -769,7 +773,7 @@ def build_mac(args, cloud, data_packs=()):
         f'-DHALO_DATA_PACK_CHANNEL_NAME={args.data_pack_channel or ""}',
         f'-DHALO_RENDER_VALIDATION={"ON" if args.render_validation == "on" else "OFF"}',
         *capture_definitions(args),
-        f'-DHALO_BUILD_NUMBER={time.strftime("%Y%m%d.%H%M%S")}',
+        build_number_definition(args),
         f'-DHALO_MARKETING_VERSION={args.marketing_version or ""}',
         *([f'-DHALO_FRAME_PACING={args.frame_pacing.upper()}'] if args.frame_pacing else []),*cloud,*data_packs,development_hooks(args),
         *host_pgo_flags(args.host_pgo))

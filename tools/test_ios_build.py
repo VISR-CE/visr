@@ -234,6 +234,14 @@ def test_mac_marketing_version_reaches_cmake_configuration(monkeypatch, tmp_path
     assert mac_info['CFBundleShortVersionString'] == '$(HALO_MARKETING_VERSION)'
 
 
+@pytest.mark.parametrize('target', [('--mac',), ('--unsigned',), ('--simulator',), ('--simulator', '--tvos'),
+                                    ('--simulator', '--visionos')])
+def test_every_target_takes_the_build_number_it_is_given(target, monkeypatch, tmp_path):
+    configure = configure_with(monkeypatch, tmp_path, *target, '--build-number', '20260102.030405')
+    assert [part for part in configure if part.startswith('-DHALO_BUILD_NUMBER=')] == [
+        '-DHALO_BUILD_NUMBER=20260102.030405']
+
+
 def test_metal_renderer_selection_skips_gl_headers_and_catalyst_framework(monkeypatch, tmp_path):
     import sys
 
