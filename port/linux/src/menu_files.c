@@ -404,14 +404,7 @@ An element may name its text's catalog ID (id=, text_id=, description_id=, and f
 strings_ids= and help_ids=, one ID per entry). With English active (debug.language empty or en) the
 element's inline text is used as it is and no table is consulted. */
 
-enum language
-{
-	_language_english,
-	_language_pseudo,
-	_language_table,
-};
-
-static enum language menu_language;
+static int menu_language;
 static const struct halo_menu_translation *menu_translations;
 static size_t menu_translation_count;
 static int menu_language_warned;
@@ -423,21 +416,6 @@ static void language_warn_once(const char *format, const char *detail)
 		return;
 	menu_language_warned = 1;
 	platform_log(format, detail);
-}
-
-/* a table sorted by ID, without duplicates */
-static int translations_valid(const struct halo_menu_translation *table, size_t count)
-{
-	size_t index;
-
-	if (!table && count)
-		return 0;
-	for (index = 0; index < count; index++)
-	{
-		if (!table[index].id || !table[index].text || (index && strcmp(table[index - 1].id, table[index].id) >= 0))
-			return 0;
-	}
-	return 1;
 }
 
 static void language_select(const char *name, const struct halo_menu_translation *table, size_t count)
@@ -468,49 +446,9 @@ void halo_menus_use_language(const char *name, const struct halo_menu_translatio
 	language_select(name, table, count);
 }
 
-/* en-XA: each string in brackets, its vowels doubled and hyphens added (ASCII the disc fonts certainly carry), about a third longer; placeholders
-({name}), backslash-n, newlines and the | codes (| and the character after it) are left as they are */
-static char *pseudo_locale(const char *text)
-{
-	size_t length = strlen(text), size = length * 2 + 16, out = 0, letters = 0, index;
-	char *result = malloc(size);
-	int depth = 0;
-
-	if (!result)
-		return NULL;
-	result[out++] = '[';
-	for (index = 0; text[index]; index++)
-	{
-		char c = text[index];
-
-		if (c == '{')
-			depth++;
-		if (depth || c == '|' || c == '\n' || (c == '\\' && text[index + 1] == 'n'))
-		{
-			result[out++] = c;
-			if ((c == '|' || c == '\\') && text[index + 1])
-				result[out++] = text[++index];
-			if (c == '}')
-				depth = 0;
-			continue;
-		}
-		result[out++] = c;
-		if (strchr("aeiouAEIOU", c))
-			result[out++] = c;
-		if (c != ' ')
-			letters++;
-	}
-	for (index = 0; index < letters / 3 && out + 3 < size; index++)
-		result[out++] = '-';
-	result[out++] = ']';
-	result[out] = 0;
-	return result;
-}
-
 static const char *localize_one(const char *id, const char *inline_text)
 {
-	const struct halo_menu_translation *found = NULL;
-	size_t low = 0, high = menu_translation_count;
+	const char *found;
 	char *result;
 
 	if (!id || !inline_text || menu_language == _language_english)
@@ -520,27 +458,13 @@ static const char *localize_one(const char *id, const char *inline_text)
 		result = pseudo_locale(inline_text);
 		return result ? result : inline_text;
 	}
-	while (low < high)
-	{
-		size_t middle = (low + high) / 2;
-		int order = strcmp(id, menu_translations[middle].id);
-
-		if (!order)
-		{
-			found = &menu_translations[middle];
-			break;
-		}
-		if (order < 0)
-			high = middle;
-		else
-			low = middle + 1;
-	}
+	found = translation_find(menu_translations, menu_translation_count, id);
 	if (!found)
 	{
 		language_warn_once("menus: no translation for %s (and maybe more); using the inline text", id);
 		return inline_text;
 	}
-	result = copy(found->text);
+	result = copy(found);
 	return result ? result : inline_text;
 }
 

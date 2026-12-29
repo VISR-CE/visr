@@ -10,6 +10,7 @@ from probekit import cc, source
 ROOT = Path(__file__).resolve().parents[1]
 EXPAT = ROOT / "port/third_party/expat"
 SHARED_SOURCES = ("port/linux/game/menu_tags.c", "port/linux/src/menu_files.c", "port/linux/src/menu_files.h",
+                  "port/linux/src/translation.h",
                   "port/linux/src/menu_platform.h", "port/linux/include/halo_menus.h",
                   "port/linux/include/menu_equivalence.h", "port/linux/include/menu_geometry.h",
                   "port/linux/include/halo_menu_meta.h", "port/linux/include/halo_menu_frame.h",
