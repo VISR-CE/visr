@@ -918,6 +918,34 @@ static real light_transition_progress(
 	return duration > 0.0f ? elapsed / duration : 1.0f;
 }
 
+/* port: where a frame shines an attached light from: the light's marker on the
+object as drawn. The light's own place is its object's at the latest tick, and a
+frame between the ticks draws the object (and the light's lens flare) short of
+that. The arguments are the caller's copies, which stay as they are when the
+frame draws the object at its tick; the light is never written. A light of an
+effect was placed on the drawn object already, for this frame. */
+static void light_get_drawn_placement(
+	struct light_datum const *light,
+	real_point3d *position,
+	real_vector3d *forward,
+	real_vector3d *up)
+{
+	struct object_marker marker;
+
+	if (light->parent_light_index == NONE &&
+		render_interpolation_object_node_matrices(light->object_index) &&
+		object_get_marker_by_name(
+			light->object_index,
+			object_get_attachment_marker_name(light->object_index, light->attachment_marker_index),
+			&marker,
+			1) > 0)
+	{
+		*position = marker.matrix.position;
+		*forward = marker.matrix.forward;
+		*up = marker.matrix.up;
+	}
+}
+
 void lights_preprocess_scene(
 	void)
 {
@@ -1090,6 +1118,8 @@ void lights_preprocess_scene(
 					light_parameters.position = light->position;
 					light_parameters.forward = light->forward;
 					light_parameters.up = light->up;
+					light_get_drawn_placement(light, &light_parameters.position,
+						&light_parameters.forward, &light_parameters.up);
 					light_parameters.radius = light->radius;
 					light_parameters.color = light->color;
 					/* port: a map supplies this; it asserted 0 to 1 */
@@ -2000,10 +2030,13 @@ static void light_visibility_for_slot(
 		/* (an owner family without a bit is kept clear by its root's bounding sphere: light_visibility.h) */
 		if (owner && owner->object.bounding_sphere_radius > 0.f)
 		{
+			real_point3d center;
+
 			light_visibility_pending.has_owner = TRUE;
-			light_visibility_pending.owner_sphere[0] = owner->object.bounding_sphere_center.x;
-			light_visibility_pending.owner_sphere[1] = owner->object.bounding_sphere_center.y;
-			light_visibility_pending.owner_sphere[2] = owner->object.bounding_sphere_center.z;
+			object_get_drawn_bounding_sphere_center(root, &center);
+			light_visibility_pending.owner_sphere[0] = center.x;
+			light_visibility_pending.owner_sphere[1] = center.y;
+			light_visibility_pending.owner_sphere[2] = center.z;
 			light_visibility_pending.owner_sphere[3] = owner->object.bounding_sphere_radius;
 		}
 	}
