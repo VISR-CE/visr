@@ -46,7 +46,7 @@ def test_widget_viewport_and_pointer_round_trip(tmp_path, apple):
     """Execute the actual drawing coefficients and input inverse together."""
     if not cc.available():
         pytest.skip("A C compiler is required for the menu transform probe")
-    helpers = probe_source.region("port/linux/src/d3d8_device.c", "menu-window")
+    helpers = "\n".join(probe_source.region("port/linux/src/d3d8_device.c", name) for name in ("ui-surface", "menu-window"))
     coefficients = probe_source.region("port/linux/src/d3d8_device.c", "menu-zoom-coefficients")
     harness = r'''
 #define _POSIX_C_SOURCE 200809L
@@ -58,8 +58,10 @@ def test_widget_viewport_and_pointer_round_trip(tmp_path, apple):
 #include "halo_ui_pointer.h"
 #include "halo_ui_layout.h"
 #include "halo_menu_screen.h"
+#include "halo_ui_surface.h"
 #include "halo_host_flags.h"
 #define CONFIG_SCENE_MENU 1
+#define SCREEN_HEIGHT 480
 static int enabled = 1, scene = 1, height = 402, width = 1044;
 int config_boolean(const char *name) { (void)name; return enabled; } /* fake: the probe switches the scale setting */
 int halo_scene_class(void) { return scene; }
@@ -67,7 +69,8 @@ int halo_screen_ui_portrait(void) { return 0; }
 long halo_screen_width(void) { return width; }
 float halo_screen_pixel_scale(void) { return 3; }
 void platform_video_window_size(int *w, int *h) { *w = width; *h = height; }
-void platform_video_safe_insets(float *insets) { insets[0] = insets[1] = insets[2] = insets[3] = 0.0f; }
+static float insets_now[4];
+void platform_video_safe_insets(float *insets) { memcpy(insets, insets_now, sizeof(insets_now)); }
 int host_sdl_menu_height_points(void) { return height; }
 __HELPERS__
 struct viewport { float viewport_scale[1][4], viewport_offset[1][4]; };
@@ -77,6 +80,8 @@ static void check(float x, float y) {
     struct { float viewport_offset[4]; } device = { { width * 0.5f, 240 } };
     struct viewport uniforms = { { { width * 0.5f, -240 } }, { { width * 0.5f, 240 } } };
     struct viewport *converted = &uniforms;
+    float menu_anchor[2];
+    ui_surface_anchor(menu_anchor);
     __COEFFICIENTS__
     float screen_x = x + (width - 640) / 2;
     float ndc_x = (screen_x - converted->viewport_offset[0][0]) / converted->viewport_scale[0][0];
@@ -92,7 +97,61 @@ static void check(float x, float y) {
     assert(p.click_x == p.x && p.click_y == p.y);
     assert(p.radius == (short)ceilf(12 / menu_zoom));
 }
+/* where a menu point is drawn in the frame, through the production coefficients, for a view's rectangle */
+static void drawn(const struct halo_ui_surface *v, float x, float y, float *out_x, float *out_y) {
+    float menu_top, menu_zoom, menu_anchor[2], s = v->rows / 480;
+    menu_window_geometry(&menu_top, &menu_zoom);
+    ui_surface_anchor(menu_anchor);
+    struct { float viewport_offset[4]; } device = { { v->x + v->columns / 2, v->y + v->rows / 2 } };
+    struct viewport uniforms = { { { v->columns / 2, -v->rows / 2 } }, { { v->x + v->columns / 2, v->y + v->rows / 2 } } };
+    struct viewport *converted = &uniforms;
+    __COEFFICIENTS__
+    float frame_x = v->x + (x + halo_ui_layout_margin((int)halo_ui_surface_width())) * v->columns / halo_ui_surface_width();
+    float frame_y = v->y + y * s;
+    *out_x = v->x + ((frame_x - converted->viewport_offset[0][0]) / converted->viewport_scale[0][0] + 1) * v->columns / 2;
+    *out_y = v->y + (1 - (frame_y - converted->viewport_offset[0][1]) / converted->viewport_scale[0][1]) * v->rows / 2;
+}
+/* Class: a screen laid out for the whole frame and shown on part of it. On a view's own display every answer, and every
+   drawn point, is the one a screen of that display's shape would give, scaled into the view; insets differ on every side. */
+static void check_surfaces(void) {
+    const struct halo_ui_surface views[] = {
+        {706, {0.1239f, 0.01f, 0.02f, 0.0738f}, 466, 204, 203, 36, 300, 204},
+        {706, {0.03f, 0.11f, 0.05f, 0.0f}, 470, 204, 203, 240, 300, 204},
+        {640, {0}, 0, 240, 10, 20, 320, 240}, {1044, {0.06f, 0.06f, 0, 0.05f}, 402, 222, 0, 0, 482, 222}};
+    for (unsigned i = 0; i < sizeof(views) / sizeof(*views); i++)
+    for (int content = 0; content < 2; content++) {
+        struct halo_ui_surface view = views[i], whole = {views[i].width, {0}, 0, 480, 0, 0, (float)views[i].width, 480};
+        struct halo_menu_screen a, b, c, d;
+        float top[2], zoom[2], x[4], y[4], points[][2] = {{0, 33}, {320, 240}, {640, 447}, {17, 0}};
+        scene = !content;
+        halo_screen_menu_content(content ? 120 : 480, content ? 370 : 0);
+        width = (int)view.width; height = (int)view.height_points;
+        memcpy(insets_now, view.insets, sizeof(insets_now));
+        halo_ui_surface_set(NULL);
+        menu_window_geometry(&top[0], &zoom[0]);
+        halo_screen_menu_screen_rect(1, &a); halo_screen_menu_screen_rect(0, &c);
+        for (int p = 0; p < 4; p++) drawn(&whole, points[p][0], points[p][1], &x[p], &y[p]);
+        /* the frame it is really shown in shares nothing with it */
+        width = 1500; height = 111; insets_now[0] = insets_now[1] = insets_now[2] = insets_now[3] = 0.2f;
+        halo_ui_surface_set(&view);
+        menu_window_geometry(&top[1], &zoom[1]);
+        halo_screen_menu_screen_rect(1, &b); halo_screen_menu_screen_rect(0, &d);
+        assert(top[0] == top[1] && zoom[0] == zoom[1] && !memcmp(&a, &b, sizeof(a)) && !memcmp(&c, &d, sizeof(c)));
+        for (int p = 0; p < 4; p++) {
+            float fx, fy;
+            drawn(&view, points[p][0], points[p][1], &fx, &fy);
+            assert(fabsf(fx - (view.x + x[p] * view.columns / view.width)) < 0.01f);
+            assert(fabsf(fy - (view.y + y[p] * view.rows / 480)) < 0.01f);
+        }
+        halo_ui_surface_set(NULL);
+        assert(halo_ui_surface_width() == 1500 && ui_surface_scale() == 1);
+    }
+    memset(insets_now, 0, sizeof(insets_now));
+    scene = 1; width = 1044; height = 402;
+    halo_screen_menu_content(480, 0);
+}
 int main(void) {
+    check_surfaces();
     const int heights[] = {375, 402, 440, 834, 1080, 720, 900};
     for (unsigned i = 0; i < sizeof(heights) / sizeof(*heights); i++) {
         height = heights[i];

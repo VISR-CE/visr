@@ -34,6 +34,7 @@ HARNESS = r'''
 #include "halo_ui_pointer.h"
 #include "halo_ui_layout.h"
 #include "halo_menu_screen.h"
+#include "halo_ui_surface.h"
 #include "halo_ui_pointer_map.h"
 #include "halo_host_pointer.h"
 #define CONFIG_SCENE_MENU 1
@@ -90,6 +91,7 @@ static void controller_glyph_blit(struct bitmap_data *bitmap, rectangle2d const 
     assert(blit_count < 2);
     blits[blit_count++] = *bounds;
 }
+#define SCREEN_HEIGHT 480
 __HELPERS__
 __CALL_SITES__
 __POINTER__
@@ -97,7 +99,8 @@ struct viewport { float viewport_scale[1][4], viewport_offset[1][4]; };
 /* where a menu-unit point lands on the screen, 0..width by 0..480, through the draw's coefficients (the menu
 window's while it is drawing) */
 static void drawn(float x, float y, float *out_x, float *out_y) {
-    float menu_top = 0, menu_zoom = 1;
+    float menu_top = 0, menu_zoom = 1, menu_anchor[2];
+    ui_surface_anchor(menu_anchor);
     if (menu_window_drawing) { menu_top = menu_draw_top; menu_zoom = menu_draw_zoom; }
     struct { float viewport_offset[4]; } device = { { width * 0.5f, 240 } };
     struct viewport uniforms = { { { width * 0.5f, -240 } }, { { width * 0.5f, 240 } } };
@@ -281,7 +284,7 @@ def probe(tmp_path_factory):
         pytest.skip("A C compiler is required for the menu fill probe")
     device = "port/linux/src/d3d8_device.c"
     widget, keyboard = "source/interface/ui_widget.c", "source/interface/virtual_keyboard.c"
-    helpers = probe_source.region(device, "menu-window")
+    helpers = "\n".join(probe_source.region(device, name) for name in ("ui-surface", "menu-window"))
     pointer = "\n".join([
         probe_source.function(device, "ui_pointer_geometry"),
         probe_source.function(device, "ui_surface_geometry"),

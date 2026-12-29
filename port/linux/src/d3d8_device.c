@@ -716,6 +716,46 @@ static float ui_surface_scale(void)
 	return ui_surface_own ? ui_surface.rows / SCREEN_HEIGHT : 1.0f;
 }
 
+/* what the surface's display covers. A whole frame that two displays show
+(menus and loading screens in two-screen play) keeps clear of both */
+static void ui_surface_insets(float insets[4])
+{
+	if (ui_surface_own)
+	{
+		memcpy(insets, ui_surface.insets, sizeof(ui_surface.insets));
+		return;
+	}
+	platform_video_safe_insets(insets);
+#ifdef HALO_IOS
+	halo_view_frame_insets(insets);
+#endif
+}
+
+/* the points the surface is tall; 0: not known, or (Vision Pro) not a size on a screen in the hand */
+static float ui_surface_points(void)
+{
+	if (ui_surface_own)
+		return ui_surface.height_points;
+#ifdef HALO_ILP32
+	/* A spatial surface has its own apparent size, unrelated to window points. */
+	if (halo_host_visionos())
+		return 0.0f;
+	return (float)host_sdl_menu_height_points();
+#else
+	int window_width = 0, window_height = 0;
+
+	platform_video_window_size(&window_width, &window_height);
+	return (float)window_height;
+#endif
+}
+
+/* the point of the frame the menu's zoom keeps still: the middle of the surface, on its top edge */
+static void ui_surface_anchor(float anchor[2])
+{
+	anchor[0] = ui_surface_own ? ui_surface.x + ui_surface.columns * 0.5f : halo_screen_width() * 0.5f;
+	anchor[1] = ui_surface_own ? ui_surface.y : 0.0f;
+}
+
 /* probe-region-end: ui-surface */
 
 /* the display's pixels for each of the 480 lines (text_hires.c): those of
@@ -794,25 +834,16 @@ static void menu_window_geometry(float *top, float *zoom)
 	menu_height_points = 0.0f;
 	if (halo_screen_ui_portrait() || !config_boolean("debug.menu_min_scale") || (halo_scene_class() != CONFIG_SCENE_MENU && !menu_content_active))
 		return;
-#ifdef HALO_ILP32
-	/* A spatial surface has its own apparent size, unrelated to window points. */
-	if (halo_host_visionos())
-		return;
-	height = host_sdl_menu_height_points();
-#else
-	int window_width = 0, window_height = 0;
-	platform_video_window_size(&window_width, &window_height);
-	height = window_height;
-#endif
+	height = ui_surface_points();
 	if (height <= 0.0f)
 		return;
 	menu_height_points = height;
 	menu_scale_window(height, menu_content_top, menu_content_bottom, top, &bottom, &points_per_unit);
 	*zoom = 480.0f / (bottom - *top);
 	/* Narrow windows must still fit all 640 content columns. */
-	if (*zoom > halo_screen_width() / 640.0f)
+	if (*zoom > halo_ui_surface_width() / 640.0f)
 	{
-		*zoom = halo_screen_width() / 640.0f;
+		*zoom = halo_ui_surface_width() / 640.0f;
 		menu_scale_window(480.0f / *zoom, menu_content_top, menu_content_bottom,
 			top, &bottom, &points_per_unit);
 	}
@@ -824,9 +855,9 @@ static void menu_window_geometry(float *top, float *zoom)
 		float insets[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 		float side, safe_zoom, safe_height;
 
-		platform_video_safe_insets(insets);
+		ui_surface_insets(insets);
 		side = insets[0] > insets[1] ? insets[0] : insets[1];
-		safe_zoom = halo_screen_width() * (1.0f - 2.0f * side) / 640.0f;
+		safe_zoom = halo_ui_surface_width() * (1.0f - 2.0f * side) / 640.0f;
 		safe_height = 480.0f * (1.0f - insets[2] - insets[3]);
 		if (safe_height > 0.0f)
 		{
@@ -898,11 +929,11 @@ is menu column c + (s - c) / zoom, about the screen's center c (halo_ui_layout_c
 larger side inset on both sides, as the zoom does. */
 void halo_screen_menu_screen_rect(int zoomed, struct halo_menu_screen *screen)
 {
-	float width = (float)halo_screen_width();
+	float width = (float)halo_ui_surface_width();
 	float insets[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 	float side, margin, left, right, center, top_row = 0.0f, zoom = 1.0f, x[4], y[4];
 
-	platform_video_safe_insets(insets);
+	ui_surface_insets(insets);
 	side = insets[0] > insets[1] ? insets[0] : insets[1];
 	if (width < 640.0f)
 	{
@@ -929,10 +960,10 @@ void halo_screen_menu_screen_rect(int zoomed, struct halo_menu_screen *screen)
 			menu_window_geometry(&top_row, &zoom);
 		if (zoom <= 0.0f)
 			zoom = 1.0f;
-		margin = (float)halo_ui_layout_margin(halo_screen_width());
+		margin = (float)halo_ui_layout_margin(halo_ui_surface_width());
 		left = -margin;
 		right = width - margin;
-		center = halo_ui_layout_center(halo_screen_width());
+		center = halo_ui_layout_center(halo_ui_surface_width());
 		x[0] = center + (left - center) / zoom;
 		x[1] = center + (right - center) / zoom;
 		x[2] = center + (left + side * width - center) / zoom;
@@ -8102,7 +8133,7 @@ static int raster_state_fill(BOOL has_depth, struct gpu_viewport *viewport, stru
 
 /* the uniforms of the latest draws, converted from these inputs; the serial
 counts the conversions */
-#define DRAW_UNIFORM_INPUT_COUNT (4 + 4 + 16 + 1 + 16 + 2 + 4 + 1 + 1 + 6 + 1 + 7 * D3DTSS_MAXSTAGES)
+#define DRAW_UNIFORM_INPUT_COUNT (4 + 4 + 16 + 1 + 16 + 2 + 4 + 1 + 1 + 6 + 2 + 1 + 7 * D3DTSS_MAXSTAGES)
 
 static DWORD draw_uniform_inputs[DRAW_UNIFORM_INPUT_COUNT];
 
@@ -8343,7 +8374,9 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 	{
 		DWORD inputs[DRAW_UNIFORM_INPUT_COUNT];
 		unsigned long count = 0;
-		float menu_top = 0.0f, menu_zoom = 1.0f;
+		float menu_top = 0.0f, menu_zoom = 1.0f, menu_anchor[2];
+
+		ui_surface_anchor(menu_anchor);
 		if (menu_window_drawing)
 		{
 			menu_top = menu_draw_top;
@@ -8372,6 +8405,8 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 		memcpy(&inputs[count++], &ui_offset, sizeof(ui_offset));
 		memcpy(&inputs[count++], &menu_top, sizeof(menu_top));
 		memcpy(&inputs[count++], &menu_zoom, sizeof(menu_zoom));
+		memcpy(&inputs[count], menu_anchor, sizeof(menu_anchor));
+		count += 2;
 		hud_clearing = halo_hud_clear_drawing(hud_shift) && target_frame;
 		if (!hud_clearing)
 			hud_shift[0] = hud_shift[1] = 0.0f;
@@ -8409,9 +8444,10 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 			/* probe-region: menu-zoom-coefficients */
 			converted->viewport_scale[0][0] /= menu_zoom;
 			converted->viewport_scale[0][1] /= menu_zoom;
-			converted->viewport_offset[0][0] = halo_screen_width() * 0.5f +
-				(device.viewport_offset[0] - halo_screen_width() * 0.5f) / menu_zoom;
-			converted->viewport_offset[0][1] = menu_top + device.viewport_offset[1] / menu_zoom;
+			converted->viewport_offset[0][0] = menu_anchor[0] +
+				(device.viewport_offset[0] - menu_anchor[0]) / menu_zoom;
+			converted->viewport_offset[0][1] = menu_anchor[1] + menu_top * ui_surface_scale() +
+				(device.viewport_offset[1] - menu_anchor[1]) / menu_zoom;
 			/* probe-region-end: menu-zoom-coefficients */
 			converted->viewport_offset[0][0] -= hud_shift[0];
 			converted->viewport_offset[0][1] -= hud_shift[1];
