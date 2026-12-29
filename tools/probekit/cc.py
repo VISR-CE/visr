@@ -170,6 +170,11 @@ PLAYER_TEXT_HEADER = "halo_player_text.h"
 QUOTED_INCLUDE = re.compile(r'^[ \t]*#[ \t]*(?:include|import)[ \t]+"([^"]+)"', re.MULTILINE)
 
 
+def include_folders(flags) -> list[str]:
+    """The folders that a caller's own options name with `-I<folder>`."""
+    return [str(flag)[2:] for flag in flags if str(flag).startswith("-I") and len(str(flag)) > 2]
+
+
 def player_text_source(sources, includes=(), cwd=None) -> list[str]:
     """`[port/linux/src/player_text.c]` when one of `sources` reaches the player text header through quoted includes
     and none of them is that file: any host or guest file may start showing a catalog string, and the probes that
@@ -217,8 +222,7 @@ def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(),
     if made["output"] != (output is not None):
         raise ValueError(f"build(product={product!r}) " + ("needs an output" if made["output"] else "takes no output"))
     if made["libraries"] and not cxx:
-        folders = [str(flag)[2:] for flag in flags or () if str(flag).startswith("-I") and len(str(flag)) > 2]
-        sources += player_text_source(sources, [*includes, *folders])
+        sources += player_text_source(sources, [*includes, *include_folders(flags or ())])
     if libs and not made["libraries"]:
         raise ValueError(f"build(product={product!r}) links no libraries")
     if sdk and not apple:
