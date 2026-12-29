@@ -608,6 +608,20 @@ int WSAAPI halo_ws_connect(SOCKET socket, const struct sockaddr *address, int ad
 	return result;
 }
 
+/* benchmark_suite.c */
+int benchmark_suite_running(void);
+
+/* (a benchmark's game is this machine's own: the network is not told of it) */
+static int lan_hosting(void)
+{
+	int hosting;
+
+	pthread_mutex_lock(&lan_listeners_lock);
+	hosting = lan_listeners.count > 0;
+	pthread_mutex_unlock(&lan_listeners_lock);
+	return hosting && !benchmark_suite_running();
+}
+
 int WSAAPI halo_ws_listen(SOCKET socket, int backlog)
 {
 	int result = posix_socket_listen((int)socket, backlog);
@@ -620,7 +634,7 @@ int WSAAPI halo_ws_listen(SOCKET socket, int backlog)
 		pthread_mutex_lock(&lan_listeners_lock);
 		halo_lan_listener_add(&lan_listeners, (int)socket);
 		pthread_mutex_unlock(&lan_listeners_lock);
-		posix_lan_discovery(1, 0, delta_legacy_announce_version(), HALO_LAN_FORK_TAG);
+		posix_lan_discovery(lan_hosting(), 0, delta_legacy_announce_version(), HALO_LAN_FORK_TAG);
 	}
 	return winsock_result(result);
 }
@@ -661,15 +675,11 @@ static int WSAAPI perf_sendto_inner(SOCKET socket, const char *buffer, int lengt
 		unsigned short ports[P2P_BROADCAST_PEERS];
 		int target_count = broadcast_targets(targets, MAXIMUM_BROADCAST_TARGETS);
 		int peer_count;
-		int hosting;
 		int index;
 		struct halo_direct_target direct;
 
 		/* (a search or an advertisement: discovery stays up 10 seconds more) */
-		pthread_mutex_lock(&lan_listeners_lock);
-		hosting = lan_listeners.count > 0;
-		pthread_mutex_unlock(&lan_listeners_lock);
-		posix_lan_discovery(hosting, 1, delta_legacy_announce_version(), HALO_LAN_FORK_TAG);
+		posix_lan_discovery(lan_hosting(), 1, delta_legacy_announce_version(), HALO_LAN_FORK_TAG);
 		/* one datagram per target; the broadcast counts as sent if any is */
 		memcpy(&target, address, sizeof(target));
 		if (target_count > 0)
