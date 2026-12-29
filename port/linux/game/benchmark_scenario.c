@@ -48,6 +48,7 @@ void benchmark_scenario_load(const char *map, const char *difficulty)
 		if (!strcmp(difficulty, names[level]))
 			main_set_difficulty(level);
 	main_set_map_name(map);
+	main_next_level_is_the_apps();
 }
 
 /* 1 while the main menu's scenario is the one loaded */

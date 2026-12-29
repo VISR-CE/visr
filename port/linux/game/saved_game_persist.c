@@ -38,6 +38,14 @@ int host_save_checkpoint_failed(void);
 static volatile boolean save_failed;
 static boolean save_failure_told;
 
+boolean saved_game_run_is_the_players(
+	void)
+{
+	/* a replay, a benchmark, a test, a runner or the map-picture tour loads levels and passes checkpoints too */
+	return config_boolean("debug.scripted_run_saves") ||
+		(!main_level_is_the_apps() && !input_replay_playing() && !config_scripted_run());
+}
+
 boolean saved_game_persist_allowed(
 	void)
 {
@@ -45,8 +53,7 @@ boolean saved_game_persist_allowed(
 		player_spawn_count == 1 &&
 		player_ui_get_active_player_profile_index(0) != NONE &&
 		!network_coop_active() &&
-		/* a replay, a benchmark, a test or a runner passes checkpoints too, and is not the player's game */
-		(config_boolean("debug.scripted_run_saves") || (!input_replay_playing() && !config_scripted_run()));
+		saved_game_run_is_the_players();
 }
 
 /* A path in the session folder (where the writer's temporary file goes; no file has this name on these builds)

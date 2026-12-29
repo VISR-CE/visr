@@ -758,6 +758,11 @@ static boolean main_loss_scripted; /* port: game_lost overrides the wipe policy.
 /* port: checkpoint waits use simulation ticks without changing main_globals' saved layout. */
 static long main_save_last_tick;
 static boolean main_save_clock_valid;
+
+/* port: whether the solo level asked for next, and the level being played, are the app's own (the map-picture tour's,
+an in-app benchmark's) rather than the player's: the player's saved game and profile are left alone in one */
+static boolean next_level_is_the_apps;
+static boolean level_is_the_apps;
 static long main_respawn_last_tick;
 boolean debug_force_frame_rate_update = FALSE;
 boolean debug_no_drawing = FALSE;
@@ -1597,9 +1602,21 @@ boolean main_menu_is_loaded(
 }
 #endif
 
+/* port: at the start of a map load. A level asked for while another is played changes nothing until it loads, and the
+main menu or a network game that loads instead of it is not the app's level. */
+static void main_new_map_ownership(
+	struct game_options const *options)
+{
+	level_is_the_apps = next_level_is_the_apps &&
+		main_globals.connection == _game_connection_local &&
+		!csstrcmp(options->map_name, main_globals.soloplayer_map_name);
+	return;
+}
+
 static void main_new_map(
 	struct game_options *options)
 {
+	main_new_map_ownership(options);
 #ifdef HALO_IOS
 	map_pictures_render_stage(0);
 	halo_perf_reports_map_begin(options->map_name);
@@ -1664,7 +1681,7 @@ static void main_new_map(
 	main_globals.load_core = main_globals.load_core_at_startup;
 	main_globals.load_core_at_startup = FALSE;
 
-	if (main_globals.allow_persistent_storage)
+	if (main_globals.allow_persistent_storage && saved_game_run_is_the_players())
 		game_state_try_and_load_from_persistent_storage();
 	ui_widgets_disable_pause_game(30);
 	/* port: the loading screen stays up until the level's shaders and
@@ -2704,6 +2721,9 @@ static void main_won_map_private(
 	for (local_player_index = 0; local_player_index < player_spawn_count; local_player_index++)
 		player_profile_save_level_completed(local_player_index);
 	ui_set_next_level(level);
+	/* port: the level after one of the app's own is the app's too */
+	if (level_is_the_apps)
+		main_next_level_is_the_apps();
 	return;
 }
 
@@ -2714,9 +2734,23 @@ void main_set_map_name(
 	csstrncpy(main_globals.soloplayer_map_name, map_name, NUMBEROF(main_globals.soloplayer_map_name) - 1);
 	main_globals.soloplayer_map_name[NUMBEROF(main_globals.soloplayer_map_name) - 1] = 0;
 	main_globals.allow_persistent_storage = TRUE;
+	next_level_is_the_apps = FALSE;
 	if ((game_in_editor() || game_in_progress()) && main_globals.connection == _game_connection_local)
 		main_globals.defer_map_change = TRUE;
 	return;
+}
+
+void main_next_level_is_the_apps(
+	void)
+{
+	next_level_is_the_apps = TRUE;
+	return;
+}
+
+boolean main_level_is_the_apps(
+	void)
+{
+	return level_is_the_apps;
 }
 
 static void main_exit(

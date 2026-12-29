@@ -5,6 +5,10 @@ from the copy of the game state it keeps as the session's checkpoint. */
 #ifndef __SAVED_GAME_PERSIST_H
 #define __SAVED_GAME_PERSIST_H
 
+/* Whether the player started this level, rather than a replay, a scripted run or the app itself. A level the player did
+not start neither reads nor writes the player's saved game, and records nothing in the player's profile. */
+boolean saved_game_run_is_the_players(void);
+
 /* Whether this game has a saved game to write at all: the campaign, one player, with a profile, not in a
 network game and not a replay (which plays under the device's own profile and must leave its saved game
 alone). Save and Quit and the checkpoint ask the same question. */

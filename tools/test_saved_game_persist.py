@@ -30,6 +30,8 @@ static long player_ui_get_active_player_profile_index(short player) { assert(pla
 static boolean network_coop_active(void) { return coop; }
 static unsigned char input_replay_playing(void) { return (unsigned char)replay; }
 static int config_scripted_run(void) { return scripted; }
+static int apps_level;
+static boolean main_level_is_the_apps(void) { return apps_level; }
 /* fake: answers the saves settings the probe switches per case */
 static int config_boolean(const char *name) {
     if (!strcmp(name, "debug.scripted_run_saves")) return lifted;
@@ -64,13 +66,13 @@ static int host_save_write_now(const char *checkpoint_path, const char *target_p
 MAIN = r'''
 int main(void) {
     int bits, kept, persists = 0;
-    for (bits = 0; bits < 512; bits++)
+    for (bits = 0; bits < 1024; bits++)
         for (kept = 0; kept < 2; kept++) {
             int expected;
             solo = bits & 1; profile = (bits >> 1) & 1; coop = (bits >> 2) & 1; replay = (bits >> 3) & 1;
             setting = (bits >> 4) & 1; has_directory = (bits >> 5) & 1; player_spawn_count = (bits >> 6) & 1 ? 2 : 1;
-            scripted = (bits >> 7) & 1; lifted = (bits >> 8) & 1;
-            expected = solo && profile && !coop && player_spawn_count == 1 && (lifted || (!replay && !scripted));
+            scripted = (bits >> 7) & 1; lifted = (bits >> 8) & 1; apps_level = (bits >> 9) & 1;
+            expected = solo && profile && !coop && player_spawn_count == 1 && (lifted || (!replay && !scripted && !apps_level));
             assert(saved_game_persist_allowed() == expected);
             /* the host is always given the image (it is the checkpoint a revert goes back to), and whether it
                kept it is what the game is told */
@@ -84,7 +86,7 @@ int main(void) {
                 assert(!strcmp(last_checkpoint, "host<z:\\savegame.bin>"));
             }
         }
-    assert(persists == 10 && stores == 1024);
+    assert(persists == 18 && stores == 2048);
     /* a revert asks the host for that copy */
     host_keeps = 1;
     assert(saved_game_persist_checkpoint_load(&loads, 4096) == TRUE && loads == 1 && last_image == &loads && last_size == 4096);
@@ -92,7 +94,7 @@ int main(void) {
     assert(saved_game_persist_checkpoint_load(&loads, 4096) == FALSE && loads == 2);
     host_keeps = 1;
     /* Save and Quit hands the host the game's buffer and both paths; the setting is for checkpoints only */
-    solo = profile = has_directory = 1; coop = replay = scripted = lifted = setting = 0; player_spawn_count = 1;
+    solo = profile = has_directory = 1; coop = replay = scripted = apps_level = lifted = setting = 0; player_spawn_count = 1;
     assert(saved_game_persist_write_now(&writes, 77) == TRUE && writes == 1 && last_image == &writes && last_size == 77);
     assert(!strcmp(last_target, "host<u:\\UDATA\\C7201D882DAE\\savegame.bin>") && !strcmp(last_checkpoint, "host<z:\\savegame.bin>"));
     has_directory = 0;
@@ -115,7 +117,7 @@ int main(void) {
 def test_only_the_players_own_campaign_game_writes_a_saved_game(tmp_path):
     source = (ROOT / "port/linux/game/saved_game_persist.c").read_text()
     functions = "\n".join(probe_source.function_in(source, name) for name in (
-        "saved_game_persist_allowed", "persist_paths", "saved_game_persist_checkpoint_store",
+        "saved_game_run_is_the_players", "saved_game_persist_allowed", "persist_paths", "saved_game_persist_checkpoint_store",
         "saved_game_persist_checkpoint_load", "saved_game_persist_write_now"))
     subprocess.run([str(compile_probe(tmp_path, STUBS + functions + MAIN))], check=True)
 
@@ -287,7 +289,7 @@ def test_a_build_without_a_host_links_and_writes_through_the_atomic_replace(tmp_
     rename), never in place."""
     source = (ROOT / "port/linux/game/saved_game_persist.c").read_text()
     functions = "\n".join(probe_source.function_in(source, name) for name in (
-        "saved_game_persist_allowed", "persist_paths", "persist_replace_host_file",
+        "saved_game_run_is_the_players", "saved_game_persist_allowed", "persist_paths", "persist_replace_host_file",
         "saved_game_persist_checkpoint_store", "saved_game_persist_checkpoint_load", "saved_game_persist_write_now"))
     stubs = STUBS.replace("#define HALO_IOS 1\n", "")
     for name in ("host_save_checkpoint_store", "host_save_checkpoint_load", "host_save_write_now"):

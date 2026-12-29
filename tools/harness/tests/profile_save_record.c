@@ -89,6 +89,7 @@ static void player_profile_save(long index, struct player_profile const *profile
 static void player_profile_write(long index, struct player_profile const *profile, struct player_input_profile const *input)
 { (void)input; disk[index] = *profile; record_writes++; }
 static short main_get_current_solo_level(void) { return current_level; }
+static boolean saved_game_run_is_the_players(void) { return TRUE; }
 static short game_difficulty_level_get(void) { return current_difficulty; }
 static long player_ui_get_active_player_profile_index(short local) { return player_ui_globals.local_players[local].active_profile_index; }
 static void player_ui_get_active_player_profile(short local, void *profile)

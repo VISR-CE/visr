@@ -78,7 +78,13 @@ static short global_difficulty_level = 1, player_spawn_count = 1;
 static struct network_game_server server_storage, *server_now;
 static char network_game_server_cooperative_next_map[128];
 static struct player_profile disk[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS], records[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
-static boolean active, credits;
+static boolean active, credits, players_run = TRUE;
+static boolean next_level_is_the_apps, level_is_the_apps;
+#define csstrcmp strcmp
+static boolean main_level_is_the_apps(void);
+void main_next_level_is_the_apps(void);
+/* fake: a replay or a scripted run turns `players_run` off; the level's own half is the real one */
+static boolean saved_game_run_is_the_players(void) { return players_run && !main_level_is_the_apps(); }
 
 static short game_connection(void) { return main_globals.connection; }
 static boolean game_in_editor(void) { return FALSE; }
@@ -130,6 +136,7 @@ static void player_profile_write(long index, struct player_profile *profile, voi
 static void player_profile_save(long index, struct player_profile *profile) { disk[index] = *profile; }
 static void main_disallow_persistent_storage(void) { main_globals.allow_persistent_storage = FALSE; }
 static void main_goto_main_menu(void) {}
+void benchmark_scenario_load(const char *map, const char *difficulty);
 static void main_roll_credits(void) { credits = TRUE; }
 #define _strnicmp strncasecmp
 static void strlwr(char *text) { for (; *text; text++) if (*text >= 'A' && *text <= 'Z') *text += 'a' - 'A'; }
@@ -159,10 +166,17 @@ static void load_solo(void)
     game_options_new(&options);
     strcpy(options.map_name, main_globals.soloplayer_map_name);
     options.difficulty = global_difficulty_level;
+    main_new_map_ownership(&options);
     game_dispose_from_old_map(); game_unload();
     assert(game_load(&options)); game_initialize_for_new_map();
     main_globals.defer_map_change = FALSE;
     for (player = 0; player < player_spawn_count; player++) player_profile_save_last_level_played(player);
+}
+static void expect_untouched(char const *when)
+{
+    static unsigned char const none[10];
+    if (disk[0].last_single_player_map_played == 1 && !memcmp(disk[0].single_player_map_flags, none, 10)) return;
+    fprintf(stderr, "profile written: %s\n", when); exit(3);
 }
 static void play_solo(char const *name, short difficulty, short players)
 {
@@ -260,13 +274,39 @@ int main(int argc, char **argv)
         open_lobby(_game_connection_network_server);
         assert(ui_widget_port_cooperative_level_choose(scenario_paths[7], 3));
         start_round(); win(); expect(0, "1111111911");
+    } else if (!strcmp(name, "apps-level")) {
+        /* a level the app starts by itself (the map-picture tour, an in-app benchmark) leaves the profile as it was,
+           and so does the level after it; the same level chosen by the player counts again */
+        play_solo(scenario_paths[1], 3, 1); assert(disk[0].last_single_player_map_played == 1);
+        benchmark_scenario_load(scenario_paths[4], "normal");
+        /* asked for, not loaded: the player's level is still the player's */
+        assert(!main_level_is_the_apps());
+        load_solo(); assert(main_level_is_the_apps()); expect_untouched("the app's level loaded");
+        win(); expect_untouched("the app's level won");
+        load_solo(); assert(main_level_is_the_apps()); expect_untouched("the level after it loaded");
+        /* back at the main menu, which loads under its own name, then a co-op game */
+        { struct game_options menu; game_options_new(&menu); strcpy(menu.map_name, "levels\\ui\\ui");
+          main_new_map_ownership(&menu); assert(!main_level_is_the_apps()); }
+        benchmark_scenario_load(scenario_paths[4], "normal"); load_solo(); assert(main_level_is_the_apps());
+        play_solo(scenario_paths[4], 3, 1); assert(!main_level_is_the_apps());
+        assert(disk[0].last_single_player_map_played == 4); win(); expect(0, "0000800000");
+        benchmark_scenario_load(scenario_paths[6], "normal");
+        open_lobby(_game_connection_network_server);
+        { struct game_options coop; game_options_new(&coop); strcpy(coop.map_name, scenario_paths[6]);
+          main_new_map_ownership(&coop); assert(!main_level_is_the_apps()); }
+    } else if (!strcmp(name, "not-the-players-run")) {
+        /* a replay or a scripted run plays a level the usual way */
+        play_solo(scenario_paths[1], 3, 1); players_run = FALSE;
+        play_solo(scenario_paths[4], 3, 1); expect_untouched("the replay's level loaded");
+        win(); expect_untouched("the replay's level won");
     } else return 2;
     return 0;
 }
 '''
 
 CASES = {"campaign": True, "any-order": True, "quit": True, "custom": True, "solo": True, "won-twice": True,
-         "split-screen": False, "keeps-progress": True}  # whether the old source of the name fails it
+         "split-screen": False, "keeps-progress": True,
+         "apps-level": False, "not-the-players-run": False}  # whether the old source of the name fails it
 
 
 def program():
@@ -280,8 +320,10 @@ def program():
         ("port/linux/game/custom_edition_cache.c", "custom_edition_level_name"),
         (GAME, "game_options_new"), (GAME, "game_options_verify"), (GAME, "game_difficulty_level_get"),
         (GAME, "game_loaded_map_name"), (GAME, "game_load"),
+        (MAIN, "main_new_map_ownership"), (MAIN, "main_next_level_is_the_apps"), (MAIN, "main_level_is_the_apps"),
         (MAIN, "main_set_difficulty"), (MAIN, "main_set_map_name"), (MAIN, "main_set_multiplayer_map_name"),
         (MAIN, "main_get_solo_level_from_name"), (MAIN, "main_get_current_solo_level"), (MAIN, "main_get_solo_level_name"),
+        ("port/linux/game/benchmark_scenario.c", "benchmark_scenario_load"),
         ("source/interface/ui_widget.c", "ui_set_next_level"),
         (PROFILE, "player_profile_save_last_level_played"), (PROFILE, "player_profile_save_level_completed"),
         ("source/networking/network_game_manager.c", "network_game_create_game_objects"),
@@ -310,3 +352,28 @@ def test_profile_records_the_level_finished(probe, case):
         assert result.returncode == 1 and "profile 0 has" in result.stderr, result.stderr
     else:
         assert result.returncode == 0, result.stderr
+
+
+LEFT_ALONE = {
+    "app-level-not-marked": ("apps-level", "port/linux/game/benchmark_scenario.c", "\tmain_next_level_is_the_apps();\n", ""),
+    "next-level-not-marked": ("apps-level", MAIN, "\tif (level_is_the_apps)\n", "\tif (FALSE)\n"),
+    "completion-written": ("not-the-players-run", PROFILE, "level == NONE || !saved_game_run_is_the_players()", "level == NONE"),
+    "last-level-written": ("not-the-players-run", PROFILE, "level != NONE && saved_game_run_is_the_players()", "level != NONE"),
+}
+
+
+@pytest.mark.parametrize("fault", LEFT_ALONE)
+def test_a_level_the_player_did_not_start_writes_nothing(fault, tmp_path):
+    """The cases above hold only while each piece of the guard is there."""
+    case, path, before, after = LEFT_ALONE[fault]
+    with probe_source.mutating(path, before, after):
+        binary = compile_probe(tmp_path, program())
+    result = subprocess.run([str(binary), case], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
+    assert result.returncode != 0, "the fault went unseen"
+
+
+def test_a_map_load_asks_whose_level_it_is():
+    """The two things only `main_new_map` can do: settle the level's owner, and load the player's saved game."""
+    body = probe_source.function(MAIN, "main_new_map")
+    assert body.index("main_new_map_ownership(options);") < body.index("game_state_try_and_load_from_persistent_storage();")
+    assert "if (main_globals.allow_persistent_storage && saved_game_run_is_the_players())" in body

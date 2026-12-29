@@ -148,6 +148,14 @@ void main_set_multiplayer_map_name(
 void main_set_map_name(
 	char const *map_name);
 
+/* port: called after main_set_map_name when the app, not the player, starts the level (the map-picture tour, an in-app
+benchmark), until the next main_set_map_name. saved_game_run_is_the_players asks main_level_is_the_apps. */
+void main_next_level_is_the_apps(
+	void);
+
+boolean main_level_is_the_apps(
+	void);
+
 void main_set_difficulty(
 	short difficulty);
 

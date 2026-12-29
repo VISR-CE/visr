@@ -27,7 +27,9 @@ def probe(tmp_path_factory):
     functions = "\n".join([
         *(probe_source.function_in(storage, name) for name in openers
           if probe_source.defined_in(storage, name)),
-        probe_source.function_in(persist, "saved_game_persist_allowed"),
+        *(probe_source.function_in(persist, name)
+          for name in ("saved_game_run_is_the_players", "saved_game_persist_allowed")
+          if probe_source.defined_in(persist, name)),
         probe_source.function_in(state, "game_state_save_to_persistent_storage"),
         probe_source.function_in(ui, "pause_game_quit_to_main_menu"),
     ])
@@ -194,7 +196,7 @@ def test_save_quit_without_profile_returns_to_menu(probe, tmp_path):
     assert path.read_bytes() == original
 
 
-@pytest.mark.parametrize("fault", ["replay", "scripted"])
+@pytest.mark.parametrize("fault", ["replay", "scripted", "apps_level"])
 def test_save_quit_in_a_replay_or_scripted_run_leaves_the_saved_game(probe, tmp_path, fault):
     """A replay plays under the device's own profile: Save and Quit there must not replace its saved game."""
     path = tmp_path / "savegame.bin"

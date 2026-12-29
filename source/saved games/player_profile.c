@@ -624,7 +624,8 @@ void player_profile_save_last_level_played(
 
 	match_assert("c:\\halo\\SOURCE\\saved games\\player_profile.c", 0x17A, (local_player_index>=0) && (local_player_index<MAXIMUM_NUMBER_OF_LOCAL_PLAYERS));
 
-	if (level != NONE)
+	/* port: a level the player did not start is not the profile's to record */
+	if (level != NONE && saved_game_run_is_the_players())
 	{
 		match_assert("c:\\halo\\SOURCE\\saved games\\player_profile.c", 0x17D, (level>=0) && (level<NUMBER_OF_SINGLE_PLAYER_LEVELS));
 
@@ -663,8 +664,9 @@ void player_profile_save_level_completed(
 	level = main_get_current_solo_level();
 	difficulty = game_difficulty_level_get();
 	/* port: a level not in the campaign (a Custom Edition map's, played
-	alone or as network co-op) is not the profile's to record */
-	if (level == NONE)
+	alone or as network co-op) or one the player did not start is not the
+	profile's to record */
+	if (level == NONE || !saved_game_run_is_the_players())
 		return;
 
 	match_assert("c:\\halo\\SOURCE\\saved games\\player_profile.c", 0x19D, (level>=0) && (level<NUMBER_OF_SINGLE_PLAYER_LEVELS) && (difficulty >= 0) && (difficulty < NUMBER_OF_GAME_DIFFICULTY_LEVELS));
