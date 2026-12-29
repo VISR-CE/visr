@@ -18,7 +18,6 @@ void host_texture_repair_map_will_load(const char *name);
 /* gameplay began (1: stop the background pass) or the menus opened (0: go on) */
 void host_texture_repair_game_started(int is_game);
 void host_texture_repair_paused(int paused);
-int host_texture_repair_enabled(void);
 /* the cache folder was emptied: forget every record and finished map, and repair again in the background */
 void host_texture_repair_cache_deleted(void);
 /* the run became a measured one after init (host_texture_measured_run_began): stop and do no more work */

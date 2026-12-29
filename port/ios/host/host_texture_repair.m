@@ -33,10 +33,15 @@ static NSString *data_root;
 static dispatch_queue_t worker;
 static NSMutableDictionary<NSString *, NSData *> *records;   /* key -> struct texture_cache_record */
 static NSMutableDictionary<NSString *, NSString *> *map_done; /* path -> "stamp level" */
-static atomic_bool playing, stop_requested, background_queued, enabled_now;
-static atomic_uint load_serial;
+static atomic_bool playing, enabled_now;
+/* Every pass belongs to the generation it was queued under, and stops once that is over. A stop moves the generation on
+   and nothing takes it back, so a pass told to stop cannot go on because something else was started in the meantime. */
+static atomic_uint generation = 1;
+static atomic_uint background_generation;   /* the generation a background pass is queued or running for; 0: none */
 static char folder[1024];
 
+static unsigned stop_passes(void) { return atomic_fetch_add(&generation, 1) + 1; }
+static BOOL stopped(unsigned of) { return atomic_load(&generation) != of; }
 static double now(void) { return NSProcessInfo.processInfo.systemUptime; }
 static NSString *key_of(uint64_t hash, uint32_t width, uint32_t height) {
     return [NSString stringWithFormat:@"%016llx-%ux%u", (unsigned long long)hash, width, height];
@@ -102,7 +107,8 @@ static int map_level(NSString *path) {
 struct walk {
     BOOL lightmaps_only;     /* past the load budget: format 6 only, the rest left for the background pass */
     double deadline;         /* 0: none */
-    BOOL stopped, skipped_other;
+    unsigned generation;
+    BOOL stopped, skipped_other, write_failed;
     unsigned made, unchanged, since_save;
     double seconds;
 };
@@ -116,8 +122,7 @@ static void note(struct walk *w, uint64_t hash, uint32_t width, uint32_t height,
 
 static int repair_texture(void *context, const struct host_texture_source *s) {
     struct walk *w = context;
-    /* (off now, too: a measured run that began mid-pass, whatever cleared the stop since) */
-    if (atomic_load(&stop_requested) || atomic_load(&playing) || !atomic_load(&enabled_now)) { w->stopped = YES; return 0; }
+    if (stopped(w->generation)) { w->stopped = YES; return 0; }
     if (!texture_repair_applies(s->format, s->width, s->height)) return 1;
     NSString *key = key_of(s->hash, s->width, s->height);
     if (records[key]) return 1;
@@ -141,12 +146,17 @@ static int repair_texture(void *context, const struct host_texture_source *s) {
         }
         struct texture_cache_record record = { s->hash, s->width, s->height, TEXTURE_POLICY_BPF, (enum texture_policy_treatment)0,
             REPAIR_RECIPE, 0, 0 };
-        if (texture_upscale_encode_raw(levels, s->level_count, s->width, s->height, s->hash, REPAIR_RECIPE, &bytes, &size) == TEXTURE_UPSCALE_ENCODE_OK &&
-            !texture_cache_write_entry_kind(folder, &record, TEXTURE_RECORD_REPAIRED, bytes, size)) {
+        if (texture_upscale_encode_raw(levels, s->level_count, s->width, s->height, s->hash, REPAIR_RECIPE, &bytes, &size) != TEXTURE_UPSCALE_ENCODE_OK)
+            host_logf(HOST_LOG_WARN, "Texture repair %016llx: could not encode the record", (unsigned long long)s->hash);
+        else if (texture_cache_write_entry_kind(folder, &record, TEXTURE_RECORD_REPAIRED, bytes, size)) {
+            /* the storage is full or refuses writes: the next texture would fail too, after its filter's work. The map
+               stays to be done, at the next pass */
+            host_logf(HOST_LOG_WARN, "Texture repair %016llx: could not write the record", (unsigned long long)s->hash);
+            w->write_failed = YES;
+        } else {
             note(w, s->hash, s->width, s->height, TEXTURE_POLICY_BPF, size);
             w->made++;
         }
-        else host_logf(HOST_LOG_WARN, "Texture repair %016llx: could not write the record", (unsigned long long)s->hash);
         free(bytes);
     } else if (status == 0) {
         note(w, s->hash, s->width, s->height, TEXTURE_POLICY_ORIGINAL, 0);
@@ -155,44 +165,50 @@ static int repair_texture(void *context, const struct host_texture_source *s) {
     free(repaired);
     free(levels);
     w->seconds += now() - start;
-    return 1;
+    return !w->write_failed;
 }
 
-static void process_map(NSString *path, double budget) {
+/* 0: a record could not be written, so another map would not fare better */
+static BOOL process_map(NSString *path, double deadline, unsigned of) {
     @autoreleasepool {
-        if (!enabled_now) return;
-        struct walk w = { .deadline = budget > 0 ? now() + budget : 0 };
+        struct walk w = { .deadline = deadline, .generation = of };
         double start = now();
+        /* (as the walk finds the file: one replaced meanwhile is a map still to do) */
+        NSString *stamp = stamp_of(path);
         int status = host_texture_source_walk_map(path.fileSystemRepresentation, repair_texture, &w);
-        BOOL complete = status == 1 && !w.stopped;
-        if (complete) map_done[path] = [NSString stringWithFormat:@"%@:%d", stamp_of(path) ?: @"", w.skipped_other ? MAP_LIGHTMAPS : MAP_COMPLETE];
+        BOOL complete = status == 1 && !w.stopped && !w.write_failed;
+        if (complete && stamp) map_done[path] = [NSString stringWithFormat:@"%@:%d", stamp, w.skipped_other ? MAP_LIGHTMAPS : MAP_COMPLETE];
         save_state();
-        host_logf(HOST_LOG_INFO, "Texture repair %s: %u repaired, %u left as they were, %.2f s (%.2f s in the filter)%s%s",
+        host_logf(HOST_LOG_INFO, "Texture repair %s: %u repaired, %u left as they were, %.2f s (%.2f s in the filter)%s%s%s",
             path.lastPathComponent.UTF8String, w.made, w.unchanged, now() - start, w.seconds,
-            w.skipped_other ? ", lightmaps only" : "", w.stopped ? ", stopped" : "");
+            w.skipped_other ? ", lightmaps only" : "", w.stopped ? ", stopped" : "", w.write_failed ? ", no room to write" : "");
+        return !w.write_failed;
     }
 }
 
 /* ---------- scheduling */
 static int collect(void *context, const char *path) { [(__bridge NSMutableArray *)context addObject:host_text(path)]; return 1; }
 
-static void background_pass(void) {
+static void background_pass(unsigned of) {
     @autoreleasepool {
-        if (!enabled_now || atomic_load(&playing)) { atomic_store(&background_queued, false); return; }
-        NSMutableArray<NSString *> *paths = [NSMutableArray new];
-        host_texture_source_scan(data_root.fileSystemRepresentation, collect, (__bridge void *)paths);
-        for (NSString *path in paths) {
-            if (atomic_load(&playing) || atomic_load(&stop_requested) || !atomic_load(&enabled_now)) break;
-            if (map_level(path) == MAP_COMPLETE) continue;
-            process_map(path, 0);
+        if (!stopped(of) && (enabled_now = read_enabled())) {
+            NSMutableArray<NSString *> *paths = [NSMutableArray new];
+            host_texture_source_scan(data_root.fileSystemRepresentation, collect, (__bridge void *)paths);
+            for (NSString *path in paths) {
+                if (stopped(of)) break;
+                if (map_level(path) != MAP_COMPLETE && !process_map(path, 0, of)) break;
+            }
         }
-        atomic_store(&background_queued, false);
+        /* (unless a stop came and a later pass was queued since: the place is that one's) */
+        unsigned mine = of;
+        atomic_compare_exchange_strong(&background_generation, &mine, 0);
     }
 }
 static void queue_background(void) {
+    /* (read before what a stop sets first, so one that comes in between ends this pass) */
+    unsigned of = atomic_load(&generation);
     if (!worker || !enabled_now || atomic_load(&playing)) return;
-    bool expected = false;
-    if (atomic_compare_exchange_strong(&background_queued, &expected, true)) dispatch_async(worker, ^{ background_pass(); });
+    if (atomic_exchange(&background_generation, of) != of) dispatch_async(worker, ^{ background_pass(of); });
 }
 
 void host_texture_repair_init(const char *root) {
@@ -211,18 +227,16 @@ void host_texture_repair_init(const char *root) {
         queue_background();
     });
 }
-int host_texture_repair_enabled(void) { return enabled_now; }
 /* the cache folder was emptied (Settings' delete, texture_cache_delete_all): the records and finished maps held here
 name files that are gone, so they are dropped before anything saves them back, and every map is done again */
 void host_texture_repair_cache_deleted(void) {
     if (!worker) return;
-    atomic_store(&stop_requested, true);
+    stop_passes();
     dispatch_async(worker, ^{
         records = [NSMutableDictionary new];
         map_done = [NSMutableDictionary new];
         /* (a pass the delete stopped saved its lists after the files went: write the empty ones over them) */
         save_state();
-        atomic_store(&stop_requested, false);
         host_logf(HOST_LOG_INFO, "Texture repair: the cache was deleted; every map is repaired again");
         /* queued from here, after the pass the delete stopped has ended and given up its place */
         queue_background();
@@ -233,12 +247,11 @@ texture, and nothing starts again (every entry point reads the setting again, no
 void host_texture_repair_measured_run_began(void) {
     if (!worker) return;
     atomic_store(&enabled_now, false);
-    atomic_store(&stop_requested, true);
+    stop_passes();
     host_logf(HOST_LOG_INFO, "Texture repair: no repair work in this measured run (%s)", host_texture_measured_run() ?: "measured");
 }
 void host_texture_repair_scan(void) {
     if (!worker) return;
-    atomic_store(&stop_requested, false);
     /* queued after the setting is read again, so a scan that turns the repair on starts the work */
     dispatch_async(worker, ^{ enabled_now = read_enabled(); queue_background(); });
 }
@@ -255,31 +268,30 @@ void host_texture_repair_map_will_load(const char *name) {
     if (!worker || !name || !*name) return;
     /* (a measured run's load does no repair, and does not wait on the worker) */
     if (!enabled_now && host_texture_measured_run()) return;
-    unsigned serial = atomic_fetch_add(&load_serial, 1) + 1;
     NSString *requested = host_text(name);
     atomic_store(&playing, false);
     /* The level's own map first, held to the budget: the loading screen is already up, and nothing new may wait on it.
        A background pass in the way stops at its next texture; it goes on when the menus open or the game pauses. */
-    atomic_store(&stop_requested, true);
+    double deadline = now() + LOAD_BUDGET_SECONDS;   /* (the wait for that pass counts) */
+    unsigned of = stop_passes();
     dispatch_semaphore_t finished = dispatch_semaphore_create(0);
     dispatch_async(worker, ^{
-        atomic_store(&stop_requested, false);
         enabled_now = read_enabled();
-        NSString *path = enabled_now && serial == atomic_load(&load_serial) ? resolve(requested) : nil;
-        if (path && map_level(path) != MAP_COMPLETE) process_map(path, LOAD_BUDGET_SECONDS);
+        NSString *path = enabled_now && !stopped(of) ? resolve(requested) : nil;
+        if (path && map_level(path) != MAP_COMPLETE) process_map(path, deadline, of);
         dispatch_semaphore_signal(finished);
     });
     dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, (int64_t)((LOAD_BUDGET_SECONDS + 1.0) * NSEC_PER_SEC)));
 }
+static void play_began(void) { atomic_store(&playing, true); stop_passes(); }
 void host_texture_repair_game_started(int is_game) {
     if (!worker) return;
-    if (is_game) { atomic_store(&playing, true); return; }
+    if (is_game) { play_began(); return; }
     atomic_store(&playing, false);
-    atomic_store(&stop_requested, false);
     queue_background();
 }
 void host_texture_repair_paused(int paused) {
     if (!worker) return;
     if (paused) { atomic_store(&playing, false); queue_background(); }
-    else atomic_store(&playing, true);
+    else play_began();
 }

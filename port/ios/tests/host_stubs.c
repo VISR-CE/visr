@@ -1697,8 +1697,6 @@ __attribute__((weak)) void host_texture_measured_run_began(void)
 { }
 __attribute__((weak)) void host_texture_repair_cache_deleted(void)
 { }
-__attribute__((weak)) int host_texture_repair_enabled(void)
-{ fprintf(stderr, "host_stubs: probe called host_texture_repair_enabled without defining it\n"); abort(); }
 __attribute__((weak)) void host_texture_repair_game_started(int is_game)
 { }
 __attribute__((weak)) void host_texture_repair_init(const char *root)

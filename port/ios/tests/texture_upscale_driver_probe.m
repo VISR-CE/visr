@@ -24,7 +24,6 @@ void host_texture_repair_scan(void) {}
 void host_texture_repair_map_will_load(const char *name) {(void)name;}
 void host_texture_repair_game_started(int is_game) {(void)is_game;}
 void host_texture_repair_paused(int paused) {(void)paused;}
-int host_texture_repair_enabled(void) {return 0;}
 void host_texture_repair_cache_deleted(void) {repair_cache_deletes++;}
 static int repair_measured_calls;
 void host_texture_repair_measured_run_began(void) {repair_measured_calls++;}
