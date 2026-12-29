@@ -28,6 +28,10 @@ int main(void) {
         assert(access("ios-runtime.rotated.log", F_OK) != 0);
         assert([read_file(@"ios-runtime.log") isEqual:@HOST_LOG_MARKER]);
 
+        /* a line break in the text never starts a line, so what a mark holds stays on the mark's line */
+        host_log_file_line("name [private a]\nsecond\r\nthird] end");
+        assert([read_file(@"ios-runtime.log") isEqual:@HOST_LOG_MARKER "name [private a] second  third] end\n"]);
+
         /* past the limit the log goes on in a new file, which starts with the marker too */
         host_log_file_line("first");
         for (int i = 0; i < 40; i++) host_log_file_line("a line of the current session, number x");

@@ -32,6 +32,8 @@ FILE *host_log_file_open(long limit)
 	return log_file;
 }
 
+/* one call is one line: a line break inside the text (a name can hold one, and so can a compiler's messages) is
+   written as a space, so that no part of it starts a line of its own */
 void host_log_file_line(const char *text)
 {
 	long length;
@@ -55,7 +57,9 @@ void host_log_file_line(const char *text)
 			log_bytes += fprintf(log_file, "(log continued; the earlier part is ios-runtime.rotated.log)\n");
 		}
 	}
-	fprintf(log_file, "%s\n", text);
+	for (; *text; text++)
+		putc_unlocked(*text == '\n' || *text == '\r' ? ' ' : *text, log_file);
+	putc_unlocked('\n', log_file);
 	fflush(log_file);
 	log_bytes += length;
 	funlockfile(log_file);
