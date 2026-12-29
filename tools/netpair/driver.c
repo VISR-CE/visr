@@ -5,11 +5,11 @@ Loads the peer library twice (a host and a client), joins them with a simulated 
 is a model, not a socket: the stream is ordered and never loses (a loss is a late arrival, as a retransmission is); a
 datagram can be late, lost, out of order or repeated. Everything is seeded, so a failing case replays.
 
-    netpair HOST_LIBRARY CLIENT_LIBRARY [--verbose] [--released host|client] [SCENARIO...]
+    netpair HOST_LIBRARY CLIENT_LIBRARY [--verbose] [SCENARIO...]
 
---released says that a machine's library was built without the fixes (build.py, RELEASED). A case that shows a bug is
-expected to fail while the bug is open (`bugs`), or while the machine its fix is in is a released one, and to pass
-otherwise. The exit status is the number of cases that did not do what was expected of them.
+Each library says which build it is (`peer_build`): the current one, the current one without the fixes (build.py,
+RELEASED), or an earlier tree's. A case that shows a bug is expected to fail while the bug is open (`bugs`), or while the
+machine its fix is in is not a current one, and to pass otherwise. The exit status is the number of cases that did not do what was expected of them.
 */
 
 #include <dlfcn.h>
@@ -17,6 +17,8 @@ otherwise. The exit status is the number of cases that did not do what was expec
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "peer_build.h"
 
 #define NONE (-1)
 enum { HOST, CLIENT, PEERS };
@@ -60,11 +62,13 @@ static int now;
 static unsigned long long random_state;
 static int verbose;
 static struct { long sent[2], lost, late, repeated, reordered; } link_statistics;
-static int released[PEERS];
+/* what each machine's library was built from: this tree, this tree without the fixes, or an earlier version's (build.py) */
+static int builds[PEERS];
 
-/* the bugs the scenarios show: which machine's build the fix is in, and whether it is there yet */
-enum { OPEN, FIXED, BY_DESIGN };
-enum { OBJECT_LIFETIME, LOST_CHILD, DEPARTED_SLOT, ROSTER_WINS, LOOSE_ROUNDS, NO_BUG = NONE };
+/* the bugs the scenarios show: which machine's build the fix is in, and whether it is there yet. FIXED_FIRST: fixed before
+the ones build.py's RELEASED takes out, so only an earlier version's library shows it */
+enum { OPEN, FIXED, FIXED_FIRST, BY_DESIGN };
+enum { OBJECT_LIFETIME, LOST_CHILD, DEPARTED_SLOT, ROSTER_WINS, LEAVER_BACK, LOOSE_ROUNDS, NO_BUG = NONE };
 static struct { char const *name; int fixed_on, state; } const bugs[] =
 {
 	/* a client's tables keep what they hold of an object after it is deleted, and take it for the next object with
@@ -76,6 +80,8 @@ static struct { char const *name; int fixed_on, state; } const bugs[] =
 	{ "departed-slot", HOST, FIXED },
 	/* a checkpoint older than the roster puts its own players back */
 	{ "roster-wins", HOST, FIXED },
+	/* a player who left after the checkpoint is back from the load, whatever else became of the roster */
+	{ "leaver-back", HOST, FIXED_FIRST },
 	/* not replicated by design: no message carries the rounds of a weapon nobody holds; a client shows the host's count
 	from the tick somebody does (the cases around it) */
 	{ "loose-rounds", HOST, BY_DESIGN },
@@ -230,11 +236,20 @@ static void check(int condition, char const *format, ...)
 }
 
 static int cases, unexpected, reproduced;
+
+/* whether the machine whose build the fix belongs in has it */
+static int is_fixed(int bug)
+{
+	int build = builds[bugs[bug].fixed_on];
+
+	return (bugs[bug].state == FIXED && build == BUILD_CURRENT) || (bugs[bug].state == FIXED_FIRST && build != BUILD_EARLIER);
+}
+
 /* bug: what the case shows, or NO_BUG; applies: whether this case is exposed to it (one that is not, such as a later
 network version, is a control and must pass) */
 static void report(char const *scenario, char const *detail, int bug, int applies)
 {
-	int expect_failure = bug != NO_BUG && applies && (bugs[bug].state != FIXED || released[bugs[bug].fixed_on]);
+	int expect_failure = bug != NO_BUG && applies && !is_fixed(bug);
 	int as_expected = failed == expect_failure;
 	char const *result = !as_expected ? "UNEXPECTED" : !failed ? "ok" : bugs[bug].state == BY_DESIGN ? "BY-DESIGN" : "REPRODUCED";
 
@@ -362,6 +377,124 @@ static void scenario_npc_revert(int version)
 		holds = version < 42 && revert_after[index] <= 12;
 		snprintf(detail, sizeof(detail), "v%d delay 2, revert %d ticks after death", version, revert_after[index]);
 		report("npc-revert", detail, OBJECT_LIFETIME, holds);
+	}
+}
+
+/* the client's copies of `count` objects are the host's: there or not, dead or alive, its AI's units driven */
+static void copies_agree(char const *when, int const *objects, int count)
+{
+	int index;
+
+	for (index = 0; index < count; index++)
+	{
+		int object = objects[index];
+
+		check(C("exists", object, 0, 0) == H("exists", object, 0, 0), "%s: %x exists %d on the host, %d on the client", when,
+			object, H("exists", object, 0, 0), C("exists", object, 0, 0));
+		check(C("dead", object, 0, 0) == H("dead", object, 0, 0), "%s: %x is dead %d on the host, %d on the client", when,
+			object, H("dead", object, 0, 0), C("dead", object, 0, 0));
+		if (H("exists", object, 0, 0) && !H("dead", object, 0, 0))
+			check(abs(H("x1000", object, 0, 0) - C("x1000", object, 0, 0)) < 400, "%s: %x is at %d on the host, %d on the client",
+				when, object, H("x1000", object, 0, 0), C("x1000", object, 0, 0));
+	}
+}
+
+/* a campaign game with two checkpoints: a load of each, the second one twice, with units killed and objects made and
+deleted between them */
+static void scenario_two_reverts(int version)
+{
+	unsigned seed;
+	char detail[64];
+
+	for (seed = 0; seed < 4; seed++)
+	{
+		enum { FIRST, SECOND, CRATE, AFTER_FIRST, AFTER_SECOND, OBJECTS };
+		int objects[OBJECTS] = { NONE, NONE, NONE, NONE, NONE };
+		int load;
+
+		begin(version, seed, seed ? rough_link : clean_link);
+		objects[FIRST] = H("new_biped", 1, 0, 1);
+		objects[SECOND] = H("new_biped", 1, 4, 1);
+		objects[CRATE] = H("new_weapon", 2, 2, 0);
+		check(join(), "the client never synchronized");
+		step(60);
+		H("checkpoint", 0, 0, 0);
+		step(60);
+		H("kill", objects[FIRST], 0, 0);
+		H("delete", objects[CRATE], 0, 0);
+		step(90);
+		check(H("revert", 0, 0, 0), "setup: the host did not go back to the first checkpoint");
+		step(120);
+		check(!H("dead", objects[FIRST], 0, 0) && H("exists", objects[CRATE], 0, 0), "setup: the first load restored nothing");
+		copies_agree("after the first load", objects, AFTER_FIRST);
+
+		objects[AFTER_FIRST] = H("new_biped", 1, 6, 1);
+		H("kill", objects[FIRST], 0, 0);
+		step(90);
+		H("checkpoint", 0, 0, 0);
+		step(60);
+		for (load = 0; load < 2; load++)
+		{
+			H("kill", objects[SECOND], 0, 0);
+			H("kill", objects[AFTER_FIRST], 0, 0);
+			objects[AFTER_SECOND] = H("new_weapon", 3, 8, 0);
+			step(90);
+			copies_agree("before a load of the second checkpoint", objects, OBJECTS);
+			check(H("revert", 0, 0, 0), "setup: the host did not go back to the second checkpoint");
+			step(120);
+			check(H("dead", objects[FIRST], 0, 0) == 1 && !H("dead", objects[SECOND], 0, 0) && !H("exists", objects[AFTER_SECOND], 0, 0),
+				"setup: the host's world is not the second checkpoint's");
+			copies_agree("after a load of the second checkpoint", objects, OBJECTS);
+		}
+		/* (which of the rough seeds shows the bug is chance: they are one case) */
+		if (seed == 0)
+		{
+			snprintf(detail, sizeof(detail), "v%d clean link", version);
+			report("two-reverts", detail, NO_BUG, 0);
+		}
+	}
+	snprintf(detail, sizeof(detail), "v%d rough links", version);
+	report("two-reverts", detail, OBJECT_LIFETIME, 1);
+}
+
+/* the client's machine leaves a game that goes on, and is back as a machine that has just started */
+static void scenario_rejoin(int version)
+{
+	unsigned seed;
+
+	for (seed = 0; seed < 4; seed++)
+	{
+		enum { STAYS, DIES_AWAY, DELETED_AWAY, MADE_AWAY, OBJECTS };
+		int objects[OBJECTS], player, back;
+		char detail[64];
+
+		begin(version, seed, seed ? rough_link : clean_link);
+		H("player_set_unit", H("player_new", 0, NONE, 0), H("new_biped", 0, 0, 0), 0);
+		player = H("player_new", 1, NONE, 0);
+		H("player_set_unit", player, H("new_biped", 0, 2, 0), 0);
+		objects[STAYS] = H("new_biped", 1, 4, 1);
+		objects[DIES_AWAY] = H("new_biped", 1, 6, 1);
+		objects[DELETED_AWAY] = H("new_weapon", 2, 8, 0);
+		check(join(), "the client never synchronized");
+		step(60);
+		copies_agree("before he left", objects, MADE_AWAY);
+
+		H("player_quit", player, 0, 0);
+		step(3);
+		packet_count = 0;
+		H("kill", objects[DIES_AWAY], 0, 0);
+		H("delete", objects[DELETED_AWAY], 0, 0);
+		objects[MADE_AWAY] = H("new_vehicle", 5, 10, 0);
+		peers[CLIENT].init(0, version, verbose, link_send, &peers[CLIENT]);
+		back = H("player_replace", 1, player & 0xFFFF, 0);
+		check(back != NONE && back != player, "he did not get a player of his own again");
+		H("player_set_unit", back, H("new_biped", 0, 2, 0), 0);
+		check(H("seat", 1, 0, 0) == back, "his seat is not his");
+		check(join(), "the client never synchronized the second time");
+		step(120);
+		copies_agree("after he came back", objects, OBJECTS);
+		snprintf(detail, sizeof(detail), "v%d seed %u %s", version, seed, seed ? "rough" : "clean");
+		report("rejoin", detail, NO_BUG, 0);
 	}
 }
 
@@ -818,7 +951,7 @@ static void scenario_roster(int version)
 	static struct { char const *name; int seats[4]; int bug; } const cases[] =
 	{
 		{ "same roster as the checkpoint", { SEAT_STAYS, SEAT_EMPTY, SEAT_STAYS, SEAT_EMPTY }, NO_BUG },
-		{ "a player left after the checkpoint", { SEAT_EMPTY, SEAT_EMPTY, SEAT_LEAVES, SEAT_EMPTY }, NO_BUG },
+		{ "a player left after the checkpoint", { SEAT_EMPTY, SEAT_EMPTY, SEAT_LEAVES, SEAT_EMPTY }, LEAVER_BACK },
 		{ "a player joined after the checkpoint", { SEAT_EMPTY, SEAT_EMPTY, SEAT_JOINS, SEAT_EMPTY }, ROSTER_WINS },
 		{ "a slot changed hands after the checkpoint", { SEAT_EMPTY, SEAT_EMPTY, SEAT_LEAVES_SLOT_TAKEN, SEAT_EMPTY }, ROSTER_WINS },
 		{ "a player left and came back", { SEAT_EMPTY, SEAT_EMPTY, SEAT_REJOINS, SEAT_EMPTY }, ROSTER_WINS },
@@ -873,13 +1006,14 @@ int main(int count, char **arguments)
 {
 	/* every network version a VISR machine hosts or joins on this wire */
 	static int const versions[] = { 38, 39, 40, 41, 42, 43, 44 };
+	static char const *const wire_sizes[] = { "wire_change_size", "wire_state_size", "wire_inventory_size", "wire_actor_size" };
 	char *names[16];
 	int name_count = 0;
 	int index;
 
 	if (count < 3)
 	{
-		fprintf(stderr, "usage: netpair HOST_LIBRARY CLIENT_LIBRARY [--verbose] [--released host|client] [SCENARIO...]\n");
+		fprintf(stderr, "usage: netpair HOST_LIBRARY CLIENT_LIBRARY [--verbose] [SCENARIO...]\n");
 		return 2;
 	}
 	for (index = 0; index < PEERS; index++)
@@ -896,6 +1030,7 @@ int main(int count, char **arguments)
 		peers[index].tick = dlsym(library, "peer_tick");
 		peers[index].op = dlsym(library, "peer_op");
 		peers[index].table_name = dlsym(library, "peer_table_name");
+		builds[index] = *(int const *)dlsym(library, "peer_build");
 	}
 	if (peers[HOST].op == peers[CLIENT].op)
 	{
@@ -906,21 +1041,29 @@ int main(int count, char **arguments)
 	{
 		if (!strcmp(arguments[index], "--verbose"))
 			verbose = 1;
-		else if (!strcmp(arguments[index], "--released") && index + 1 < count)
-			released[!strcmp(arguments[++index], "client") ? CLIENT : HOST] = 1;
 		else if (name_count < 16)
 			names[name_count++] = arguments[index];
 	}
 	packets = malloc(sizeof(struct packet) * MAXIMUM_PACKETS);
-	printf("wire sizes: object change %d, object state %d, inventory %d, actor state %d bytes\n",
-		H("wire_change_size", 0, 0, 0), H("wire_state_size", 0, 0, 0), H("wire_inventory_size", 0, 0, 0),
-		H("wire_actor_size", 0, 0, 0));
+	for (index = 0; index < (int)(sizeof(wire_sizes) / sizeof(wire_sizes[0])); index++)
+	{
+		int host = H(wire_sizes[index], 0, 0, 0), client = C(wire_sizes[index], 0, 0, 0);
+
+		printf("%s: %d bytes\n", wire_sizes[index], host);
+		if (host != client)
+		{
+			fprintf(stderr, "netpair: %s is %d bytes on the host, %d on the client\n", wire_sizes[index], host, client);
+			return 2;
+		}
+	}
 	for (index = 0; index < (int)(sizeof(versions) / sizeof(versions[0])); index++)
 	{
 		int version = versions[index];
 
 		if (wanted(name_count, names, "baseline")) scenario_baseline(version);
 		if (wanted(name_count, names, "npc-revert")) scenario_npc_revert(version);
+		if (wanted(name_count, names, "two-reverts")) scenario_two_reverts(version);
+		if (wanted(name_count, names, "rejoin")) scenario_rejoin(version);
 		if (wanted(name_count, names, "stale-death")) scenario_stale_death(version);
 		if (wanted(name_count, names, "object-lifetime")) scenario_object_lifetime(version);
 		if (wanted(name_count, names, "lost-child")) scenario_child(version);

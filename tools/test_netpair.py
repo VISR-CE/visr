@@ -2,13 +2,17 @@
 
 tools/netpair compiles the real netcode functions of both sides and joins them with a simulated link, on every network
 version a game can have. A bug still open there is an expected failure of its cases (`bugs` in driver.c). The same
-cases run with either machine as it was before the fixes, as a mixed game has it.
+cases run with either machine as it was before the fixes, and with either one built from the last release's sources, as a
+mixed game has it.
 
 The source check below them keeps the client's object-lifetime hook complete: a table that holds an object's ID and is
 not cleared when the object is deleted is taken for the next object made with that ID.
 """
 import collections
+import io
 import re
+import subprocess
+import tarfile
 
 import pytest
 
@@ -17,7 +21,10 @@ from probekit import source
 
 LINE = re.compile(r"^(ok|REPRODUCED|BY-DESIGN|UNEXPECTED) +(\S+) +(v\d+) (.*)$", re.M)
 SCENARIOS = {"baseline", "npc-revert", "stale-death", "object-lifetime", "lost-child", "loose-ammo", "departed-slot",
-             "roster"}
+             "roster", "two-reverts", "rejoin"}
+# the release whose players meet the current build's
+RELEASE = "visr-v0.6.25"
+VERSIONS = {f"v{number}" for number in range(38, 45)}
 
 
 @pytest.fixture(scope="module")
@@ -28,23 +35,49 @@ def pair(tmp_path_factory):
     peers = {released: build.build_peer(directory, released) for released in (False, True)}
 
     def run(released, *arguments):
-        flags = [argument for role in released for argument in ("--released", role)]
-        return build.run(directory, driver, peers["host" in released], peers["client" in released], [*flags, *arguments])
+        return build.run(directory, driver, peers["host" in released], peers["client" in released], arguments)
     return run
 
 
-@pytest.mark.parametrize("released", [(), ("host",), ("client",), ("host", "client")],
-                         ids=lambda roles: "released-" + "-".join(roles) if roles else "current")
-def test_every_case_does_what_is_expected(pair, released):
-    result = pair(released)
+def every_case_ran_as_expected(result):
     cases = LINE.findall(result.stdout)
-    assert result.returncode == 0 and cases, result.stdout
+    assert result.returncode == 0 and cases, result.stdout + result.stderr
     # every scenario ran on every version, so none was dropped from the driver's lists
     versions = collections.defaultdict(set)
     for _, scenario, version, _ in cases:
         versions[scenario].add(version)
     assert set(versions) == SCENARIOS
-    assert all(found == {f"v{number}" for number in range(38, 45)} for found in versions.values()), versions
+    assert all(found == VERSIONS for found in versions.values()), versions
+
+
+@pytest.mark.parametrize("released", [(), ("host",), ("client",), ("host", "client")],
+                         ids=lambda roles: "released-" + "-".join(roles) if roles else "current")
+def test_every_case_does_what_is_expected(pair, released):
+    every_case_ran_as_expected(pair(released))
+
+
+@pytest.fixture(scope="module")
+def release_pair(tmp_path_factory):
+    """The driver, and a machine built from the release's own sources beside one built from these."""
+    archive = subprocess.run(["git", "-C", str(build.ROOT), "archive", RELEASE, "source", "port", "tools"],
+                             capture_output=True)
+    if archive.returncode:
+        pytest.skip(f"{RELEASE} is not in this clone")
+    directory = tmp_path_factory.mktemp("netpair-release")
+    tree = directory / "tree"
+    with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as files:
+        files.extractall(tree, filter="data")
+    return (directory, build.build_driver(directory), build.build_peer(directory / "release", tree=tree),
+            build.build_peer(directory / "current"))
+
+
+@pytest.mark.parametrize("role", ["host", "client"])
+def test_the_release_plays_with_this_build(release_pair, role):
+    directory, driver, release, current = release_pair
+    host, client = (release, current) if role == "host" else (current, release)
+    result = build.run(directory, driver, host, client, ())
+    every_case_ran_as_expected(result)
+    assert "wire" in result.stdout, "the two builds' message sizes were not compared"
 
 
 # ---------- every client table that holds an object's ID is cleared by the lifetime hook

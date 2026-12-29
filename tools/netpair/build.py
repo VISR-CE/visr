@@ -10,15 +10,21 @@ It needs clang and Python: no game assets, sockets, simulator or 32-bit C librar
     python3 tools/netpair/build.py --only npc-revert    # one scenario (see main() in driver.c)
     python3 tools/netpair/build.py --only sweep         # the timing window of a revert, for each link delay
     python3 tools/netpair/build.py --released client    # the client as it was before the fixes in RELEASED
+    python3 tools/netpair/build.py --host-tree OLDER    # the host from another source tree, the client from this one
+    python3 tools/netpair/build.py --keep DIRECTORY     # save both libraries, for --host-library and --client-library
     python3 tools/netpair/build.py --verbose            # the real code's own error() lines, per machine and tick
 
 The exit status is the number of cases that did not do what was expected. A case of a bug still open (`bugs` in
 driver.c) prints REPRODUCED and counts as expected; the change that fixes the bug closes it there, and from then on
 the case has to pass. tools/test_netpair.py is the pytest entry.
 
+To pair a release with this tree, extract it (`git archive visr-v0.6.25 | tar --extract --directory OLDER`) and give it
+as `--host-tree` or `--client-tree`. The names it does not have yet are stand-ins (ABSENT in peer.c).
+
 What is real and what is a stand-in is listed at the top of peer.c.
 """
 import argparse
+import re
 import shutil
 import subprocess
 import sys
@@ -221,10 +227,37 @@ RELEASED = {
 }
 
 
-def generate(directory, released=False):
-    """Write the extracted code to `directory`; returns the number of functions."""
+def region_of(tree, path, name):
+    """A probe region of `path` in `tree`. A tree older than the markers has none: there the region is every file-scope
+    declaration that shares a line with this tree's region."""
+    text = source.read(tree / path)
+    if tree == ROOT:
+        return source.region_in(text, name, path)
+    lines = {line for line in source.region_in(source.read(ROOT / path), name, path).split("\n")
+             if re.match(r"\S.{11}", line) and line != "static struct"}
+    found = [declaration for declaration in re.split(r"\n\n(?=[^\s{}])", text)
+             if lines.intersection(declaration.split("\n"))]
+    if not found:
+        raise LookupError(f"{path} has nothing of the region {name!r}")
+    return "\n\n".join(found) + "\n"
+
+
+def generate(directory, released=False, tree=ROOT):
+    """Write the code extracted from `tree` to `directory`; returns the names that `tree` does not have. This tree has
+    them all. For another version's, peer.c sees ABSENT_name for each one and supplies what that version did there."""
+    absent = []
+
     def text(path):
-        return source.read(ROOT / path)
+        return source.read(tree / path)
+
+    def taken(name, take):
+        try:
+            return [take()]
+        except LookupError:
+            if tree == ROOT:
+                raise
+            absent.append(name)
+            return []
 
     types, prototypes, bodies = [], [], []
     patches = dict(RELEASED) if released else {}
@@ -241,33 +274,43 @@ def generate(directory, released=False):
         types += [source.macro_in(text(path), name, path) for name in names]
     types.append("typedef word message_header;")
     for path, names in STRUCTURES:
-        types += [f"/* {path} */\n" + source.structure_in(text(path), name, path) for name in names]
+        for name in names:
+            types += taken(name, lambda: f"/* {path} */\n" + source.structure_in(text(path), name, path))
     for path, names in INLINES:
         types += [source.inline_in(text(path), name, path) for name in names]
-    globals_ = [f"/* {path} */\n" + source.region_in(text(path), name, path) for path, name in REGIONS]
+    globals_ = []
+    for path, name in REGIONS:
+        globals_ += taken(name.replace(" ", "_"), lambda: f"/* {path} */\n" + region_of(tree, path, name))
     globals_.append(source.block_in(text(DELETED_PROCS_C), "object_deleted_proc object_deleted_procs[", DELETED_PROCS_C) + ";")
     globals_.append("#define CLIENT_OBJECT_TABLES(X) " + " ".join(f"X({name})" for name in CLIENT_OBJECT_TABLES))
     for path, names in FUNCTIONS:
         for name in names:
-            code = source.function_in(text(path), name, path, which=WHICH.get((path, name)))
+            found = taken(name, lambda: source.function_in(text(path), name, path, which=WHICH.get((path, name))))
+            if not found:
+                continue
+            code = found[0]
             for before, after in patches.pop(name, []):
                 code = source.mutated(code, before, after)
             prototypes.append(code[:code.index("{")].rstrip() + ";")
             bodies.append(f"/* {path} */\n#line 1 \"{name}\"\n{code}")
     assert not patches, f"RELEASED names a function that is not extracted: {sorted(patches)}"
+    # a tree that lacks something the harness names is an earlier version's: none of the fixes since is in it
+    build = "BUILD_EARLIER" if absent else "BUILD_RELEASED" if released else "BUILD_CURRENT"
+    types[:0] = [f"#define PEER_BUILD {build}", *(f"#define ABSENT_{name} 1" for name in absent)]
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "real_types.inc").write_text("\n\n".join(types) + "\n")
     (directory / "real_globals.inc").write_text("\n\n".join(globals_) + "\n")
     (directory / "real_prototypes.inc").write_text("\n".join(prototypes) + "\n")
     (directory / "real_functions.inc").write_text("\n\n".join(bodies) + "\n")
-    return len(bodies)
+    return absent
 
 
-def build_peer(directory, released=False):
-    """One machine's library, from this tree or (`released`) as it was before the fixes."""
-    library = directory / ("released.lib" if released else "peer.lib")
-    code = directory / ("released" if released else "current")
-    generate(code, released)
+def build_peer(directory, released=False, tree=ROOT):
+    """One machine's library: from this tree, as it was before the fixes (`released`), or from another version's tree."""
+    name = "tree" if tree != ROOT else "released" if released else "current"
+    library = directory / f"{name}.lib"
+    code = directory / name
+    generate(code, released, tree)
     cc.build([HERE / "peer.c"], output=library, product="shared", includes=[code], relaxed=RELAXED,
              options=["-O1", "-g", "-fvisibility=hidden"])
     return library
@@ -278,9 +321,12 @@ def build_driver(directory):
                     libs=[] if sys.platform == "darwin" else ["dl"])
 
 
+ROLES = ("host", "client")
+
+
 def run(directory, driver, host, client, arguments=()):
     """Run the driver on two peer libraries; each machine gets a copy, so the loader gives each its own statics."""
-    copies = [directory / f"{driver.name}-{role}.lib" for role in ("host", "client")]
+    copies = [directory / f"{driver.name}-{role}.lib" for role in ROLES]
     for peer, copy in zip((host, client), copies):
         shutil.copyfile(peer, copy)
     return subprocess.run([str(driver), *map(str, copies), *arguments], stdout=subprocess.PIPE, text=True,
@@ -289,19 +335,30 @@ def run(directory, driver, host, client, arguments=()):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--released", action="append", default=[], choices=["host", "client"],
+    parser.add_argument("--released", action="append", default=[], choices=ROLES,
                         help="build this machine as it was before the fixes")
+    for role in ROLES:
+        parser.add_argument(f"--{role}-tree", type=Path, metavar="DIRECTORY",
+                            help=f"take the {role}'s code from this source tree (an older release's, by git archive)")
+        parser.add_argument(f"--{role}-library", type=Path, metavar="FILE",
+                            help=f"use this library, one --keep saved, as the {role}")
+    parser.add_argument("--keep", type=Path, metavar="DIRECTORY", help="save the two peer libraries here")
     parser.add_argument("--only", action="append", default=[], metavar="SCENARIO")
     parser.add_argument("--verbose", action="store_true")
     options = parser.parse_args()
+    trees = {role: getattr(options, f"{role}_tree") for role in ROLES}
+    libraries = {role: getattr(options, f"{role}_library") for role in ROLES}
     with tempfile.TemporaryDirectory() as folder:
         directory = Path(folder)
         driver = build_driver(directory)
-        peers = {released: build_peer(directory, released) for released in {role in options.released
-                                                                           for role in ("host", "client")}}
-        arguments = [*(["--verbose"] if options.verbose else []),
-                     *(argument for role in options.released for argument in ("--released", role)), *options.only]
-        result = run(directory, driver, peers["host" in options.released], peers["client" in options.released], arguments)
+        peers = [libraries[role] or build_peer(directory / role, role in options.released, trees[role] or ROOT)
+                 for role in ROLES]
+        if options.keep:
+            options.keep.mkdir(parents=True, exist_ok=True)
+            for role, peer in zip(ROLES, peers):
+                shutil.copyfile(peer, options.keep / f"{role}.lib")
+        arguments = [*(["--verbose"] if options.verbose else []), *options.only]
+        result = run(directory, driver, *peers, arguments)
     print(result.stdout, end="")
     return result.returncode
 

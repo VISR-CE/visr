@@ -22,6 +22,8 @@ does not use (dropped). Each stand-in says so where it is defined.
 #include <string.h>
 #include <wchar.h>
 
+#include "peer_build.h"
+
 /* (the game's ILP32 long: the wire structures keep their sizes) */
 #define long int
 
@@ -991,7 +993,18 @@ static void distributed_host_find_viewers(void)
 
 /* ---------- the machine's interface to the driver */
 
+/* (an older end, build.py --host-tree and --client-tree: it notes nobody at a save, and reverts whoever is there) */
+#ifdef ABSENT_network_coop_checkpoint_saved
+static void network_coop_checkpoint_saved(void) {}
+#endif
+#ifdef ABSENT_checkpoint_players_match
+static boolean checkpoint_players_match(void) { return TRUE; }
+#endif
+
 #define EXPORT __attribute__((visibility("default")))
+
+/* what this library was built from (driver.c, BUILD_CURRENT and the others; build.py writes PEER_BUILD) */
+EXPORT int const peer_build = PEER_BUILD;
 
 EXPORT void peer_init(int host, int version, int verbose,
 	void (*out)(void *context, int reliable, void const *bytes, int size), void *context)
