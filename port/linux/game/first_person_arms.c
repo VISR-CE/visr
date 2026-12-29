@@ -13,8 +13,9 @@ pointed to the side brings the forearms in from the side of the view. This
 file keeps the root at the view and re-poses the model, once a frame, on the
 node matrices the animation built (render-only: nothing the tick reads):
 
-- the gun node ("frame gun", a child of the right wrist in every
-  first-person graph) turns about its own position, the grip, by the
+- the gun node (what the right wrist holds: "frame gun" for most weapons,
+  "frame body" for the needler, "frame skull" and "frame pole" for the ball
+  and the flag; held_node below) turns about its own position, the grip, by the
   rotation that takes the view's frame to the hand's limited frame, on top
   of the animation's own gun motion, so recoil, a reload's tilt and a
   melee's swing still show, turned to where the hand points. Every node
@@ -346,6 +347,18 @@ static short node_named(const void *nodes, long stride, short node_count, const 
 	return -1;
 }
 
+/* whether name begins with prefix (lowercase, as name_is) */
+static int name_starts(const char *name, const char *prefix)
+{
+	char head[32];
+	int i;
+
+	for (i = 0; i < 31 && prefix[i]; i++)
+		head[i] = name[i];
+	head[i] = 0;
+	return name_is(head, prefix);
+}
+
 /* whether node is ancestor or under it (parent links, bounded) */
 static int node_under(const void *nodes, long stride, short node_count, short node, short ancestor)
 {
@@ -358,6 +371,30 @@ static int node_under(const void *nodes, long stride, short node_count, short no
 		node = node_at(nodes, stride, node)->parent_node_index;
 	}
 	return 0;
+}
+
+/* The node of what the right hand holds: the wrist's one child that is not a
+finger. Its name is the weapon's own ("frame gun", the needler's "frame body",
+"frame skull", "frame pole"), so the link decides and not the name; the fingers
+are the ones named for the right side. A graph with several such children is
+held by its "frame gun"; -1 with none, or with several and no "frame gun". */
+static short held_node(const void *nodes, long stride, short node_count, short right_wrist)
+{
+	short index, found = -1, gun = node_named(nodes, stride, node_count, "frame gun");
+	int count = 0;
+
+	if (gun >= 0)
+		return node_under(nodes, stride, node_count, gun, right_wrist) ? gun : -1;
+	for (index = 0; index < node_count; index++)
+	{
+		const struct arms_node *node = node_at(nodes, stride, index);
+
+		if (node->parent_node_index != right_wrist || index == right_wrist || name_starts(node->name, "frame r "))
+			continue;
+		found = index;
+		count++;
+	}
+	return count == 1 ? found : -1;
 }
 
 /* ---------- the limits */
@@ -639,16 +676,15 @@ int first_person_arms_solve(real_matrix4x3 *matrices, short node_count, const vo
 	right_upper = node_named(nodes, node_stride, node_count, "frame r upperarm");
 	right_forearm = node_named(nodes, node_stride, node_count, "frame r forearm");
 	right_wrist = node_named(nodes, node_stride, node_count, "frame r wriste");
-	gun_node = node_named(nodes, node_stride, node_count, "frame gun");
+	gun_node = right_wrist < 0 ? -1 : held_node(nodes, node_stride, node_count, right_wrist);
 	left_upper = node_named(nodes, node_stride, node_count, "frame l upperarm");
 	left_forearm = node_named(nodes, node_stride, node_count, "frame l forearm");
 	left_wrist = node_named(nodes, node_stride, node_count, "frame l wriste");
 	if (root < 0 || right_upper < 0 || right_forearm < 0 || right_wrist < 0 || gun_node < 0 || left_upper < 0 ||
 		left_forearm < 0 || left_wrist < 0)
 		return 0;
-	/* (the gun under the right wrist, the chain's links as the solve assumes) */
-	if (!node_under(nodes, node_stride, node_count, gun_node, right_wrist) ||
-		node_at(nodes, node_stride, right_wrist)->parent_node_index != right_forearm ||
+	/* (the chain's links as the solve assumes) */
+	if (node_at(nodes, node_stride, right_wrist)->parent_node_index != right_forearm ||
 		node_at(nodes, node_stride, right_forearm)->parent_node_index != right_upper ||
 		node_at(nodes, node_stride, left_wrist)->parent_node_index != left_forearm ||
 		node_at(nodes, node_stride, left_forearm)->parent_node_index != left_upper)

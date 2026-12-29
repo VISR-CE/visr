@@ -10,7 +10,9 @@ a roll past its limit likewise, and the forearm takes a share of the
 wrist's twist; a hand behind the head is held at the limit; blend 0 leaves
 the pose; a left hand away from the gun stays where the animation put it;
 a grip shifted past the arm's reach pulls the wrist and the gun back onto
-the reach; a graph without the gun node comes back unchanged. */
+the reach; whatever the right hand holds turns with it, by any name the
+game's graphs give it; a graph whose hand holds nothing, or nothing that can
+be told apart, comes back unchanged. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -430,15 +432,39 @@ int main(void)
 			"supported roll: reach correction separated the support hand from the gun");
 	}
 
-	/* a graph without the gun: unchanged */
+	/* what the hand holds, by each name the game's own graphs give it (the
+	needler's, the ball's, the flag's): solved exactly as "frame gun" is */
 	{
+		static const char *const held[] = { "frame body", "frame skull", "frame pole", "Frame Gun" };
+		real_matrix4x3 wanted[NODE_COUNT];
 		char kept[32];
+		int h;
 
 		memcpy(kept, nodes[GUN].name, sizeof(kept));
-		strcpy(nodes[GUN].name, "frame body");
-		CHECK(solve(30.0f, 0.0f, 0.0f, 1.0f, none, 1, &report) == 0, "a graph without the gun was solved");
-		for (i = 0; i < NODE_COUNT; i++)
-			CHECK(same(&pose[i], &base[i]), "no gun: node %d changed", i);
+		CHECK(solve(30.0f, -10.0f, 5.0f, 1.0f, none, 1, &report) == 1, "the gun was refused");
+		memcpy(wanted, pose, sizeof(wanted));
+		for (h = 0; h < (int)(sizeof(held) / sizeof(held[0])); h++)
+		{
+			strcpy(nodes[GUN].name, held[h]);
+			CHECK(solve(30.0f, -10.0f, 5.0f, 1.0f, none, 1, &report) == 1, "\"%s\" was refused", held[h]);
+			for (i = 0; i < NODE_COUNT; i++)
+				CHECK(same(&pose[i], &wanted[i]), "\"%s\": node %d differs from the gun's", held[h], i);
+		}
+
+		/* an empty hand (only fingers), and two things of which neither is
+		the gun: unchanged */
+		for (h = 0; h < 2; h++)
+		{
+			short parent = nodes[MAGAZINE].parent_node_index;
+
+			strcpy(nodes[GUN].name, h ? "frame body" : "frame r thumb low");
+			if (h)
+				nodes[MAGAZINE].parent_node_index = R_WRIST;
+			CHECK(solve(30.0f, 0.0f, 0.0f, 1.0f, none, 1, &report) == 0, "a hand holding %s was solved", h ? "two things" : "nothing");
+			for (i = 0; i < NODE_COUNT; i++)
+				CHECK(same(&pose[i], &base[i]), "refused: node %d changed", i);
+			nodes[MAGAZINE].parent_node_index = parent;
+		}
 		memcpy(nodes[GUN].name, kept, sizeof(kept));
 	}
 
