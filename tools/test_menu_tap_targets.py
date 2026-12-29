@@ -138,7 +138,8 @@ SCROLL_ARROWS = ("scroll_up_arrow", "scroll_down_arrow")
 
 def test_background_click_answers_no_question():
     """A click beside the buttons dismisses a message, but never picks A for the player on a screen that asks for A or
-    B (delete, exit), whatever else that screen draws."""
+    B (delete, exit), whatever else that screen draws. An A that touch leaves out is no such button, unless the parts
+    inside it are drawn."""
     if not cc.available():
         raise SkipTest("A C compiler is required for the background click probe")
     body = probe_source.mask(probe_source.body(WIDGET, "ui_widgets_process_mouse"), strings=False)
@@ -155,8 +156,8 @@ typedef short boolean;
 #define MAXIMUM_NUMBER_OF_LOCAL_PLAYERS 4
 enum { _gamepad_analog_button_a, _gamepad_analog_button_b, _gamepad_analog_button_x, _widget_event_dpad_up = 40 };
 enum { _ui_mouse_target_item, _ui_mouse_target_button };
-struct widget_instance { long definition_tag_index; };
-static struct { short kind, button_index; } ui_mouse_targets[8];
+struct widget_instance { struct widget_instance *child, *next; long definition_tag_index; boolean visible, suppressed; };
+static struct { struct widget_instance *widget; short kind, button_index; } ui_mouse_targets[8];
 static long ui_mouse_target_count;
 static struct widget_instance screen;
 static char const *screen_name;
@@ -166,15 +167,24 @@ static char const *tag_get_name(long index) { (void)index; return screen_name; }
 static boolean player_ui_local_player_wants_to_play_multiplayer(short player) { return player < joined; }
 static void halo_ui_pointer_feedback(int kind) { (void)kind; }
 static void ui_mouse_press(short button) { assert(button == _gamepad_analog_button_a); presses++; }
+static boolean ui_legend_suppressed(struct widget_instance *widget) { return widget->suppressed; }
+/* how every button of the screen is drawn: with its own art, left out for touch, or left out with its parts shown or hidden */
+static enum { ART, LEFT_OUT, TOUCH_PARTS, HIDDEN_PARTS } look;
+__DRAWN__
 __DECISION__
 static short click(char const *name, int count, short const *buttons) {
     screen_name = name;
     presses = 0;
     claim_controller = NONE;
     ui_mouse_target_count = count;
+    struct widget_instance touch_part = { .visible = look == TOUCH_PARTS };
+    struct widget_instance glyph = { .next = &touch_part };
+    struct widget_instance button = { .visible = TRUE, .suppressed = look != ART,
+        .child = look == TOUCH_PARTS || look == HIDDEN_PARTS ? &glyph : NULL };
     for (int i = 0; i < count; i++) {
         ui_mouse_targets[i].kind = buttons[i] < 0 ? _ui_mouse_target_item : _ui_mouse_target_button;
         ui_mouse_targets[i].button_index = buttons[i];
+        ui_mouse_targets[i].widget = &button;
     }
     __BACKGROUND__
     return presses;
@@ -194,10 +204,24 @@ int main(void) {
     /* the split screen pregame: a click joins the next player whatever is drawn */
     joined = 1;
     assert(click("splitscreen_pregame", 2, (short const[]){ A, B }) == 1 && claim_controller == 1);
+    /* and once every player has joined, it answers nothing while A is drawn */
+    joined = MAXIMUM_NUMBER_OF_LOCAL_PLAYERS;
+    assert(click("splitscreen_pregame", 2, (short const[]){ A, B }) == 0);
+    /* touch leaves the A out: the tap is that A, on this screen and any other */
+    look = LEFT_OUT;
+    assert(click("splitscreen_pregame", 2, (short const[]){ A, B }) == 1 && claim_controller == NONE);
+    assert(click("message", 2, (short const[]){ B, A }) == 1);
+    look = HIDDEN_PARTS;
+    assert(click("message", 2, (short const[]){ A, B }) == 1);
+    /* a dialog whose buttons draw their touch form as children still asks */
+    look = TOUCH_PARTS;
+    assert(click("question", 2, (short const[]){ A, B }) == 0);
+    assert(click("question", 2, (short const[]){ B, A }) == 0);
     return 0;
 }
 '''
     program = (harness.replace("__DECISION__", probe_source.function(WIDGET, "ui_mouse_only_buttons"))
+        .replace("__DRAWN__", probe_source.function(WIDGET, "ui_mouse_button_drawn"))
         .replace("__BACKGROUND__", background))
     with tempfile.TemporaryDirectory() as directory:
         probe = Path(directory) / "probe.c"

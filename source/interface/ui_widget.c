@@ -10043,8 +10043,24 @@ int ui_widget_port_map_picture_set(struct widget_instance *picture, short displa
 	return art;
 }
 
+/* port: whether the player sees this button: its own art or pill, or the parts inside it (a dialog's button draws its
+touch form as children, which ui_legend_suppressed knows nothing of) */
+static boolean ui_mouse_button_drawn(
+	struct widget_instance *widget)
+{
+	struct widget_instance const *child;
+
+	for (child = widget->child; child; child = child->next)
+	{
+		if (child->visible)
+			return TRUE;
+	}
+	return !ui_legend_suppressed(widget);
+}
+
 /* port: whether the screen draws nothing to pick but buttons, and in *choice whether those ask a question (an A and a
-B, as DELETE and CANCEL): a click beside the buttons is no answer to one */
+B, as DELETE and CANCEL): a click beside the buttons is no answer to one. An A that touch leaves out asks nothing:
+the tap is that A */
 static boolean ui_mouse_only_buttons(
 	boolean *choice)
 {
@@ -10057,7 +10073,7 @@ static boolean ui_mouse_only_buttons(
 		if (ui_mouse_targets[index].kind != _ui_mouse_target_button)
 			return FALSE;
 		if (ui_mouse_targets[index].button_index == _gamepad_analog_button_a)
-			accept = TRUE;
+			accept |= ui_mouse_button_drawn(ui_mouse_targets[index].widget);
 		else if (ui_mouse_targets[index].button_index == _gamepad_analog_button_b)
 			cancel = TRUE;
 	}
