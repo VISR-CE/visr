@@ -1975,6 +1975,9 @@ gpu_texture xgpu_texture_get(const DWORD *resource, const D3DCOLOR *palette, uin
 				channel_order == _custom_edition_channels_xbox ? entry->gpu_format : GPU_FORMAT_BGRA8))
 			{
 				entry->generation = 0; /* retry allocation on the next lookup */
+				/* (the caller picks its shader's sampler by the type, texture or not) */
+				*type = entry->type;
+				*description = entry->description;
 				return 0;
 			}
 			if (config_boolean("debug.texture_log"))
