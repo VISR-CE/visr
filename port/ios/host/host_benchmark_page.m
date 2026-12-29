@@ -410,7 +410,7 @@ void host_benchmark_page(const char *report_path, const char *summary, const cha
     CFAbsoluteTime until = CFAbsoluteTimeGetCurrent() + 60.0 * minutes;
 
     report_gzip = report ? gzip(report) : nil;
-    if (!report_gzip) { host_logf(HOST_LOG_INFO, "benchmark: no report to serve at %s", report_path); return; }
+    if (!report_gzip) { host_logf(HOST_LOG_INFO, "benchmark: no report to serve at " HOST_LOG_PRIVATE, report_path); return; }
     report_name = [NSString stringWithFormat:@"visr-benchmark-%s.json.gz", code];
     page_html = html(@(summary), @(code), report_gzip.length);
     page_queue = dispatch_queue_create("halo.benchmark.page", DISPATCH_QUEUE_SERIAL);

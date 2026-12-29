@@ -107,8 +107,8 @@ CHHapticEngine *host_spatial_haptics_start(GCController *controller, const char 
 	engine.playsHapticsOnly = YES;
 	engine.autoShutdownEnabled = NO;
 	if (![engine startAndReturnError:&error])
-		host_logf(HOST_LOG_WARN, "spatial: the %s controller's haptics didn't start: %s; trying again at the first "
-			"buzz", hand, error.localizedDescription.UTF8String);
+		host_logf(HOST_LOG_WARN, "spatial: the %s controller's haptics didn't start, trying again at the first buzz: "
+			HOST_LOG_FAILURE, hand, HOST_LOG_FAILURE_OF(error));
 	return engine;
 }
 
@@ -147,8 +147,8 @@ void host_spatial_haptics_buzz(CHHapticEngine *engine, const char *hand)
 		if (attempt == 0 && ![engine startAndReturnError:&error])
 			break;
 	}
-	host_logf(HOST_LOG_WARN, "spatial: the %s controller didn't buzz: %s", hand,
-		error ? error.localizedDescription.UTF8String : "no error given");
+	host_logf(HOST_LOG_WARN, "spatial: the %s controller didn't buzz: " HOST_LOG_FAILURE,
+		hand, HOST_LOG_FAILURE_OF(error));
 }
 
 /* ---------- the game's rumble */
@@ -316,8 +316,8 @@ static void rumble_play_locked(int hand, float intensity, float sharpness)
 	if (!rumble_failed[hand])
 	{
 		rumble_failed[hand] = 1;
-		host_logf(HOST_LOG_WARN, "spatial: the %s controller didn't rumble: %s", rumble_hand_name(hand),
-			error ? error.localizedDescription.UTF8String : "no error given");
+		host_logf(HOST_LOG_WARN, "spatial: the %s controller didn't rumble: " HOST_LOG_FAILURE,
+			rumble_hand_name(hand), HOST_LOG_FAILURE_OF(error));
 	}
 }
 

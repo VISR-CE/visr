@@ -44,7 +44,7 @@ static BOOL pictures_try_mark_pending(NSString *root,NSError **error) {
 static void pictures_mark_pending(NSString *root) {
     NSError *error=nil;
     if (!pictures_try_mark_pending(root,&error))
-        host_fatal("Could not save map preparation progress: %s",error.localizedDescription.UTF8String);
+        host_fatal("Could not save map preparation progress: " HOST_LOG_PRIVATE, error.localizedDescription.UTF8String);
 }
 
 @interface HaloImportController : HaloLandscapeController <UIDocumentPickerDelegate>
@@ -566,7 +566,7 @@ int host_map_pictures_begin_refresh(void) {
         window.windowLevel=UIWindowLevelNormal+2;window.rootViewController=controller;[window makeKeyAndVisible];
         NSError *error=nil;
         if(!pictures_try_mark_pending(import_documents,&error)){
-            host_logf(HOST_LOG_WARN,"Map refresh not started: %s",error.localizedDescription.UTF8String);
+            host_logf(HOST_LOG_WARN, "Map refresh not started: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
             window.hidden=YES;window.rootViewController=nil;return;
         }
         [controller prepareMaps];
@@ -601,7 +601,7 @@ void host_map_pictures_import_done(int rendered,int cached,int failed) {
         }
         NSError *error=nil;
         if(![NSFileManager.defaultManager removeItemAtPath:pictures_marker error:&error])
-            host_logf(HOST_LOG_WARN,"Could not clear map preparation marker: %s",error.localizedDescription.UTF8String);
+            host_logf(HOST_LOG_WARN, "Could not clear map preparation marker: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
         UIWindowScene *scene=pictures_window.windowScene;
         pictures_window.hidden=YES;pictures_window.rootViewController=nil;pictures_window=nil;
         /* SDL created the game window after the importer; it could not be remembered as a previous key window. */

@@ -55,7 +55,8 @@ const char *host_macos_data_root(void) {
     NSError *error = nil;
     if (![path isAbsolutePath] || ![NSFileManager.defaultManager createDirectoryAtPath:path
         withIntermediateDirectories:YES attributes:nil error:&error])
-        host_fatal("Could not create the native app's data folder: %s", error.localizedDescription.UTF8String ?: "expected an absolute path");
+        host_fatal("Could not create the native app's data folder: " HOST_LOG_PRIVATE,
+            error.localizedDescription.UTF8String ?: "expected an absolute path");
     if (!path.fileSystemRepresentation || strlen(path.fileSystemRepresentation) >= sizeof(root))
         host_fatal("The native app's data folder path is too long");
     snprintf(root, sizeof(root), "%s", path.fileSystemRepresentation);
@@ -374,7 +375,7 @@ void host_benchmark_overlay_show(int visible) {
 }
 void host_benchmark_page(const char *path, const char *summary, const char *code, int minutes) {
     (void)code; (void)minutes;
-    host_logf(HOST_LOG_INFO, "benchmark report: %s", path);
+    host_logf(HOST_LOG_INFO, "benchmark report: " HOST_LOG_PRIVATE, path);
     host_alert("Benchmark complete", summary, "OK", NULL);
 }
 

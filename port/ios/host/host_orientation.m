@@ -127,7 +127,7 @@ static void request_debug_step(UIWindowScene *scene, int step) {
     UIWindowSceneGeometryPreferencesIOS *geometry = [[UIWindowSceneGeometryPreferencesIOS alloc]
         initWithInterfaceOrientations:mask];
     [scene requestGeometryUpdateWithPreferences:geometry errorHandler:^(NSError *error) {
-        host_logf(HOST_LOG_WARN, "orientation request: %s", error.localizedDescription.UTF8String);
+        host_logf(HOST_LOG_WARN, "orientation request: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
     }];
 }
 
@@ -426,6 +426,6 @@ void host_ios_require_landscape(UIWindow *window) {
     UIWindowSceneGeometryPreferencesIOS *geometry=[[UIWindowSceneGeometryPreferencesIOS alloc]
         initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape];
     [window.windowScene requestGeometryUpdateWithPreferences:geometry errorHandler:^(NSError *error) {
-        host_logf(HOST_LOG_WARN,"landscape request: %s",error.localizedDescription.UTF8String);
+        host_logf(HOST_LOG_WARN, "landscape request: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
     }];
 }

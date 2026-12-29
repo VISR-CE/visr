@@ -193,8 +193,7 @@ static NSString *upload(NSString *code) {
     }
     [NSFileManager.defaultManager removeItemAtURL:file error:nil];
     if (failure) {
-        host_logf(HOST_LOG_INFO, "send log: not sent: %s (%s %ld)", failure.localizedDescription.UTF8String,
-            failure.domain.UTF8String, (long)failure.code);
+        host_logf(HOST_LOG_INFO, "send log: not sent: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(failure));
         BOOL offline = [failure.domain isEqual:CKErrorDomain] && (failure.code == CKErrorNetworkUnavailable ||
             failure.code == CKErrorNetworkFailure || failure.code == CKErrorServiceUnavailable);
         return offline ? @"NOT SENT. NO CONNECTION" : @"NOT SENT. TRY AGAIN";
@@ -215,7 +214,8 @@ void host_log_send_start(void) {
             @try {
                 result = upload(new_code());
             } @catch (NSException *exception) {
-                host_logf(HOST_LOG_INFO, "send log: not sent: %s", exception.reason.UTF8String);
+                host_logf(HOST_LOG_INFO, "send log: not sent: %s " HOST_LOG_PRIVATE,
+                    exception.name.UTF8String, exception.reason.UTF8String ?: "");
                 result = @"NOT SENT. TRY AGAIN";
             }
             set_status(result.UTF8String);

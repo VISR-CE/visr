@@ -391,8 +391,9 @@ void host_render_replay(void)
 			platform_log("render replay: paced at %.3f frames a second", replay.rate);
 	}
 	replay.last_frame = header.first_frame + header.frame_count - 1;
-	platform_log("render replay: %s (%s, frames %u to %u, made on %s) with %s", path, header.label, header.first_frame,
-		replay.last_frame, header.guest_sha256, replay.metal ? "Metal" : "OpenGL ES");
+	platform_log("render replay: frames %u to %u, made on %s, with %s: " HOST_LOG_PRIVATE " (" HOST_LOG_PRIVATE ")",
+		header.first_frame, replay.last_frame, header.guest_sha256, replay.metal ? "Metal" : "OpenGL ES",
+		path, header.label);
 	{
 		const char *renderer_error = host_render_replay_rejection(replay.metal, TARGET_OS_VISION);
 		if (renderer_error)

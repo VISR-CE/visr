@@ -827,8 +827,8 @@ static void audio_activate(const char *why) {
     @autoreleasepool {
         NSError *error=nil;
         if(![AVAudioSession.sharedInstance setActive:YES error:&error])
-            host_logf(HOST_LOG_WARN,"audio route: cannot make the audio session active (%s): %s",why,
-                error.localizedDescription.UTF8String);
+            host_logf(HOST_LOG_WARN,"audio route: cannot make the audio session active (%s): " HOST_LOG_FAILURE,
+                why,HOST_LOG_FAILURE_OF(error));
         host_logf(HOST_LOG_INFO,"audio route: reopening the sound device (%s), output %s",why,
             audio_route_text().UTF8String);
     }
@@ -866,8 +866,8 @@ static void audio_hold_poll(unsigned long long now) {
     int silent=host_sdl_audio_stalled(now);
     NSError *error=nil;
     if(silent && ![session setActive:YES error:&error]) {
-        host_logf(HOST_LOG_INFO,"audio route: no end of the interruption yet, and the system keeps the sound: %s",
-            error.localizedDescription.UTF8String);
+        host_logf(HOST_LOG_INFO, "audio route: no end of the interruption yet, and the system keeps the sound: " HOST_LOG_FAILURE,
+            HOST_LOG_FAILURE_OF(error));
         return;
     }
     if(!atomic_compare_exchange_strong(&audio_interrupted,&token,0))return;

@@ -54,8 +54,8 @@ static enum cloud_status cloud_status_of(NSError *error, const char *what) {
         }
     }
     if (status != CLOUD_CHANGED && status != CLOUD_NOT_FOUND && status != CLOUD_NO_ZONE)
-        host_logf(HOST_LOG_WARN, "cloud saves: %s: %s (%s %ld)", what, cause.localizedDescription.UTF8String,
-            cause.domain.UTF8String, (long)cause.code);
+        host_logf(HOST_LOG_WARN, "cloud saves: %s: " HOST_LOG_FAILURE,
+            what, HOST_LOG_FAILURE_OF(cause));
     return status;
 }
 
@@ -316,8 +316,8 @@ int host_cloudkit_store(const char *container, struct cloud_store *store) {
         cloud_container = [CKContainer containerWithIdentifier:@(container)];
         cloud_database = cloud_container.privateCloudDatabase;
     } @catch (NSException *exception) {
-        host_logf(HOST_LOG_WARN, "cloud saves: the container %s cannot be opened: %s", container,
-            exception.reason.UTF8String ?: exception.name.UTF8String);
+        host_logf(HOST_LOG_WARN, "cloud saves: the container %s cannot be opened: %s " HOST_LOG_PRIVATE,
+            container, exception.name.UTF8String, exception.reason.UTF8String ?: "");
         cloud_container = nil;
         return 0;
     }

@@ -516,8 +516,8 @@ static NSInteger ask(NSString *heading, NSString *detail, NSArray<NSString *> *c
             if (controller.chosen >= 0) { chosen = controller.chosen; return true; }
             @try { [controller refreshBenchmark]; }
             @catch (NSException *exception) {
-                host_logf(HOST_LOG_ERROR, "benchmark menu: UIKit raised %s: %s", exception.name.UTF8String,
-                    exception.reason.UTF8String ?: "");
+                host_logf(HOST_LOG_ERROR, "benchmark menu: UIKit raised %s: " HOST_LOG_PRIVATE,
+                    exception.name.UTF8String, exception.reason.UTF8String ?: "");
             }
             return false;
         });
@@ -533,8 +533,8 @@ static NSInteger ask(NSString *heading, NSString *detail, NSArray<NSString *> *c
                     CFRunLoopRunInMode((__bridge CFStringRef)UITrackingRunLoopMode, 0.01, true);
 #endif
                 } @catch (NSException *exception) {
-                    host_logf(HOST_LOG_ERROR, "benchmark menu: UIKit raised %s: %s", exception.name.UTF8String,
-                        exception.reason.UTF8String ?: "");
+                    host_logf(HOST_LOG_ERROR, "benchmark menu: UIKit raised %s: " HOST_LOG_PRIVATE,
+                        exception.name.UTF8String, exception.reason.UTF8String ?: "");
                 }
             }
         }

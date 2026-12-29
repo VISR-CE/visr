@@ -2096,7 +2096,7 @@ static uint32_t scene_read_converted(MetalTexture *record, void *pixels, unsigne
 			fwrite(staging.contents, bytes, width * height, file);
 			fclose(file);
 		}
-		platform_log("Metal: raw read %u (%s %lux%lu) %s %s", sequence, pixel_format_name(format), width, height,
+		platform_log("Metal: raw read %u (%s %lux%lu) %s " HOST_LOG_PRIVATE, sequence, pixel_format_name(format), width, height,
 			file ? "saved to" : "could not be saved to", path);
 	}
 	sequence++;
@@ -4772,8 +4772,9 @@ static void metal_cold_start(void)
 		for (NSString *inner in [files subpathsAtPath:item.path])
 			bytes += [[files attributesOfItemAtPath:[item.path stringByAppendingPathComponent:inner] error:nil] fileSize];
 		removed = [files removeItemAtURL:item error:&error];
-		platform_log("Metal: cold start: %s %s/%s (%llu bytes)%s%s", removed ? "deleted" : "could not delete",
-			item.URLByDeletingLastPathComponent.lastPathComponent.UTF8String, item.lastPathComponent.UTF8String, bytes,
+		platform_log("Metal: cold start: %s, %llu bytes: " HOST_LOG_PRIVATE "/" HOST_LOG_PRIVATE "%s" HOST_LOG_PRIVATE,
+			removed ? "deleted" : "could not delete", bytes,
+			item.URLByDeletingLastPathComponent.lastPathComponent.UTF8String, item.lastPathComponent.UTF8String,
 			removed ? "" : ": ", removed ? "" : error.localizedDescription.UTF8String);
 	}
 	platform_log("Metal: cold start: %lu shader cache folders found (HALO_METAL_COLD)", (unsigned long)found.count);
@@ -4816,7 +4817,7 @@ static void archive_open(void)
 	{
 		if (![old.lastPathComponent isEqualToString:archive_url.lastPathComponent])
 		{
-			platform_log("Metal: deleting a stale pipeline archive, %s", old.lastPathComponent.UTF8String);
+			platform_log("Metal: deleting a stale pipeline archive, " HOST_LOG_PRIVATE, old.lastPathComponent.UTF8String);
 			[files removeItemAtURL:old error:nil];
 		}
 	}
@@ -4826,8 +4827,8 @@ static void archive_open(void)
 		archive = [device newBinaryArchiveWithDescriptor:descriptor error:&error];
 		if (!archive)
 		{
-			platform_log("Metal: the pipeline archive can't be read (%s); starting a new one",
-				error.localizedDescription.UTF8String);
+			platform_log("Metal: the pipeline archive can't be read, starting a new one: " HOST_LOG_FAILURE,
+				HOST_LOG_FAILURE_OF(error));
 			[files removeItemAtURL:archive_url error:nil];
 		}
 	}
@@ -4838,7 +4839,7 @@ static void archive_open(void)
 		if (!archive)
 			platform_log("Metal: no pipeline archive: %s", error.localizedDescription.UTF8String);
 	}
-	platform_log("Metal: pipeline archive %s", archive_url.lastPathComponent.UTF8String);
+	platform_log("Metal: pipeline archive " HOST_LOG_PRIVATE, archive_url.lastPathComponent.UTF8String);
 }
 
 /* writes the archive out if pipelines were added since (on a worker, under
@@ -4879,12 +4880,15 @@ static void archive_save(void)
 		for (descriptor = 0; descriptor < (int)(limit.rlim_cur < 65536 ? limit.rlim_cur : 65536); descriptor++)
 			open_files += fcntl(descriptor, F_GETFD) != -1;
 		confstr(_CS_DARWIN_USER_TEMP_DIR, user_temporary, sizeof(user_temporary));
-		platform_log("Metal: the pipeline archive write failed (%s); TMPDIR %s, user temporary folder %s, HOME %s, "
-			"working folder %s, its folder %s, %d files open of %llu (hard limit %llu)",
-			error.localizedDescription.UTF8String, getenv("TMPDIR") ?: "(unset)", user_temporary,
-			getenv("HOME") ?: "(unset)", getcwd(folder, sizeof(folder)) ?: "?",
+		platform_log("Metal: the pipeline archive write failed: %s %ld; its folder %s, %d files open of %llu (hard limit %llu), "
+			"TMPDIR " HOST_LOG_PRIVATE ", user temporary folder " HOST_LOG_PRIVATE ", HOME " HOST_LOG_PRIVATE
+			", working folder " HOST_LOG_PRIVATE ": " HOST_LOG_PRIVATE,
+			error.domain.UTF8String ?: "no error given", (long)error.code,
 			[[NSFileManager defaultManager] isWritableFileAtPath:archive_url.URLByDeletingLastPathComponent.path] ?
-			"writable" : "not writable", open_files, (unsigned long long)limit.rlim_cur, (unsigned long long)limit.rlim_max);
+			"writable" : "not writable", open_files, (unsigned long long)limit.rlim_cur, (unsigned long long)limit.rlim_max,
+			getenv("TMPDIR") ?: "(unset)", user_temporary, getenv("HOME") ?: "(unset)",
+			getcwd(folder, sizeof(folder)) ?: "?",
+			error.localizedDescription.UTF8String ?: "");
 		[[NSFileManager defaultManager] removeItemAtURL:temporary error:nil];
 		if ([archive serializeToURL:temporary error:&second])
 		{
@@ -4892,15 +4896,17 @@ static void archive_save(void)
 			if ([[NSFileManager defaultManager] moveItemAtURL:temporary toURL:archive_url error:&moved])
 			{
 				archive_dirty = NO;
-				platform_log("Metal: wrote the pipeline archive by way of the temporary folder in %.0f ms (directly: %s)",
-					(CACurrentMediaTime() - started) * 1e3, error.localizedDescription.UTF8String);
+				platform_log("Metal: wrote the pipeline archive by way of the temporary folder in %.0f ms (directly: "
+					HOST_LOG_FAILURE ")", (CACurrentMediaTime() - started) * 1e3, HOST_LOG_FAILURE_OF(error));
 			}
 			else
-				platform_log("Metal: wrote the pipeline archive to the temporary folder but can't move it: %s",
-					moved.localizedDescription.UTF8String);
+				platform_log("Metal: wrote the pipeline archive to the temporary folder but can't move it: " HOST_LOG_FAILURE,
+					HOST_LOG_FAILURE_OF(moved));
 		}
 		else
-			platform_log("Metal: can't write the pipeline archive %s: %s; nor to the temporary folder: %s",
+			platform_log("Metal: can't write the pipeline archive, %s %ld, nor to the temporary folder, %s %ld: "
+				HOST_LOG_PRIVATE ": " HOST_LOG_PRIVATE "; " HOST_LOG_PRIVATE,
+				error.domain.UTF8String, (long)error.code, second.domain.UTF8String, (long)second.code,
 				archive_url.path.UTF8String, error.description.UTF8String, second.description.UTF8String);
 	}
 	pthread_rwlock_unlock(&archive_lock);

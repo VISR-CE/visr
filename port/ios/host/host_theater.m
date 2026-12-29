@@ -595,7 +595,8 @@ static void window_park(void)
 			parked_size.width, parked_size.height);
 		[UIApplication.sharedApplication requestSceneSessionDestruction:scene.session options:nil
 			errorHandler:^(NSError *error) {
-				host_logf(HOST_LOG_WARN, "theater: the game's window didn't close: %s", error.localizedDescription.UTF8String);
+				host_logf(HOST_LOG_WARN, "theater: the game's window didn't close: " HOST_LOG_FAILURE,
+					HOST_LOG_FAILURE_OF(error));
 			}];	host_extra_scene_restore_watch();
 	});
 }
@@ -620,8 +621,8 @@ static void window_unpark(void)
 			errorHandler:^(NSError *error) {
 				/* no window to come back to: as when the player closes the game's
 				window (host_main.m), the game ends; it saves at checkpoints */
-				host_logf(HOST_LOG_WARN, "theater: no window scene for the game's window (%s); quitting",
-					error.localizedDescription.UTF8String);
+				host_logf(HOST_LOG_WARN, "theater: no window scene for the game's window, quitting: " HOST_LOG_FAILURE,
+					HOST_LOG_FAILURE_OF(error));
 				host_exit(0);
 			}];
 	});
@@ -672,7 +673,7 @@ static void scenes_close(BOOL (*which)(UIScene *), const char *what)
 				continue;
 			host_logf(HOST_LOG_INFO, "theater: closing %s", what);
 			[UIApplication.sharedApplication requestSceneSessionDestruction:scene.session options:nil errorHandler:^(NSError *error) {
-				host_logf(HOST_LOG_WARN, "theater: %s didn't close: %s", what, error.localizedDescription.UTF8String);
+				host_logf(HOST_LOG_WARN, "theater: %s didn't close: " HOST_LOG_FAILURE, what, HOST_LOG_FAILURE_OF(error));
 			}];
 		}
 	});

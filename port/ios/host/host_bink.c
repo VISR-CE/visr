@@ -33,7 +33,7 @@ int host_bink_open(const char *path, struct host_bink_information *information)
 
 	bink_decoder_set_log(log_line);
 	opened = bink_decoder_open(path, &found);
-	host_logf(HOST_LOG_INFO, "bink: host open \"%s\" %s", path ? path : "", opened ? "opened" : "failed");
+	host_logf(HOST_LOG_INFO, "bink: host open %s " HOST_LOG_PRIVATE, opened ? "opened" : "failed", path ? path : "");
 	memcpy(information, &found, sizeof(found));
 	return opened;
 }

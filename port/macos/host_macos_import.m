@@ -215,7 +215,7 @@ static BOOL pictures_try_mark_pending(NSString *root,NSError **error) {
 static void pictures_mark_pending(NSString *root) {
     NSError *error=nil;
     if(!pictures_try_mark_pending(root,&error))
-        host_fatal("Could not save map preparation progress: %s",error.localizedDescription.UTF8String);
+        host_fatal("Could not save map preparation progress: " HOST_LOG_PRIVATE, error.localizedDescription.UTF8String);
 }
 static void pictures_phase(NSString *root) {
     pictures_root=root;
@@ -247,7 +247,7 @@ int host_map_pictures_begin_refresh(void) {
         NSString *root=pictures_marker.stringByDeletingLastPathComponent;
         NSError *error=nil;
         if(!pictures_try_mark_pending(root,&error)){
-            host_logf(HOST_LOG_WARN,"Map refresh not started: %s",error.localizedDescription.UTF8String);return;
+            host_logf(HOST_LOG_WARN, "Map refresh not started: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));return;
         }
         pictures_phase(root);started=1;
     };
@@ -269,7 +269,7 @@ void host_map_pictures_import_done(int rendered,int cached,int failed) {
         host_texture_upscale_stage_end();
         NSError *error=nil;
         if(![NSFileManager.defaultManager removeItemAtPath:pictures_marker error:&error])
-            host_logf(HOST_LOG_WARN,"Could not clear map preparation marker: %s",error.localizedDescription.UTF8String);
+            host_logf(HOST_LOG_WARN, "Could not clear map preparation marker: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
         [pictures_window orderOut:nil];pictures_window=nil;pictures_status=nil;pictures_bar=nil;
         /* upscaling still running: its bar with Start playing before the menu (the game's frames stay hidden) */
         if(host_texture_upscale_busy())upscale_phase(pictures_root);
@@ -289,7 +289,8 @@ static BOOL publish(NSString *staging, NSString *root, NSError **error) {
     if (existing && ![files moveItemAtPath:maps toPath:backup error:error]) return NO;
     if (![files moveItemAtPath:incoming toPath:maps error:error]) {
         if (existing && ![files moveItemAtPath:backup toPath:maps error:nil])
-            host_logf(HOST_LOG_ERROR, "Import rollback failed; original maps preserved in %s", backup.fileSystemRepresentation);
+            host_logf(HOST_LOG_ERROR, "Import rollback failed; original maps preserved in " HOST_LOG_PRIVATE,
+                backup.fileSystemRepresentation);
         return NO;
     }
     NSString *movies = [root stringByAppendingPathComponent:@"bink"];
@@ -326,7 +327,7 @@ static void remember(NSURL *url, NSString *root) {
     NSData *data = [url bookmarkDataWithOptions:NSURLBookmarkCreationWithSecurityScope |
         NSURLBookmarkCreationSecurityScopeAllowOnlyReadAccess includingResourceValuesForKeys:nil relativeToURL:nil error:&error];
     if (!data || ![data writeToFile:bookmark_path(root) options:NSDataWritingAtomic error:&error])
-        host_logf(HOST_LOG_WARN, "Could not remember the disc image: %s", error.localizedDescription.UTF8String ?: "unknown error");
+        host_logf(HOST_LOG_WARN, "Could not remember the disc image: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
 }
 static NSURL *remembered(NSString *root, BOOL *stale) {
     NSData *data = [NSData dataWithContentsOfFile:bookmark_path(root)];
@@ -335,7 +336,7 @@ static NSURL *remembered(NSString *root, BOOL *stale) {
     NSURL *url = [NSURL URLByResolvingBookmarkData:data options:NSURLBookmarkResolutionWithSecurityScope |
         NSURLBookmarkResolutionWithoutUI relativeToURL:nil bookmarkDataIsStale:stale error:&error];
     if (!url) {
-        host_logf(HOST_LOG_WARN, "The remembered disc image is gone: %s", error.localizedDescription.UTF8String ?: "unknown error");
+        host_logf(HOST_LOG_WARN, "The remembered disc image is gone: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
         [NSFileManager.defaultManager removeItemAtPath:bookmark_path(root) error:nil];
     }
     return url;

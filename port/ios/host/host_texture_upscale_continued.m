@@ -110,8 +110,8 @@ static void submit(void) API_AVAILABLE(ios(26.0)) {
     request.requiredResources = BGContinuedProcessingTaskRequestResourcesDefault;
     void (^submitted)(NSError *) = ^(NSError *error) {
         if (!error) { host_logf(HOST_LOG_INFO, "Upscale continued processing: submitted %s", identifier.UTF8String); return; }
-        host_logf(HOST_LOG_WARN, "Upscale continued processing: not submitted (%s %ld: %s)", error.domain.UTF8String,
-            (long)error.code, error.localizedDescription.UTF8String);
+        host_logf(HOST_LOG_WARN, "Upscale continued processing: not submitted: " HOST_LOG_FAILURE,
+            HOST_LOG_FAILURE_OF(error));
         @synchronized (continued_lock) { texture_upscale_continued_step(&continued_state, TEXTURE_UPSCALE_CONTINUED_REFUSED); }
     };
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270000

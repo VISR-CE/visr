@@ -27,6 +27,12 @@ void host_log_file_line(const char *text);
 that SEND LOG uploads leaves it out (host_log_redact.c) */
 #define HOST_LOG_PRIVATE_OPEN "[private "
 #define HOST_LOG_PRIVATE HOST_LOG_PRIVATE_OPEN "%s]"
+/* a failure: the domain and the code, which the sent copy keeps, then the system's own words, which can quote a file, a
+disk or an account: host_logf(HOST_LOG_WARN, "not saved: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error)). Any other mark
+on the line goes after it: the sent copy loses everything from the first mark on */
+#define HOST_LOG_FAILURE "%s %ld " HOST_LOG_PRIVATE
+#define HOST_LOG_FAILURE_OF(error) \
+	(error).domain.UTF8String ?: "no error given", (long)(error).code, (error).localizedDescription.UTF8String ?: ""
 /* a printf format without the marks, for text the player sees */
 void host_log_plain_format(const char *format, char *plain, size_t size);
 #define HOST_LOG_INFO 4

@@ -343,7 +343,8 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     NSFileManager *manager = NSFileManager.defaultManager;
     NSError *failure = nil;
     if (![self ensureRoot:&failure]) {
-        host_logf(HOST_LOG_WARN, "data-packs: %s store unavailable (%s)", _kind.UTF8String, failure.localizedDescription.UTF8String ?: "the folder cannot be created");
+        host_logf(HOST_LOG_WARN, "data-packs: %s store unavailable, the folder cannot be created: " HOST_LOG_FAILURE,
+            _kind.UTF8String, HOST_LOG_FAILURE_OF(failure));
         return NO;
     }
     struct stat info;
@@ -360,7 +361,8 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
             if (([self generationName:name] && name.length) || PackStaleStage(name) || [name isEqual:@"state.json"] || [name isEqual:@"feed-validator.txt"] || [name isEqual:@"refused-validator.txt"] || [name isEqual:@"refused.txt"] || [name isEqual:@"damaged.txt"] || [name isEqual:@"trials.txt"]) {
                 NSError *removal = nil;
                 if (![manager removeItemAtPath:[self generationPath:name] error:&removal]) {
-                    host_logf(HOST_LOG_WARN, "data-packs: %s store unavailable (cannot remove %s: %s)", _kind.UTF8String, name.UTF8String, removal.localizedDescription.UTF8String ?: "unknown error");
+                    host_logf(HOST_LOG_WARN, "data-packs: %s store unavailable, cannot remove a file: " HOST_LOG_FAILURE ", " HOST_LOG_PRIVATE,
+                        _kind.UTF8String, HOST_LOG_FAILURE_OF(removal), name.UTF8String);
                     return NO;
                 }
             }
@@ -382,7 +384,8 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     if (changed) {
         NSError *writeFailure = nil;
         if (![self writeState:next error:&writeFailure]) {
-            host_logf(HOST_LOG_WARN, "data-packs: %s store unavailable (the repaired state cannot be saved: %s)", _kind.UTF8String, writeFailure.localizedDescription.UTF8String ?: "write failed");
+            host_logf(HOST_LOG_WARN, "data-packs: %s store unavailable, the repaired state cannot be saved: " HOST_LOG_FAILURE,
+                _kind.UTF8String, HOST_LOG_FAILURE_OF(writeFailure));
             return NO;
         }
         [self prune];
@@ -986,7 +989,8 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     (void)task;
     NSError *stageError = nil;
     BOOL staged = NO;
-    if (error && !_notModified && !_refusedUnchanged && !_statusRefused) host_logf(HOST_LOG_WARN, "data-packs: %s feed check ended (%s); keeping the current snapshot", _kind.UTF8String, error.localizedDescription.UTF8String);
+    if (error && !_notModified && !_refusedUnchanged && !_statusRefused) host_logf(HOST_LOG_WARN, "data-packs: %s feed check ended, keeping the current snapshot: " HOST_LOG_FAILURE,
+        _kind.UTF8String, HOST_LOG_FAILURE_OF(error));
     else if (!error && _responseAccepted) @autoreleasepool {
         if (self.indexed) {
             BOOL archiveDone = NO;
@@ -1022,7 +1026,8 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
             [NSFileManager.defaultManager removeItemAtPath:self.refusedValidatorPath error:NULL];
             if (_responseValidator) [[NSString stringWithFormat:@"%@\n%@", _state[@"highest"], _responseValidator] writeToFile:self.validatorPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
         } else {
-            host_logf(HOST_LOG_WARN, "data-packs: %s feed not staged (%s); keeping the current snapshot", _kind.UTF8String, stageError.localizedDescription.UTF8String);
+            host_logf(HOST_LOG_WARN, "data-packs: %s feed not staged, keeping the current snapshot: " HOST_LOG_FAILURE,
+                _kind.UTF8String, HOST_LOG_FAILURE_OF(stageError));
             // A superseded pack is left out: its sequence stays unused, and its caller needs that answer at every check.
             if (_responseValidator && _feedManifest && !self.lastFeedSuperseded && [self sequenceUsed:_feedManifest])
                 [[NSString stringWithFormat:@"%@\n%@\n%@", _feedManifest[@"sequence"], _feedManifest[@"sha256"], _responseValidator] writeToFile:self.refusedValidatorPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];

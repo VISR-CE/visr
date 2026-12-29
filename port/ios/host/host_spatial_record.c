@@ -49,12 +49,12 @@ void host_spatial_record_start(const char *name)
 	record_file = fopen(path, "wb");
 	if (!record_file)
 	{
-		host_logf(HOST_LOG_WARN, "spatial: cannot write %s; not recording poses", path);
+		host_logf(HOST_LOG_WARN, "spatial: not recording poses, cannot write " HOST_LOG_PRIVATE, path);
 		return;
 	}
 	fputs(HEADER, record_file);
 	record_flushed = seconds_now();
-	host_logf(HOST_LOG_INFO, "spatial: recording poses to %s", path);
+	host_logf(HOST_LOG_INFO, "spatial: recording poses to " HOST_LOG_PRIVATE, path);
 }
 
 void host_spatial_record_write(int kind, const struct halo_spatial_sample *sample)
@@ -90,12 +90,12 @@ int host_spatial_replay_start(const char *name)
 	file = fopen(path, "rb");
 	if (!file)
 	{
-		host_logf(HOST_LOG_WARN, "spatial: cannot read %s; not replaying poses", path);
+		host_logf(HOST_LOG_WARN, "spatial: not replaying poses, cannot read " HOST_LOG_PRIVATE, path);
 		return 0;
 	}
 	if (!fgets(line, sizeof(line), file) || strcmp(line, HEADER))
 	{
-		host_logf(HOST_LOG_WARN, "spatial: %s isn't a \"halo pose recording 1\" file; not replaying poses", path);
+		host_logf(HOST_LOG_WARN, "spatial: not replaying poses, not a \"halo pose recording 1\" file: " HOST_LOG_PRIVATE, path);
 		fclose(file);
 		return 0;
 	}
@@ -104,7 +104,7 @@ int host_spatial_replay_start(const char *name)
 	{
 		if (record.kind > HALO_SPATIAL_SAMPLE_DRAW)
 		{
-			host_logf(HOST_LOG_WARN, "spatial: %s has a sample of kind %u; stopping there", path, record.kind);
+			host_logf(HOST_LOG_WARN, "spatial: stopping at a sample of kind %u in " HOST_LOG_PRIVATE, record.kind, path);
 			break;
 		}
 		if (replay_kind_count[record.kind] == replay_kind_capacity[record.kind])
@@ -123,7 +123,7 @@ int host_spatial_replay_start(const char *name)
 	count = replay_kind_count[0] + replay_kind_count[1];
 	if (!count)
 	{
-		host_logf(HOST_LOG_WARN, "spatial: %s has no samples; not replaying poses", path);
+		host_logf(HOST_LOG_WARN, "spatial: not replaying poses, no samples in " HOST_LOG_PRIVATE, path);
 		return 0;
 	}
 	host_logf(HOST_LOG_INFO, "spatial: replaying %s (%ld samples)", name, count);

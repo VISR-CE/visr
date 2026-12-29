@@ -225,8 +225,8 @@ static int upload(NSData *saved, NSString *record_name, double seconds, NSString
     [NSFileManager.defaultManager removeItemAtURL:file error:nil];
     if (failure) {
         *message = @"The report could not be sent. It is still on this device.";
-        host_logf(HOST_LOG_INFO, "benchmark: not sent: %s (%s %ld)", failure.localizedDescription.UTF8String,
-            failure.domain.UTF8String, (long)failure.code);
+        host_logf(HOST_LOG_INFO, "benchmark: not sent: " HOST_LOG_FAILURE,
+            HOST_LOG_FAILURE_OF(failure));
         return 0;
     }
     *message = [NSString stringWithFormat:@"Sent. Thank you. The report's code is %@.", whole[@"code"]];
@@ -243,7 +243,8 @@ int host_benchmark_send(const char *report_path, const char *summary, char *mess
     NSString *current=report ? host_benchmark_outbox_store(folder,report,&error) : nil;
     if(report_path && !current) {
         snprintf(message,size,"Could not queue this report. Keep this screen open; the original report is retained.");
-        host_logf(HOST_LOG_INFO,"benchmark: outbox could not preserve report: %s",error.localizedDescription.UTF8String ?: "unknown error");
+        host_logf(HOST_LOG_INFO, "benchmark: outbox could not preserve report: " HOST_LOG_FAILURE,
+            HOST_LOG_FAILURE_OF(error));
         return 0;
     }
     NSMutableArray *pending=[host_benchmark_outbox_pending(folder) mutableCopy];

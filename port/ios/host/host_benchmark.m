@@ -1204,9 +1204,9 @@ static BOOL write_report(void) {
         destination = [@FOLDER stringByAppendingPathComponent:@(pass_name)];
     }
     if(![report writeToFile:destination atomically:YES encoding:NSUTF8StringEncoding error:nil])return NO;
-    host_logf(HOST_LOG_INFO, "benchmark: report %s, %d runs, %lu bytes: %s/%s", report_code, written,
-        (unsigned long)report.length, NSFileManager.defaultManager.currentDirectoryPath.fileSystemRepresentation,
-        destination.UTF8String);
+    host_logf(HOST_LOG_INFO, "benchmark: report %s, %d runs, %lu bytes: " HOST_LOG_PRIVATE "/%s",
+        report_code, written, (unsigned long)report.length,
+        NSFileManager.defaultManager.currentDirectoryPath.fileSystemRepresentation, destination.UTF8String);
     return YES;
 }
 
@@ -1353,7 +1353,8 @@ static NSDictionary *fresh_snapshot(NSDictionary *identity) {
     }
     NSError *error = nil;
     NSDictionary *snapshot = host_benchmark_snapshot_create(@FOLDER, sources, identity, updates, &error);
-    if (!snapshot) host_logf(HOST_LOG_INFO, "benchmark: cannot prepare recording snapshot: %s", error.localizedDescription.UTF8String);
+    if (!snapshot) host_logf(HOST_LOG_INFO, "benchmark: cannot prepare recording snapshot: " HOST_LOG_FAILURE,
+        HOST_LOG_FAILURE_OF(error));
     return snapshot;
 }
 
@@ -1381,7 +1382,8 @@ static void install_scenes(NSArray<NSString *> *only) {
         /* the system's wording can hold a path, so the report says which of the two it was and the log has the words */
         catalog_note = error ? @"The signed benchmark catalog could not be loaded." :
             @"The signed benchmark catalog identity does not match the snapshot.";
-        host_logf(HOST_LOG_INFO, "benchmark: catalog unavailable: %s", (error.localizedDescription ?: catalog_note).UTF8String);
+        if (error) host_logf(HOST_LOG_INFO, "benchmark: catalog unavailable: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
+        else host_logf(HOST_LOG_INFO, "benchmark: catalog unavailable: %s", catalog_note.UTF8String);
         plan.scene_count = 0;
         plan.scenes = selected;
         return;
@@ -1919,8 +1921,8 @@ int host_benchmark_next(char *text, unsigned int size) {
         BOOL own_input=[flags containsObject:@"benchmark_own_input"];
         BOOL preserved=!own_input && host_benchmark_outbox_store(@FOLDER "/outbox",[NSData dataWithContentsOfFile:@REPORT],&preservation_error)!=nil;
         if(own_input)host_logf(HOST_LOG_INFO,"benchmark: a person played (debug.benchmark_own_input): the report stays in report.json, never queued or sent");
-        else if(!preserved)host_logf(HOST_LOG_INFO,"benchmark: report remains at report.json; outbox preservation failed: %s",
-            preservation_error.localizedDescription.UTF8String ?: "unknown error");
+        else if(!preserved)host_logf(HOST_LOG_INFO, "benchmark: report remains at report.json; outbox preservation failed: " HOST_LOG_FAILURE,
+            HOST_LOG_FAILURE_OF(preservation_error));
 #ifdef HALO_BENCHMARK_CLOUD
         /* Tester benchmarks deliver automatically; scripted builds opt in with
            their existing launch setting. The outbox precedes every attempt. */

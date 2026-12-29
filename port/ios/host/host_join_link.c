@@ -116,7 +116,7 @@ void host_join_link_open(const char *url)
 	if (!written || rename(temporary_path, link_path) != 0)
 	{
 		remove(temporary_path);
-		host_logf(HOST_LOG_ERROR, "join link: cannot write %s for the game", link_path);
+		host_logf(HOST_LOG_ERROR, "join link: cannot write for the game: " HOST_LOG_PRIVATE, link_path);
 		return;
 	}
 	host_logf(HOST_LOG_INFO, "join link: opened with " HOST_LOG_PRIVATE ", for the game to take", invite);
