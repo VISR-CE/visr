@@ -349,7 +349,8 @@ def generate_ios_guest_build(n: Writer, sln: Any) -> None:
     # profile-guided optimisation with the Linux build's profile (committed,
     # or trained by the Linux build with --pgo=train): the game and platform
     # code are the same, and functions that differ simply go without
-    profile = pgo_profile(sln, LINUX_PROFILE if pgo_mode(sln) == "train" else None, [LINUX_PROFILE], guest_cc)
+    profile = pgo_profile(sln, "the Apple guest build", LINUX_PROFILE if pgo_mode(sln) == "train" else None,
+                          [LINUX_PROFILE], guest_cc)
     profile_flags = " ".join(profile_use_flags(profile))
     # The converter turns each memory access and indirect branch into two
     # instructions, four at most (tools/ios_asm_convert.py), so a conditional branch that

@@ -2,6 +2,7 @@
 For local WSL runs in a Windows worktree, set HALO_GIT=git.exe.
 """
 
+import ast
 import io
 import json
 import os
@@ -627,3 +628,19 @@ def test_normal_build_has_no_profiling_symbols():
     # objects list thousands; an unreadable or a near-empty set lists none)
     assert defined >= 300, f"nm lists {defined} defined symbols: it cannot read these objects"
     assert not found, sorted(found)[:20]
+
+
+@pytest.mark.parametrize("module", ["linux_build", "windows_build", "ios_guest_build"])
+def test_the_no_profile_warning_names_the_build_it_is_about(module, monkeypatch, capsys):
+    """One configure writes several builds, each with a compiler of its own, so a warning that names only the
+    compiler reads as if every build went without a profile. Runs each generator's own call."""
+    tree = ast.parse((ROOT / "tools" / f"{module}.py").read_text(encoding="utf-8"))
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func) == "pgo_profile"]
+    assert len(calls) == 1
+    monkeypatch.setattr(linux_build, "clang_major", lambda _cc: linux_build.PROFILE_LLVM_MAJOR - 1)
+    names = {**vars(linux_build), "cc": "clang", "guest_cc": "clang",
+             "sln": SimpleNamespace(port_pgo="use", port_pgo_profile=None)}
+    assert eval(ast.unparse(calls[0]), names) is None
+    expected = {"linux_build": "the Linux build", "windows_build": "the Windows build",
+                "ios_guest_build": "the Apple guest build"}
+    assert capsys.readouterr().err.startswith(f"{expected[module]}: clang is clang ")
