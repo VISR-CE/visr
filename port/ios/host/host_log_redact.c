@@ -60,10 +60,18 @@ static size_t ipv4(cursor c) {
 }
 
 /* an IPv6 address (with an IPv4 tail or a zone), or a hardware address such as an audio device's */
+/* the colon before the cursor ends a label ("peer:"), and is not part of an address or a time */
+static int after_label(cursor c) {
+    const char *at = c.at - 1;
+    while (at > c.start && is_word(at[-1]))
+        if (!isxdigit((unsigned char)*--at)) return 1;
+    return 0;
+}
+
 static size_t colon_address(cursor c) {
     const char *at = c.at;
     int colons = 0, doubled = 0, digits = 0, pairs = 1, run = 0;
-    if (!at_word_start(c) || (c.at > c.start && c.at[-1] == ':')) return 0;
+    if (!at_word_start(c) || (c.at > c.start && c.at[-1] == ':' && !after_label(c))) return 0;
     for (; at < c.end && (isxdigit((unsigned char)*at) || *at == ':' || (*at == '.' && colons)); at++) {
         if (*at == ':') {
             colons++;
@@ -101,15 +109,27 @@ static size_t join_link(cursor c) {
 }
 
 /* a folder named after somebody: the length of its name, just after the folder that holds it */
+/* the text at the cursor is inside single quotes: the nearest one before it on its line opens a quotation */
+static int in_quotes(cursor c) {
+    for (const char *at = c.at; at > c.start && at[-1] != '\n'; at--)
+        if (at[-1] == '\'') {
+            if (at - 1 == c.start || !is_word(at[-2])) return 1;
+            if (!is_word(*at)) return 0;
+        }
+    return 0;
+}
+
 static size_t personal_folder(cursor c) {
     static const char *const holders[] = {"/Users/", "/Volumes/", "player_profiles/", "player_profiles\\"};
     for (size_t i = 0; i < sizeof holders / sizeof *holders; i++) {
         size_t length = strlen(holders[i]);
         if ((size_t)(c.at - c.start) >= length && !memcmp(c.at - length, holders[i], length)) {
-            const char *at = c.at;
-            /* an apostrophe inside the name (Sam's Disk) does not end it; a closing quote does */
-            while (at < c.end && !strchr("/\\\"\n", *at) && (*at != '\'' || (at + 1 < c.end && is_word(at[1])))) at++;
-            return (size_t)(at - c.at);
+            const char *at = c.at, *quote = NULL;
+            /* an apostrophe is part of the name (Sam's Disk, James' Disk) unless the path is in quotes: then the
+               last one that can close them ends it, which takes too much of the line rather than too little */
+            for (; at < c.end && !strchr("/\\\"\n", *at); at++)
+                if (*at == '\'' && (at + 1 == c.end || !is_word(at[1]))) quote = at;
+            return (size_t)((quote && (at == c.end || *at == '\n') && in_quotes(c) ? quote : at) - c.at);
         }
     }
     return 0;

@@ -34,6 +34,15 @@ static void check_redaction(void) {
         @"link HALO:join?code=ABCD next": @"link [link] next",
         @"at '/Volumes/Sam's Disk/x.iso' ok": @"at '/Volumes/[name]/x.iso' ok",
         @"at '/Volumes/Disk' ok": @"at '/Volumes/[name]' ok",
+        /* an apostrophe that ends a name, outside and inside quotes */
+        @"no room on /Volumes/James' Disk": @"no room on /Volumes/[name]",
+        @"can't open 'x' on /Volumes/James' Disk/x.iso now": @"can't open 'x' on /Volumes/[name]/x.iso now",
+        @"at '/Volumes/James' Disk' ok": @"at '/Volumes/[name]' ok",
+        /* a label's colon, straight before the address */
+        @"peer:fe80::1c2b up": @"peer:[address] up",
+        @"peer:::1 up": @"peer:[address] up",
+        @"adapter:a4:83:e7:12:34:56 up": @"adapter:[address] up",
+        @"at:12:34:56 std::add(x) ab:12:34 up": @"at:12:34:56 std::add(x) ab:12:34 up",
     };
     [changed enumerateKeysAndObjectsUsingBlock:^(NSString *before, NSString *after, BOOL *stop) {
         (void)stop;
