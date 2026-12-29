@@ -1,0 +1,117 @@
+{
+ "code.import.cancel": [
+  "Cancel import"
+ ],
+ "code.import.canceled": [
+  "Import cancelled."
+ ],
+ "code.import.canceling": [
+  "Cancelling import…"
+ ],
+ "code.import.checking": [
+  "Checking the disc image…"
+ ],
+ "code.import.choose_later": [
+  "Choose your Halo XISO whenever you're ready."
+ ],
+ "code.import.choose_own": [
+  "Choose your own Halo: Combat Evolved Xbox XISO.\\nWe'll import the game and start it for you."
+ ],
+ "code.import.choose_xiso": [
+  "Choose XISO"
+ ],
+ "code.import.kinds": [
+  "Original Xbox PAL or NTSC-US · .iso or .xiso\\nNo game files are included."
+ ],
+ "code.import.mac_canceled": [
+  "Import canceled."
+ ],
+ "code.import.mac_choose": [
+  "Select an original Xbox PAL or NTSC-US ISO or XISO. No game files are included."
+ ],
+ "code.import.mac_choose_title": [
+  "Choose your Halo disc image"
+ ],
+ "code.import.mac_failed": [
+  "The import did not complete."
+ ],
+ "code.import.mac_failed_title": [
+  "Import did not complete"
+ ],
+ "code.import.mac_importing": [
+  "Importing Halo"
+ ],
+ "code.import.mac_pictures": [
+  "Preparing map pictures"
+ ],
+ "code.import.mac_progress": [
+  "Import progress"
+ ],
+ "code.import.mac_unchanged": [
+  "Your original disc image stays unchanged."
+ ],
+ "code.import.maps": [
+  "Preparing maps, %d of %d"
+ ],
+ "code.import.maps_starting": [
+  "Preparing maps, 0 of 0"
+ ],
+ "code.import.no_access": [
+  "Could not access the disc image. Download it in Files, then choose it again."
+ ],
+ "code.import.not_finished": [
+  "Could not finish the game import. Try again."
+ ],
+ "code.import.not_imported": [
+  "Could not import this disc image."
+ ],
+ "code.import.not_replaced": [
+  "Could not replace incomplete game data. Your existing files were kept."
+ ],
+ "code.import.opening": [
+  "Opening disc image… If it's in iCloud, it may need to download first."
+ ],
+ "code.import.preparing_textures": [
+  "Preparing textures for this device"
+ ],
+ "code.import.progress": [
+  "Game import progress"
+ ],
+ "code.import.ready": [
+  "Ready. Starting Halo…"
+ ],
+ "code.import.start_playing": [
+  "Start playing"
+ ],
+ "code.import.starting": [
+  "Starting Halo…"
+ ],
+ "code.import.title": [
+  "Import Halo"
+ ],
+ "code.import.try_again": [
+  "Try Again"
+ ],
+ "code.import.tv_address": [
+  "Scan the code, or open %@"
+ ],
+ "code.import.tv_connect": [
+  "Connect the Apple TV to your network to continue."
+ ],
+ "code.import.tv_imported": [
+  "Imported. Starting Halo…"
+ ],
+ "code.import.tv_not_finished": [
+  "Could not finish the import. Check the Apple TV's free storage and try again."
+ ],
+ "code.import.tv_send": [
+  "To play, send your own Halo: Combat Evolved Xbox disc image (.iso or .xiso)\\nfrom a phone or computer on the same network. No game files are included."
+ ],
+ "code.import.upscaling": [
+  "Upscaling textures"
+ ],
+ "code.import.upscaling_percent": [
+  "Upscaling textures · %d%%",
+  "Upscaling textures · %u%%"
+ ]
+}

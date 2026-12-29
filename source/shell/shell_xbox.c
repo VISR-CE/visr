@@ -36,6 +36,7 @@ symbols in this file:
 #include "physical_memory_map.h"
 #include "main.h"
 #include "rasterizer/xbox/rasterizer_xbox.h"
+#include "halo_player_text.h"
 
 /* ---------- prototypes */
 
@@ -112,6 +113,12 @@ int main(
 		extern void guest_build_log(void);
 
 		guest_build_log();
+	}
+	/* port: the language of the text the code shows (port/linux/include/halo_player_text.h) */
+	{
+		extern char const *config_string(char const *name);
+
+		player_text_use_language(config_string("debug.language"), NULL, 0);
 	}
 
 	__try

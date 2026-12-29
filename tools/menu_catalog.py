@@ -8,7 +8,8 @@ bytes as before apart from the added ID attributes.
 
 port/assets/strings/en.toml is extracted from the shipped XML by this script
 (--write), and CI checks it is current (--check): its keys are the IDs, its values
-the inline English.
+the inline English. The text that C and Objective-C code shows joins it from
+port/assets/strings/code.toml (tools/player_text.py), under code.*.
 
     python3 tools/menu_catalog.py --write    # regenerate en.toml
     python3 tools/menu_catalog.py --check    # exit 1 if en.toml is stale
@@ -20,6 +21,8 @@ import html
 import re
 import sys
 from pathlib import Path
+
+import player_text
 
 ROOT = Path(__file__).resolve().parent.parent
 MENUS = ROOT / 'port/assets/menus'
@@ -105,7 +108,7 @@ def add_ids(xml, stem, prefix):
 
 
 def extract(menus=MENUS):
-    """Return {id: english} from every shipped file's ID attributes, in file order."""
+    """Return {id: english} from every shipped file's ID attributes, in file order, then the code's own text."""
     entries = {}
     for folder in sorted(menus.iterdir()):
         if not folder.is_dir():
@@ -132,11 +135,12 @@ def extract(menus=MENUS):
                         if identifier in entries and entries[identifier] != value:
                             raise ValueError(f'{path.name}: ID {identifier} has two texts')
                         entries[identifier] = value
+    entries.update(player_text.entries())
     return entries
 
 
 def toml_quote(value):
-    return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
+    return '"' + value.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n') + '"'
 
 
 def render(entries):
@@ -144,8 +148,9 @@ def render(entries):
     for identifier, value in entries.items():
         head, _, leaf = identifier.rpartition('.')
         tables.setdefault(head, {})[leaf] = value
-    lines = ['# English menu text, extracted from the generated XML by tools/menu_catalog.py.',
-             '# Do not edit: change the generator and run `python3 tools/menu_catalog.py --write`.', '']
+    lines = ['# English text of the menus (from the generated XML) and of the code (from code.toml, beside this file),',
+             '# collected by tools/menu_catalog.py. Do not edit: change the menu generator or code.toml and run',
+             '# `python3 tools/menu_catalog.py --write`.', '']
     for head in sorted(tables):
         lines.append(f'[{head}]')
         for leaf, value in tables[head].items():

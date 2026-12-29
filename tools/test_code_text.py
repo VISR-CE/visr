@@ -97,7 +97,7 @@ def test_the_guard_looks_at_the_files_the_entries_came_from():
     """Without this the guard would pass a new literal reason in these headers."""
     assert {'port/linux/include/halo_network_content.h', 'port/linux/include/halo_network_join_wire.h'} <= \
         test_hardcoded_text.SCREEN_FILES
-    assert test_hardcoded_text.CATALOG_HEADER == code_text.HEADER.relative_to(ROOT).as_posix()
+    assert code_text.HEADER.relative_to(ROOT).as_posix() in test_hardcoded_text.CATALOG_HEADERS
 
 
 def test_the_header_finds_every_entry_and_every_reason_is_one():

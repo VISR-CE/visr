@@ -9,8 +9,8 @@ rules and holds it to the list in `tools/hardcoded_text_allowed.txt`, which may 
   two words, or is all capitals) in the files that put text on screen (`SCREEN_FILES`, and every Objective-C or
   Swift file of the Apple hosts), outside a call that only writes the log.
 
-A new string fails the test. Give it a catalog ID instead: add it to `tools/code_text.py`, or to the screen's menu
-file through its generator. A string that left the code fails it too, until its line leaves the list:
+A new string fails the test. Give it a catalog ID instead: add it to `port/assets/strings/code.toml`
+(`tools/player_text.py`), or to the screen's menu file through its generator. A string that left the code fails it too, until its line leaves the list:
 
     python3 tools/test_hardcoded_text.py --write
 
@@ -39,8 +39,9 @@ SCREEN_FILES = {
 }
 # Apple host files whose phrases are GPU labels, SQL and errors for the log, not text on screen
 NOT_SCREENS = {'port/ios/host/gpu_metal.m', 'port/ios/host/host_shader_upload.m'}
-# The generated table of the catalog's own English (tools/code_text.py): the one place such text may stand.
-CATALOG_HEADER = 'port/linux/include/halo_code_text.h'
+# The generated tables of the catalog's own English (tools/code_text.py, tools/player_text.py): the only places in code
+# where such text may stand.
+CATALOG_HEADERS = {'port/linux/include/halo_code_text.h', 'port/linux/include/halo_player_text_list.h'}
 LOG_CALL = re.compile(r'\b(?:NSLog|os_log\w*|host_logf?|host_fatal|host_theater_log|printf|fprintf|fputs|perror|'
                       r'\w*_log\w*|log_\w+|error|vassert|assert\w*|NSAssert\w*|strcmp|strncmp|strstr|getenv|'
                       r'config_\w+|isEqualToString|objectForKey|stringForKey|setObject|forKey|valueForKey|'
@@ -119,7 +120,7 @@ def sources():
     for folder in FOLDERS:
         for path in sorted((ROOT / folder).rglob('*')):
             name = path.relative_to(ROOT).as_posix()
-            if path.suffix in SUFFIXES and path.is_file() and not any(part in name for part in NOT_SHIPPED) and name != CATALOG_HEADER:
+            if path.suffix in SUFFIXES and path.is_file() and not any(part in name for part in NOT_SHIPPED) and name not in CATALOG_HEADERS:
                 yield name, path.read_bytes().decode('utf-8', 'replace')
 
 
@@ -154,8 +155,8 @@ def added(now, before):
 
 def test_no_new_player_text_is_written_in_code():
     new = added(current(), allowed())
-    assert not new, ('text the player reads goes in the string catalog (tools/code_text.py, or the menu file through '
-                     'its generator), where a translation can reach it:\n' + '\n'.join(new))
+    assert not new, ('text the player reads goes in the string catalog (port/assets/strings/code.toml, or the menu '
+                     'file through its generator), where a translation can reach it:\n' + '\n'.join(new))
 
 
 def test_the_allowed_list_holds_only_text_still_in_the_code():

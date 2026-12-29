@@ -8,6 +8,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import menu_catalog
+import player_text
 
 LEAF = re.compile(r'^([A-Za-z0-9_]+) = "((?:[^"\\]|\\.)*)"$')
 TABLE = re.compile(r'^\[([a-z0-9_.]+)\]$')
@@ -27,7 +28,7 @@ def catalog():
         assert match and table, f'en.toml:{number}: unparseable line'
         identifier = f'{table}.{match.group(1)}'
         assert identifier not in entries, f'en.toml:{number}: duplicate ID {identifier}'
-        entries[identifier] = re.sub(r'\\(.)', r'\1', match.group(2))
+        entries[identifier] = player_text.unquote(match.group(2))
     return entries
 
 

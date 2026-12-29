@@ -15,6 +15,7 @@
 #include "host_astc_store.h"
 #include "host_texture_upscale.h"
 #import "host_upscale_tick.h"
+#include "host_player_text.h"
 #include <stdatomic.h>
 
 #if !__has_feature(objc_arc)
@@ -43,7 +44,7 @@ static int extract_progress(void *context,const char *file,uint64_t done,uint64_
 static int texture_progress(void *context,uint64_t done,uint64_t total) {
     (void)context;
     atomic_store(&preparing_textures,1);
-    host_tv_status_set(import_extracting,done,total,@"Preparing textures for this device");
+    host_tv_status_set(import_extracting,done,total,host_player_text(_text_import_preparing_textures));
     return !atomic_load(&skip_textures);
 }
 
@@ -59,7 +60,7 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
     atomic_store(&upscale_detail,upscale->message?(upscale->retry_note?upscale->retry_note:upscale->detail):NULL);
     atomic_store(&retry_available,upscale->can_retry);
     if(!atomic_load(&retry_textures))atomic_store(&retry_busy,!upscale->can_retry);
-    host_tv_status_set(import_extracting,shown,10000,upscale->message?@(upscale->message):[NSString stringWithFormat:@"Upscaling textures · %u%%",shown/100]);
+    host_tv_status_set(import_extracting,shown,10000,upscale->message?@(upscale->message):host_player_text_filled(_text_import_upscaling_percent, PLAYER_TEXT_NUMBER("percent", shown/100)));
     if(atomic_load(&skip_textures))return HOST_TEXTURE_UPSCALE_START_PLAYING;
     if(atomic_exchange(&retry_textures,0)){atomic_store(&retry_busy,1);return HOST_TEXTURE_UPSCALE_TRY_AGAIN;}
     return HOST_TEXTURE_UPSCALE_WAIT;
@@ -69,7 +70,7 @@ static void import_image(void) {
     @autoreleasepool {
         char error[1024]={0};
         NSFileManager *files=NSFileManager.defaultManager;
-        host_tv_status_set(import_extracting,0,0,@"Checking the disc image…");
+        host_tv_status_set(import_extracting,0,0,host_player_text(_text_import_checking));
         BOOL imported=xiso_extract_maps_consuming(upload_path.fileSystemRepresentation,staging.fileSystemRepresentation,
             extract_progress,NULL,error,sizeof(error));
         [files removeItemAtPath:upload_path error:nil];
@@ -80,7 +81,7 @@ static void import_image(void) {
             NSString *target=[documents stringByAppendingPathComponent:@"maps"];
             [files removeItemAtPath:target error:nil];
             if(![files moveItemAtPath:[staging stringByAppendingPathComponent:@"maps"] toPath:target error:nil]) {
-                imported=NO;failure=@"Could not finish the import. Check the Apple TV's free storage and try again.";
+                imported=NO;failure=host_player_text(_text_import_tv_not_finished);
             }
         }
         if(imported) {
@@ -96,7 +97,7 @@ static void import_image(void) {
             host_texture_upscale_prepare_import(documents.fileSystemRepresentation,upscale_progress,NULL);
             atomic_store(&preparing_textures,0);atomic_store(&menu_phase_textures,0);atomic_store(&upscale_tick,-1);atomic_store(&upscale_detail,NULL);
             [files removeItemAtPath:staging error:nil];
-            host_tv_status_set(import_done,1,1,@"Imported. Starting Halo…");
+            host_tv_status_set(import_done,1,1,host_player_text(_text_import_tv_imported));
         } else {
             host_logf(HOST_LOG_ERROR,"XISO import failed: %s",failure.UTF8String);
             /* A fresh staging folder for the next attempt. */
@@ -137,7 +138,7 @@ static void import_image(void) {
     stack.alignment=UIStackViewAlignmentCenter;stack.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:stack];
     UILabel *title=[self label:UIFontTextStyleTitle1 color:UIColor.labelColor];title.text=@"VISR";[stack addArrangedSubview:title];
     UILabel *body=[self label:UIFontTextStyleBody color:UIColor.secondaryLabelColor];
-    body.text=@"To play, send your own Halo: Combat Evolved Xbox disc image (.iso or .xiso)\nfrom a phone or computer on the same network. No game files are included.";
+    body.text=host_player_text(_text_import_tv_send);
     self.introLabel=body;[stack addArrangedSubview:body];
     self.qr=[UIImageView new];self.qr.layer.magnificationFilter=kCAFilterNearest;
     self.qr.backgroundColor=UIColor.whiteColor;self.qr.contentMode=UIViewContentModeScaleAspectFit;
@@ -152,14 +153,14 @@ static void import_image(void) {
     self.tick=[HaloUpscaleTick tickOnBar:self.progress];[stack setCustomSpacing:56 afterView:self.progress];
     self.statusLabel=[self label:UIFontTextStyleCallout color:UIColor.secondaryLabelColor];[stack addArrangedSubview:self.statusLabel];
     self.skipTexturesButton=[UIButton buttonWithType:UIButtonTypeSystem];
-    [self.skipTexturesButton setTitle:@"Start playing" forState:UIControlStateNormal];
+    [self.skipTexturesButton setTitle:host_player_text(_text_import_start_playing) forState:UIControlStateNormal];
     [self.skipTexturesButton addTarget:self action:@selector(skipTexturePreparation) forControlEvents:UIControlEventPrimaryActionTriggered];
     UIButtonConfiguration *startStyle=UIButtonConfiguration.filledButtonConfiguration;
-    startStyle.title=@"Start playing";startStyle.baseBackgroundColor=halo_upscale_bar_blue();startStyle.baseForegroundColor=UIColor.blackColor;
+    startStyle.title=host_player_text(_text_import_start_playing);startStyle.baseBackgroundColor=halo_upscale_bar_blue();startStyle.baseForegroundColor=UIColor.blackColor;
     self.skipTexturesButton.configuration=startStyle;
     self.skipTexturesButton.alpha=0;self.skipTexturesButton.enabled=NO;
     self.retryTexturesButton=[UIButton buttonWithType:UIButtonTypeSystem];
-    UIButtonConfiguration *retryStyle=UIButtonConfiguration.borderedButtonConfiguration;retryStyle.title=@"Try Again";
+    UIButtonConfiguration *retryStyle=UIButtonConfiguration.borderedButtonConfiguration;retryStyle.title=host_player_text(_text_import_try_again);
     self.retryTexturesButton.configuration=retryStyle;
     self.retryTexturesButton.alpha=0;self.retryTexturesButton.enabled=NO;
     [self.retryTexturesButton addTarget:self action:@selector(retryTexturePreparation) forControlEvents:UIControlEventPrimaryActionTriggered];
@@ -213,10 +214,10 @@ static void import_image(void) {
     if(changed) {self.shownCode=code;self.codeLabel.text=[@"Code " stringByAppendingString:code];}
     if(url && (changed || ![url isEqualToString:self.shownURL])) {
         self.shownURL=url;
-        self.addressLabel.text=[NSString stringWithFormat:@"Scan the code, or open %@",url];
+        self.addressLabel.text=host_player_text_filled(_text_import_tv_address, PLAYER_TEXT_STRING("address", url.UTF8String));
         self.qr.image=host_qr_image([NSString stringWithFormat:@"%@/?code=%@",url,code], 12, 1);
     } else if(!url && !self.shownURL) {
-        self.addressLabel.text=@"Connect the Apple TV to your network to continue.";
+        self.addressLabel.text=host_player_text(_text_import_tv_connect);
     }
     struct host_tv_status status;
     NSString *message=host_tv_status(&status);
@@ -320,7 +321,7 @@ void host_tv_import(const char *root) {
 static void host_tv_upscale_only(const char *root) {
     documents=[NSString stringWithUTF8String:root];
     atomic_store(&skip_textures,0);atomic_store(&preparing_textures,1);atomic_store(&menu_phase_textures,1);
-    host_tv_status_set(import_extracting,0,0,@"Upscaling textures");
+    host_tv_status_set(import_extracting,0,0,host_player_text(_text_import_upscaling));
     __block HaloTVImportController *controller;
     __block UIWindow *window;
     host_main_sync(^{

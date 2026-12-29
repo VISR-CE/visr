@@ -24,6 +24,7 @@
 #include "host_display_pin.h"
 #include "host_output_cap.h"
 #include "host_config.h"
+#include "host_player_text.h"
 #include "host_guest_environment.h"
 #include "host_profile.h"
 #include "host_join_link.h"
@@ -571,6 +572,12 @@ int main(int argc,char **argv) {
         /* the files the system removed with Caches come back before anything reads or writes them */
         host_defaults_backup_restore(data_root);
 #endif
+        {
+            /* the language of the app's own screens, which the game reads for itself (halo_player_text.h) */
+            char language[16];
+            host_config_string("debug.language","",language,sizeof(language));
+            player_text_use_language(language,NULL,0);
+        }
         /* internet play's MQTT brokers (network.brokers_file, p2p_signal.c): the app's
            list, written beside config.toml at each start, as upstream's Android app does */
         {

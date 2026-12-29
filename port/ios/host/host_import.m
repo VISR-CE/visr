@@ -12,6 +12,7 @@
 #import "host_upscale_tick.h"
 #import "host_import_source.h"
 #include "host_map_pictures_progress.h"
+#include "host_player_text.h"
 #include <stdatomic.h>
 #include <string.h>
 
@@ -100,20 +101,20 @@ static int texture_progress(void *context,uint64_t done,uint64_t total) {
     dispatch_async(dispatch_get_main_queue(),^{
         controller.progress.hidden=NO;[controller.spinner stopAnimating];
         controller.progress.progress=host_import_bar_fraction(HOST_IMPORT_BAR_TEXTURES,total?(float)done/total:0,1);
-        controller.statusLabel.text=@"Preparing textures for this device";
-        [controller.cancelButton setTitle:@"Start playing" forState:UIControlStateNormal];
+        controller.statusLabel.text=host_player_text(_text_import_preparing_textures);
+        [controller.cancelButton setTitle:host_player_text(_text_import_start_playing) forState:UIControlStateNormal];
     });return 1;
 }
 /* Start playing as a filled button in the bar's blue, the size of Choose XISO: the plain text button it replaces was a
    small target that a Mac's mouse missed (a Catalyst build did not respond to clicks on it) */
 static void start_playing_style(UIButton *button) {
     UIButtonConfiguration *style=UIButtonConfiguration.filledButtonConfiguration;
-    style.title=@"Start playing";style.baseBackgroundColor=halo_upscale_bar_blue();style.baseForegroundColor=UIColor.blackColor;
+    style.title=host_player_text(_text_import_start_playing);style.baseBackgroundColor=halo_upscale_bar_blue();style.baseForegroundColor=UIColor.blackColor;
     style.cornerStyle=UIButtonConfigurationCornerStyleLarge;style.contentInsets=NSDirectionalEdgeInsetsMake(14,24,14,24);
     button.configuration=style;
     /* (a configuration's title is not the button's accessibility label on the Mac: VoiceOver and other assistive tools
        found an unnamed button) */
-    button.accessibilityLabel=@"Start playing";
+    button.accessibilityLabel=host_player_text(_text_import_start_playing);
 }
 /* the on-device upscaler's import phase (rule 2): the same bar and the same "Start playing" skip */
 static int upscale_progress(void *context,const struct host_texture_upscale_import_status *status) {
@@ -160,9 +161,9 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
             controller.statusLabel.attributedText=text;
         }
         /* (rounded down: 100% only when every texture is made) */
-        else controller.statusLabel.text=[NSString stringWithFormat:@"Upscaling textures · %d%%",(int)floor(fraction*100)];
+        else controller.statusLabel.text=host_player_text_filled(_text_import_upscaling_percent, PLAYER_TEXT_NUMBER("percent", (int)floor(fraction*100)));
         /* (the button keeps its place while it waits, so nothing on the screen moves when it appears) */
-        if(!controller.cancelButton.configuration||![controller.cancelButton.configuration.title isEqual:@"Start playing"])start_playing_style(controller.cancelButton);
+        if(!controller.cancelButton.configuration||![controller.cancelButton.configuration.title isEqual:host_player_text(_text_import_start_playing)])start_playing_style(controller.cancelButton);
         controller.cancelButton.hidden=NO;controller.cancelButton.alpha=menu_phase?0:1;
         controller.cancelButton.enabled=!menu_phase&&!controller.cancelled;controller.cancelButton.accessibilityElementsHidden=menu_phase;
         controller.retryButton.hidden=message==nil;
@@ -192,20 +193,20 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
     title.adjustsFontForContentSizeCategory=YES;title.numberOfLines=0;
     title.textAlignment=NSTextAlignmentCenter;[stack addArrangedSubview:title];
     [title.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active=YES;
-    UILabel *body=[UILabel new];self.introLabel=body;body.text=@"Choose your own Halo: Combat Evolved Xbox XISO.\nWe'll import the game and start it for you.";
+    UILabel *body=[UILabel new];self.introLabel=body;body.text=host_player_text(_text_import_choose_own);
     body.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];body.adjustsFontForContentSizeCategory=YES;
     body.numberOfLines=0;body.textAlignment=NSTextAlignmentCenter;body.textColor=UIColor.secondaryLabelColor;[stack addArrangedSubview:body];
     [body.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active=YES;
     self.chooseButton=[UIButton buttonWithType:UIButtonTypeSystem];
     UIButtonConfiguration *style=UIButtonConfiguration.filledButtonConfiguration;
-    style.title=@"Choose XISO";style.baseBackgroundColor=[UIColor colorWithRed:0.36 green:0.65 blue:0.31 alpha:1];
+    style.title=host_player_text(_text_import_choose_xiso);style.baseBackgroundColor=[UIColor colorWithRed:0.36 green:0.65 blue:0.31 alpha:1];
     style.baseForegroundColor=UIColor.blackColor;style.cornerStyle=UIButtonConfigurationCornerStyleLarge;
     style.contentInsets=NSDirectionalEdgeInsetsMake(14,24,14,24);self.chooseButton.configuration=style;
     self.chooseButton.accessibilityIdentifier=@"chooseXISO";
     [self.chooseButton addTarget:self action:@selector(chooseImage) forControlEvents:UIControlEventTouchUpInside];[stack addArrangedSubview:self.chooseButton];
     self.statusLabel=[UILabel new];self.statusLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     self.statusLabel.adjustsFontForContentSizeCategory=YES;self.statusLabel.numberOfLines=0;self.statusLabel.textAlignment=NSTextAlignmentCenter;
-    self.statusLabel.text=@"Original Xbox PAL or NTSC-US · .iso or .xiso\nNo game files are included.";
+    self.statusLabel.text=host_player_text(_text_import_kinds);
     self.statusLabel.accessibilityIdentifier=@"importStatus";[stack addArrangedSubview:self.statusLabel];
     /* Keep space for refusal details when it fits; longer text must retain its intrinsic height. */
     [self.statusLabel.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active=YES;
@@ -214,17 +215,17 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
     self.spinner=[[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
     self.spinner.hidesWhenStopped=YES;[stack addArrangedSubview:self.spinner];
     self.progress=[[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];self.progress.hidden=YES;
-    self.progress.accessibilityLabel=@"Game import progress";[stack addArrangedSubview:self.progress];
+    self.progress.accessibilityLabel=host_player_text(_text_import_progress);[stack addArrangedSubview:self.progress];
     [self.progress.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active=YES;
     /* (room under the bar for the upscaling phase's "ready to start") */
     self.tick=[HaloUpscaleTick tickOnBar:self.progress];[stack setCustomSpacing:34 afterView:self.progress];
-    self.cancelButton=[UIButton buttonWithType:UIButtonTypeSystem];[self.cancelButton setTitle:@"Cancel import" forState:UIControlStateNormal];
+    self.cancelButton=[UIButton buttonWithType:UIButtonTypeSystem];[self.cancelButton setTitle:host_player_text(_text_import_cancel) forState:UIControlStateNormal];
     self.cancelButton.accessibilityIdentifier=@"cancelImport";
     [self.cancelButton addTarget:self action:@selector(cancelImport) forControlEvents:UIControlEventTouchUpInside];
     self.cancelButton.hidden=YES;
     self.retryButton=[UIButton buttonWithType:UIButtonTypeSystem];
     UIButtonConfiguration *retryStyle=UIButtonConfiguration.borderedButtonConfiguration;
-    retryStyle.title=@"Try Again";retryStyle.cornerStyle=UIButtonConfigurationCornerStyleLarge;
+    retryStyle.title=host_player_text(_text_import_try_again);retryStyle.cornerStyle=UIButtonConfigurationCornerStyleLarge;
     retryStyle.contentInsets=NSDirectionalEdgeInsetsMake(14,16,14,16);self.retryButton.configuration=retryStyle;
     self.retryButton.hidden=YES;self.retryButton.alpha=0;self.retryButton.enabled=NO;self.retryButton.accessibilityElementsHidden=YES;
     self.retryButton.accessibilityIdentifier=@"retryUpscale";
@@ -322,7 +323,7 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
     (void)controller;if (urls.count) [self importImage:urls.firstObject];
 }
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
-    (void)controller;self.statusLabel.text=@"Choose your Halo XISO whenever you're ready.";
+    (void)controller;self.statusLabel.text=host_player_text(_text_import_choose_later);
 }
 /* Development only (HALO_TEXTURE_UPSCALE_IMPORT_PHASE): the import's upscaling phase alone, over game data already
    imported, so a device test can reach it, and its continued processing, without importing the disc again. */
@@ -332,7 +333,7 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
     start_playing_style(self.cancelButton);
     /* (Skip appears once the main menu's textures are made; until then it keeps its place, unseen) */
     self.cancelButton.alpha=0;self.cancelButton.enabled=NO;self.cancelButton.accessibilityElementsHidden=YES;
-    self.progress.progressTintColor=UIColor.systemGrayColor;self.statusLabel.text=@"Upscaling textures";[self.spinner startAnimating];
+    self.progress.progressTintColor=UIColor.systemGrayColor;self.statusLabel.text=host_player_text(_text_import_upscaling);[self.spinner startAnimating];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
         host_texture_upscale_prepare_import(self.documents.fileSystemRepresentation,upscale_progress,(__bridge void *)self);
         dispatch_async(dispatch_get_main_queue(),^{
@@ -348,7 +349,7 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
     self.retryButton.hidden=YES;self.retryButton.enabled=NO;
     self.progress.hidden=NO;self.progress.alpha=1;self.progress.progress=host_import_bar_fraction(HOST_IMPORT_BAR_PICTURES,0,self.extracted);
     self.progress.progressTintColor=halo_upscale_bar_blue();[self.tick setPosition:-1];
-    [self.spinner stopAnimating];self.statusLabel.text=@"Preparing maps, 0 of 0";
+    [self.spinner stopAnimating];self.statusLabel.text=host_player_text(_text_import_maps_starting);
     pictures_previous_idle_timer=UIApplication.sharedApplication.idleTimerDisabled;
     UIApplication.sharedApplication.idleTimerDisabled=YES;
     atomic_store(&pictures_pending,1);
@@ -378,15 +379,15 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
     if(!self.retryButton.enabled)return;
     self.retryButton.enabled=NO;@synchronized(self){self.retryRequested=YES;}
 }
-- (void)cancelImport {if(self.preparingMaps)return;self.cancelled=YES;[self.coordinator cancel];self.cancelButton.enabled=NO;self.retryButton.enabled=NO;self.statusLabel.text=self.upscaling?@"Starting Halo…":@"Cancelling import…";}
+- (void)cancelImport {if(self.preparingMaps)return;self.cancelled=YES;[self.coordinator cancel];self.cancelButton.enabled=NO;self.retryButton.enabled=NO;self.statusLabel.text=self.upscaling?host_player_text(_text_import_starting):host_player_text(_text_import_canceling);}
 - (void)importImage:(NSURL *)url {
     if (self.importing) return;
     self.importing=YES;self.cancelled=NO;self.lastProgressTime=0;self.extracted=YES;
     self.chooseButton.hidden=YES;self.introLabel.hidden=YES;self.cancelButton.hidden=NO;self.cancelButton.enabled=YES;
     self.progress.hidden=YES;self.progress.progress=0;[self.spinner startAnimating];
-    self.statusLabel.text=@"Opening disc image… If it's in iCloud, it may need to download first.";
+    self.statusLabel.text=host_player_text(_text_import_opening);
     BOOL scoped=[url startAccessingSecurityScopedResource];
-    self.backgroundTask=[UIApplication.sharedApplication beginBackgroundTaskWithName:@"Import Halo" expirationHandler:^{
+    self.backgroundTask=[UIApplication.sharedApplication beginBackgroundTaskWithName:host_player_text(_text_import_title) expirationHandler:^{
         /* the disc's extraction stops; the upscaling phase does not (iOS 26's continued processing carries it, where
            there is one, and otherwise it goes on in the menus): only the extra background time ends */
         if(!self.upscaling){self.cancelled=YES;[self.coordinator cancel];}
@@ -405,23 +406,23 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
                 if (self.cancelled) [coordinator cancel];
                 [coordinator coordinateReadingItemAtURL:url options:0 error:&coordinationError byAccessor:^(NSURL *readable) {
                     char error[1024]={0};
-                    if (self.cancelled) {failure=@"Import cancelled.";return;}
+                    if (self.cancelled) {failure=host_player_text(_text_import_canceled);return;}
                     imported=xiso_extract_maps(readable.fileSystemRepresentation,staging.fileSystemRepresentation,import_progress,(__bridge void *)self,error,sizeof(error));
                     if (!imported) failure=host_text(error);
                 }];
-                if (coordinationError) {imported=NO;failure=self.cancelled?@"Import cancelled.":@"Could not access the disc image. Download it in Files, then choose it again.";}
+                if (coordinationError) {imported=NO;failure=self.cancelled?host_player_text(_text_import_canceled):host_player_text(_text_import_no_access);}
                 self.coordinator=nil;
             }
-            if (imported && self.cancelled) {imported=NO;failure=@"Import cancelled.";}
+            if (imported && self.cancelled) {imported=NO;failure=host_player_text(_text_import_canceled);}
             if (imported) {
                 NSString *target=[self.documents stringByAppendingPathComponent:@"maps"];
                 NSString *source=[staging stringByAppendingPathComponent:@"maps"];
                 NSString *backup=[staging stringByAppendingPathComponent:@"previous-maps"];
                 NSError *moveError=nil;
                 BOOL existing=[files fileExistsAtPath:target];
-                if (existing && ![files moveItemAtPath:target toPath:backup error:&moveError]) {imported=NO;failure=@"Could not replace incomplete game data. Your existing files were kept.";}
+                if (existing && ![files moveItemAtPath:target toPath:backup error:&moveError]) {imported=NO;failure=host_player_text(_text_import_not_replaced);}
                 if (imported && ![files moveItemAtPath:source toPath:target error:&moveError]) {
-                    imported=NO;failure=@"Could not finish the game import. Try again.";
+                    imported=NO;failure=host_player_text(_text_import_not_finished);
                     if (existing && ![files moveItemAtPath:backup toPath:target error:nil])
                         failure=@"Could not finish the import. Existing maps remain in the import backup folder.";
                 }
@@ -463,9 +464,9 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
                 if (self.backgroundTask!=UIBackgroundTaskInvalid) { [UIApplication.sharedApplication endBackgroundTask:self.backgroundTask];self.backgroundTask=UIBackgroundTaskInvalid; }
                 if (imported) {
                     if(pictures_supported())[self prepareMaps];
-                    else {self.statusLabel.text=@"Ready. Starting Halo…";self.ready=YES;}
+                    else {self.statusLabel.text=host_player_text(_text_import_ready);self.ready=YES;}
                 }
-                else {self.statusLabel.text=failure?:@"Could not import this disc image.";self.chooseButton.hidden=NO;self.introLabel.hidden=NO;self.progress.hidden=YES;}
+                else {self.statusLabel.text=failure?:host_player_text(_text_import_not_imported);self.chooseButton.hidden=NO;self.introLabel.hidden=NO;self.progress.hidden=YES;}
             });
         }
     });
@@ -579,7 +580,8 @@ void host_map_pictures_import_progress(int done,int total,const char *name) {
     dispatch_async(dispatch_get_main_queue(),^{
         if(!atomic_load(&pictures_pending))return;
         HaloImportController *controller=(HaloImportController *)pictures_window.rootViewController;
-        controller.statusLabel.text=[NSString stringWithFormat:@"Preparing maps, %d of %d",MAX(done,0),MAX(total,0)];
+        controller.statusLabel.text=host_player_text_filled(_text_import_maps, PLAYER_TEXT_NUMBER("done", MAX(done,0)),
+            PLAYER_TEXT_NUMBER("total", MAX(total,0)));
         controller.progress.progress=host_import_bar_fraction(HOST_IMPORT_BAR_PICTURES,host_map_pictures_progress_fraction(done,total),controller.extracted);
     });
 }

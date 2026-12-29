@@ -11,6 +11,7 @@
 #include <stdatomic.h>
 #include <string.h>
 #include "host_map_pictures_progress.h"
+#include "../ios/host/host_player_text.h"
 
 @interface VISRMacImport : NSObject {
 @public
@@ -112,7 +113,7 @@ static void upscale_phase(NSString *root) {
         window.title = @"VISR"; window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
         window.backgroundColor = [NSColor colorWithSRGBRed:0.025 green:0.045 blue:0.055 alpha:1];
         NSView *content = window.contentView;
-        NSTextField *status = [NSTextField labelWithString:@"Upscaling textures"];
+        NSTextField *status = [NSTextField labelWithString:host_player_text(_text_import_upscaling)];
         status.frame = NSMakeRect(24, 116, 632, 20); status.alignment = NSTextAlignmentCenter;
         status.textColor = NSColor.secondaryLabelColor; [content addSubview:status];
         /* (in the bar's place when the work is refused: the line under the message) */
@@ -123,22 +124,22 @@ static void upscale_phase(NSString *root) {
         detail.hidden = YES; [content addSubview:detail];
         VISRUpscaleBar *bar = [[VISRUpscaleBar alloc] initWithFrame:NSMakeRect(24, 64, 632, 46)];
         bar.tick = -1; [content addSubview:bar];
-        NSButton *start = [VISRFirstClickButton buttonWithTitle:@"Start playing" target:phase action:@selector(skip:)];
+        NSButton *start = [VISRFirstClickButton buttonWithTitle:host_player_text(_text_import_start_playing) target:phase action:@selector(skip:)];
         start.frame = NSMakeRect(275, 22, 130, 24);   /* (the height a rounded bezel draws in a 32-point frame, to match Try Again) */
         /* Filled in the bar's blue with a black title, drawn by its own layer: a rounded bezel's color turns gray whenever
            the window is not key, which left black on dark gray (black on the blue measures about 12:1, white about 1.7:1) */
         start.bordered = NO; start.wantsLayer = YES;
         start.layer.backgroundColor = bar_blue().CGColor; start.layer.cornerRadius = 6;
-        start.attributedTitle=[[NSAttributedString alloc] initWithString:@"Start playing" attributes:@{
+        start.attributedTitle=[[NSAttributedString alloc] initWithString:host_player_text(_text_import_start_playing) attributes:@{
             NSForegroundColorAttributeName: NSColor.blackColor, NSFontAttributeName: [NSFont systemFontOfSize:NSFont.systemFontSize]}];
         start.alphaValue=0;start.enabled=NO;start.keyEquivalent=@"\r";[content addSubview:start];
-        NSButton *retry=[VISRFirstClickButton buttonWithTitle:@"Try Again" target:phase action:@selector(retry:)];
+        NSButton *retry=[VISRFirstClickButton buttonWithTitle:host_player_text(_text_import_try_again) target:phase action:@selector(retry:)];
         retry.frame=NSMakeRect(209,18,120,32);retry.bezelStyle=NSBezelStyleRounded;
         retry.alphaValue=0;retry.enabled=NO;[content addSubview:retry];
         [window center];
         /* (the work is the player's own request: keep App Nap from slowing it while the window is behind another app) */
         id activity = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
-            reason:@"Upscaling textures"];
+            reason:host_player_text(_text_import_upscaling)];
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             host_texture_upscale_prepare_import(root.fileSystemRepresentation, upscale_progress, (__bridge void *)phase);
             atomic_store(&phase->done, 1);
@@ -153,7 +154,7 @@ static void upscale_phase(NSString *root) {
             bar.fraction = shown; bar.tick = atomic_load(&phase->tick); bar.ready = !menu; bar.needsDisplay = YES;
             /* (rounded down: 100% only when every texture is made) */
             const char *message = atomic_load(&phase->message);
-            status.stringValue = message ? host_text(message) : [NSString stringWithFormat:@"Upscaling textures · %d%%", (int)floor(shown * 100)];
+            status.stringValue = message ? host_text(message) : host_player_text_filled(_text_import_upscaling_percent, PLAYER_TEXT_NUMBER("percent", (int)floor(shown * 100)));
             status.textColor = message ? NSColor.labelColor : NSColor.secondaryLabelColor;
             const char *more = atomic_load(&phase->detail);
             NSString *detailText=more?@(more):@"";
@@ -224,13 +225,13 @@ static void pictures_phase(NSString *root) {
     pictures_window.title=@"VISR";pictures_window.level=NSFloatingWindowLevel;
     pictures_window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     pictures_window.backgroundColor=[NSColor colorWithSRGBRed:0.025 green:0.045 blue:0.055 alpha:1];
-    pictures_status=[NSTextField labelWithString:@"Preparing maps, 0 of 0"];
+    pictures_status=[NSTextField labelWithString:host_player_text(_text_import_maps_starting)];
     pictures_status.frame=NSMakeRect(24,116,632,20);pictures_status.alignment=NSTextAlignmentCenter;
     pictures_status.textColor=NSColor.secondaryLabelColor;[pictures_window.contentView addSubview:pictures_status];
     pictures_bar=[[VISRUpscaleBar alloc] initWithFrame:NSMakeRect(24,64,632,46)];
     pictures_bar.tick=-1;pictures_bar.ready=YES;[pictures_window.contentView addSubview:pictures_bar];
     pictures_activity=[NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiated|NSActivityLatencyCritical|
-        NSActivityIdleDisplaySleepDisabled reason:@"Preparing map pictures"];
+        NSActivityIdleDisplaySleepDisabled reason:host_player_text(_text_import_mac_pictures)];
     atomic_store(&pictures_pending,1);
     [pictures_window center];[pictures_window makeKeyAndOrderFront:nil];
     /* the on-device upscaler runs alongside the pictures; its own bar follows only if it is still going at the end */
@@ -258,7 +259,8 @@ void host_map_pictures_import_progress(int done,int total,const char *name) {
     (void)name;
     dispatch_async(dispatch_get_main_queue(),^{
         if(!atomic_load(&pictures_pending))return;
-        pictures_status.stringValue=[NSString stringWithFormat:@"Preparing maps, %d of %d",MAX(done,0),MAX(total,0)];
+        pictures_status.stringValue=host_player_text_filled(_text_import_maps, PLAYER_TEXT_NUMBER("done", MAX(done,0)),
+            PLAYER_TEXT_NUMBER("total", MAX(total,0)));
         pictures_bar.fraction=host_map_pictures_progress_fraction(done,total);pictures_bar.needsDisplay=YES;
     });
 }
@@ -347,8 +349,8 @@ static NSURL *choose(void) {
         __block NSURL *url;
         host_main_async(^{
             NSOpenPanel *picker = [NSOpenPanel openPanel];
-            picker.title = @"Choose your Halo disc image";
-            picker.message = @"Select an original Xbox PAL or NTSC-US ISO or XISO. No game files are included.";
+            picker.title = host_player_text(_text_import_mac_choose_title);
+            picker.message = host_player_text(_text_import_mac_choose);
             picker.canChooseDirectories = NO; picker.allowsMultipleSelection = NO;
             picker.allowedContentTypes = @[UTTypeData];
             [picker beginWithCompletionHandler:^(NSModalResponse response) {
@@ -361,8 +363,8 @@ static NSURL *choose(void) {
         return url;
     }
     NSOpenPanel *picker = [NSOpenPanel openPanel];
-    picker.title = @"Choose your Halo disc image";
-    picker.message = @"Select an original Xbox PAL or NTSC-US ISO or XISO. No game files are included.";
+    picker.title = host_player_text(_text_import_mac_choose_title);
+    picker.message = host_player_text(_text_import_mac_choose);
     picker.canChooseDirectories = NO; picker.allowsMultipleSelection = NO;
     /* XISO providers may report a generic data type. The extractor validates content. */
     picker.allowedContentTypes = @[UTTypeData];
@@ -384,12 +386,12 @@ static BOOL import_disc(NSURL *url, NSString *root, BOOL save_bookmark, NSString
     __block NSAlert *dialog;
     __block VISRMacImport *operation;
     host_main_sync(^{
-        dialog = [NSAlert new]; dialog.messageText = @"Importing Halo";
-        dialog.informativeText = @"Your original disc image stays unchanged.";
+        dialog = [NSAlert new]; dialog.messageText = host_player_text(_text_import_mac_importing);
+        dialog.informativeText = host_player_text(_text_import_mac_unchanged);
         [dialog addButtonWithTitle:@"Cancel"];
         NSProgressIndicator *spinner = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(0, 0, 240, 20)];
         spinner.indeterminate = YES; spinner.style = NSProgressIndicatorStyleBar;
-        spinner.accessibilityLabel = @"Import progress";
+        spinner.accessibilityLabel = host_player_text(_text_import_mac_progress);
         dialog.accessoryView = spinner; [spinner startAnimation:nil];
         operation = [VISRMacImport new];
         NSButton *cancel = dialog.buttons.firstObject; cancel.target = operation; cancel.action = @selector(cancel:);
@@ -406,7 +408,7 @@ static BOOL import_disc(NSURL *url, NSString *root, BOOL save_bookmark, NSString
                 imported = xiso_extract_maps(url.fileSystemRepresentation, staging.fileSystemRepresentation,
                     progress, (__bridge void *)operation, message, sizeof(message));
                 if (!imported) message_text = host_text(message);
-                if (atomic_load(&operation->canceled)) { imported = NO; message_text = @"Import canceled."; }
+                if (atomic_load(&operation->canceled)) { imported = NO; message_text = host_player_text(_text_import_mac_canceled); }
                 atomic_store(&operation->completed, 1);
                 if (completed) dispatch_semaphore_signal(completed);
                 if (completed) {
@@ -442,7 +444,7 @@ static BOOL import_disc(NSURL *url, NSString *root, BOOL save_bookmark, NSString
     /* A failed rollback leaves its unique backup intact for the next startup. */
     if (imported || ![files fileExistsAtPath:[staging stringByAppendingPathComponent:@"previous-maps"]])
         [files removeItemAtPath:staging error:nil];
-    if (!imported) *failure = message_text ?: @"The import did not complete.";
+    if (!imported) *failure = message_text ?: host_player_text(_text_import_mac_failed);
     return imported;
 }
 void host_ios_prepare_assets(const char *directory) {
@@ -485,6 +487,6 @@ void host_ios_prepare_assets(const char *directory) {
             host_logf(HOST_LOG_WARN, "Import from the remembered disc image failed: %s", failure.UTF8String);
             continue;
         }
-        if (host_alert("Import did not complete", failure.UTF8String, "Try Again", "Quit") != 0) host_exit(0);
+        if (host_alert(player_text(_text_import_mac_failed_title), failure.UTF8String, player_text(_text_import_try_again), "Quit") != 0) host_exit(0);
     }
 }
