@@ -73,10 +73,12 @@ def bare_command(command: list[str]) -> list[str]:
 
 
 def ir_command(command: list[str]) -> list[str]:
-    """The compile command, to unoptimized IR on standard output, with C types and only the counted warnings"""
+    """The compile command, to unoptimized IR on standard output, with C types, only the counted warnings and the errors
+    the compile itself asks for: what the build refuses (an undeclared call) does not compile here either"""
     compiler, *flags = bare_command(command)
+    refused = [argument for argument in command if argument.startswith(("-Werror=", "-Wno-")) and argument != "-Wno-everything"]
     return [compiler, "-S", "-emit-llvm", "-o", "-", "-O0", "-Xclang", "-fsanitize=cfi-icall", "-fno-caret-diagnostics",
-            "-Wno-everything", *(f"-W{kind}" for kind in GAME_COUNTED_WARNINGS), *flags]
+            "-Wno-everything", *refused, *(f"-W{kind}" for kind in GAME_COUNTED_WARNINGS), *flags]
 
 
 def syntax_command(command: list[str]) -> list[str]:

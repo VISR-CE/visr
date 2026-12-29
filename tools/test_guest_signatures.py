@@ -74,6 +74,20 @@ def test_the_guest_compile_refuses_each_kind_the_tree_has_none_of(tmp_path, text
 
 
 @needs_guest_compiler
+def test_the_sweep_refuses_what_the_guest_compile_refuses(tmp_path):
+    """an undeclared call whose guessed type happens to fit the definition is still one the build stops at"""
+    command = [*guest_like_command("x.c"), *game_flags.game_flags(ios_guest_build.GAME_WARNING_FLAGS)]
+    (tmp_path / "x.c").write_text("void f(void) { set_target(1); }\n")
+    assert "implicit declaration of function 'set_target'" in guest_signatures.compile_unit("x.c", command, tmp_path).error
+    (tmp_path / "x.c").write_text("void set_target(int target); void f(void) { set_target(1); }\n")
+    assert not guest_signatures.compile_unit("x.c", command, tmp_path).error
+    # and libtiff keeps its own style
+    (tmp_path / "x.c").write_text("f(tif) char *tif; { }\n")
+    knr = [*command, *game_flags.source_flags("source/bitmaps/libtiff/x.c")]
+    assert not guest_signatures.compile_unit("x.c", knr, tmp_path).error
+
+
+@needs_guest_compiler
 def test_the_guest_compile_takes_the_same_code_declared_and_libtiffs_own_style(tmp_path):
     """the negative controls; other warnings stay silent"""
     declared = "unsigned pin(float alpha); unsigned f(float alpha) { int unused; return pin(alpha); }\n"
