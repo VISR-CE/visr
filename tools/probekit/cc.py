@@ -217,7 +217,8 @@ def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(),
     if made["output"] != (output is not None):
         raise ValueError(f"build(product={product!r}) " + ("needs an output" if made["output"] else "takes no output"))
     if made["libraries"] and not cxx:
-        sources += player_text_source(sources, includes)
+        folders = [str(flag)[2:] for flag in flags or () if str(flag).startswith("-I") and len(str(flag)) > 2]
+        sources += player_text_source(sources, [*includes, *folders])
     if libs and not made["libraries"]:
         raise ValueError(f"build(product={product!r}) links no libraries")
     if sdk and not apple:
