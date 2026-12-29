@@ -405,6 +405,21 @@ static void breakable_surface_effect(
 			return;
 		}
 		collision_surface = TAG_BLOCK_GET_ELEMENT(&collision_bsp->surfaces, seed_surface_index, struct collision_surface);
+		/* port: nor does a seed surface that is another breakable surface's
+		or none's: the map stores it apart from the surface's own index, and
+		area damage and a cooperative host's break start there */
+		if (collision_surface->breakable_surface_index != breakable_surface_index)
+		{
+			if (!warned_about_breakable_surfaces)
+			{
+				error(_error_silent, "breakable surface #%d's collision surface #%ld is breakable surface #%d's",
+					breakable_surface_index,
+					seed_surface_index,
+					collision_surface->breakable_surface_index);
+				warned_about_breakable_surfaces = TRUE;
+			}
+			return;
+		}
 		material_type = NONE;
 		if (collision_surface->material_index >= 0 &&
 			collision_surface->material_index < structure_bsp->collision_materials.count)
