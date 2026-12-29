@@ -92,6 +92,7 @@ def test_live_consumers(tmp_path):
 
     consumers = [
         ('port/linux/src/d3d8_device.c', 'frame_rate_flags'),
+        ('port/linux/src/d3d8_device.c', 'knob_release_schedule'),
         ('port/linux/src/d3d8_device.c', 'graphics_settings_read'),
         ('port/linux/src/d3d8_device.c', 'render_scale_now'),
         ('port/linux/src/d3d8_device.c', 'screen_mode_choose'),

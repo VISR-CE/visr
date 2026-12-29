@@ -118,7 +118,8 @@ int main(void) {
 
 def test_level_target_and_sampler_defaults_refresh(tmp_path):
     text = (ROOT / "port/linux/src/d3d8_device.c").read_text()
-    actual = probe_source.function_in(text, "offscreen_target_scale") + "\n" + probe_source.function_in(text, "anisotropy_in_force")
+    actual = "\n".join(probe_source.function_in(text, name) for name in
+                       ("knob_release_schedule", "offscreen_target_scale", "anisotropy_in_force"))
     binary = compile_probe(tmp_path, r'''
 #include <assert.h>
 #include <string.h>

@@ -273,6 +273,9 @@ size and the anisotropy; 0 leaves the setting in force */
 static long benchmark_render_lines, benchmark_shadow_size, benchmark_anisotropy;
 /* the frame the offscreen targets of an older size are freed on (knob_targets_release); 0 for none */
 static unsigned long knob_release_frame;
+/* the last frame superseded_targets_release runs every frame for: a new screen target moves it on, so a window
+dragged through a size a frame is swept as it goes and not once a second */
+static unsigned long superseded_sweep_until;
 /* a cost run's effect resolution (halo_benchmark_knobs) in place of the setting, -1 for none */
 static int benchmark_effect_level = -1;
 /* Values observed in renderer operations since the current benchmark run began.
@@ -1301,6 +1304,17 @@ static BOOL companion_active(void)
 	return companion_enabled;
 }
 
+/* Every change that leaves offscreen targets of an older size behind (a setting, a knob, a shadow size, the dynamic
+resolution ceiling, the screen's size or scale) asks for their release two seconds on. A release already asked for
+stays where it is: a window dragged through a new size every second otherwise put it off for as long as the drag
+lasted and kept one set of effect targets per size. The release frees every size but the one in force, so the one
+asked for first covers the later changes too. */
+static void knob_release_schedule(void)
+{
+	if (!knob_release_frame)
+		knob_release_frame = device.frame + 120;
+}
+
 /* Settings are committed before screen_mode_choose, whose DRS refusal uses native_hud_wanted. */
 static void graphics_settings_read(void)
 {
@@ -1312,7 +1326,7 @@ static void graphics_settings_read(void)
 	/* Recent shadow and effect hits otherwise bypass offscreen_target_scale. */
 	recent_render_targets_forget();
 	xgpu_texture_cache_settings_read();
-	knob_release_frame = device.frame + 120;
+	knob_release_schedule();
 	native_hud_wanted = config_boolean("display.native_hud") && device_capabilities.upscale;
 #ifdef HALO_ILP32
 	uint32_t rate = frame_rate_flags() >> GPU_INITIALIZE_FRAME_RATE_SHIFT;
@@ -1650,7 +1664,7 @@ static float offscreen_target_scale(unsigned long width, unsigned long height, D
 		}
 		/* (the targets of the size before are freed two seconds on, as the knob cycle's are) */
 		if (was >= 0 && was != shadow_size)
-			knob_release_frame = device.frame + 120;
+			knob_release_schedule();
 		effect_level = effect_resolution_level(config_string("display.effect_resolution"));
 		read_at = revision;
 	}
@@ -1931,6 +1945,12 @@ static void benchmark_observe_shadow_target(const D3DSurface *surface, const str
 		benchmark_shadow_target_observed = (long)entry->target.allocated_width;
 }
 
+/* How many older targets of one screen surface, layer and kind stay beside the one in use while sizes keep changing
+(superseded_targets_release), and the frames one rests undrawn before the count can free it: a target still drawn
+every few frames (a mono layer alternating between two sizes) is in use, not superseded. */
+#define SUPERSEDED_TARGETS_KEPT 2
+#define SUPERSEDED_TARGET_REST 8
+
 static struct render_target_entry *render_target_get_layer(const D3DSurface *surface, int stereo_layer)
 {
 	struct render_target_entry *entry;
@@ -2110,6 +2130,8 @@ static struct render_target_entry *render_target_get_layer(const D3DSurface *sur
 	entry = calloc(1, sizeof(*entry));
 	entry->layer = layer;
 	entry->created = device.frame + 1;
+	if ((surface->Data == device.back_buffer.Data || surface->Data == device.depth_buffer.Data) && height == SCREEN_HEIGHT)
+		superseded_sweep_until = device.frame + SUPERSEDED_TARGET_REST + 2;
 	/* (multisampling's screen buffers: the mono back buffer and depth buffer, foveated by debug.rate_map_test
 	or not, and in stereo each eye's and the zoomed picture's, which replaces the eyes while scoped; never the
 	HUD's or the other stereo layers) */
@@ -3132,7 +3154,7 @@ static int knob_live_apply(const char *name, const char *value, int apply, char 
 		return 1;
 	knob_ab_changed();
 	/* the new targets are allocated by the next frames; the old ones go two seconds on */
-	knob_release_frame = device.frame + 120;
+	knob_release_schedule();
 	return 1;
 }
 
@@ -3153,7 +3175,7 @@ void halo_benchmark_knobs(int anti_aliasing, int effect_level, double render_sca
 	}
 	benchmark_effect_level = effect_level >= 0 && effect_level <= 2 ? effect_level : -1;
 	render_scale_live = render_scale >= 0.25 && render_scale <= 1.0 ? render_scale : -1.0;
-	knob_release_frame = device.frame + 120;
+	knob_release_schedule();
 }
 
 /* A cost run's clutter settings (benchmark_suite.c), read each frame by source/render/render_objects.c through the
@@ -5022,7 +5044,7 @@ long halo_screen_commit(void)
 		screen_scale_ceiling[0] = ceiling[0];
 		screen_scale_ceiling[1] = ceiling[1];
 		/* (the effect targets pooled at the ceiling before are freed two seconds on, as the knob cycle's are) */
-		knob_release_frame = device.frame + 120;
+		knob_release_schedule();
 		recent_render_targets_forget();
 	}
 	if (width != screen_width || scale[0] != screen_scale[0] || scale[1] != screen_scale[1])
@@ -5034,7 +5056,7 @@ long halo_screen_commit(void)
 		screen_scale[1] = scale[1];
 		/* (the effect targets made at the scale before are freed two seconds on, as the knob cycle's are: a size
 		changed with dynamic resolution off, as a window resized is, otherwise kept one set for every size it had) */
-		knob_release_frame = device.frame + 120;
+		knob_release_schedule();
 		if (device.created)
 		{
 			device.presentation.BackBufferWidth = (UINT)width;
@@ -10404,21 +10426,29 @@ scale (a window resize, a fold, a render scale step, the dynamic resolution ceil
 from the one a surface's target has, and the old one is never asked for again. One that nothing has drawn into for two
 seconds' frames, while another target of the same surface, layer and kind has been drawn into since, is freed: a
 target that still alternates with its sibling (a mono layer going between the theater picture's size and the
-screen's) is drawn into every few frames and stays, with its contents. The recent targets forget first (they name
-entries), and the backend holds a texture until the frames using it are done (the GL backend also drops the
-framebuffers that name it). Called once a second. */
+screen's) is drawn into every few frames and stays, with its contents. Two seconds is too long while the size keeps
+changing (a window dragged through a new size every few frames made a full set of screen targets per size, all
+younger than that): a target drawn into at least once, at rest for SUPERSEDED_TARGET_REST frames, with
+SUPERSEDED_TARGETS_KEPT or more targets of its kind drawn into after it, is freed at once, so a surface, layer and
+kind has its target in use, that many older ones and those of the last few frames, however long the sizes keep
+changing. The recent targets forget first (they name entries), and the backend holds a texture until the frames
+using it are done (the GL backend also drops the framebuffers that name it). Called once a second, and every frame
+for a few frames after a screen target is made. */
 static void superseded_targets_release(void)
 {
 	struct render_target_entry **link = &render_targets;
 	unsigned long freed = 0, bytes = 0;
 
+	if (device.frame % 60 && device.frame > superseded_sweep_until)
+		return;
 	while (*link)
 	{
 		struct render_target_entry *entry = *link, *newer;
+		unsigned long later = 0;
+		BOOL recent = FALSE, aged, crowded;
 
 		if ((entry->target.data != device.back_buffer.Data && entry->target.data != device.depth_buffer.Data) ||
-			entry->target.height != SCREEN_HEIGHT || entry->last_rendered + 120 > device.frame ||
-			entry->created + 120 > device.frame)
+			entry->target.height != SCREEN_HEIGHT)
 		{
 			link = &entry->next;
 			continue;
@@ -10426,10 +10456,16 @@ static void superseded_targets_release(void)
 		for (newer = *render_target_bucket(entry->target.data); newer; newer = newer->next_in_bucket)
 			if (newer != entry && newer->target.data == entry->target.data && newer->layer == entry->layer &&
 				newer->target.depth == entry->target.depth && newer->target.foveated_eye == entry->target.foveated_eye &&
-				newer->target.pooled == entry->target.pooled && newer->last_rendered > entry->last_rendered &&
-				newer->last_rendered + 120 > device.frame)
-				break;
-		if (!newer)
+				newer->target.pooled == entry->target.pooled && newer->last_rendered > entry->last_rendered)
+			{
+				later++;
+				if (newer->last_rendered + 120 > device.frame)
+					recent = TRUE;
+			}
+		aged = recent && entry->last_rendered + 120 <= device.frame && entry->created + 120 <= device.frame;
+		crowded = later >= SUPERSEDED_TARGETS_KEPT && entry->last_rendered >= entry->created &&
+			entry->last_rendered + SUPERSEDED_TARGET_REST <= device.frame;
+		if (!aged && !crowded)
 		{
 			link = &entry->next;
 			continue;
@@ -10918,10 +10954,8 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 	native_scene = FALSE;
 	companion_records_reset(&companion_records);
 	if (device.frame % 60 == 0)
-	{
 		native_targets_release();
-		superseded_targets_release();
-	}
+	superseded_targets_release();
 	render_scale_sweep_frame();
 	knob_script_frame();
 	if (knob_release_frame && device.frame >= knob_release_frame)
