@@ -75,12 +75,12 @@ static const struct row rows[] = {
 /* the game's reading of a setting: the expected kind and text, from tomlc17 (after the folding) */
 static char reference(const char *file, const char *name, char *text, size_t size)
 {
-	char *folded = config_fold_repeats(file, NULL);
-	const char *source = folded ? folded : file;
-	toml_result_t result = toml_parse(source, (int)strlen(source));
+	char *folded = NULL;
+	toml_result_t result;
 	toml_datum_t datum;
 	char kind = 0;
 
+	config_text_read(file, &result, &folded, NULL);
 	if (result.ok)
 	{
 		datum = toml_seek(result.toptab, name);
