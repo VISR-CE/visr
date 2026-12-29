@@ -182,6 +182,9 @@ struct fake_record
 	size_t size;
 	int serial;
 	int by_older;       /* the released engine wrote it */
+	int aside_by;       /* a copy: the device that set it aside last (index + 1), and in which of its passes */
+	long aside_pass;
+	int asks;           /* ... for a conflict, and the player of that device was not told yet */
 };
 
 struct account
@@ -941,6 +944,7 @@ static int payload_serial(const uint8_t *payload, size_t size, const char *unit,
 
 static void game_write_profile(struct device *device, int slot, int level_up);
 static void game_checkpoint(struct device *device, int slot);
+static long pass_serial;
 static void run_pass(struct device *device, enum cloud_pass kind, long kill_at, uint32_t arg);
 
 /* while one device talks to the cloud, the others (and its own game, when it runs) go on */
@@ -1141,6 +1145,15 @@ static enum cloud_status fake_save(void *context, const struct cloud_record *rec
 		found->serial = serial;
 		found->by_older = device->app != &current_engine;
 	}
+	if (record->copy)
+	{
+		char reason[32];
+
+		found->aside_by = device->app == &current_engine ? device->index + 1 : 0;
+		found->aside_pass = pass_serial;
+		if (cloud_meta_get(record->meta, "reason", reason, sizeof(reason)) && !strcmp(reason, "conflict") && payload)
+			found->asks = found->aside_by;
+	}
 	found->record = *record;
 	snprintf(found->record.tag, sizeof(found->record.tag), "v%ld", ++account->version);
 	snprintf(new_tag, tag_size, "%s", found->record.tag);
@@ -1173,7 +1186,9 @@ static enum cloud_status fake_remove(void *context, const char *name)
 	/* a copy beyond the five kept is the policy; fewer left behind is a loss the checks should see */
 	for (i = 0; i < account->count; i++)
 		copies += account->records[i].record.copy && !strcmp(account->records[i].record.unit, found->record.unit);
-	if (copies > CLOUD_MAX_COPIES)
+	/* (nor is it the policy to remove one this very pass set aside, or one the player has still to choose about) */
+	if (copies > CLOUD_MAX_COPIES && !(device->app == &current_engine &&
+		((found->aside_by == device->index + 1 && found->aside_pass == pass_serial) || found->asks)))
 		coverage_before();
 	else
 		memset(covered_before, 0, sizeof(covered_before));
@@ -1448,10 +1463,22 @@ static int engine_run(struct device *device, long kill_at, void (*piece)(struct 
 
 static enum cloud_state do_sync(struct device *device, enum cloud_pass kind)
 {
+	pass_serial++;
 	device->pass_kind = (int)kind;
 	device->last_state = device->app->sync(device->engine, kind);
 	device->pass_kind = -1;
 	return device->last_state;
+}
+
+/* the player of this device said which version to keep: its copies of the unit may make room from now on */
+static void conflict_answered(const struct device *device, const char *unit)
+{
+	int a, i;
+
+	for (a = 0; a < ACCOUNTS; a++)
+		for (i = 0; i < accounts[a].count; i++)
+			if (accounts[a].records[i].asks == device->index + 1 && !strcmp(accounts[a].records[i].record.unit, unit))
+				accounts[a].records[i].asks = 0;
 }
 
 /* host_cloud_saves.m's cloud_show_notices */
@@ -1502,6 +1529,8 @@ static void show_notices(struct device *device, uint32_t arg)
 		default:
 			break;
 		}
+		if (notice.kind == CLOUD_NOTICE_CONFLICT)
+			conflict_answered(device, notice.unit);
 		device->app->notice_done(device->engine);
 	}
 }
@@ -2185,7 +2214,8 @@ enum { PHONE, TV, PAD, ALPHA = 0, BRAVO = 1, CHIEF = 2 };
 #define ARG_TURN_OFF ((ARG_PLAIN & ~(3u << 22)) | 1u << 22)
 
 static const char *const scenario_names[] = { "reseed", "checkpoint-delete", "stuck-dismiss", "stuck-off-on", "cut-download",
-	"cut-download-reseed", "older-reseed", "older-delete", "other-layout-delete", "full-delete", NULL };
+	"cut-download-reseed", "older-reseed", "older-delete", "other-layout-delete", "full-delete", "sixth-copy", "long-game",
+	NULL };
 
 static int make_scenario(struct schedule *out, const char *name)
 {
@@ -2315,6 +2345,66 @@ static int make_scenario(struct schedule *out, const char *name)
 		add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
 		add_step(out, A_DISK, PHONE, 0);
 		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+	}
+	else if (!strcmp(name, "sixth-copy"))
+	{
+		/* five conflicts leave five copies; the sixth is set aside by a device whose clock was set back, and the Apple TV,
+		   in step with that version, comes back last */
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+		add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
+		add_step(out, A_LAUNCH, PAD, ARG_PLAIN);
+		for (i = 0; i < 6; i++)
+		{
+			int behind = i == 5;
+
+			if (behind)
+				add_step(out, A_SKEW, PAD, 0);
+			add_step(out, A_NETWORK, PAD, 0);
+			add_step(out, A_LEVEL, PAD, ALPHA);
+			if (behind)
+				add_step(out, A_LEVEL, PAD, ALPHA);
+			add_step(out, A_LEAVE, PAD, ARG_THEN_EXIT);
+			add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+			add_step(out, A_LEVEL, PHONE, ALPHA);
+			add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
+			if (behind)
+			{
+				add_step(out, A_LAUNCH, TV, ARG_PLAIN);
+				add_step(out, A_LEAVE, TV, ARG_THEN_EXIT);
+			}
+			add_step(out, A_NETWORK, PAD, 0);
+			add_step(out, A_CLOCK, PHONE, 2);
+			add_step(out, A_LAUNCH, PAD, ARG_PLAIN);
+		}
+		add_step(out, A_LEAVE, PAD, ARG_THEN_EXIT);
+		add_step(out, A_LAUNCH, TV, ARG_PLAIN);
+		add_step(out, A_LEAVE, TV, ARG_THEN_EXIT);
+	}
+	else if (!strcmp(name, "long-game"))
+	{
+		/* a game on the iPhone wins six conflicts before its player is back in the menus and sees the question; the Apple TV,
+		   in step with the first version set aside, comes back afterward */
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+		for (i = 0; i < 6; i++)
+		{
+			add_step(out, A_LAUNCH, PAD, ARG_PLAIN);
+			add_step(out, A_LEVEL, PAD, ALPHA);
+			add_step(out, A_LEAVE, PAD, ARG_THEN_EXIT);
+			if (!i)
+			{
+				add_step(out, A_LAUNCH, TV, ARG_PLAIN);
+				add_step(out, A_LEAVE, TV, ARG_THEN_EXIT);
+			}
+			add_step(out, A_LEVEL, PHONE, ALPHA);
+			add_step(out, A_LEVEL, PHONE, ALPHA);
+			add_step(out, A_LEAVE, PHONE, ARG_PLAIN);
+			add_step(out, A_CLOCK, PHONE, 2);
+		}
+		add_step(out, A_LAUNCH, TV, ARG_PLAIN);
+		add_step(out, A_LEAVE, TV, ARG_THEN_EXIT);
+		add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+		add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
 	}
 	else if (!strcmp(name, "stuck-dismiss") || !strcmp(name, "stuck-off-on"))
 	{
