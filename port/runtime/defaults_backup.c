@@ -16,6 +16,7 @@
 #define ARCHIVE_MAGIC "VISRBAK1"
 #define ARCHIVE_MAGIC_SIZE 8
 #define ENTRY_FIXED_SIZE (2 + 8 + 4 + 4)
+#define RESTORING_SUFFIX ".restoring"
 #define PATH_SIZE 1024
 #define UNIT_FILES 2
 #define UDATA "save/u/UDATA"
@@ -349,7 +350,7 @@ static int restore_file(const char *path, const unsigned char *data, size_t size
 	snprintf(parents, sizeof(parents), "%s", path);
 	if (make_parents(parents) != 0)
 		return -1;
-	snprintf(temporary, sizeof(temporary), "%s.restoring", path);
+	snprintf(temporary, sizeof(temporary), "%s" RESTORING_SUFFIX, path);
 	int fd = open(temporary, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	if (fd < 0)
 		return -1;
@@ -392,7 +393,7 @@ int defaults_backup_restore(const char *data_root, const defaults_backup_store *
 	uint32_t count = (uint32_t)get_number(data + ARCHIVE_MAGIC_SIZE, 4);
 	at = ARCHIVE_MAGIC_SIZE + 4;
 	for (uint32_t i = 0; i < count; i++) {
-		char relative[PATH_SIZE], path[PATH_SIZE];
+		char relative[PATH_SIZE], path[PATH_SIZE], temporary[PATH_SIZE + sizeof(RESTORING_SUFFIX)];
 		struct stat st;
 		if (size - at < 2)
 			break;
@@ -421,6 +422,9 @@ int defaults_backup_restore(const char *data_root, const defaults_backup_store *
 				logf_store(store, "backup: cannot put back %s: %s", relative, strerror(errno));
 			}
 		}
+		/* (an app ended while it put this file back left its other name) */
+		else if (snprintf(temporary, sizeof(temporary), "%s" RESTORING_SUFFIX, path) < (int)sizeof(temporary))
+			unlink(temporary);
 		at += file_size;
 	}
 	if (at != size) {
