@@ -332,3 +332,20 @@ def test_a_test_skipped_for_xcrun_is_reported_skipped_not_failed(tmp_path):
     result = subprocess.run([sys.executable, '-m', 'pytest', '--quiet', '-p', 'no:cacheprovider', str(test)],
                             capture_output=True, text=True, cwd=tmp_path)
     assert result.returncode == 0 and '1 passed, 1 skipped' in result.stdout, result.stdout + result.stderr
+
+
+def test_a_probe_that_shows_catalog_text_links_player_text(tmp_path):
+    """Whichever file reaches the header, and only for a product that is linked."""
+    text = str(cc.PLAYER_TEXT)
+    header = tmp_path / 'halo_player_text.h'
+    header.write_text('')
+    (tmp_path / 'shows.m').write_text('#import "halo_player_text.h"\n')
+    (tmp_path / 'probe.m').write_text('#include "shows.m"\n')
+    (tmp_path / 'plain.c').write_text('#include <stdio.h>\n#include "missing.h"\n')
+    probe, plain = str(tmp_path / 'probe.m'), str(tmp_path / 'plain.c')
+    assert text in cc.command([plain, probe], output='out')
+    assert text in cc.command([probe], output='out', includes=['include'])
+    assert text not in cc.command([plain], output='out')
+    assert text not in cc.command([probe], output='out', product='object')
+    listed = cc.command([probe, 'port/linux/src/player_text.c'], output='out')
+    assert sum(part.endswith('player_text.c') for part in listed) == 1

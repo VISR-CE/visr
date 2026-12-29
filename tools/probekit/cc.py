@@ -165,10 +165,38 @@ GAME_UNIT_DEFINES = game_flags.GAME_ISO_DEFINES
 GAME_UNIT_RELAXED = (game_flags.UNDECLARED_CALL,)
 
 
+PLAYER_TEXT = ROOT / "port/linux/src/player_text.c"
+PLAYER_TEXT_HEADER = "halo_player_text.h"
+QUOTED_INCLUDE = re.compile(r'^[ \t]*#[ \t]*(?:include|import)[ \t]+"([^"]+)"', re.MULTILINE)
+
+
+def player_text_source(sources, cwd=None) -> list[str]:
+    """`[port/linux/src/player_text.c]` when one of `sources` reaches the player text header through quoted includes
+    and none of them is that file: any host or guest file may start showing a catalog string, and the probes that
+    build it must not each have to learn of it. An include found on a `-I` path is not followed."""
+    seen, waiting = set(), []
+    for source in sources:
+        path = Path(cwd or ROOT, source)
+        if path.name == PLAYER_TEXT.name:
+            return []
+        waiting.append(path)
+    while waiting:
+        path = waiting.pop()
+        if path.suffix not in (".c", ".m", ".h") or path in seen or not path.is_file():
+            continue
+        seen.add(path)
+        for name in QUOTED_INCLUDE.findall(path.read_text(encoding="utf-8", errors="replace")):
+            if name.rsplit("/", 1)[-1] == PLAYER_TEXT_HEADER:
+                return [str(PLAYER_TEXT)]
+            waiting.append(Path(os.path.normpath(path.parent / name)))
+    return []
+
+
 def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(), language=None, extra_warnings=False,
             relaxed=(), warnings=(), sanitize=False, bits=64, apple=False, options=(), flags=None, game_unit=False,
             product="program", quiet=False, cxx=False, target=None, sdk=None, compiler=None) -> list[str]:
-    """The compiler command `build` runs, without the host stub object. `warnings` turns on `-W<name>` on top of the
+    """The compiler command `build` runs, without the host stub object. A linked product whose sources show catalog
+    text gets `player_text.c` as well (player_text_source). `warnings` turns on `-W<name>` on top of the
     defaults, as `relaxed` turns them off; `quiet=True` builds frozen or vendored code with `-w` in place of
     `-Wall -Werror`. `product` is a "program" (linked, with `-lm`), an "object" (`-c`) or a "syntax" check
     (`-fsyntax-only`, no `output`) or a "shared" library (`-shared -fPIC`); see PRODUCTS. `cxx=True` compiles and
@@ -186,6 +214,8 @@ def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(),
     made = PRODUCTS[product]
     if made["output"] != (output is not None):
         raise ValueError(f"build(product={product!r}) " + ("needs an output" if made["output"] else "takes no output"))
+    if made["libraries"] and not cxx:
+        sources += player_text_source(sources)
     if libs and not made["libraries"]:
         raise ValueError(f"build(product={product!r}) links no libraries")
     if sdk and not apple:
