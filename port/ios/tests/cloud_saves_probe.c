@@ -2379,6 +2379,42 @@ static int paced_pass(struct device *device, struct cloud_pacing *pacing)
 	return 1;
 }
 
+/* The class: a wait measured on a clock that can go back. The player (or the network) sets the clock back a day:
+   times noted before are now ahead, and a wait for the clock to pass them again would last that day. */
+static void test_a_clock_set_back_holds_nothing_back(void)
+{
+	struct device a;
+	struct cloud_pacing pacing = { 0 }, waiting = { 0 };
+	struct cloud_local_signatures signatures;
+	int saves;
+
+	cloud_reset();
+	device_make(&a, "iPhone");
+	put_profile(&a, SLOT, "Chief", 2, 1, 10);
+	put_saved_game(&a, SLOT, "a30", 1, 10);
+	CHECK(paced_pass(&a, &pacing) && cloud_saves_held() == 2);
+	put_profile(&a, SLOT, "Chief", 3, 1, 0);
+	clock_now -= 24 * 60 * 60;
+	/* a profile written before the clock went back is not one being written now */
+	saves = cloud.saves;
+	CHECK(paced_pass(&a, &pacing) && cloud.saves == saves + 1);
+	/* the newest checkpoint */
+	put_saved_game(&a, SLOT, "a30", 2, 3);
+	pacing.last_pass = clock_now + 24 * 60 * 60;
+	saves = cloud.saves;
+	CHECK(paced_pass(&a, &pacing) && cloud.saves == saves + 1);
+	/* the next try of something that waits */
+	cloud_local_signatures(a.save_root, a.state_path, &signatures);
+	cloud_pacing_passed(&waiting, &signatures, CLOUD_STATE_PENDING, clock_now + 24 * 60 * 60);
+	CHECK(cloud_pacing_due(&waiting, &signatures, clock_now, 0));
+	/* a file written while it is read, a second after the clock was asked, still is */
+	put_profile(&a, SLOT, "Chief", 4, 1, -1);
+	saves = cloud.saves;
+	running(&a);
+	CHECK(cloud.saves == saves);
+	device_end(&a);
+}
+
 static void test_checkpoints_are_paced(void)
 {
 	struct device a;
@@ -2725,6 +2761,7 @@ int main(int argc, char **argv)
 		{ "an older build stays out of a zone begun again", test_an_older_build_stays_out_of_a_zone_begun_again },
 		{ "files must be still", test_files_must_be_still },
 		{ "checkpoints are paced", test_checkpoints_are_paced },
+		{ "a clock set back holds nothing back", test_a_clock_set_back_holds_nothing_back },
 		{ "a saved game that is not one", test_saved_game_that_is_not_one },
 		{ "layouts keep their own saved games", test_layouts_keep_their_own_saved_games },
 		{ "a saved game of another size", test_saved_game_of_another_size },

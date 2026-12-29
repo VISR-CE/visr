@@ -826,9 +826,16 @@ static uint8_t *read_whole(const char *path, size_t *size, struct stat *before)
 	return data;
 }
 
+/* Whether `then` is less than `seconds` from now. A `then` further ahead was noted before the clock was set back:
+   nothing waits for the clock to reach it again. */
+static int within_seconds(long long now, long long then, int seconds)
+{
+	return now - then < seconds && then - now < seconds;
+}
+
 static int still_settling(const struct stat *st, long long now)
 {
-	return now - (long long)st->st_mtimespec.tv_sec < CLOUD_SETTLE_SECONDS;
+	return within_seconds(now, (long long)st->st_mtimespec.tv_sec, CLOUD_SETTLE_SECONDS);
 }
 
 static void local_free(struct local_slot *local)
@@ -1217,18 +1224,17 @@ void cloud_local_signature(const char *save_root, const char *state_path, char h
 int cloud_pacing_due(const struct cloud_pacing *pacing, const struct cloud_local_signatures *signatures, long long now,
 	int leaving_the_screen)
 {
-	long long since = now - pacing->last_pass;
-
 	/* nothing changed since a pass that left nothing to do */
 	if (!strcmp(signatures->all, pacing->idle))
 		return 0;
 	/* something still waits (no network, files being written) and nothing changed since the last try */
-	if (!pacing->idle[0] && pacing->passed && since < CLOUD_RETRY_SECONDS && !strcmp(signatures->all, pacing->tried))
+	if (!pacing->idle[0] && pacing->passed && within_seconds(now, pacing->last_pass, CLOUD_RETRY_SECONDS) &&
+		!strcmp(signatures->all, pacing->tried))
 		return 0;
 	/* only saved games changed since a pass that left nothing to do: the game replaces one at every
 	   checkpoint, and each would cost a read of the whole file, its hash and an upload. An app that is
 	   leaving the screen may not come back, so the newest one goes then */
-	if (!leaving_the_screen && pacing->idle[0] && since < CLOUD_CHECKPOINT_SECONDS &&
+	if (!leaving_the_screen && pacing->idle[0] && within_seconds(now, pacing->last_pass, CLOUD_CHECKPOINT_SECONDS) &&
 		!strcmp(signatures->other, pacing->idle_other))
 		return 0;
 	return 1;
