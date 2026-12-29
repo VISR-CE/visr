@@ -7,7 +7,10 @@ port/ios/tests/config_readers_agree_probe.c compares what the two readers return
 """
 from pathlib import Path
 import re
-import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probekit import source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ('*.c', '*.h', '*.cpp', '*.m', '*.mm', '*.swift')
@@ -39,9 +42,7 @@ def test_the_checks_find_a_second_reader():
 
 
 def test_only_the_two_readers_name_config_toml():
-    listed = subprocess.run(['git', 'ls-files', '--', *SOURCES], cwd=ROOT, capture_output=True, text=True,
-                            check=True).stdout.splitlines()
-    found = {name for name in listed if not name.startswith(TESTS) and (ROOT / name).is_file()
+    found = {name for name in source.tracked(*SOURCES) if not name.startswith(TESTS) and (ROOT / name).is_file()
              and names_the_file((ROOT / name).read_text(errors='replace'))}
     assert found == {*READERS, *COPIES}, 'read settings through host_config.h or port_config.h, not from config.toml'
 

@@ -478,8 +478,8 @@ def test_only_the_capture_sources_test_the_build_option():
     files = listed.stdout.split() if listed.returncode == 0 else []
     tested = {name for name in files if (root / name).is_file()
               and re.search(r"HALO_RENDER_CAPTURE(?![A-Z_])", (root / name).read_text(errors="replace"))}
-    # (port_config.c names the setting's environment variable, a string of the same spelling)
-    tested.discard("port/linux/src/port_config.c")
+    # (these name the setting's environment variable, a string of the same spelling)
+    tested -= {"port/linux/src/port_config.c", "port/settings/setting_environment.h"}
     assert tested <= allowed, f"sources outside the capture test the build option: {sorted(tested - allowed)}"
 
 
