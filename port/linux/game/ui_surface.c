@@ -17,6 +17,8 @@ from the one in use.
 #include "game/players.h"
 #include "main/main.h"
 #include "rasterizer/rasterizer.h"
+#include <xtl.h>
+#include "rasterizer/xbox/rasterizer_xbox.h"
 #include "render/render.h"
 #include "halo_ui_surface.h"
 #ifdef HALO_IOS
