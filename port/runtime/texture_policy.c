@@ -512,10 +512,13 @@ static size_t level0_bytes(int format, uint32_t width, uint32_t height)
 	}
 }
 
-int texture_policy_add_map(struct texture_policy_catalog *c, const unsigned char *data, size_t size, char *error,
-	size_t error_size)
+int texture_policy_add_tag_data(struct texture_policy_catalog *c, const struct texture_policy_tag_data *source,
+	char *error, size_t error_size)
 {
-	uint32_t tag_data, instances, count, i;
+	const unsigned char *data = source->data;
+	const size_t size = source->size, tag_data = source->tag_data;
+	const uint32_t base = source->base;
+	uint32_t instances, count, i;
 	struct map_tag *tags = NULL, **placed = NULL;
 	struct holder *holders = NULL;
 	size_t holder_count = 0, holder_capacity = 0, placed_count = 0, k;
@@ -525,19 +528,13 @@ int texture_policy_add_map(struct texture_policy_catalog *c, const unsigned char
 	struct texture_policy_reference *refs = NULL;   /* the bitmap tag's holders */
 	int result = -1;
 
-#define OFF(p) ((size_t)tag_data + ((size_t)(uint32_t)(p) - TAG_BASE))
+#define OFF(p) (tag_data + ((size_t)(uint32_t)(p) - base))
 #define FAIL(message) do { snprintf(error, error_size, "%s", message); goto done; } while (0)
 #define WORK(n) do { if (work_done(c, n)) FAIL("map: its tags share too much of their data"); } while (0)
 #define NEED(o, n) do { if ((size_t)(o) > size || (size_t)(n) > size - (size_t)(o)) FAIL("map: offset past the end"); } while (0)
 	if (error_size)
 		error[0] = 0;
-	if (size < 0x800 || u32(data, 4) != 5)
-	{
-		snprintf(error, error_size, "not an Xbox map (cache version 5)");
-		return -1;
-	}
 	c->map_work = 0;
-	tag_data = u32(data, 0x10);
 	NEED(tag_data, 16);
 	instances = u32(data, tag_data);
 	count = u32(data, tag_data + 12);
@@ -557,7 +554,7 @@ int texture_policy_add_map(struct texture_policy_catalog *c, const unsigned char
 			FAIL("map: a tag name is too long or runs past the end");
 		tags[i].name = (const char *)data + name_at;
 		tags[i].pointer = u32(data, entry + 0x14);
-		if (tags[i].pointer >= TAG_BASE && tags[i].pointer < TAG_BASE + TAG_REGION)
+		if (tags[i].pointer >= base && tags[i].pointer - base < source->region)
 			placed[placed_count++] = &tags[i];
 	}
 	qsort(placed, placed_count, sizeof(*placed), by_pointer);
@@ -709,21 +706,20 @@ int texture_policy_add_map(struct texture_policy_catalog *c, const unsigned char
 			bitmap.unreached = reached && (!reached[i] || listed_not_drawn(c, tags[i].name));
 			if (bitmap.type == 0 && !(bitmap.flags & LINEAR))
 			{
-				int32_t pixels = (int32_t)u32(data, b + 0x18);
-				size_t bytes = level0_bytes(bitmap.format, bitmap.width, bitmap.height);
+				size_t bytes = level0_bytes(bitmap.format, bitmap.width, bitmap.height), available = bytes;
+				const unsigned char *pixels = bytes ? source->level0(source->context, data + b, &bitmap, &available) : NULL;
 
-				/* texels.override_hash slices data[pixels:pixels + bytes], which the end of the map cuts short */
-				if (bytes && pixels >= 0)
+				if (pixels)
 				{
-					size_t start = (size_t)pixels < size ? (size_t)pixels : size;
-
-					WORK(bytes < size - start ? bytes : size - start);
+					WORK(available);
 					bitmap.has_hash = 1;
-					bitmap.hash = texture_override_hash(data + start, bytes < size - start ? bytes : size - start);
-					if (bytes <= size - start)
-						bitmap.has_crc = 1, bitmap.crc = (uint32_t)crc32(0L, data + start, (uInt)bytes);
+					bitmap.hash = texture_override_hash(pixels, available);
+					if (available == bytes)
+						bitmap.has_crc = 1, bitmap.crc = (uint32_t)crc32(0L, pixels, (uInt)bytes);
 				}
 			}
+			if (source->visit && source->visit(source->context, &bitmap))
+				FAIL("out of memory");
 			if (bitmap_add(c, &bitmap))
 				FAIL(c->map_work > MAXIMUM_MAP_WORK ? "map: its tags share too much of their data" :
 					"catalog full or out of memory");
@@ -744,6 +740,44 @@ done:
 #undef FAIL
 #undef NEED
 #undef WORK
+}
+
+struct xbox_map
+{
+	const unsigned char *data;
+	size_t size;
+};
+
+/* texels.override_hash slices data[pixels:pixels + bytes], which the end of the map cuts short */
+static const unsigned char *xbox_map_level0(void *context, const unsigned char *element,
+	const struct texture_policy_bitmap *bitmap, size_t *bytes)
+{
+	const struct xbox_map *map = context;
+	int32_t pixels = (int32_t)u32(element, 0x18);
+	size_t start;
+
+	(void)bitmap;
+	if (pixels < 0)
+		return NULL;
+	start = (size_t)pixels < map->size ? (size_t)pixels : map->size;
+	if (*bytes > map->size - start)
+		*bytes = map->size - start;
+	return map->data + start;
+}
+
+int texture_policy_add_map(struct texture_policy_catalog *c, const unsigned char *data, size_t size, char *error,
+	size_t error_size)
+{
+	struct xbox_map map = { data, size };
+	struct texture_policy_tag_data source = { data, size, 0, TAG_BASE, TAG_REGION, xbox_map_level0, NULL, &map };
+
+	if (size < 0x800 || u32(data, 4) != 5)
+	{
+		snprintf(error, error_size, "not an Xbox map (cache version 5)");
+		return -1;
+	}
+	source.tag_data = u32(data, 0x10);
+	return texture_policy_add_tag_data(c, &source, error, error_size);
 }
 
 int texture_policy_add_map_file(struct texture_policy_catalog *c, const char *path, char *error, size_t error_size)

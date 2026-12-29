@@ -38,6 +38,31 @@ static inline uint64_t texture_override_hash(const unsigned char *bytes, size_t 
 	return hash;
 }
 
+/* where the Xbox keeps texel (x, y) of a swizzled width x height level, in texels: the bits of x and y interleaved, x
+first, and the longer side's remaining bits above them. The sides are powers of two. */
+static inline size_t texture_override_swizzled(unsigned x, unsigned y, unsigned width, unsigned height)
+{
+	size_t offset = 0, mask = 1;
+	unsigned bit;
+
+	for (bit = 1; bit < width || bit < height; bit <<= 1)
+	{
+		if (bit < width)
+		{
+			if (x & bit)
+				offset |= mask;
+			mask <<= 1;
+		}
+		if (bit < height)
+		{
+			if (y & bit)
+				offset |= mask;
+			mask <<= 1;
+		}
+	}
+	return offset;
+}
+
 static inline uint32_t texture_override_word(const unsigned char *bytes)
 {
 	return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) | ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);

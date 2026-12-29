@@ -235,18 +235,10 @@ static void source_decode_dxt(const uint8_t *input,unsigned format,unsigned widt
         }
     }
 }
-static size_t source_swizzled(unsigned x,unsigned y,unsigned width,unsigned height) {
-    size_t offset=0,mask=1;
-    for(unsigned bit=1;bit<width||bit<height;bit<<=1) {
-        if(bit<width){if(x&bit)offset|=mask;mask<<=1;}
-        if(bit<height){if(y&bit)offset|=mask;mask<<=1;}
-    }
-    return offset;
-}
 static void source_decode_texels(const uint8_t *input,unsigned format,unsigned width,unsigned height,BOOL swizzled,uint8_t *out) {
     unsigned bytes=source_texel_bytes(format);
     for(unsigned y=0;y<height;y++)for(unsigned x=0;x<width;x++) {
-        const uint8_t *pixel=input+(swizzled?source_swizzled(x,y,width,height):(size_t)y*width+x)*bytes;
+        const uint8_t *pixel=input+(swizzled?texture_override_swizzled(x,y,width,height):(size_t)y*width+x)*bytes;
         uint32_t value=0;unsigned word=bytes>=2?u16(pixel):pixel[0];
         switch(format) {
         case 0:value=(uint32_t)word<<24|0xffffffu;break;

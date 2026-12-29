@@ -138,6 +138,26 @@ struct texture_policy_catalog *texture_policy_catalog_new(void);
 void texture_policy_catalog_free(struct texture_policy_catalog *catalog);
 /* 0 on success; maps must be added in sorted name order, as the Mac tool does, so first-seen tags agree */
 int texture_policy_add_bitmap(struct texture_policy_catalog *catalog, const struct texture_policy_bitmap *bitmap);
+/* A map's tags in memory: a header (the address of the tag table, and at +0xC the number of tags), the table and the
+tags themselves, which address each other from `base`. The Xbox cache file and a Custom Edition map's loaded tag
+cache share this layout; where a bitmap's pixels are does not, so the source supplies them. */
+struct texture_policy_tag_data
+{
+	const unsigned char *data;
+	size_t size;
+	size_t tag_data;   /* the header's offset in data, which `base` is the address of */
+	uint32_t base, region;   /* the addresses a tag is placed at: region bytes from base */
+	/* level 0 of a 2D, non-linear bitmap in the bytes the game uploads, or NULL for a bitmap that has no key. `element`
+	is its 0x30-byte bitmap element. *bytes is level 0's size; a source that has only its start lowers it. The pixels
+	stay valid until the next call. */
+	const unsigned char *(*level0)(void *context, const unsigned char *element,
+		const struct texture_policy_bitmap *bitmap, size_t *bytes);
+	/* called with each bitmap as it joins the catalog; nonzero stops the map as out of memory; may be NULL */
+	int (*visit)(void *context, const struct texture_policy_bitmap *bitmap);
+	void *context;
+};
+int texture_policy_add_tag_data(struct texture_policy_catalog *catalog, const struct texture_policy_tag_data *source,
+	char *error, size_t error_size);
 /* a cache-version-5 map already inflated (0x800-byte header, then the zlib body inflated) */
 int texture_policy_add_map(struct texture_policy_catalog *catalog, const unsigned char *data, size_t size,
 	char *error, size_t error_size);
