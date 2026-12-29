@@ -6,6 +6,8 @@ import json
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent / 'perf_compare'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_timeouts import OUTLIVES_THE_TEST_SECONDS, PROBE_RUN_SECONDS  # noqa: E402
 
 
 def engine():
@@ -78,7 +80,7 @@ def refresh_with(m, monkeypatch, tmp_path, native, windows=('c10',), **extra):
 def test_a_window_cap_survives_an_adapter_that_swallows_runtime_errors(tmp_path, monkeypatch):
     m = engine()
     def stubborn(target, scenario, *args):
-        deadline = __import__('time').monotonic() + 8
+        deadline = __import__('time').monotonic() + PROBE_RUN_SECONDS
         while __import__('time').monotonic() < deadline:     # the safari adapters retry on RuntimeError like this
             try:
                 __import__('time').sleep(0.1)
@@ -176,12 +178,11 @@ def test_an_interrupted_summary_is_an_independent_copy():
 
 
 def test_a_cancel_during_cleanup_arrives_after_the_cleanup(monkeypatch):
-    import os, signal, subprocess, time
+    import os, signal, subprocess
     m = engine()
     previous = signal.signal(signal.SIGTERM, m.terminated)       # what refresh installs for the run
-    child = subprocess.Popen(['/bin/sh', '-c', 'sleep 60 & wait'], start_new_session=True)
+    child = subprocess.Popen(['/bin/sh', '-c', f'sleep {OUTLIVES_THE_TEST_SECONDS} & wait'], start_new_session=True)
     try:
-        time.sleep(0.3)
         with pytest.raises(SystemExit):                           # the held-off SIGTERM is delivered when the cleanup ends, not dropped
             with m.adapters.uninterruptible():
                 os.kill(os.getpid(), signal.SIGTERM)
@@ -194,28 +195,26 @@ def test_a_cancel_during_cleanup_arrives_after_the_cleanup(monkeypatch):
 
 
 def test_the_group_is_stopped_even_when_its_leader_already_exited():
-    import os, signal, subprocess, time
+    import subprocess
     m = engine()
-    child = subprocess.Popen(['/bin/sh', '-c', 'sleep 60 & exit 0'], start_new_session=True)
-    time.sleep(0.5)
-    assert child.poll() == 0 and m.adapters.group_alive(child.pid)     # the leader is gone, the sleeper is not
+    child = subprocess.Popen(['/bin/sh', '-c', f'sleep {OUTLIVES_THE_TEST_SECONDS} & exit 0'], start_new_session=True)
+    assert child.wait(timeout=PROBE_RUN_SECONDS) == 0 and m.adapters.group_alive(child.pid)     # the leader is gone, the sleeper is not
     m.adapters.stop_child(child, group=True)
     assert not m.adapters.group_alive(child.pid)
 
 
 def test_a_game_left_by_a_killed_refresh_is_found_and_stopped(tmp_path):
-    import os, signal, subprocess, time
+    import subprocess
     m = engine()
-    orphan = subprocess.Popen(['/bin/sleep', '61'], start_new_session=True)
-    reused = subprocess.Popen(['/bin/sleep', '62'], start_new_session=True)
+    orphan = subprocess.Popen(['/bin/sleep', '3601'], start_new_session=True)
+    reused = subprocess.Popen(['/bin/sleep', '3602'], start_new_session=True)
     try:
-        for child, binary in ((orphan, '/bin/sleep 61'), (reused, '/Applications/Other.app/Contents/MacOS/Other')):
+        for child, binary in ((orphan, '/bin/sleep 3601'), (reused, '/Applications/Other.app/Contents/MacOS/Other')):
             folder = tmp_path / '20260101T000000Z' / f'visr-c10-{child.pid}'
             folder.mkdir(parents=True)
             m.adapters.record_game(folder, child, binary)
-        time.sleep(0.3)
         assert m.adapters.sweep_orphans(tmp_path) == [orphan.pid]
-        orphan.wait(timeout=5)
+        orphan.wait(timeout=PROBE_RUN_SECONDS)
         assert m.adapters.group_alive(reused.pid)                  # a record whose command does not match is left alone
         assert not list(tmp_path.glob('*/*/game.pgid'))            # every record is consumed
     finally:
@@ -243,32 +242,39 @@ def test_a_held_cancel_waits_for_every_cleanup_step(monkeypatch):
 
 
 def test_a_late_alarm_cannot_turn_a_finished_window_into_a_timeout():
-    import signal, time
+    import os, signal
     m = engine()
     def expired(signum, frame):
         raise m.WindowTimeout('window-timeout')
     previous = signal.signal(signal.SIGALRM, expired)
+    unblocked = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
     try:
-        signal.alarm(1)
-        with m.adapters.uninterruptible(drop_alarm=True):   # cleanup starts: the cap is over
-            time.sleep(1.4)                                   # past the alarm time
-        time.sleep(0.2)                                       # nothing arrives after the block ends
+        os.kill(os.getpid(), signal.SIGALRM)                  # the cap ran out just as the cleanup started
+        assert signal.SIGALRM in signal.sigpending()
+        with m.adapters.uninterruptible(drop_alarm=True):
+            pass
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})   # an alarm still held would arrive here
+        signal.alarm(OUTLIVES_THE_TEST_SECONDS)               # the cap still has time left when the cleanup starts
+        with m.adapters.uninterruptible(drop_alarm=True):
+            pass
+        assert signal.alarm(0) == 0                           # so it was canceled, and nothing arrives after the block
     finally:
         signal.alarm(0)
+        signal.signal(signal.SIGALRM, signal.SIG_IGN)         # drops a pending one before the mask goes back
+        signal.pthread_sigmask(signal.SIG_SETMASK, unblocked)
         signal.signal(signal.SIGALRM, previous)
 
 
 def test_the_sweep_finds_records_in_retry_folders(tmp_path):
-    import subprocess, time
+    import subprocess
     m = engine()
-    orphan = subprocess.Popen(['/bin/sleep', '63'], start_new_session=True)
+    orphan = subprocess.Popen(['/bin/sleep', '3603'], start_new_session=True)
     try:
         folder = tmp_path / '20260101T000000Z' / 'visr-c10-1' / 'retry-2'
         folder.mkdir(parents=True)
-        m.adapters.record_game(folder, orphan, '/bin/sleep 63')
-        time.sleep(0.3)
+        m.adapters.record_game(folder, orphan, '/bin/sleep 3603')
         assert m.adapters.sweep_orphans(tmp_path) == [orphan.pid]
-        orphan.wait(timeout=5)
+        orphan.wait(timeout=PROBE_RUN_SECONDS)
         assert not list(tmp_path.glob('**/game.pgid'))
     finally:
         if orphan.poll() is None:

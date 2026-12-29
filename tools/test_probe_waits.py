@@ -405,6 +405,22 @@ def test_the_python_wrappers_share_one_probe_timeout():
                            "under probe_timeouts.PROBE_RUN_SECONDS")
 
 
+def app_wrapper_mistakes(text):
+    """A UIKit probe's own cap starts only once UIKit is up, so a wrapper of one (it calls
+    uikit_probe_app.require_start) allows for the start as well."""
+    return ("uikit_probe_app.require_start(" in text
+            and bool(re.search(r"\btimeout=(?!APP_PROBE_RUN_SECONDS\b)", text)))
+
+
+def test_a_wrapper_of_an_app_allows_for_its_start():
+    wrappers = [path for path in sorted((ROOT / "tools").glob("test_*.py"))
+                if path.resolve() != Path(__file__).resolve()
+                and "uikit_probe_app.require_start(" in path.read_text(encoding="utf-8")]
+    assert wrappers
+    assert [path.name for path in wrappers if app_wrapper_mistakes(path.read_text(encoding="utf-8"))] == []
+    assert app_wrapper_mistakes("run(timeout=PROBE_RUN_SECONDS)\nuikit_probe_app.require_start(result, 'a')")
+
+
 def test_negative_control_a_short_probe_timeout_is_seen_whatever_the_program_is_called():
     assert short_probe_timeouts("subprocess.run([str(program)], timeout=60)") == [60]
     assert short_probe_timeouts("r = subprocess.run([str(macos / 'Probe'), mode], cwd=root,\n    timeout=60, env=env)") == [60]

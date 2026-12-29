@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
+from probe_timeouts import PROBE_RUN_SECONDS, wait_for  # noqa: E402
 from probekit import cc  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -125,17 +125,27 @@ def other_code(code, step=1):
 def test_wrong_codes_change_the_code(server):
     """guessing: ten wrong codes in all, from any number of devices, and the TV shows another code; the old one is
     refused, and so is any code for a moment, the right one too"""
-    code = server.ask("code")
-    for step in range(1, 10):
-        assert server.upload(other_code(code, step)) == (403, WRONG)
-    assert server.ask("code") == code
-    status, text = server.upload("")
-    assert (status, text, server.ask("code")) == (403, WRONG, code), "no code at all is not a guess"
-    status, text = server.upload(other_code(code, 10))
-    assert status == 403 and "new code" in text
-    changed = server.ask("code")
-    assert changed != code and len(changed) == 6 and changed.isdigit()
-    assert server.upload(changed)[0] == 429
+    for _ in range(5):
+        code = server.ask("code")
+        for step in range(1, 10):
+            assert server.upload(other_code(code, step)) == (403, WRONG)
+        assert server.ask("code") == code
+        status, text = server.upload("")
+        assert (status, text, server.ask("code")) == (403, WRONG, code), "no code at all is not a guess"
+        before = time.monotonic()
+        status, text = server.upload(other_code(code, 10))
+        assert status == 403 and "new code" in text
+        changed = server.ask("code")
+        assert changed != code and len(changed) == 6 and changed.isdigit()
+        status = server.upload(changed)[0]
+        if time.monotonic() - before < WAIT:
+            break
+        # the moment was over before the question arrived, so its answer says nothing: ask again
+        time.sleep(WAIT + 0.2)
+        wait_for(lambda: server.state() != RECEIVING)
+    else:
+        pytest.fail("no attempt was fast enough to judge")
+    assert status == 429
     assert server.request("GET /")[0] == 200 and server.request("GET /status")[0] == 200
     time.sleep(WAIT + 0.2)
     assert server.upload(code) == (403, WRONG)
@@ -178,24 +188,33 @@ def test_only_our_own_address_is_answered(server):
         assert server.request("GET /status", Host=host)[0] == 200, host
 
 
-def wait_for(ready, seconds=PROBE_RUN_SECONDS):
-    end = time.monotonic() + seconds
-    while not ready():
-        assert time.monotonic() < end
-        time.sleep(0.05)
+def slow_upload_survives(server, connection, code):
+    """send a little at a time for longer than the limit; False when the server called it stopped"""
+    server.send_head(connection, "PUT /upload", X_Halo_Code=code, Content_Length=IMAGE)
+    end = time.monotonic() + STALL * 1.5
+    try:
+        while time.monotonic() < end:
+            connection.sendall(bytes(1000))
+            time.sleep(STALL / 10)
+    except OSError:
+        return False
+    return server.state() == RECEIVING and server.upload(code)[0] == 409
 
 
 def test_an_upload_that_stops_can_be_sent_again(server):
     """the player's phone goes away in the middle: after a while without a byte the page takes the image again"""
     code = server.ask("code")
-    with server.connect() as stalled:
-        server.send_head(stalled, "PUT /upload", X_Halo_Code=code, Content_Length=IMAGE)
-        # slow is not stopped: a little at a time, for longer than the limit
-        end = time.monotonic() + STALL * 1.5
-        while time.monotonic() < end:
-            stalled.sendall(bytes(1000))
-            time.sleep(STALL / 10)
-        assert server.state() == RECEIVING and server.upload(code)[0] == 409
+    # slow is not stopped. This test can itself be held up for longer than the limit on a busy machine, and the server
+    # is then right to give up, so one attempt of five has to survive.
+    for _ in range(5):
+        stalled = server.connect()
+        if slow_upload_survives(server, stalled, code):
+            break
+        stalled.close()
+        wait_for(lambda: server.state() == FAILED)
+    else:
+        pytest.fail("the server stopped every slow upload")
+    with stalled:
         wait_for(lambda: server.state() == FAILED)
         assert "Try again" in json.loads(server.request("GET /status")[1])["message"]
         assert server.upload(code, body=bytes(IMAGE))[0] == 200

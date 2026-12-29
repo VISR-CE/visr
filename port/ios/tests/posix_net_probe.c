@@ -4,6 +4,7 @@ byte. Every call that returns an address must convert it: one that does not give
 which xnet.c takes for no IPv4 address, so it rewrites nothing and a datagram from an internet play
 peer's stand-in on the loopback reaches the game as 127.0.0.1's, the host's own machine. That was
 posix_socket_recvfrom, which reads with recvmsg: a host dropped every joiner 15 seconds into a game. */
+#include "test_wait.h"
 #include "posix.h"
 #include <assert.h>
 #include <stdio.h>
@@ -95,7 +96,8 @@ int main(void)
 	descriptor is not reported writeable and the last error is WSAECONNREFUSED, not WSAEWOULDBLOCK */
 	{
 		struct game_address refused;
-		struct timespec start, end;
+		const int wait_seconds = (int)TEST_WAIT_CAP_SECONDS;
+		double start;
 		int write_list[1], write_count = 1;
 		int refused_socket = posix_socket(GAME_AF_INET, GAME_SOCK_STREAM, 0);
 		int closed_listener = posix_socket(GAME_AF_INET, GAME_SOCK_STREAM, 0);
@@ -106,10 +108,10 @@ int main(void)
 		assert(posix_socket_set_nonblocking(refused_socket, 1) == 0);
 		(void)posix_socket_connect(refused_socket, &refused, sizeof(refused));
 		write_list[0] = refused_socket;
-		clock_gettime(CLOCK_MONOTONIC, &start);
-		assert(posix_socket_select(NULL, NULL, write_list, &write_count, NULL, NULL, 5, 0, 0) >= 0);
-		clock_gettime(CLOCK_MONOTONIC, &end);
-		assert(end.tv_sec - start.tv_sec < 2);
+		/* a wait that ends before its own timeout was ended by the refusal, however slow the machine */
+		start = test_wait_now();
+		assert(posix_socket_select(NULL, NULL, write_list, &write_count, NULL, NULL, wait_seconds, 0, 0) >= 0);
+		assert(test_wait_now() - start < wait_seconds);
 		assert(write_count == 0);
 		assert(posix_socket_last_error() == 10061);
 		posix_socket_close(refused_socket);
@@ -124,7 +126,8 @@ int main(void)
 			(void)posix_socket_connect(refused_socket, &refused, sizeof(refused));
 			write_list[0] = error_list[0] = refused_socket;
 			write_count = 1;
-			assert(posix_socket_select(NULL, NULL, write_list, &write_count, error_list, &error_count, 5, 0, 0) == 1);
+			assert(posix_socket_select(NULL, NULL, write_list, &write_count, error_list, &error_count,
+				wait_seconds, 0, 0) == 1);
 			assert(write_count == 0 && error_count == 1);
 			posix_socket_close(refused_socket);
 		}

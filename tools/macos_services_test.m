@@ -1,5 +1,6 @@
 /* Actual native service entry points, with SDL event/window boundaries instrumented.
    This Foundation probe creates neither NSApplication nor an NSWindow. */
+#include "../port/ios/tests/test_wait.h"
 #import <Foundation/Foundation.h>
 #include <assert.h>
 #include "../port/macos/host_macos_event.h"
@@ -87,11 +88,7 @@ static void run_worker(void (^action)(void)) {
     }];
     [thread start];
     /* Main must service synchronous UI requests while the worker runs. */
-    double end = CFAbsoluteTimeGetCurrent() + 5.0;
-    while (dispatch_semaphore_wait(finished, DISPATCH_TIME_NOW) != 0) {
-        assert(CFAbsoluteTimeGetCurrent() < end);
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, true);
-    }
+    assert(TEST_WAIT_PUMPING_UNTIL(dispatch_semaphore_wait(finished, DISPATCH_TIME_NOW) == 0));
 }
 static void expect_main_guard(void (^action)(void)) {
     __block BOOL guarded=NO;

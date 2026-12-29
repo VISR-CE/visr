@@ -128,8 +128,8 @@ static void hold(int on) {
         if (!gone && !failures) {
             /* the hold could not be tested: UIKit never finished the dialog's transitions here (no window server
                drawing this app, for one); exit 77 is a skip, never a pass */
-            fprintf(stderr, "SKIP: the dialog had not gone after %d frames in 10 s (presenting %d, being dismissed %d)\n",
-                n, alert.presentingViewController != nil, alert.beingDismissed);
+            fprintf(stderr, "SKIP: the dialog had not gone after %d frames in %.0f s (presenting %d, being dismissed %d)\n",
+                n, TEST_WAIT_CAP_SECONDS, alert.presentingViewController != nil, alert.beingDismissed);
             if (state == FRAME_DEADLINE_JOINED) os_workgroup_leave(interval, &token);
             exit(77);
         }

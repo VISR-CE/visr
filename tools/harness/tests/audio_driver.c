@@ -26,7 +26,7 @@ typedef struct { int format, channels, freq; } SDL_AudioSpec;
 typedef struct SDL_AudioStream { pthread_t thread; int stop, resumed; } SDL_AudioStream;
 typedef void (*SDL_AudioStreamCallback)(void *, SDL_AudioStream *, int, int);
 static SDL_AudioStreamCallback device_callback;
-static int open_fails, closes, close_saw_clock, close_saw_gate, clock_run_probe_valid;
+static int open_fails, closes, close_had_gap, close_saw_clock, close_saw_gate, clock_run_probe_valid;
 static int inflight, overlap, mixes, device_mixes, dual;
 static pthread_key_t device_key;
 static pthread_once_t device_key_once = PTHREAD_ONCE_INIT;
@@ -86,15 +86,29 @@ static int clock_nanosleep(int id, int flags, const struct timespec *t, struct t
  return 0;
 }
 #endif
+/* One cap for every wait: a loaded host may run the mixing threads late, a mixer that has no driver never moves. */
+#define WAIT_CAP_SECONDS 30
+static int wait_for_count(volatile int *count, int more_than) {
+ struct timespec now, start;
+ clock_gettime(CLOCK_MONOTONIC, &start);
+ for (;;) {
+  if (__atomic_load_n(count, __ATOMIC_SEQ_CST) > more_than) return 1;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  if (now.tv_sec - start.tv_sec >= WAIT_CAP_SECONDS) return 0;
+  usleep(1000);
+ }
+}
 #define SDL_DestroyAudioStream fake_destroy
 static void fake_destroy(SDL_AudioStream *s);
 #include "under_test.inc"
 static void fake_destroy(SDL_AudioStream *s) {
+ int before = __atomic_load_n(&mixes, __ATOMIC_SEQ_CST);
  /* by now the clock already drives the mixer and the device is gated */
  close_saw_clock = audio_driver == AUDIO_DRIVER_CLOCK && clock_run;
  close_saw_gate = silence_gate;
  closes++;
  usleep(40000); /* a blocking close: the device callback keeps running meanwhile */
+ if (!wait_for_count(&mixes, before + 2)) close_had_gap = 1; /* and so must the clock's mixing */
  __atomic_store_n(&s->stop, 1, __ATOMIC_RELEASE);
  pthread_join(s->thread, NULL);
  free(s);
@@ -113,9 +127,10 @@ int main(int argc, char **argv) {
    CHECK(audio_driver == (want ? AUDIO_DRIVER_SDL : AUDIO_DRIVER_CLOCK), "driver follows the request");
    wait_ms(3);
   }
+  if (audio_driver != AUDIO_DRIVER_SDL) audio_set_device(TRUE);
+  CHECK(wait_for_count(&device_mixes, 0), "the device drives the mixer");
   CHECK(!overlap, "two drivers mixed at once");
   CHECK(!dual, "the device mixed while the clock still ran");
-  CHECK(device_mixes > 0, "the device drove the mixer at some point");
   return 0;
  }
  if (!strcmp(c, "blocking-close")) {
@@ -131,8 +146,9 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 10; i++) {
    int before = __atomic_load_n(&mixes, __ATOMIC_SEQ_CST);
    audio_set_device(i & 1 ? FALSE : TRUE);
+   CHECK(!close_had_gap, "the mixer kept running while the device closed");
    wait_ms(35);
-   CHECK(__atomic_load_n(&mixes, __ATOMIC_SEQ_CST) > before + 2, "the mixer kept running through the toggle");
+   CHECK(wait_for_count(&mixes, before + 2), "the mixer kept running through the toggle");
   }
   CHECK(!overlap, "no overlap");
   return 0;
@@ -144,8 +160,7 @@ int main(int argc, char **argv) {
   CHECK(audio_driver == AUDIO_DRIVER_CLOCK, "stays on the clock when the device will not open");
   CHECK(!silence_gate, "gate cleared");
   int before = __atomic_load_n(&mixes, __ATOMIC_SEQ_CST);
-  wait_ms(50);
-  CHECK(__atomic_load_n(&mixes, __ATOMIC_SEQ_CST) > before, "the clock keeps draining voices");
+  CHECK(wait_for_count(&mixes, before), "the clock keeps draining voices");
   open_fails = 0;
   audio_set_device(TRUE);
   CHECK(audio_driver == AUDIO_DRIVER_SDL, "the next request opens it");

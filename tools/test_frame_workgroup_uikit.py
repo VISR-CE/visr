@@ -3,7 +3,7 @@
 
 "fixed" must finish without UIKit's "Failed to create work interval" exception. It skips (tools/uikit_probe_app.py:
 exit 77 and a SKIP line, which tools/ios_test.py records and reports, never a pass) when UIKit cannot start the probe's scene, the host has no workgroup to join, or UIKit does
-not finish the dialog's transitions within 10 seconds. "unfixed" is the control: UIKit is
+not finish the dialog's transitions within the probe's cap. "unfixed" is the control: UIKit is
 expected to end it with that exception, which shows the probe still reaches the crash; if a UIKit update stops
 raising, the control only warns, since the fix is then untested here rather than broken."""
 import os
@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import uikit_probe_app
 from probekit import cc
-from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
+from probe_timeouts import APP_PROBE_RUN_SECONDS  # noqa: E402
 
 REASON = 'Failed to create work interval'
 
@@ -44,7 +44,7 @@ def main():
 
     def run(mode):
         result = subprocess.run([str(macos / 'FrameWorkgroupProbe'), mode], cwd=root, capture_output=True, text=True,
-                                timeout=PROBE_RUN_SECONDS, env=env)
+                                timeout=APP_PROBE_RUN_SECONDS, env=env)
         print(result.stdout, end='')
         return result
 

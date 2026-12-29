@@ -5,11 +5,11 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
-import time
 
 import pytest
 
 import net_lockstep as net
+from probe_timeouts import OUTLIVES_THE_TEST_SECONDS, wait_for
 
 
 def record(tick, x=1, health=1, score=0):
@@ -80,7 +80,7 @@ def test_holes_cannot_count_as_continuous_gameplay():
 def test_cleanup_kills_own_process_group(tmp_path):
     log = tmp_path / 'log'
     with log.open('w') as stream:
-        child = net.start_peer([sys.executable, '-c', 'import time; time.sleep(60)'], tmp_path, {}, stream)
+        child = net.start_peer([sys.executable, '-c', f'import time; time.sleep({OUTLIVES_THE_TEST_SECONDS})'], tmp_path, {}, stream)
         net.stop_peers([child])
         assert child.process.poll() is not None
         with pytest.raises(ProcessLookupError):
@@ -149,31 +149,30 @@ def test_preexisting_adapter_evidence_is_rejected(tmp_path):
         net.check_log_destination(tmp_path / 'peer', {'log': str(path)})
 
 
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 def test_parent_death_stops_peer(tmp_path):
     pid_file = tmp_path / 'pid'
-    child_code = 'import os,pathlib,time; pathlib.Path(' + repr(str(pid_file)) + ').write_text(str(os.getpid())); time.sleep(60)'
+    child_code = 'import os,pathlib,time; pathlib.Path(' + repr(str(pid_file)) + ').write_text(str(os.getpid())); time.sleep(' + str(OUTLIVES_THE_TEST_SECONDS) + ')'
     owner_code = ('import pathlib,sys,time; sys.path.insert(0,' + repr(str(Path(net.__file__).parent)) + '); import net_lockstep as n; '
                   's=open(' + repr(str(tmp_path / 'log')) + ',"w"); '
-                  'p=n.start_peer([sys.executable,"-c",' + repr(child_code) + '],pathlib.Path(' + repr(str(tmp_path)) + '),{},s); time.sleep(60)')
+                  'p=n.start_peer([sys.executable,"-c",' + repr(child_code) + '],pathlib.Path(' + repr(str(tmp_path)) + '),{},s); time.sleep(' + str(OUTLIVES_THE_TEST_SECONDS) + ')')
     owner = subprocess.Popen([sys.executable, '-c', owner_code])
+    pid = None
     try:
-        deadline = time.monotonic() + 10
-        while not pid_file.exists() and time.monotonic() < deadline:
-            time.sleep(.05)
-        assert pid_file.exists()
-        pid = int(pid_file.read_text())
+        pid = int(wait_for(lambda: pid_file.exists() and pid_file.read_text(), 'the peer'))
         owner.kill()
         owner.wait()
-        deadline = time.monotonic() + 8
-        while time.monotonic() < deadline:
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                break
-            time.sleep(.1)
-        else:
-            pytest.fail('peer survived checker death')
+        wait_for(lambda: not alive(pid), "the peer's end after its checker died")
     finally:
+        if pid and alive(pid):
+            os.kill(pid, signal.SIGKILL)
         if owner.poll() is None:
             owner.kill()
             owner.wait()

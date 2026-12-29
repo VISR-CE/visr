@@ -5,7 +5,6 @@ import http.server
 import json
 import subprocess
 import threading
-import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -162,8 +161,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif self.path == "/refused":
             self.respond(403, "refused")
         elif self.path == "/slow":
-            time.sleep(3)
-            self.respond(200, "late")
+            self.server.answer_slow.wait(PROBE_RUN_SECONDS)   # the test lets it go once the client gave up
+            self.close_connection = True
         elif self.path == "/redirect":
             self.send_response(302)
             self.send_header("Location", "/v1/games")
@@ -178,9 +177,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 @pytest.fixture()
 def server():
     server = Server()
+    server.answer_slow = threading.Event()
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield server
+    server.answer_slow.set()
     server.shutdown()
     server.server_close()
 
@@ -230,9 +231,9 @@ def test_a_body_larger_than_the_buffer_fails(transport, server):
 
 
 def test_a_slow_server_times_out(transport, server):
-    started = time.monotonic()
+    """the server says nothing until this test is over, so only the client's own limit can end the request"""
     status, error, body = request(transport, server, "/slow", "-", "1024", "500")
-    assert status == 0 and body == "" and time.monotonic() - started < 3
+    assert status == 0 and body == ""
 
 
 def test_only_this_machine_may_be_plain(transport, server):

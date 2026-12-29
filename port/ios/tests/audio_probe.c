@@ -145,22 +145,25 @@ int main(void)
         SDL_ResetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES);
     }
     /* A stream that should be playing with no callback for 1.5 s is stalled; a paused one never is, and a resume
-       starts its clock again. (Checked at times ahead of the clock: the dummy device's callbacks keep coming.) */
+       starts its clock again. (Checked at times ahead of the clock: the dummy device's callbacks keep coming.) Each
+       restart is judged at a time read before it, so a stall of this thread afterward does not count as one. */
     {
-        Uint64 now=SDL_GetTicksNS();
-        assert(!host_sdl_audio_stalled(now));
+        Uint64 now;
+        assert(TEST_WAIT_UNTIL(!host_sdl_audio_stalled(SDL_GetTicksNS())));
+        now=SDL_GetTicksNS();
         assert(host_sdl_audio_stalled(now+10*SDL_NS_PER_SECOND));
         SDL_PauseAudioStreamDevice(handle_get(handle,_handle_audio));
         assert(!host_sdl_audio_stalled(now+10*SDL_NS_PER_SECOND));
         atomic_store(&audio_bindings[0]->last_callback_ns,now-10*SDL_NS_PER_SECOND);
         assert(host_sdl_resume_audio_stream_device(handle));
-        assert(!host_sdl_audio_stalled(SDL_GetTicksNS()));
+        assert(!host_sdl_audio_stalled(now));
         /* the end of a system interruption starts every stream's clock again */
         SDL_PauseAudioStreamDevice(handle_get(handle,_handle_audio));
-        atomic_store(&audio_bindings[0]->last_callback_ns,SDL_GetTicksNS()-10*SDL_NS_PER_SECOND);
+        now=SDL_GetTicksNS();
+        atomic_store(&audio_bindings[0]->last_callback_ns,now-10*SDL_NS_PER_SECOND);
         SDL_ResumeAudioStreamDevice(handle_get(handle,_handle_audio));
         host_sdl_audio_touch();
-        assert(!host_sdl_audio_stalled(SDL_GetTicksNS()));
+        assert(!host_sdl_audio_stalled(now));
     }
     alarm(0);
     printf("PASS: %u SDL callbacks, %u exact PCM samples; no cross-thread stream deadlock\n", callbacks, consumed);
