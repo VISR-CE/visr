@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from tools import macos_build
 from tools import ios_build
+from probekit import source
 
 
 def options(**changes):
@@ -237,8 +238,7 @@ def test_native_defines_every_guest_import_whose_ios_file_it_leaves_out():
                for line in path.read_text().splitlines() if line.strip() and not line.startswith("#")}
 
     def defined(paths):
-        return {name for path in paths for name in
-                re.findall(r"^[A-Za-z_][^;{}#=\n]*?\b(\w+)\([^;{}]*\)\s*\{", path.read_text(), re.MULTILINE)} & imports
+        return {name for path in paths for name, *_ in source.definitions(source.text(path), str(path))} & imports
 
     kept = [path for folder in ("port/ios/host", "port/macos", "port/linux/src")
             for path in sorted((macos_build.ROOT / folder).glob("*.[cm]")) if path not in left_out]
