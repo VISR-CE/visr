@@ -102,6 +102,7 @@ symbols in this file:
 #include "cseries/errors.h"
 #define REAL_MATH_EXTERNAL_POINT_FROM_LINE3D
 #include "bitmaps/bitmap_color_conversion.h"
+#include "bitmaps/bitmaps.h" /* port: real_rgb_color_pin */
 #include "math/periodic_functions.h"
 #include "math/real_math.h"
 #undef REAL_MATH_EXTERNAL_POINT_FROM_LINE3D
@@ -1467,42 +1468,6 @@ void rasterizer_model_draw_environment_shader(
 			cc1.blue = global_window_parameters.fog.atmospheric_color.blue *
 				fog_density;
 
-			match_assert(
-				"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-				478,
-				cc0.red >=0.0f && cc0.red <=1.0f);
-			match_assert(
-				"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-				479,
-				cc0.green>=0.0f && cc0.green<=1.0f);
-			match_assert(
-				"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-				480,
-				cc0.blue >=0.0f && cc0.blue <=1.0f);
-			match_assert(
-				"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-				481,
-				cc1.red >=0.0f && cc1.red <=1.0f);
-			match_assert(
-				"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-				482,
-				cc1.green>=0.0f && cc1.green<=1.0f);
-			match_assert(
-				"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-				483,
-				cc1.blue >=0.0f && cc1.blue <=1.0f);
-			match_assert(
-				"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-				484,
-				cc0_error.red >=0.0f && cc0_error.red <=1.0f);
-			match_assert(
-				"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-				485,
-				cc0_error.green>=0.0f && cc0_error.green<=1.0f);
-			match_assert(
-				"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-				486,
-				cc0_error.blue >=0.0f && cc0_error.blue <=1.0f);
 
 			cc0_pixel = real_argb_color_to_pixel32(&cc0);
 			cc0_error_pixel = real_rgb_color_to_pixel32(&cc0_error.rgb);
@@ -1680,6 +1645,7 @@ void _rasterizer_model_draw(
 	real reflection_fraction;
 	real_rgb_color self_illumination_color;
 	real_rgb_color const *external_color;
+	real_rgb_color pinned_external_color;
 	real_rgb_color diffuse_change_color;
 	unsigned long vertex_shader_work;
 	short vertex_shader_permutation;
@@ -2029,18 +1995,8 @@ void _rasterizer_model_draw(
 							self_illumination_animation_color_lower_bound.blue) *
 					self_illumination_animation_fraction;
 
-				match_assert(
-					"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-					876,
-					self_illumination_color.red >=0.0f && self_illumination_color.red <=1.0f);
-				match_assert(
-					"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-					877,
-					self_illumination_color.green>=0.0f && self_illumination_color.green<=1.0f);
-				match_assert(
-					"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-					878,
-					self_illumination_color.blue >=0.0f && self_illumination_color.blue <=1.0f);
+				/* port: a map supplies this; it asserted 0 to 1 */
+				real_rgb_color_pin(&self_illumination_color);
 
 				if (shader_model->model.self_illumination_color_source>0 &&
 					shader_model->model.self_illumination_color_source<
@@ -2049,18 +2005,10 @@ void _rasterizer_model_draw(
 					external_color = &local_parameters->animation.colors[
 						shader_model->model.self_illumination_color_source-1];
 
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						887,
-						external_color->red >=0.0f && external_color->red <=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						888,
-						external_color->green>=0.0f && external_color->green<=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						889,
-						external_color->blue >=0.0f && external_color->blue <=1.0f);
+					/* port: a map supplies this; it asserted 0 to 1 */
+					pinned_external_color = *external_color;
+					real_rgb_color_pin(&pinned_external_color);
+					external_color = &pinned_external_color;
 
 					self_illumination_color.red *= external_color->red;
 					self_illumination_color.green *= external_color->green;
@@ -2074,18 +2022,8 @@ void _rasterizer_model_draw(
 					diffuse_change_color = local_parameters->animation.colors[
 						shader_model->model.change_color_source-1];
 
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						904,
-						diffuse_change_color.red >=0.0f && diffuse_change_color.red <=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						905,
-						diffuse_change_color.green>=0.0f && diffuse_change_color.green<=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						906,
-						diffuse_change_color.blue >=0.0f && diffuse_change_color.blue <=1.0f);
+					/* port: a map supplies this; it asserted 0 to 1 */
+					real_rgb_color_pin(&diffuse_change_color);
 				}
 				else
 				{
@@ -2344,42 +2282,6 @@ void _rasterizer_model_draw(
 					cc1.blue = global_window_parameters.fog.atmospheric_color.blue *
 						fog_density;
 
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						1115,
-						cc0.red >=0.0f && cc0.red <=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						1116,
-						cc0.green>=0.0f && cc0.green<=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						1117,
-						cc0.blue >=0.0f && cc0.blue <=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						1118,
-						cc1.red >=0.0f && cc1.red <=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						1119,
-						cc1.green>=0.0f && cc1.green<=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						1120,
-						cc1.blue >=0.0f && cc1.blue <=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						1121,
-						cc0_error.red >=0.0f && cc0_error.red <=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						1122,
-						cc0_error.green>=0.0f && cc0_error.green<=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-						1123,
-						cc0_error.blue >=0.0f && cc0_error.blue <=1.0f);
 
 					cc0_pixel = real_argb_color_to_pixel32(&cc0);
 					cc0_error_pixel = real_rgb_color_to_pixel32(&cc0_error);

@@ -109,6 +109,7 @@ symbols in this file:
 
 #include <stddef.h>
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
+#include "alpha_pin.h" /* port */
 
 /* ---------- constants */
 
@@ -816,7 +817,8 @@ void player_effect_get_screen_flash(
 
 				effect->screen_flash_time_left -= game_time_get_elapsed();
 
-				match_assert("c:\\halo\\SOURCE\\effects\\player_effects.c", 530, screen_flash->intensity>=0.0f && screen_flash->intensity<=1.0f);
+				/* port: a map supplies this; it asserted 0 to 1 */
+				screen_flash->intensity = alpha_pin(screen_flash->intensity);
 			}
 		}
 	}

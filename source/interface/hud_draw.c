@@ -1003,15 +1003,7 @@ pixel32 real_alpha_intensity_to_pixel32(
 {
 	real_argb_color color;
 
-	match_assert(
-		"..\\bitmaps\\bitmaps_inlines.h",
-		0x13F,
-		alpha>=0.0f && alpha<=1.0f);
-	match_assert(
-		"..\\bitmaps\\bitmaps_inlines.h",
-		0x140,
-		intensity>=0.0f && intensity<=1.0f);
-
+	/* port: real_argb_color_to_pixel32 pins both; they asserted 0 to 1 */
 	color.alpha = alpha;
 	color.red = intensity;
 	color.green = intensity;

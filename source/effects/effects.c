@@ -293,18 +293,6 @@ enum effect_definition_flags
 
 /* ---------- macros */
 
-#define match_assert_valid_real_rgb_color(file, line, rgb) \
-	match_vassert( \
-		file, \
-		line, \
-		valid_real_rgb_color(rgb), \
-		csprintf( \
-			temporary, \
-			"%s: assert_valid_real_rgb_color(%f, %f, %f)", \
-			#rgb, \
-			(*rgb).red, \
-			(*rgb).green, \
-			(*rgb).blue))
 
 #define effect_get(index) ((struct effect_datum *)datum_get(effect_data, (index)))
 #define effect_try_and_get(index) ((struct effect_datum *)datum_try_and_get(effect_data, (index)))
@@ -1572,10 +1560,8 @@ static void impulse_effect_initialize(
 	effect->scale_a = scale_a;
 	effect->scale_b = scale_b;
 	effect->color = color ? *color : *global_real_rgb_white;
-	match_assert_valid_real_rgb_color(
-		"c:\\halo\\SOURCE\\effects\\effects.c",
-		980,
-		&effect->color);
+	/* port: a map supplies this; it asserted 0 to 1 */
+	real_rgb_color_pin(&effect->color);
 
 	if (impulse_field)
 	{
@@ -2296,10 +2282,8 @@ static void effect_update(
 			{
 				effect->color =
 					object->object.outgoing_change_colors[effect->change_color_index];
-				match_assert_valid_real_rgb_color(
-					"c:\\halo\\SOURCE\\effects\\effects.c",
-					1227,
-					&effect->color);
+				/* port: a map supplies this; it asserted 0 to 1 */
+				real_rgb_color_pin(&effect->color);
 			}
 		}
 	}

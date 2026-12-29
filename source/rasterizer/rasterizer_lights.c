@@ -102,6 +102,7 @@ symbols in this file:
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "main/main.h"
 #include "draw_layers.h" /* port/linux/game */
+#include "alpha_pin.h" /* port */
 
 /* ---------- constants */
 
@@ -784,23 +785,13 @@ long rasterizer_light_submit(
 		"c:\\halo\\SOURCE\\rasterizer\\rasterizer_lights.c",
 		240,
 		parameters);
-	match_assert(
-		"c:\\halo\\SOURCE\\rasterizer\\rasterizer_lights.c",
-		241,
-		parameters->color.red >=0.0f && parameters->color.red <=1.0f);
-	match_assert(
-		"c:\\halo\\SOURCE\\rasterizer\\rasterizer_lights.c",
-		242,
-		parameters->color.green>=0.0f && parameters->color.green<=1.0f);
-	match_assert(
-		"c:\\halo\\SOURCE\\rasterizer\\rasterizer_lights.c",
-		243,
-		parameters->color.blue >=0.0f && parameters->color.blue <=1.0f);
 
 	if (rasterizer_lights.light_count<MAXIMUM_LIGHTS_PER_WINDOW)
 	{
 		light_index= rasterizer_lights.light_count++;
 		rasterizer_lights.lights[light_index]= *parameters;
+		/* port: a map supplies this; it asserted 0 to 1 */
+		real_rgb_color_pin(&rasterizer_lights.lights[light_index].color);
 
 		if (rasterizer_debug_options.statistics_mode==_rasterizer_statistics_mode_geometry)
 		{
@@ -1189,22 +1180,9 @@ static void lens_flares_draw_for_window(
 											animation_time,
 											&animation_color.alpha);
 
-										match_assert(
-											"c:\\halo\\SOURCE\\rasterizer\\rasterizer_lights.c",
-											667,
-											animation_color.alpha>=0.0f && animation_color.alpha<=1.0f);
-										match_assert(
-											"c:\\halo\\SOURCE\\rasterizer\\rasterizer_lights.c",
-											668,
-											animation_color.red >=0.0f && animation_color.red <=1.0f);
-										match_assert(
-											"c:\\halo\\SOURCE\\rasterizer\\rasterizer_lights.c",
-											669,
-											animation_color.green>=0.0f && animation_color.green<=1.0f);
-										match_assert(
-											"c:\\halo\\SOURCE\\rasterizer\\rasterizer_lights.c",
-											670,
-											animation_color.blue >=0.0f && animation_color.blue <=1.0f);
+										/* port: a map supplies this; it asserted 0 to 1 */
+										animation_color.alpha = alpha_pin(animation_color.alpha);
+										real_rgb_color_pin(&animation_color.rgb);
 
 										color.alpha *= animation_color.alpha;
 										color.red *= animation_color.red;

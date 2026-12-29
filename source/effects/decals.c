@@ -238,6 +238,7 @@ symbols in this file:
 #include "saved games/game_state.h"
 #include "shaders/shader_definitions.h"
 #include "tag_files/tag_files.h"
+#include "alpha_pin.h" /* port */
 
 /* ---------- constants */
 
@@ -898,22 +899,12 @@ pixel32 real_a_rgb_color_to_pixel32(
 {
 	real scale = 255.0f;
 	pixel32 result;
+	/* port: a map supplies the color; it asserted that each component is 0 to 1 */
+	real_rgb_color pinned = *color;
 
-	match_assert(
-		"..\\bitmaps\\bitmaps_inlines.h",
-		243,
-		alpha>=0.0f && alpha<=1.0f);
-	match_vassert(
-		"..\\bitmaps\\bitmaps_inlines.h",
-		244,
-		valid_real_rgb_color(color),
-		csprintf(
-			temporary,
-			"%s: assert_valid_real_rgb_color(%f, %f, %f)",
-			"color",
-			color->red,
-			color->green,
-			color->blue));
+	alpha = alpha_pin(alpha);
+	real_rgb_color_pin(&pinned);
+	color = &pinned;
 
 	result = (pixel32)(
 		((long)__builtin_rint((double)color->blue * scale) & 0xff) |

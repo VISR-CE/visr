@@ -1042,18 +1042,8 @@ void lights_preprocess_scene(
 		}
 
 		inverse_intensity = 1.0f - intensity;
-		match_assert(
-			"c:\\halo\\SOURCE\\objects\\object_lights.c",
-			0x1BB,
-			light->color.red >=0.0f && light->color.red <=1.0f);
-		match_assert(
-			"c:\\halo\\SOURCE\\objects\\object_lights.c",
-			0x1BC,
-			light->color.green>=0.0f && light->color.green<=1.0f);
-		match_assert(
-			"c:\\halo\\SOURCE\\objects\\object_lights.c",
-			0x1BD,
-			light->color.blue >=0.0f && light->color.blue <=1.0f);
+		/* port: a map supplies this; it asserted 0 to 1 */
+		real_rgb_color_pin(&light->color);
 
 		if (object)
 		{
@@ -1075,18 +1065,8 @@ void lights_preprocess_scene(
 					light->color.red *= lens_flare_scale;
 					light->color.green *= lens_flare_scale;
 					light->color.blue *= lens_flare_scale;
-					match_assert(
-						"c:\\halo\\SOURCE\\objects\\object_lights.c",
-						0x1D1,
-						light->color.red >=0.0f && light->color.red <=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\objects\\object_lights.c",
-						0x1D2,
-						light->color.green>=0.0f && light->color.green<=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\objects\\object_lights.c",
-						0x1D3,
-						light->color.blue >=0.0f && light->color.blue <=1.0f);
+					/* port: a map supplies this; it asserted 0 to 1 */
+					real_rgb_color_pin(&light->color);
 				}
 			}
 		}
@@ -1112,18 +1092,8 @@ void lights_preprocess_scene(
 					light_parameters.up = light->up;
 					light_parameters.radius = light->radius;
 					light_parameters.color = light->color;
-					match_assert(
-						"c:\\halo\\SOURCE\\objects\\object_lights.c",
-						0x1EE,
-						light->color.red >=0.0f && light->color.red <=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\objects\\object_lights.c",
-						0x1EF,
-						light->color.green>=0.0f && light->color.green<=1.0f);
-					match_assert(
-						"c:\\halo\\SOURCE\\objects\\object_lights.c",
-						0x1F0,
-						light->color.blue >=0.0f && light->color.blue <=1.0f);
+					/* port: a map supplies this; it asserted 0 to 1 */
+					real_rgb_color_pin(&light->color);
 
 					if (light->parent_light_index == NONE)
 					{

@@ -233,6 +233,7 @@ symbols in this file:
 #include "bitmaps/bitmap_group.h"
 #include "bitmaps/s3tc/s3tc.h"
 #include "cseries/errors.h"
+#include "alpha_pin.h" /* port */
 
 /* ---------- constants */
 
@@ -296,17 +297,6 @@ enum
 
 /* ---------- macros */
 
-#define match_assert_valid_real_rgb_color(file, line, rgb) \
-match_vassert( \
-	file, \
-	line, \
-	valid_real_rgb_color(rgb), \
-	csprintf( \
-		temporary, \
-		"%s: assert_valid_real_rgb_color(%f, %f, %f)", \
-		#rgb, (*rgb).red, (*rgb).green, (*rgb).blue \
-	) \
-)
 
 /* ---------- structures */
 
@@ -2690,6 +2680,18 @@ boolean valid_real_rgb_color(
 		color->blue>=0.f && color->blue<=1.f;
 }
 
+/* port: a map supplies the colors that reach these functions, and a halt on one
+outside 0 to 1 ended the game. A valid color is unchanged. */
+void real_rgb_color_pin(
+	union real_rgb_color *color)
+{
+	color->red = alpha_pin(color->red);
+	color->green = alpha_pin(color->green);
+	color->blue = alpha_pin(color->blue);
+
+	return;
+}
+
 union real_rgb_color *rgb_colors_interpolate(
 	union real_rgb_color *rgb_result,
 	unsigned long flags,
@@ -2698,9 +2700,14 @@ union real_rgb_color *rgb_colors_interpolate(
 	real interpolation_factor)
 {
 	real inverse_interpolation_factor = 1.f - interpolation_factor;
+	/* port: copies, for the pin (see real_rgb_color_pin); the result may be one of the bounds */
+	union real_rgb_color pinned_lower_bound = *rgb_lower_bound;
+	union real_rgb_color pinned_upper_bound = *rgb_upper_bound;
 
-	match_assert_valid_real_rgb_color("c:\\halo\\SOURCE\\bitmaps\\bitmap_utilities.c", 0x939, rgb_lower_bound);
-	match_assert_valid_real_rgb_color("c:\\halo\\SOURCE\\bitmaps\\bitmap_utilities.c", 0x93A, rgb_upper_bound);
+	real_rgb_color_pin(&pinned_lower_bound);
+	real_rgb_color_pin(&pinned_upper_bound);
+	rgb_lower_bound = &pinned_lower_bound;
+	rgb_upper_bound = &pinned_upper_bound;
 
 	if (TEST_FLAG(flags, _rgb_color_interpolation_hsv_bit))
 	{
@@ -2747,7 +2754,7 @@ union real_rgb_color *rgb_colors_interpolate(
 			interpolation_factor * rgb_upper_bound->blue;
 	}
 
-	match_assert_valid_real_rgb_color("c:\\halo\\SOURCE\\bitmaps\\bitmap_utilities.c", 0x95D, rgb_result);
+	real_rgb_color_pin(rgb_result);
 
 	return rgb_result;
 }
@@ -2769,7 +2776,10 @@ union real_rgb_color *rgb_colors_interpolate_and_scale(
 
 	if (rgb_scale)
 	{
-		match_assert_valid_real_rgb_color("c:\\halo\\SOURCE\\bitmaps\\bitmap_utilities.c", 0x96E, rgb_scale);
+		union real_rgb_color pinned_scale = *rgb_scale;
+
+		real_rgb_color_pin(&pinned_scale);
+		rgb_scale = &pinned_scale;
 
 		if (argb_lower_bound->alpha>_real_epsilon ||
 			argb_upper_bound->alpha>_real_epsilon)
@@ -2790,7 +2800,7 @@ union real_rgb_color *rgb_colors_interpolate_and_scale(
 		}
 	}
 
-	match_assert_valid_real_rgb_color("c:\\halo\\SOURCE\\bitmaps\\bitmap_utilities.c", 0x982, rgb_result);
+	real_rgb_color_pin(rgb_result);
 
 	return rgb_result;
 }

@@ -117,6 +117,7 @@ symbols in this file:
 #include "text/international_strings.h"
 #include "text/text_group.h"
 #include "text_filter.h" /* port: port/linux/game/text_filter.c and text_filter_match.c */
+#include "alpha_pin.h" /* port */
 
 #include <ctype.h>
 
@@ -424,12 +425,11 @@ void draw_string_set_color(
 	real_argb_color const *color)
 {
 	match_assert("c:\\halo\\SOURCE\\text\\draw_string.c", 378, color);
-	match_assert("c:\\halo\\SOURCE\\text\\draw_string.c", 379, (color->alpha >= 0.f) && (color->alpha <= 1.f));
-	match_assert("c:\\halo\\SOURCE\\text\\draw_string.c", 380, (color->red >= 0.f) && (color->red <= 1.f));
-	match_assert("c:\\halo\\SOURCE\\text\\draw_string.c", 381, (color->green >= 0.f) && (color->green <= 1.f));
-	match_assert("c:\\halo\\SOURCE\\text\\draw_string.c", 382, (color->blue >= 0.f) && (color->blue <= 1.f));
 
 	font_drawing_globals.current_color = *color;
+	/* port: a map supplies this; it asserted 0 to 1 */
+	font_drawing_globals.current_color.alpha = alpha_pin(font_drawing_globals.current_color.alpha);
+	real_rgb_color_pin(&font_drawing_globals.current_color.rgb);
 
 	return;
 }

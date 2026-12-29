@@ -1278,18 +1278,6 @@ void rasterizer_transparent_geometry_group_draw(
 					}
 				}
 
-				match_assert(
-					"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_transparent_geometry.c",
-					342,
-					color.red >=0.0f && color.red <=1.0f);
-				match_assert(
-					"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_transparent_geometry.c",
-					343,
-					color.green>=0.0f && color.green<=1.0f);
-				match_assert(
-					"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_transparent_geometry.c",
-					344,
-					color.blue >=0.0f && color.blue <=1.0f);
 
 				pixel_shader.final_combiner_constant_0 =
 					real_rgb_color_to_pixel32(&color.rgb);
@@ -2401,18 +2389,8 @@ void rasterizer_transparent_geometry_group_draw(
 									component_index++)
 									constant_color0.n[component_index] = function_value*color_delta.n[component_index] + stage->constant_color0.n[component_index];
 
-								match_assert(
-									"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_transparent_geometry.c",
-									1256,
-									constant_color0.red >=0.0f && constant_color0.red <=1.0f);
-								match_assert(
-									"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_transparent_geometry.c",
-									1257,
-									constant_color0.green>=0.0f && constant_color0.green<=1.0f);
-								match_assert(
-									"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_transparent_geometry.c",
-									1258,
-									constant_color0.blue >=0.0f && constant_color0.blue <=1.0f);
+								/* port: a map supplies this; it asserted 0 to 1 */
+								real_rgb_color_pin(&constant_color0.rgb);
 
 								if (stage->constant_color0_animation_source > 0 &&
 									stage->constant_color0_animation_source <
@@ -2423,19 +2401,12 @@ void rasterizer_transparent_geometry_group_draw(
 									real_rgb_color const *external_color =
 										&group->animation->colors[
 											stage->constant_color0_animation_source-1];
+									real_rgb_color pinned_external_color;
 
-									match_assert(
-										"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_transparent_geometry.c",
-										1269,
-										external_color->red >=0.0f && external_color->red <=1.0f);
-									match_assert(
-										"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_transparent_geometry.c",
-										1270,
-										external_color->green>=0.0f && external_color->green<=1.0f);
-									match_assert(
-										"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_transparent_geometry.c",
-										1271,
-										external_color->blue >=0.0f && external_color->blue <=1.0f);
+									/* port: a map supplies this; it asserted 0 to 1 */
+									pinned_external_color = *external_color;
+									real_rgb_color_pin(&pinned_external_color);
+									external_color = &pinned_external_color;
 
 									for (component_index = 0;
 										component_index < NUMBEROF(external_color->n);

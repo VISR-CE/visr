@@ -146,6 +146,9 @@ union real_argb_color *pixel32_to_real_argb_color(
 boolean valid_real_rgb_color(
 	union real_rgb_color const *color);
 
+/* port: puts each component within 0 to 1 (alpha_pin.h); a valid color is unchanged */
+void real_rgb_color_pin(union real_rgb_color *color);
+
 union real_rgb_color *rgb_colors_interpolate(
 	union real_rgb_color *rgb_result,
 	unsigned long flags,

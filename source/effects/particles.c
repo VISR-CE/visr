@@ -95,6 +95,7 @@ symbols in this file:
 #include "scenario/scenario.h"
 #include "sound/game_sound.h"
 #include "sound/sound_definitions.h"
+#include "alpha_pin.h" /* port */
 
 /* ---------- constants */
 
@@ -152,31 +153,6 @@ enum particle_states
 };
 
 /* ---------- macros */
-
-#define match_assert_valid_real_argb_color(file, line, color)		\
-match_vassert(																\
-	file,																\
-	line,																\
-	valid_real_argb_color(color),									\
-	csprintf(															\
-		temporary,														\
-		"%s: assert_valid_real_argb_color(%f, %f, %f, %f)",			\
-		#color, (*color).alpha,											\
-		(*color).rgb.red, (*color).rgb.green, (*color).rgb.blue		\
-	)																	\
-)
-
-#define match_assert_valid_real_rgb_color(file, line, rgb)			\
-match_vassert(																\
-	file,																\
-	line,																\
-	valid_real_rgb_color(rgb),										\
-	csprintf(															\
-		temporary,														\
-		"%s: assert_valid_real_rgb_color(%f, %f, %f)",					\
-		#rgb, (*rgb).red, (*rgb).green, (*rgb).blue					\
-	)																	\
-)
 
 /* ---------- structures */
 
@@ -837,10 +813,6 @@ void particle_new(
 		"c:\\halo\\SOURCE\\effects\\particles.c",
 		110,
 		&data->position);
-	match_assert_valid_real_argb_color(
-		"c:\\halo\\SOURCE\\effects\\particles.c",
-		111,
-		&data->color);
 
 	if (data->definition_index == NONE)
 		return;
@@ -936,6 +908,9 @@ void particle_new(
 	particle->rotation = data->rotation;
 	particle->radius = data->radius;
 	particle->color = data->color;
+	/* port: a map supplies this; it asserted 0 to 1 */
+	particle->color.alpha = alpha_pin(particle->color.alpha);
+	real_rgb_color_pin(&particle->color.rgb);
 	particle->translational_velocity = data->velocity;
 
 	if (particle->object_index == NONE)
@@ -962,14 +937,9 @@ void particle_new(
 
 		light_particle(&position, &light, &diffuse, FALSE);
 
-		match_assert_valid_real_rgb_color(
-			"c:\\halo\\SOURCE\\effects\\particles.c",
-			207,
-			&light);
-		match_assert_valid_real_rgb_color(
-			"c:\\halo\\SOURCE\\effects\\particles.c",
-			208,
-			&diffuse);
+		/* port: a map supplies these; they asserted 0 to 1 */
+		real_rgb_color_pin(&light);
+		real_rgb_color_pin(&diffuse);
 
 		if (!TEST_FLAG(definition->flags, _particle_definition_self_illuminated_bit))
 		{

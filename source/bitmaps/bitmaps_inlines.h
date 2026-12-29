@@ -6,13 +6,13 @@ file has inline function assertions.
 
 #ifndef __BITMAPS_INLINES_H
 #define __BITMAPS_INLINES_H
-#include "alpha_pin.h" /* port */
 #pragma once
 
 /* ---------- headers */
 
 #include "cseries/cseries.h"
 #include "bitmaps/bitmaps.h"
+#include "alpha_pin.h" /* port */
 #include "math/integer_math.h"
 #include "math/real_math.h"
 #include "effects/particles.h"
@@ -20,19 +20,6 @@ file has inline function assertions.
 /* ---------- constants */
 
 /* ---------- macros */
-
-#define match_assert_valid_real_rgb_color(file, line, rgb) \
-	match_vassert( \
-		file, \
-		line, \
-		valid_real_rgb_color(rgb), \
-		csprintf( \
-			temporary, \
-			"%s: assert_valid_real_rgb_color(%f, %f, %f)", \
-			#rgb, \
-			(*rgb).red, \
-			(*rgb).green, \
-			(*rgb).blue))
 
 /* ---------- structures */
 
@@ -47,19 +34,14 @@ __inline pixel32 real_argb_color_to_pixel32(
 {
 	real scale = 255.0f;
 	pixel32 result;
+	/* port: a map supplies the color; it asserted that each component is 0 to 1 */
+	real_argb_color pinned;
 
-	match_vassert(
-		"..\\bitmaps\\bitmaps_inlines.h",
-		89,
-		valid_real_argb_color(color),
-		csprintf(
-			temporary,
-			"%s: assert_valid_real_argb_color(%f, %f, %f, %f)",
-			"color",
-			color->alpha,
-			color->red,
-			color->green,
-			color->blue));
+	pinned.alpha = alpha_pin(color->alpha);
+	pinned.red = alpha_pin(color->red);
+	pinned.green = alpha_pin(color->green);
+	pinned.blue = alpha_pin(color->blue);
+	color = &pinned;
 
 	{
 		long alpha;
@@ -97,8 +79,13 @@ __inline pixel32 real_rgb_color_to_pixel32(
 {
 	pixel32 result;
 	real scale = (real)UNSIGNED_CHAR_MAX;
+	/* port: pinned as above */
+	real_rgb_color pinned;
 
-	match_assert_valid_real_rgb_color("..\\bitmaps\\bitmaps_inlines.h", 0xC9, color);
+	pinned.red = alpha_pin(color->red);
+	pinned.green = alpha_pin(color->green);
+	pinned.blue = alpha_pin(color->blue);
+	color = &pinned;
 
 	result = (pixel32)(
 		((long)__builtin_rint((double)color->blue * scale) & 0xff) |

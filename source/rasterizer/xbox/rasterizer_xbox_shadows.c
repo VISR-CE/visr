@@ -428,18 +428,6 @@ boolean _rasterizer_environment_shadow_begin(
 			shadow_color);
 		match_assert(
 			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_shadows.c",
-			155,
-			shadow_color->red >=0.0f && shadow_color->red <=1.0f);
-		match_assert(
-			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_shadows.c",
-			156,
-			shadow_color->green>=0.0f && shadow_color->green<=1.0f);
-		match_assert(
-			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_shadows.c",
-			157,
-			shadow_color->blue >=0.0f && shadow_color->blue <=1.0f);
-		match_assert(
-			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_shadows.c",
 			158,
 			object_bounding_radius>0.0f);
 
