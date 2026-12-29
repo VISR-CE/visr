@@ -40,17 +40,14 @@ def test_the_display_snapshot_is_only_ever_given_a_kind():
     # any other write of the field is the empty string that means "no other display"
     others = re.findall(r"snapshot\.name\s*(?:\[[^]]*\]\s*)?=[^=;][^;]*;|(?:strcpy|strlcpy|memcpy)\(snapshot\.name[^;]*;", text)
     assert all(re.fullmatch(r"snapshot\.name\[0\]\s*=\s*0;", other) for other in others), others
-    body = text[text.index("static const char *port_kind(void)"):]
-    body = body[:body.index("\n}")]
-    returns = re.findall(r"\breturn\b([^;]*);", body)
+    returns = re.findall(r"\breturn\b([^;]*);", probe_source.function_in(text, "port_kind"))
     assert returns and all(re.fullmatch(r'\s*host_report_display_kind\("[^"]+"\)', value) for value in returns), returns
 
 
 def test_the_report_checks_the_kind_again():
     text = code("host_benchmark.m")
-    assert "output.name" in text
-    outside = re.sub(r"host_report_display_kind\([^()]*\)", "", text)
-    assert "output.name" not in outside
+    uses = re.findall(r"(host_report_display_kind\([^();]*)?\boutput\.name\b", text)
+    assert uses and all(uses), uses
 
 
 def test_only_listed_kinds_pass(tmp_path):
@@ -70,7 +67,7 @@ def test_only_listed_kinds_pass(tmp_path):
 GOOD = [("display.renderer", "metal"), ("display.frame_rate", "60"), ("display.graphics", "enhanced"),
         ("display.resolution", "1920x1080"), ("debug.external_mode", "preferred"), ("debug.external_mode", "3840x2160"),
         ("display.scoreboard_background_color", "16, 16, 16, 150"), ("display.render_scale", "0.75"), ("debug.x", "-1")]
-PRIVATE = ["Living Room", "Sam's iPad", "/private/var/mobile/x", "enhanced\nSam", "1920x1080 Sam", "sam@example.com", "10.0.0.7:2302"]
+PRIVATE = ["Living Room", "Sam's iPad", "/private/var/mobile/x", "enhanced\nSam", "1920x1080 Sam", "sam@example.com", "192.0.2.7:2302"]
 
 
 @pytest.mark.skipif(sys.platform != "darwin" or not cc.available(apple=True), reason="needs Foundation")
@@ -95,21 +92,21 @@ def test_only_a_settings_own_words_and_numbers_pass(tmp_path):
 
 def test_the_report_checks_every_setting_it_quotes():
     text = code("host_benchmark.m")
-    body = text[text.index("static NSString *configured_text("):]
-    assert "return host_report_setting_text(" in body[:body.index("\n}")]
-    body = text[text.index("void host_benchmark_graphics("):]
-    body = body[:body.index("\n}")]
-    assert body.index("snapshot = host_report_graphics(snapshot)") < body.index("graphics_first = snapshot")
+    returns = re.findall(r"\breturn\b\s*(\w+)", probe_source.function_in(text, "configured_text"))
+    assert returns.count("host_report_setting_text") == 1, returns
+    checked = re.search(r"snapshot = host_report_graphics\(snapshot\).*graphics_first = snapshot",
+                        probe_source.function_in(text, "host_benchmark_graphics"), re.S)
+    assert checked
     # the display mode asked for enters a report through requested_mode() alone
     assert not re.findall(r"(?:json_string\(|output_mode\": )external_modes", text)
-    assert text.count("requested_mode()") == 2
+    assert len(re.findall(r"\brequested_mode\(\)", text)) == 2
 
 
 def test_the_reports_notes_are_our_own_sentences():
     text = code("host_benchmark.m")
     for name in ("catalog_note", "catalog_status"):
         for value in re.findall(rf"\b{name} = ([^;]*);", text):
-            assert "localizedDescription" not in value and ".reason" not in value, value
+            assert not re.search(r"localizedDescription|\.reason\b", value), value
     calls = []
     for path in ("source/cseries/cseries.c", "source/main/main.c"):
         calls += re.findall(r"(?<!void )benchmark_suite_multiplayer_fault\(([^;]*)\);", probe_source.text(path))
