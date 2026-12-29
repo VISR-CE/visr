@@ -24,6 +24,9 @@ static inline const float *host_duo_dual_crop(const float views[8], int cover)
 {
     return views + 4 * (cover ? HALO_VIEW_COVER : HALO_VIEW_INNER);
 }
+/* The guest's two player views (host_duo_dual_viewports, game thread), for the presenter: one whole copy a present, and
+how many there are, 2 or 0. */
+unsigned host_duo_dual_viewports_take(float out[8]);
 /* Coherent copies for the renderer, safe to read from any thread. */
 void host_duo_dual_snapshot(struct host_duo_dual_snapshot *out);
 /* The renderer publishes its final eligibility, including output conflicts,

@@ -24,6 +24,27 @@ void host_duo_dual_local_players(uint32_t count)
     atomic_store_explicit(&local_players, count, memory_order_relaxed);
 }
 
+/* The guest's latest player views, set from the game thread; the presenter takes one copy of them a present, so it never
+reads a half-written set. */
+static pthread_mutex_t views_lock = PTHREAD_MUTEX_INITIALIZER;
+static unsigned view_count;
+static float views[8];
+void host_duo_dual_viewports(uint32_t count, const float *rects)
+{
+    pthread_mutex_lock(&views_lock);
+    view_count = count == 2 && rects ? 2 : 0;
+    if (view_count) memcpy(views, rects, sizeof views);
+    pthread_mutex_unlock(&views_lock);
+}
+unsigned host_duo_dual_viewports_take(float out[8])
+{
+    pthread_mutex_lock(&views_lock);
+    unsigned count = view_count;
+    memcpy(out, views, sizeof views);
+    pthread_mutex_unlock(&views_lock);
+    return count;
+}
+
 static _Atomic double first_shown;   /* (CACurrentMediaTime of the first frame in the layout; 0 before it) */
 static _Atomic bool able, question, notice, notice_shown, closed;
 bool host_duo_dual_able(void) { return atomic_load(&able); }

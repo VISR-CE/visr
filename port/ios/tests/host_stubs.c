@@ -881,6 +881,8 @@ __attribute__((weak)) int host_duo_dual_strained(int was, int low_power, int the
 { fprintf(stderr, "host_stubs: probe called host_duo_dual_strained without defining it\n"); abort(); }
 __attribute__((weak)) void host_duo_dual_trim(const float crop[4], double width, double height, struct host_duo_rect destination, float out[4])
 { }
+__attribute__((weak)) unsigned host_duo_dual_viewports_take(float out[8])
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_viewports_take without defining it\n"); abort(); }
 __attribute__((weak)) int host_duo_dual_viewports_valid(unsigned count, const float rects[8])
 { fprintf(stderr, "host_stubs: probe called host_duo_dual_viewports_valid without defining it\n"); abort(); }
 __attribute__((weak)) int host_duo_notice_step(struct host_duo_notice *notice, int wanted, int kept, int simulate, int shown)
