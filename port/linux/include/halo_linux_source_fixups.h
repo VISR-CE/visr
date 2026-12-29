@@ -88,6 +88,8 @@ long halo_screen_commit(void);
 #include "halo_menu_screen.h" /* the screen in menu units, for full-screen fills and edge controls */
 /* while TRUE, center 640-column layouts; fit their width in portrait */
 void halo_screen_ui_offset(unsigned char centered);
+/* a view's UI span: its own display's layout, if it has one */
+#include "halo_ui_surface.h"
 /* CPU text clipping uses design coordinates only while the portrait fit is on. */
 unsigned char halo_screen_ui_portrait(void);
 /* portrait full-screen widget bitmap only: height-fit, then restore the UI fit */

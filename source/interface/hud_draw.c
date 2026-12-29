@@ -107,6 +107,8 @@ symbols in this file:
 #include "units/units.h"
 #include "cache_file_formats.h" /* port: port/linux/game/cache_file_formats.c */
 #include "custom_edition_cache.h"
+#include "halo_ui_surface.h" /* port: halo_viewed_player_count */
+#include "hud_clear.h" /* port: port/linux/game/hud_clear.c */
 
 /* ---------- constants */
 
@@ -689,7 +691,7 @@ static void hud_draw_multitexture_overlay(
 	parameters.map_scale[0].j = 1.0f;
 	parameters.map_scale[0].i = 1.0f;
 	parameters.meter_parameters = NULL;
-	parameters.point_sampled = local_player_count() == 1;
+	parameters.point_sampled = halo_viewed_player_count() == 1;
 	parameters.map[0] = bitmap_group_get_bitmap_from_sequence(
 		overlay->map[0].index,
 		0,
@@ -1055,6 +1057,7 @@ void hud_calculate_point(
 	/* port: outside the HUD's group spans, the element's corner picks its
 	group (halo_stereo.h) */
 	halo_hud_group_corner(corner);
+	halo_hud_clear_centered(corner == _hud_anchor_center);
 	if (corner < _hud_anchor_center)
 	{
 		point.x = placement->offset.x *
@@ -1072,10 +1075,14 @@ void hud_calculate_point(
 	{
 		point2d window_center;
 
-		window_center.x = (short)(
-			(render.camera.window_bounds.x1 + render.camera.window_bounds.x0) / 2);
-		window_center.y = (short)(
-			(render.camera.window_bounds.y1 + render.camera.window_bounds.y0) / 2);
+		/* port: a split screen view's projection is centered on the view
+		(compute_window_bounds), and its HUD window need not be: a camera hole
+		can deepen one side's margin */
+		rectangle2d const *centered = hud_full_layout_active() ?
+			&render.camera.viewport_bounds : &render.camera.window_bounds;
+
+		window_center.x = (short)((centered->x1 + centered->x0) / 2);
+		window_center.y = (short)((centered->y1 + centered->y0) / 2);
 
 		point.x = window_center.x - render.camera.viewport_bounds.x0 +
 			placement->offset.x * scale;
@@ -1439,6 +1446,7 @@ static struct
 } hud_full_layout_saved;
 
 double config_real(const char *name);
+const char *config_string(const char *name);
 
 /* port: TRUE while a scope overlay of the full split screen HUD is drawn
 with the Xbox's split screen layout (hud_full_layout_zoom_begin) */
@@ -1455,7 +1463,7 @@ boolean hud_split_screen_layout(
 		read_at = config_changes();
 		enabled = config_boolean("debug.split_screen_hud") != 0;
 	}
-	return (enabled || hud_split_layout_forced) && local_player_count() > 1;
+	return (enabled || hud_split_layout_forced) && halo_viewed_player_count() > 1;
 }
 
 /* port: a split screen view's HUD is the one-player HUD laid out right at the
@@ -1468,6 +1476,36 @@ debug.split_tracker_scale the motion sensor against one player's (the HUD
 at 0.75, the sensor at its size by default) */
 /* debug.split_hud_margin: the margin on every side of a view, in lines of
 the view's height times this fraction (automatic by default) */
+/* port: Duo two-screen play (display.two_screens) gives each of two players
+a small physical screen, so while its layout is presenting (the views are shaped
+for the two displays, host_duo_dual.m) they take the three- and four-player
+margin (5%) rather than the two-player one, and a HUD size of their own,
+debug.two_screens_hud_scale (65%), rather than split screen's 75% */
+int hud_view_holes(
+	short view,
+	float (*holes)[4])
+{
+#ifdef HALO_IOS
+	return halo_view_display_holes(view, holes);
+#else
+	(void)view;
+	(void)holes;
+	return 0;
+#endif
+}
+
+static boolean hud_split_small_views(
+	void)
+{
+	if (halo_viewed_player_count() > 2)
+		return TRUE;
+#ifdef HALO_IOS
+	return halo_views_separate();
+#else
+	return FALSE;
+#endif
+}
+
 static short hud_split_view_inset(
 	rectangle2d const *view)
 {
@@ -1482,8 +1520,39 @@ static short hud_split_view_inset(
 	}
 	/* below 0, automatic: 5% with three or four players, whose views are
 	small, 3% with two */
-	fraction = setting < 0.0f ? (local_player_count() > 2 ? 0.05f : 0.03f) : (real)PIN(setting, 0.0, 0.2);
+	fraction = setting < 0.0f ? (hud_split_small_views() ? 0.05f : 0.03f) : (real)PIN(setting, 0.0, 0.2);
 	return (short)MAX(1, fast_ftol(fraction * (view->y1 - view->y0)));
+}
+
+/* port: what a view's HUD keeps clear on each side, left, right, top and bottom
+in the view's columns and lines: the split screen margin, or what the view's own
+display covers there (a camera hole, a rounded corner) if deeper. FALSE while
+the views share one display: the margin alone. The HUD's window and the scope's
+both come from it */
+static boolean hud_split_view_insets(
+	rectangle2d const *view,
+	short insets[4])
+{
+	insets[0] = insets[1] = insets[2] = insets[3] = hud_split_view_inset(view);
+#ifdef HALO_IOS
+	{
+		struct halo_view_display display;
+		short side;
+
+		if (halo_view_display(render.window_index, &display))
+		{
+			/* (every inset stays, a camera hole's band too: hud_clear.c moves only what meets the hole) */
+			for (side = 0; side < 4; side++)
+			{
+				real covered = display.insets[side] * (side < 2 ? view->x1 - view->x0 : view->y1 - view->y0);
+
+				insets[side] = MAX(insets[side], (short)fast_ftol(covered + 0.999f));
+			}
+			return TRUE;
+		}
+	}
+#endif
+	return FALSE;
 }
 
 /* (read again whenever a setting changes: the debug.knob_cycle chord steps the HUD's size live) */
@@ -1497,7 +1566,105 @@ static real hud_split_scale_setting(
 		*read_at = config_changes();
 		*cache = (real)PIN(config_real(name), 0.25, 1.0);
 	}
-	return local_player_count() > 2 ? *cache : 1.0f;
+	return hud_split_small_views() ? *cache : 1.0f;
+}
+
+/* port: how the view's elements keep clear of its display's holes (hud_clear.c): debug.hud_hole_rule's rule, read
+again whenever a setting changes (the debug.knob_cycle chord steps it live), the gap an element that moves keeps from a
+hole, the margin the HUD keeps from its view's edges, and the view's rectangle less its display's insets */
+void hud_hole_layout(
+	short view,
+	float const bounds[4],
+	struct halo_hud_clear_layout *layout)
+{
+	static unsigned long read_at = (unsigned long)-1;
+	static int rule;
+	rectangle2d rectangle;
+	short side;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		rule = halo_hud_clear_rule_named(config_string("debug.hud_hole_rule"));
+	}
+	rectangle.x0 = (short)bounds[0];
+	rectangle.y0 = (short)bounds[1];
+	rectangle.x1 = (short)bounds[2];
+	rectangle.y1 = (short)bounds[3];
+	layout->rule = rule;
+	layout->gap = (float)hud_split_view_inset(&rectangle);
+	for (side = 0; side < 4; side++)
+		layout->safe[side] = bounds[side];
+#ifdef HALO_IOS
+	{
+		struct halo_view_display display;
+
+		if (halo_view_display(view, &display))
+		{
+			layout->safe[0] += display.insets[0] * (bounds[2] - bounds[0]);
+			layout->safe[2] -= display.insets[1] * (bounds[2] - bounds[0]);
+			layout->safe[1] += display.insets[2] * (bounds[3] - bounds[1]);
+			layout->safe[3] -= display.insets[3] * (bounds[3] - bounds[1]);
+		}
+	}
+#else
+	(void)view;
+#endif
+}
+
+/* port: how far the crosshairs reach up or down from their view's center, as a fraction of the view's height: what
+the view's HUD draws this frame (negative until a crosshair draws), and the last frame's that drew one (negative
+until one has). A crosshair is drawn about the view's center, from its bitmap at the HUD's size, so this is that
+bitmap's extent at the size the view's HUD has now; a view's notice line keeps clear of it (ui_widget.c) */
+static real hud_reticle_now[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+static real hud_reticle_kept[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS] = { -1.0f, -1.0f, -1.0f, -1.0f };
+
+static boolean hud_reticle_view_valid(
+	short view)
+{
+	return view >= 0 && view < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS;
+}
+
+/* a crosshair's bitmap drawn at point (the layout's units, from its top left) over bounds times xy_scale */
+static void hud_reticle_note(
+	point2d const *point,
+	real_rectangle2d const *bounds,
+	real_vector2d const *xy_scale)
+{
+	short view = render.window_index;
+	real rows = (real)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+	real center = rows * 0.5f;
+	real reach;
+
+	if (!hud_reticle_view_valid(view) || rows <= 0.0f)
+		return;
+	reach = MAX(center - (point->y + bounds->y0 * xy_scale->j), point->y + bounds->y1 * xy_scale->j - center);
+	/* (a scope's mask spans the whole view: zoomed, nothing is clear of it) */
+	if (reach >= center)
+		return;
+	hud_reticle_now[view] = MAX(hud_reticle_now[view], reach / rows);
+}
+
+void hud_reticle_frame_begin(
+	void)
+{
+	if (hud_reticle_view_valid(render.window_index))
+		hud_reticle_now[render.window_index] = -1.0f;
+}
+
+void hud_reticle_frame_end(
+	void)
+{
+	short view = render.window_index;
+
+	if (hud_reticle_view_valid(view) && hud_reticle_now[view] >= 0.0f)
+		hud_reticle_kept[view] = hud_reticle_now[view];
+}
+
+real hud_reticle_reach(
+	short view)
+{
+	return hud_reticle_view_valid(view) ? hud_reticle_kept[view] : -1.0f;
 }
 
 static real hud_split_hud_scale(
@@ -1505,8 +1672,30 @@ static real hud_split_hud_scale(
 {
 	static unsigned long read_at = (unsigned long)-1;
 	static real scale;
+	real scale_now;
+#ifdef HALO_IOS
+	static unsigned long two_screens_read_at = (unsigned long)-1;
+	static real two_screens_scale;
 
-	return hud_split_scale_setting("debug.split_hud_scale", &read_at, &scale);
+	/* views with a display each (two-screen play) have their own size; split screen's views keep theirs */
+	if (halo_views_separate())
+		scale_now = hud_split_scale_setting("debug.two_screens_hud_scale", &two_screens_read_at, &two_screens_scale);
+	else
+		scale_now = hud_split_scale_setting("debug.split_hud_scale", &read_at, &scale);
+	/* (the same share of a view as in the game's own picture, where the two views divide the 408 lines inside the
+	Xbox's title-safe 36 on each side, halo_screen_hud_frame: 0.75 is about 0.88 of a whole view, 0.5 about 0.59;
+	hud_full_layout_apply draws 1 or more at full size) */
+	if (halo_views_separate() && halo_screen_of_views())
+	{
+		/* halo_screen_hud_frame's title-safe lines at the top and the bottom */
+		const real title_safe = 36.0f;
+
+		scale_now *= 480.0f / (480.0f - 2.0f * title_safe);
+	}
+#else
+	scale_now = hud_split_scale_setting("debug.split_hud_scale", &read_at, &scale);
+#endif
+	return scale_now;
 }
 
 static real hud_split_tracker_scale(
@@ -1532,16 +1721,16 @@ static void hud_full_layout_apply(
 	rectangle2d view = hud_full_layout_saved.render_viewport_bounds;
 	rectangle2d viewport;
 	rectangle2d window;
-	short inset;
+	short inset[4];
 
+	hud_split_view_insets(&view, inset);
 	if (scale >= 1.0f)
 	{
 		viewport = view;
-		inset = hud_split_view_inset(&view);
-		window.x0 = view.x0 + inset;
-		window.x1 = view.x1 - inset;
-		window.y0 = view.y0 + inset;
-		window.y1 = view.y1 - inset;
+		window.x0 = view.x0 + inset[0];
+		window.x1 = view.x1 - inset[1];
+		window.y0 = view.y0 + inset[2];
+		window.y1 = view.y1 - inset[3];
 		rasterizer_hud_layout_viewport(NULL);
 		scale = 1.0f;
 	}
@@ -1551,11 +1740,10 @@ static void hud_full_layout_apply(
 		viewport.y0 = 0;
 		viewport.x1 = (short)fast_ftol((view.x1 - view.x0) / scale);
 		viewport.y1 = (short)fast_ftol((view.y1 - view.y0) / scale);
-		inset = (short)fast_ftol(hud_split_view_inset(&view) / scale);
-		window.x0 = inset;
-		window.x1 = viewport.x1 - inset;
-		window.y0 = inset;
-		window.y1 = viewport.y1 - inset;
+		window.x0 = (short)fast_ftol(inset[0] / scale);
+		window.x1 = viewport.x1 - (short)fast_ftol(inset[1] / scale);
+		window.y0 = (short)fast_ftol(inset[2] / scale);
+		window.y1 = viewport.y1 - (short)fast_ftol(inset[3] / scale);
 		rasterizer_hud_layout_viewport(&hud_full_layout_saved.rasterizer_viewport_bounds);
 	}
 	render.camera.viewport_bounds = viewport;
@@ -1628,7 +1816,7 @@ boolean hud_full_layout_begin(
 {
 	rectangle2d view = render.camera.viewport_bounds;
 
-	if (local_player_count() <= 1 && !hud_full_layout_held)
+	if (halo_viewed_player_count() <= 1 && !hud_full_layout_held)
 	{
 		real scale = hud_portrait_layout_scale(&view);
 
@@ -1640,7 +1828,7 @@ boolean hud_full_layout_begin(
 		hud_portrait_layout_apply(scale);
 		return TRUE;
 	}
-	if (local_player_count() <= 1 || hud_split_screen_layout() || hud_full_layout_held ||
+	if (halo_viewed_player_count() <= 1 || hud_split_screen_layout() || hud_full_layout_held ||
 		view.x1 - view.x0 <= 2 * hud_split_view_inset(&view) || view.y1 - view.y0 <= 2 * hud_split_view_inset(&view))
 	{
 		return FALSE;
@@ -1685,6 +1873,25 @@ boolean hud_full_layout_active(
 	void)
 {
 	return hud_full_layout_held && !hud_portrait_layout_held;
+}
+
+/* port: the size of the HUD window about the view's center: the window's own
+size where it is centered, and twice the nearer edge's distance in a split
+screen view whose HUD window is deeper on one side (a camera hole) */
+void hud_window_reach(
+	short *width,
+	short *height)
+{
+	rectangle2d const *view = &render.camera.viewport_bounds;
+	rectangle2d const *window = &render.camera.window_bounds;
+
+	*width = window->x1 - window->x0;
+	*height = window->y1 - window->y0;
+	if (hud_full_layout_active())
+	{
+		*width = MIN(view->x0 + view->x1 - 2 * window->x0, 2 * window->x1 - view->x0 - view->x1);
+		*height = MIN(view->y0 + view->y1 - 2 * window->y0, 2 * window->y1 - view->y0 - view->y1);
+	}
 }
 
 /* port: a scope overlay of the full split screen HUD (hud_weapon.c) is drawn
@@ -1732,6 +1939,23 @@ void hud_zoomed_layout_begin(
 	*saved_window_bounds = render.camera.window_bounds;
 	render.camera.window_bounds.x0 += inset;
 	render.camera.window_bounds.x1 -= inset;
+	/* port: clear of what a view's own display covers, by the deeper side on
+	both, so the scope stays on the view's center */
+	{
+		rectangle2d const *view = &render.camera.viewport_bounds;
+		rectangle2d *window = &render.camera.window_bounds;
+		short covered[4], columns, lines;
+
+		if (hud_split_view_insets(view, covered))
+		{
+			columns = MAX(covered[0], covered[1]);
+			lines = MAX(covered[2], covered[3]);
+			window->x0 = MAX(window->x0, view->x0 + columns);
+			window->x1 = MIN(window->x1, view->x1 - columns);
+			window->y0 = MAX(window->y0, view->y0 + lines);
+			window->y1 = MIN(window->y1, view->y1 - lines);
+		}
+	}
 }
 
 void hud_zoomed_layout_end(
@@ -1906,7 +2130,7 @@ static void hud_draw_bitmap_internal(
 	parameters.map_scale[0].j = 1.0f;
 	parameters.map_scale[0].i = 1.0f;
 	parameters.meter_parameters = meter_parameters;
-	parameters.point_sampled = meter_parameters && local_player_count()==1;
+	parameters.point_sampled = meter_parameters && halo_viewed_player_count()==1;
 	parameters.framebuffer_blend_function =
 		_shader_framebuffer_blend_function_alpha_multiply_add;
 	parameters.map[0] = (struct bitmap_data *)bitmap;
@@ -1975,6 +2199,8 @@ static void hud_draw_bitmap_with_meter(
 		clip,
 		&bounds,
 		is_interface_bitmap);
+	if (is_crosshair_bitmap)
+		hud_reticle_note(&point, &bounds, &xy_scale); /* port */
 	hud_draw_bitmap_internal(
 		meter_parameters,
 		bitmap,

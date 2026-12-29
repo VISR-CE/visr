@@ -690,6 +690,7 @@ void custom_render_nav_point(
 	real_point2d screen_position;
 	real a, b, ab, bx, ay;
 	real theta;
+	short window_width, window_height;
 
 	memset(stack_buffer, 0x62, sizeof(stack_buffer));
 	arrow = TAG_BLOCK_GET_ELEMENT(&hud_globals->waypoint.arrows, nav_index, struct hud_waypoint_arrow);
@@ -725,8 +726,9 @@ void custom_render_nav_point(
 		screen_position.y -= render.camera.viewport_bounds.y0 + (render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0) / 2;
 	}
 
-	a = ((render.camera.window_bounds.x1 - render.camera.window_bounds.x0) - (hud_globals->waypoint.right_offset + hud_globals->waypoint.left_offset)) / 2.f;
-	b = ((render.camera.window_bounds.y1 - render.camera.window_bounds.y0) - (hud_globals->waypoint.bottom_offset + hud_globals->waypoint.top_offset)) / 2.f;
+	hud_window_reach(&window_width, &window_height); /* port: the window's size, where it is centered */
+	a = (window_width - (hud_globals->waypoint.right_offset + hud_globals->waypoint.left_offset)) / 2.f;
+	b = (window_height - (hud_globals->waypoint.bottom_offset + hud_globals->waypoint.top_offset)) / 2.f;
 	ab = a * b;
 	bx = b * screen_position.x;
 	ay = a * screen_position.y;

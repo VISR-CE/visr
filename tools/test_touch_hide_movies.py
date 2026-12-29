@@ -28,10 +28,9 @@ def test_overlay_covered_by_movie_or_loading_bar():
 
 def test_guest_publishes_positive_gameplay_predicate():
     _, update = _update_function()
-    assert "!menus_active && !halo_touch_overlay_covered() && halo_scene_class() == CONFIG_SCENE_GAMEPLAY" in update
-    assert 'host_sdl_set_hint("VISR_TOUCH_GAMEPLAY", gameplay ? "1" : "0")' in update
-    # The menu hint stays the menus' own state.
-    assert 'host_sdl_set_hint("VISR_MENU_ACTIVE", menu_up ? "1" : "0")' in update
+    # (the predicates themselves are tried in test_ui_hints.py)
+    assert probe_source.calls_in_order(update, "halo_ui_hints_of(", "halo_ui_menus_hear_input(", "halo_touch_overlay_covered(",
+        'host_sdl_set_hint("VISR_PAUSE_MENU"', 'host_sdl_set_hint("VISR_MENU_ACTIVE"', 'host_sdl_set_hint("VISR_TOUCH_GAMEPLAY"')
     assert "halo_touch_overlay_covered() ? " not in update
 
 

@@ -10,6 +10,9 @@ PROGRAM = r'''
 #include <math.h>
 #include <stdio.h>
 typedef float real;
+typedef unsigned char boolean;
+#define TRUE 1
+#define FALSE 0
 #define PIN(value, low, high) ((value) < (low) ? (low) : (value) > (high) ? (high) : (value))
 static double tested_scale = 0.75;
 static int players = 3;
@@ -18,7 +21,7 @@ static unsigned long changes = 1;
 static unsigned long config_changes(void) { return changes; }
 /* fake: both sizes read the one tested value */
 static double config_real(const char *name) { (void)name; return tested_scale; }
-static short local_player_count(void) { return (short)players; }
+static short halo_viewed_player_count(void) { return (short)players; }
 /* SOURCE */
 #define CHECK(condition) do { if (!(condition)) { printf("failed: %s\n", #condition); return 1; } } while (0)
 int main(void)
@@ -34,7 +37,7 @@ int main(void)
 	return 0;
 }
 '''
-NAMES = ('hud_split_scale_setting', 'hud_split_hud_scale', 'hud_split_tracker_scale')
+NAMES = ('hud_split_small_views', 'hud_split_scale_setting', 'hud_split_hud_scale', 'hud_split_tracker_scale')
 
 
 def test_the_split_hud_size_is_read_again_when_a_setting_changes(tmp_path):

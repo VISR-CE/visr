@@ -47,12 +47,14 @@ static void d3d8_surface_resize(struct probe_surface *surface, int format, unsig
 { (void)format; surface->width = w; surface->height = h; }
 static struct { int upscale; } device_capabilities = { 1 };
 void xgpu_texture_cache_settings_read(void);
-static int native_hud_wanted = -1, hud_split_layout_forced;
+static int native_hud_wanted = -1, hud_split_layout_forced, screen_of_views;
 static int model_lod_setting = -1, model_lod_override = -1;
 static unsigned long model_lod_revision, knob_release_frame;
 static int forgotten, applied, applied_upscaler, applied_crt, applied_frame_rate;
-static int local_player_count(void) { return 2; }
+static int halo_viewed_player_count(void) { return 2; }
 static void recent_render_targets_forget(void) { forgotten++; }
+/* fake: what a change of size logs, nothing alive here */
+static unsigned long render_targets_live(unsigned long *bytes) { *bytes = 0; return 0; }
 static void host_graphics_apply(int metalfx, int crt, int frame_rate)
 {
 	applied++;

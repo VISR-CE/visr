@@ -2050,6 +2050,19 @@ static const struct config_setting config_settings[] =
 		"Two-screen play (display.two_screens): which half of the folding iPhone's\n"
 		"inner display, in its native portrait, has the outer display on its back:\n"
 		"\"bottom\" (default) or \"top\".", _tier_derived, "bottom|top" },
+	{ "debug.two_screens_lines", _config_string, "\"720\"", "HALO_TWO_SCREENS_LINES", _environment_value, _platform_ios,
+		"Two-screen play (display.two_screens): the lines of each player's view, drawn for its own display, or\n"
+		"\"shared\": both views in the game's one picture. Read live.", _tier_derived, "shared|720|1080" },
+	{ "debug.two_screens_hud_scale", _config_real, "0.65", "HALO_TWO_SCREENS_HUD_SCALE", _environment_value, _platform_ios,
+		"Two-screen play (display.two_screens): the size of each player's HUD against a\n"
+		"one-player HUD's, 0.25 to 1.0 (default 0.65). Split screen with three or four\n"
+		"players on one display keeps debug.split_hud_scale. Read live." },
+	{ "debug.hud_hole_rule", _config_string, "\"side\"", "HALO_HUD_HOLE_RULE", _environment_value, _platform_ios,
+		"Two-screen play (display.two_screens): how a view's HUD keeps clear of a camera hole in its display. The\n"
+		"view's upper elements (the ammunition, the health and the shield) stay on one line: \"down\" moves the\n"
+		"whole line below the hole, \"side\" moves what meets the hole along the line, and \"in\" moves the line's\n"
+		"two sides toward each other by the same. \"each\" is the first rule: each element for itself, the\n"
+		"shortest way. Read live.", _tier_derived, "each|down|side|in" },
 	{ "debug.duo_dual_simulate", _config_boolean, "false", "HALO_DUO_DUAL_SIMULATE", _environment_set_is_true, _platform_ios,
 		"Simulate the two-screen layout (display.two_screens) with a cover inset on the game's\n"
 		"own screen, without camera access." },

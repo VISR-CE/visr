@@ -139,6 +139,11 @@ void halo_hud_group_measure(int on)
 	measuring = on != 0;
 }
 
+int halo_hud_group_measuring(void)
+{
+	return measuring;
+}
+
 void halo_hud_group_frame_begin(void)
 {
 	int index, axis;

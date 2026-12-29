@@ -69,9 +69,18 @@ static const struct knob knob_table[] = {
 	frame every refresh (90 Hz, or the uneven cadence when frames run long), every second (steady 45) or every third
 	(steady 30). Shown by letter so a comparison does not lead with the rate */
 	{ "cadence", "display.frame_repeat", KNOB_INTEGER, 3, { "0", "1", "2" }, { "A", "B", "C" } },
+	/* iPhone Duo: each player's view in two-screen play */
+	{ "two-screen lines", "debug.two_screens_lines", KNOB_STRING, 3, { "shared", "720", "1080" },
+		{ "shared", "720", "1080" } },
 	/* split screen's HUD with three or four players on one display: its size against one player's */
 	{ "HUD size", "debug.split_hud_scale", KNOB_REAL, 4, { "0.75", "0.65", "0.55", "0.5" },
 		{ "75%", "65%", "55%", "50%" } },
+	/* iPhone Duo two-screen play's HUD (each view on its own display): its size against one player's */
+	{ "two-screen HUD size", "debug.two_screens_hud_scale", KNOB_REAL, 4, { "0.65", "0.75", "0.55", "0.5" },
+		{ "65%", "75%", "55%", "50%" } },
+	/* a view's HUD about a camera hole in its display (hud_clear.h's rules) */
+	{ "HUD hole", "debug.hud_hole_rule", KNOB_STRING, 4, { "side", "in", "down", "each" },
+		{ "ammo sideways", "both sides in", "row down", "each alone (old)" } },
 };
 /* probe-region-end: knob-table */
 #define KNOB_COUNT ((int)(sizeof(knob_table) / sizeof(*knob_table)))

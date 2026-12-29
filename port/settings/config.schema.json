@@ -3565,6 +3565,47 @@
             "top"
           ]
         },
+        "two_screens_lines": {
+          "type": "string",
+          "default": "720",
+          "description": "Two-screen play (display.two_screens): the lines of each player's view, drawn for its own display, or \"shared\": both views in the game's one picture. Read live.",
+          "x-environment": "HALO_TWO_SCREENS_LINES",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ],
+          "enum": [
+            "shared",
+            "720",
+            "1080"
+          ]
+        },
+        "two_screens_hud_scale": {
+          "type": "number",
+          "default": 0.65,
+          "description": "Two-screen play (display.two_screens): the size of each player's HUD against a one-player HUD's, 0.25 to 1.0 (default 0.65). Split screen with three or four players on one display keeps debug.split_hud_scale. Read live.",
+          "x-environment": "HALO_TWO_SCREENS_HUD_SCALE",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "hud_hole_rule": {
+          "type": "string",
+          "default": "side",
+          "description": "Two-screen play (display.two_screens): how a view's HUD keeps clear of a camera hole in its display. The view's upper elements (the ammunition, the health and the shield) stay on one line: \"down\" moves the whole line below the hole, \"side\" moves what meets the hole along the line, and \"in\" moves the line's two sides toward each other by the same. \"each\" is the first rule: each element for itself, the shortest way. Read live.",
+          "x-environment": "HALO_HUD_HOLE_RULE",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ],
+          "enum": [
+            "each",
+            "down",
+            "side",
+            "in"
+          ]
+        },
         "duo_dual_simulate": {
           "type": "boolean",
           "default": false,

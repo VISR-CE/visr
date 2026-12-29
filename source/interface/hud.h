@@ -49,6 +49,10 @@ void hud_full_layout_tracker_end(
 TRUE while the view's HUD is held; zoom_begin draws the overlay with the
 Xbox's split screen layout, where the scope's split screen mask frames it,
 and zoom_end, given what zoom_begin returned, holds the view's HUD again */
+void hud_window_reach(
+	short *width,
+	short *height);
+
 boolean hud_full_layout_active(
 	void);
 boolean hud_full_layout_zoom_begin(

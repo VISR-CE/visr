@@ -60,7 +60,10 @@ static long get_return_eip(void) { return 0; }
 static long fast_ftol(real x) { return (long)x; }
 static real hud_globals_get_scale(boolean multiplayer) { (void)multiplayer; return 1; }
 static void halo_hud_group_corner(short corner) { (void)corner; }
+/* fake: hud_clear.c is its own test's (test_hud_clear.py) */
+static void halo_hud_clear_centered(int centered) { (void)centered; }
 static boolean hud_split_screen_layout(void) { return TRUE; }
+static boolean hud_full_layout_active(void) { return FALSE; }
 /* FUNCTIONS */
 static void layout(void) {
     halo_screen_hud_frame(698, &rasterizer_globals.reserved04.frame_bounds.x0,

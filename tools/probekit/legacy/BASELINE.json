@@ -265,7 +265,7 @@
   "test_stalled_tick_fraction.py": 2,
   "test_stereo_camera_wiring.py": 2,
   "test_texture_repair.py": 6,
-  "test_touch_hide_movies.py": 13,
+  "test_touch_hide_movies.py": 10,
   "test_touch_menu_drag.py": 2,
   "test_touch_menu_rows.py": 7,
   "test_traced_release.py": 3,

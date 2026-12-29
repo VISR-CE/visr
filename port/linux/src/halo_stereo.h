@@ -103,6 +103,7 @@ gameplay) every draw goes to the HUD layer, the catch-all's, whatever
 span it's in */
 void halo_hud_group_extent_in(int group, float x0, float y0, float x1, float y1);
 void halo_hud_group_measure(int on);
+int halo_hud_group_measuring(void);
 /* render.c, as its HUD pass begins: every group's rectangle empty again */
 void halo_hud_group_frame_begin(void);
 /* a group's rectangle this frame (HALO_HUD_GROUP_NONE included): x0, y0,

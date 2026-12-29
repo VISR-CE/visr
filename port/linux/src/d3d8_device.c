@@ -39,6 +39,12 @@ Conventions carried over from the Xbox:
 #include "sdl_platform.h"
 #include "halo_ui_pointer.h"
 #include "halo_ui_pointer_map.h"
+#include "halo_ui_surface.h"
+#include "halo_ui_hints.h"
+#ifdef HALO_IOS
+#include "halo_view_display.h"
+#include "duo_view_bounds.h"
+#endif
 #include "menu_scale.h"
 #include "halo_menu_screen.h"
 #include "port_config.h"
@@ -57,6 +63,7 @@ const char *custom_edition_cache_loaded_path(void);
 #endif
 #include "gpu_companion.h"
 #include "halo_stereo.h"
+#include "../include/hud_clear.h"
 #include "halo_spatial.h"
 #include "halo_stereo_window.h"
 #include "halo_stereo_cutscene.h"
@@ -256,10 +263,10 @@ display.native_hud layer stays on throughout, so the HUD and menus keep the
 display's own size and the picture's size never toggles their path. */
 static float screen_scale_ceiling[2] = { 1.0f, 1.0f };
 static int screen_dynamic;
-static long ui_offset;
+static float ui_offset;
 static float ui_scale = 1.0f, ui_y_offset;
 static int32_t screen_maximum_texture_size = 8192;
-#define UI_OFFSET ((int32_t)ui_offset)
+#define UI_OFFSET (ui_offset)
 
 /* debug.render_scale_dpad: the render scale changed while the game runs
 (halo_render_scale_step), in place of display.render_scale; negative until
@@ -414,6 +421,33 @@ static int dynamic_resolution_refused(void);
 static void screen_targets_release(int pooled);
 static void recent_render_targets_forget(void);
 
+/* debug.two_screens_lines: a view's lines in two-screen play, the frame being the two views stacked at their displays'
+sizes; "shared", -1: both views in the game's own picture */
+static long two_screens_lines(void)
+{
+	static unsigned long read_at = (unsigned long)-1;
+	static long lines;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		lines = atol(config_string("debug.two_screens_lines"));
+		if (lines <= 0)
+			lines = -1;
+	}
+	return lines;
+}
+
+/* the committed frame is the two views stacked, all of it theirs */
+static int screen_of_views;
+/* source/interface/progress_bar.c's */
+unsigned char progress_bar_is_active(void);
+static unsigned long render_targets_live(unsigned long *bytes);
+unsigned char halo_screen_of_views(void)
+{
+	return screen_of_views != 0;
+}
+
 /* ceiling: the scale the scene's targets are allocated at (scale itself but
 under dynamic resolution); dynamic: 1 while dynamic resolution renders the
 scene inside targets allocated at the ceiling */
@@ -430,6 +464,8 @@ static void screen_mode_choose(long *width, float scale[2], float native[2], flo
 	long minimum_width = allow_portrait ? 240 : 640;
 	int drawable_width = 0, drawable_height = 0;
 	struct halo_display_size pixels, native_pixels;
+	long render_height;
+	int of_views;
 
 	*width = requested_width;
 	if (*width <= 0)
@@ -447,6 +483,39 @@ static void screen_mode_choose(long *width, float scale[2], float native[2], flo
 		drawable_height = pixels_y ? atoi(pixels_y) : SCREEN_HEIGHT;
 	}
 	*width = halo_display_layout_width(drawable_width, drawable_height, requested_width, *width, allow_portrait);
+	render_height = config_scene_integer("display.render_height", halo_scene_class());
+	of_views = 0;
+#ifdef HALO_IOS
+	{
+		struct halo_view_display displays[2];
+		struct halo_display_size display;
+		long view_lines = two_screens_lines(), frame_lines;
+
+		/* (only while the game draws two views, and not under a loading screen, whose art fits a narrow screen
+		differently: progress_bar.c; a cinematic, loading or a closed Duo changes the frame's size at once, in one frame,
+		so its targets are reallocated once each way) */
+		if (view_lines > 0 && requested_width <= 0 && benchmark_render_lines <= 0 && halo_view_display(0, &displays[0]) &&
+			halo_view_display(1, &displays[1]) && !progress_bar_is_active())
+		{
+			double aspect[2] = {displays[0].aspect, displays[1].aspect};
+			double high[2] = {displays[0].height_pixels, displays[1].height_pixels};
+			long columns = duo_view_frame_columns(SCREEN_HEIGHT, aspect[0], aspect[1]);
+
+			/* (the profile's ceiling, if lower, is a view's) */
+			if (render_height > 0 && render_height < view_lines)
+				view_lines = render_height;
+			if (halo_display_two_views(columns, aspect, high, view_lines, &display, &frame_lines))
+			{
+				of_views = 1;
+				allow_portrait = 1;
+				*width = columns;
+				drawable_width = (int)display.width;
+				drawable_height = (int)display.height;
+				render_height = frame_lines;
+			}
+		}
+	}
+#endif
 	native_pixels = halo_display_render_size(drawable_width, drawable_height, *width, requested_width, 0,
 		screen_maximum_texture_size, allow_portrait);
 	{
@@ -466,7 +535,7 @@ static void screen_mode_choose(long *width, float scale[2], float native[2], flo
 	}
 	pixels = halo_display_render_size(drawable_width, drawable_height, *width,
 		requested_width, benchmark_render_lines > 0 ? benchmark_render_lines :
-		config_scene_integer("display.render_height", halo_scene_class()), screen_maximum_texture_size, allow_portrait);
+		render_height, screen_maximum_texture_size, allow_portrait);
 	{
 		/* head-tracked stereo: the screen's targets are the eyes' pictures,
 		each view's size and shape times display.render_scale, which needn't
@@ -519,6 +588,7 @@ static void screen_mode_choose(long *width, float scale[2], float native[2], flo
 		native[0] = scale[0];
 		native[1] = scale[1];
 	}
+	screen_of_views = of_views;
 #else
 	long display_width, display_height;
 
@@ -589,6 +659,7 @@ void halo_screen_hud_frame(long width, short *x0, short *y0, short *x1, short *y
 	long left = 48 * width / 640, right = left, top = 36, bottom = 480 - 444;
 
 	platform_video_safe_insets(insets);
+	/* (a closed Duo's one view keeps every inset, a camera hole's band too: hud_clear.c moves only what meets the hole) */
 	/* the display's own safe area wins where it is deeper than the title-safe inset */
 	if (insets[0] > 0.0f && (long)ceilf(insets[0] * width) > left)
 		left = (long)ceilf(insets[0] * width);
@@ -617,13 +688,44 @@ void halo_screen_hud_frame(long width, short *x0, short *y0, short *x1, short *y
 	}
 }
 
+/* probe-region: ui-surface */
+/* the surface the UI is laid out for (halo_ui_surface.h); none: the screen */
+static struct halo_ui_surface ui_surface;
+static int ui_surface_own;
+
+void halo_ui_surface_set(struct halo_ui_surface const *surface)
+{
+	ui_surface_own = surface != NULL;
+	if (surface)
+		ui_surface = *surface;
+}
+
+unsigned char halo_ui_surface_active(void)
+{
+	return ui_surface_own != 0;
+}
+
+long halo_ui_surface_width(void)
+{
+	return ui_surface_own ? ui_surface.width : halo_screen_width();
+}
+
+/* frame pixels to a layout column or line */
+static float ui_surface_scale(void)
+{
+	return ui_surface_own ? ui_surface.rows / SCREEN_HEIGHT : 1.0f;
+}
+
+/* probe-region-end: ui-surface */
+
 /* the display's pixels for each of the 480 lines (text_hires.c): those of
 the back buffer text is drawn into, which display.native_hud makes the
 display's own */
 float halo_screen_pixel_scale(void)
 {
 	halo_screen_width();
-	return native_hud_active() ? screen_scale_native[1] : screen_scale[1];
+	return (native_hud_active() ? screen_scale_native[1] : screen_scale[1]) *
+		(ui_surface_own ? ui_surface.lines / SCREEN_HEIGHT : 1.0f);
 }
 
 /* how many pixels the screen's targets draw to the Xbox's one, the larger
@@ -639,11 +741,11 @@ float halo_screen_scale(void)
 
 void halo_screen_ui_offset(unsigned char centered)
 {
-	long width = halo_screen_width();
+	long width = halo_ui_surface_width();
 
 	ui_scale = centered ? halo_ui_layout_scale(width) : 1.0f;
 	ui_y_offset = centered ? halo_ui_layout_y_offset(width) : 0.0f;
-	ui_offset = centered && width >= 640 ? halo_ui_layout_margin(width) : 0;
+	ui_offset = centered && width >= 640 ? halo_ui_layout_margin(width) * ui_surface_scale() : 0.0f;
 }
 
 unsigned char halo_screen_ui_portrait(void)
@@ -660,7 +762,7 @@ void halo_screen_ui_backdrop(unsigned char cover)
 	{
 		ui_scale = 1.0f;
 		ui_y_offset = 0.0f;
-		ui_offset = halo_ui_layout_margin(halo_screen_width());
+		ui_offset = (float)halo_ui_layout_margin(halo_ui_surface_width());
 	}
 	else
 		halo_screen_ui_offset(TRUE);
@@ -2577,6 +2679,10 @@ static BOOL target_native;
 draws' extents go to the group's rectangle (halo_hud_group_extent_in); and
 which group's that is (HALO_HUD_GROUP_NONE: the HUD layer's own) */
 static BOOL target_hud_measured;
+/* the bound color target is the frame's, and the draw being prepared is an element's that keeps clear of a hole in the
+display (hud_clear.c), moved by this */
+static BOOL target_frame, hud_clearing;
+static float hud_shift[2];
 static int target_hud_group;
 /* debug.gpu_stats: HUD-layer draws measured on the CPU (immediate mode)
 and those taken as the whole viewport, since the last line */
@@ -2764,6 +2870,7 @@ static BOOL draw_targets(gpu_texture *color_texture, gpu_texture *depth_texture)
 	target_hud_group = color && color->layer >= HALO_STEREO_LAYER_HUD_GROUP ?
 		color->layer - HALO_STEREO_LAYER_HUD_GROUP : HALO_HUD_GROUP_NONE;
 	target_zoom_layer = color && color->layer == HALO_STEREO_LAYER_ZOOM;
+	target_frame = color && color->target.data == device.back_buffer.Data;
 	/* viewports and clears are in the targets' units (render_target_get) */
 	target_scale[0] = color ? color->target.scale[0] : depth->target.scale[0];
 	target_scale[1] = color ? color->target.scale[1] : depth->target.scale[1];
@@ -3102,7 +3209,8 @@ static int knob_live_apply(const char *name, const char *value, int apply, char 
 	if (!apply)
 		return knob_live_allowed(name, value, why, why_size);
 	if (!strcmp(name, "display.render_height") || !strcmp(name, "display.shadow_map_size") ||
-		!strcmp(name, "display.anisotropic_filtering") || !strcmp(name, "display.effect_resolution"))
+		!strcmp(name, "display.anisotropic_filtering") || !strcmp(name, "display.effect_resolution") ||
+		!strcmp(name, "debug.two_screens_lines"))
 		;   /* (read again from the setting on the next frame: config_changes) */
 	else if (!strcmp(name, "display.model_lod"))
 		halo_model_lod_set(-1);
@@ -3291,12 +3399,35 @@ target); a mirror's has its own target */
 /* the player views the frame drew, and the last presented frame's (dynamic resolution refuses split screen:
 its planner measures one view) */
 static int scene_views_now, scene_views_last;
+#ifdef HALO_ILP32
+/* display.two_screens: the frame's player views, normalized, for the Duo presenter (host_duo_dual_viewports) */
+static float duo_player_views[8];
+static unsigned duo_player_views_count;
+short players_port_local_player_count(void);
+short pc_menu_local_players(void);
+#endif
 
 void halo_render_scene_begin(short rasterizer_target, long x0, long y0, long x1, long y1)
 {
 	native_scene = rasterizer_target == 0;
 	if (native_scene)
+	{
 		scene_views_now++;
+#ifdef HALO_ILP32
+		if (!halo_two_screens_off(config_string("display.two_screens")))
+		{
+			if (duo_player_views_count < 2)
+			{
+				float *rect = duo_player_views + duo_player_views_count * 4;
+				rect[0] = (float)x0 / halo_screen_width();
+				rect[1] = (float)y0 / SCREEN_HEIGHT;
+				rect[2] = (float)(x1 - x0) / halo_screen_width();
+				rect[3] = (float)(y1 - y0) / SCREEN_HEIGHT;
+			}
+			duo_player_views_count++;
+		}
+#endif
+	}
 	native_scene_bounds[0] = x0;
 	native_scene_bounds[1] = y0;
 	native_scene_bounds[2] = x1;
@@ -4798,16 +4929,17 @@ int halo_ui_pointer_wait_presses(void)
 int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 {
 	static int pause_menu = -1, local_players = -1;
-	int paused = menus_active && halo_scene_class() != CONFIG_SCENE_MENU;
+	struct halo_ui_hints hints = halo_ui_hints_of(menus_active, halo_ui_menus_hear_input(),
+		halo_scene_class() == CONFIG_SCENE_MENU, halo_scene_class() == CONFIG_SCENE_GAMEPLAY, halo_touch_overlay_covered());
 	int sharing = pc_menu_split_players() != 0;
 	struct host_ui_pointer host;
 
 	/* The native sender's audio picker and the touch controls belong to the
 	menus. This runs every frame, so only changes cross to the host. */
-	if (paused != pause_menu)
+	if (hints.pause_menu != pause_menu)
 	{
-		pause_menu = paused;
-		host_sdl_set_hint("VISR_PAUSE_MENU", paused ? "1" : "0");
+		pause_menu = hints.pause_menu;
+		host_sdl_set_hint("VISR_PAUSE_MENU", pause_menu ? "1" : "0");
 	}
 	/* two or more players here: the host keeps each one's port while a controller is away
 	(host_gamepad_seats.h) */
@@ -4816,22 +4948,18 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 		local_players = sharing;
 		host_sdl_set_hint("VISR_LOCAL_PLAYERS", sharing ? "1" : "0");
 	}
-	if ((menus_active != 0) != menu_up)
+	if (hints.menu_up != menu_up)
 	{
-		menu_up = menus_active != 0;
+		menu_up = hints.menu_up;
 		host_sdl_set_hint("VISR_MENU_ACTIVE", menu_up ? "1" : "0");
 	}
 	/* The touch controls belong to the game alone: the host keeps them hidden
 	until the guest says a map is running, with no menu, pause, movie, loading
 	bar or cutscene over it. */
+	if (hints.gameplay != touch_gameplay)
 	{
-		int gameplay = !menus_active && !halo_touch_overlay_covered() && halo_scene_class() == CONFIG_SCENE_GAMEPLAY;
-
-		if (gameplay != touch_gameplay)
-		{
-			touch_gameplay = gameplay;
-			host_sdl_set_hint("VISR_TOUCH_GAMEPLAY", gameplay ? "1" : "0");
-		}
+		touch_gameplay = hints.gameplay;
+		host_sdl_set_hint("VISR_TOUCH_GAMEPLAY", touch_gameplay ? "1" : "0");
 	}
 	{
 		int steady = !halo_touch_overlay_covered();
@@ -5067,8 +5195,11 @@ long halo_screen_commit(void)
 	}
 	if (width != screen_width || scale[0] != screen_scale[0] || scale[1] != screen_scale[1])
 	{
-		platform_log("screen: %ldx%d drawn at %.0fx%.0f", width, SCREEN_HEIGHT,
-			width * scale[0], SCREEN_HEIGHT * scale[1]);
+		unsigned long live_bytes = 0, live = render_targets_live(&live_bytes);
+
+		/* (with the targets alive before the change: what a change of size holds at once) */
+		platform_log("screen: %ldx%d drawn at %.0fx%.0f%s; %lu targets alive, %lu MB", width, SCREEN_HEIGHT,
+			width * scale[0], SCREEN_HEIGHT * scale[1], screen_of_views ? ", two views stacked" : "", live, live_bytes >> 20);
 		screen_width = width;
 		screen_scale[0] = scale[0];
 		screen_scale[1] = scale[1];
@@ -7971,7 +8102,7 @@ static int raster_state_fill(BOOL has_depth, struct gpu_viewport *viewport, stru
 
 /* the uniforms of the latest draws, converted from these inputs; the serial
 counts the conversions */
-#define DRAW_UNIFORM_INPUT_COUNT (4 + 4 + 16 + 1 + 16 + 2 + 4 + 1 + 1 + 4 + 1 + 7 * D3DTSS_MAXSTAGES)
+#define DRAW_UNIFORM_INPUT_COUNT (4 + 4 + 16 + 1 + 16 + 2 + 4 + 1 + 1 + 6 + 1 + 7 * D3DTSS_MAXSTAGES)
 
 static DWORD draw_uniform_inputs[DRAW_UNIFORM_INPUT_COUNT];
 
@@ -8238,9 +8369,14 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 		inputs[count++] = D3D__RenderState[D3DRS_FOGEND];
 		inputs[count++] = D3D__RenderState[D3DRS_FOGDENSITY];
 		inputs[count++] = D3D__RenderState[D3DRS_ALPHAREF];
-		inputs[count++] = (DWORD)UI_OFFSET;
+		memcpy(&inputs[count++], &ui_offset, sizeof(ui_offset));
 		memcpy(&inputs[count++], &menu_top, sizeof(menu_top));
 		memcpy(&inputs[count++], &menu_zoom, sizeof(menu_zoom));
+		hud_clearing = halo_hud_clear_drawing(hud_shift) && target_frame;
+		if (!hud_clearing)
+			hud_shift[0] = hud_shift[1] = 0.0f;
+		memcpy(&inputs[count], hud_shift, sizeof(hud_shift));
+		count += 2;
 		memcpy(&inputs[count++], &ui_scale, sizeof(ui_scale));
 		memcpy(&inputs[count++], &ui_y_offset, sizeof(ui_y_offset));
 		{
@@ -8277,6 +8413,8 @@ static BOOL prepare_draw(struct gpu_draw *draw, BOOL immediate)
 				(device.viewport_offset[0] - halo_screen_width() * 0.5f) / menu_zoom;
 			converted->viewport_offset[0][1] = menu_top + device.viewport_offset[1] / menu_zoom;
 			/* probe-region-end: menu-zoom-coefficients */
+			converted->viewport_offset[0][0] -= hud_shift[0];
+			converted->viewport_offset[0][1] -= hud_shift[1];
 			memcpy(converted->texture_scale, texture_scale, sizeof(converted->texture_scale));
 			converted->point_size[0][0] = D3D__RenderState[D3DRS_POINTSIZE] ?
 				dword_to_float(D3D__RenderState[D3DRS_POINTSIZE]) : 1.0f;
@@ -9357,6 +9495,14 @@ screen position (oPos, as the translated shader reads it before undoing
 the screen-space conversion: D3D's pixel centers, half a pixel in, and the
 UI's offset). Any other draw (vertices NULL) is taken as the whole
 viewport, and counted for debug.gpu_stats. Clipped to the viewport */
+static void hud_extent_note(float x0, float y0, float x1, float y1)
+{
+	if (target_hud_measured)
+		halo_hud_group_extent_in(target_hud_group, x0, y0, x1, y1);
+	if (hud_clearing)
+		halo_hud_clear_drew(x0, y0, x1, y1);
+}
+
 static void hud_draw_extent(const float *vertices, unsigned long count)
 {
 	struct vertex_shader_object *program = current_program();
@@ -9368,7 +9514,7 @@ static void hud_draw_extent(const float *vertices, unsigned long count)
 	if (!vertices || !program || !program->instructions)
 	{
 		hud_draws_unmeasured++;
-		halo_hud_group_extent_in(target_hud_group, viewport[0], viewport[1], viewport[2], viewport[3]);
+		hud_extent_note(viewport[0], viewport[1], viewport[2], viewport[3]);
 		return;
 	}
 	hud_draws_measured++;
@@ -9396,7 +9542,7 @@ static void hud_draw_extent(const float *vertices, unsigned long count)
 	extent[1] = fmaxf(extent[1], viewport[1]);
 	extent[2] = fminf(extent[2], viewport[2]);
 	extent[3] = fminf(extent[3], viewport[3]);
-	halo_hud_group_extent_in(target_hud_group, extent[0], extent[1], extent[2], extent[3]);
+	hud_extent_note(extent[0], extent[1], extent[2], extent[3]);
 }
 
 void WINAPI D3DDevice_DrawVertices(D3DPRIMITIVETYPE primitive_type, UINT start_vertex, UINT vertex_count)
@@ -9407,7 +9553,7 @@ void WINAPI D3DDevice_DrawVertices(D3DPRIMITIVETYPE primitive_type, UINT start_v
 	VALIDATION_BEGIN(GPU_VALIDATION_DRAW_VERTICES);
 	if (!vertex_count || !prepare_draw(draw, FALSE))
 		return;
-	if (target_hud_measured)
+	if (target_hud_measured || hud_clearing)
 		hud_draw_extent(NULL, 0);
 	trace_draw("draw", primitive_type, vertex_count, NULL);
 	setup_streams(draw, start_vertex, vertex_count, NULL);
@@ -9471,7 +9617,7 @@ void halo_draw_quad_ranges(const UINT *first_vertex, const UINT *quad_count, con
 	vertices = dense ? drawn : span;
 	if (!drawn || vertices > QUAD_RANGES_MAXIMUM_VERTICES || !prepare_draw(draw, FALSE))
 		return;
-	if (target_hud_measured)
+	if (target_hud_measured || hud_clearing)
 		hud_draw_extent(NULL, 0);
 	trace_draw("quad ranges", D3DPT_QUADLIST, vertices, NULL);
 	indices = index_scratch(_index_scratch_quads, drawn / 4 * 6);
@@ -9528,7 +9674,7 @@ void WINAPI D3DDevice_DrawIndexedVertices(D3DPRIMITIVETYPE primitive_type, UINT 
 	VALIDATION_BEGIN(GPU_VALIDATION_DRAW_INDEXED);
 	if (!vertex_count || !index_data || !prepare_draw(draw, FALSE))
 		return;
-	if (target_hud_measured)
+	if (target_hud_measured || hud_clearing)
 		hud_draw_extent(NULL, 0);
 	/* quads are drawn as triangles, from indices made for the draw */
 	mirrored = primitive_type != D3DPT_QUADLIST && device_capabilities.base_vertex &&
@@ -9608,7 +9754,7 @@ void WINAPI D3DDevice_End(void)
 	VALIDATION_BEGIN(GPU_VALIDATION_DRAW_IMMEDIATE);
 	if (!count || !prepare_draw(draw, TRUE))
 		return;
-	if (target_hud_measured)
+	if (target_hud_measured || hud_clearing)
 		hud_draw_extent(device.immediate_vertices, count);
 	trace_draw("immediate", type, count, device.immediate_vertices);
 #if IMMEDIATE_BATCH
@@ -10791,6 +10937,14 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 
 	if (device.gl_ready)
 	{
+#ifdef HALO_ILP32
+		if (!halo_two_screens_off(config_string("display.two_screens")))
+		{
+			host_duo_dual_viewports(players_port_local_player_count() == 2 ? duo_player_views_count : 0,
+				duo_player_views);
+			host_duo_dual_local_players((uint32_t)pc_menu_local_players());
+		}
+#endif
 		const struct halo_stereo_frame *stereo = halo_stereo_frame();
 		/* a frame presents in stereo only if its eyes, or the zoomed picture
 		in their place (halo_stereo_zoom), were drawn: the menus, loading
@@ -11103,6 +11257,9 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		xgpu_texture_cache_begin_frame();
 		shader_list_take_pipelines();
 	}
+#ifdef HALO_ILP32
+	duo_player_views_count = 0;
+#endif
 	native_scene = FALSE;
 	companion_records_reset(&companion_records);
 	if (device.frame % 60 == 0)
