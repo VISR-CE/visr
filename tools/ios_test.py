@@ -1161,6 +1161,9 @@ run('python3', 'tools/test_stereo_camera_wiring.py')
 probe('replay-stereo-entry-probe', ['port/ios/tests/replay_stereo_entry_probe.c', 'port/ios/host/host_stereo_head.c'],
     flags=['-O2', '-fsanitize=address,undefined', '-DHALO_IOS=1', '-Iport/linux/src', '-Iport/ios/host',
     '-Iport/ios/tests'])
+# a sound's obstruction ray starts from the head in head-tracked stereo
+probe('sound-obstruction-head-probe', ['port/ios/tests/sound_obstruction_head_probe.c'],
+    includes=['port/linux/src'], sanitize=True)
 # and the call site the probe can't see: stereo latches its frame once a drawn frame, at the render,
 # not in render_interpolation_frame_begin, which game_time_update calls around game_frame as well
 latch_calls = [path for path in sorted((ROOT / 'source').rglob('*.c')) + sorted((ROOT / 'port/linux').rglob('*.c'))

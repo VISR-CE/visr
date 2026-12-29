@@ -165,6 +165,9 @@ void halo_soft_particles_finish(void);
 /* the frame's stereo state: source/render/render.c renders each eye and the
 HUD into their own layers (port/linux/game/stereo.c) */
 #include "../src/halo_stereo.h"
+/* where a sound's obstruction ray starts in head-tracked stereo
+(source/sound/game_sound.c) */
+#include "../src/sound_head.h"
 
 /* game code's time() reads debug.fixed_timestep's virtual clock when that is
 on (port/linux/src/xbox_kernel.c); the platform layer keeps the C library's */

@@ -961,6 +961,90 @@ static struct
 	real occlusion;
 } obstruction_cache[OBSTRUCTION_CACHE_SLOTS];
 
+/* port: the head the obstruction judges from, per local player, redone when
+the head or the game's eye moves, and every tick, since a door may have come
+between them (sound_head.h) */
+static struct
+{
+	boolean valid;
+	long game_time;
+	real_point3d camera_position;
+	real_point3d head_position;
+	boolean from_head;
+	short cluster_index;
+} obstruction_head_cache[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+
+static boolean obstruction_head_origin(
+	short local_player_index,
+	struct observer_result const *camera,
+	real_point3d *origin,
+	short *cluster_index)
+{
+	struct halo_stereo_frame const *stereo = halo_stereo_frame();
+	real_point3d head_position;
+
+	*origin = camera->position;
+	*cluster_index = camera->location.cluster_index;
+	if (!sound_head_active(stereo) || local_player_index < 0 ||
+		local_player_index >= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
+	{
+		return FALSE;
+	}
+
+	sound_head_position(
+		stereo,
+		&camera->position.x,
+		&camera->forward.i,
+		&camera->up.i,
+		&head_position.x);
+	if (!(obstruction_head_cache[local_player_index].valid &&
+		obstruction_head_cache[local_player_index].game_time == game_time_get() &&
+		obstruction_head_cache[local_player_index].camera_position.x == camera->position.x &&
+		obstruction_head_cache[local_player_index].camera_position.y == camera->position.y &&
+		obstruction_head_cache[local_player_index].camera_position.z == camera->position.z &&
+		obstruction_head_cache[local_player_index].head_position.x == head_position.x &&
+		obstruction_head_cache[local_player_index].head_position.y == head_position.y &&
+		obstruction_head_cache[local_player_index].head_position.z == head_position.z))
+	{
+		struct location head_location;
+		real_vector3d eye_to_head;
+		struct collision_result collision;
+		boolean blocked;
+
+		scenario_location_from_point(&head_location, &head_position);
+		vector_from_points3d(&camera->position, &head_position, &eye_to_head);
+		blocked = collision_test_vector(
+			FLAG(_collision_test_front_facing_surfaces_bit) |
+				FLAG(_collision_test_structure_bit) |
+				FLAG(_collision_test_media_bit) |
+				FLAG(_collision_test_objects_bit) |
+				FLAG(_collision_test_objects_scenery_bit) |
+				FLAG(_collision_test_objects_machines_bit),
+			&camera->position,
+			&eye_to_head,
+			NONE,
+			&collision);
+		obstruction_head_cache[local_player_index].valid = TRUE;
+		obstruction_head_cache[local_player_index].game_time = game_time_get();
+		obstruction_head_cache[local_player_index].camera_position = camera->position;
+		obstruction_head_cache[local_player_index].head_position = head_position;
+		obstruction_head_cache[local_player_index].cluster_index = head_location.cluster_index;
+		obstruction_head_cache[local_player_index].from_head = sound_obstruction_from_head(
+			TRUE,
+			head_location.cluster_index != NONE,
+			blocked);
+	}
+
+	if (obstruction_head_cache[local_player_index].from_head)
+	{
+		*origin = obstruction_head_cache[local_player_index].head_position;
+		*cluster_index = obstruction_head_cache[local_player_index].cluster_index;
+		return TRUE;
+	}
+
+	return FALSE;
+}
+
 static long obstruction_cache_slot(
 	short local_player_index,
 	real_point3d const *position)
@@ -1003,6 +1087,8 @@ void compute_sound_obstruction(
 	real distance)
 {
 	struct observer_result const *camera = observer_get_camera(local_player_index);
+	real_point3d listener_position;
+	short listener_cluster_index;
 	long slot = obstruction_cache_slot(local_player_index, &source->location.position);
 	long now = game_time_get();
 
@@ -1025,6 +1111,7 @@ void compute_sound_obstruction(
 	global_current_collision_users[global_current_collision_user_depth++] =
 		_collision_user_sounds;
 
+	obstruction_head_origin(local_player_index, camera, &listener_position, &listener_cluster_index);
 	source->obstruction = 0.6f;
 	source->occlusion = 1.0f;
 	match_assert(
@@ -1033,13 +1120,13 @@ void compute_sound_obstruction(
 		source->spatialization_mode==_sound_spatialization_mode_absolute);
 
 	if (source->location.game_location.cluster_index != NONE &&
-		camera->location.cluster_index != NONE &&
-		sound_clusters_valid(camera->location.cluster_index, source->location.game_location.cluster_index))
+		listener_cluster_index != NONE &&
+		sound_clusters_valid(listener_cluster_index, source->location.game_location.cluster_index))
 	{
 		struct structure_bsp *structure_bsp = global_structure_bsp_get();
 		byte encoded_distance = structure_bsp_get_cluster_encoded_sound_distance(
 			structure_bsp,
-			camera->location.cluster_index,
+			listener_cluster_index,
 			source->location.game_location.cluster_index);
 		real cluster_distance = (encoded_distance & ~FLAG(_cluster_sound_distance_unreachable_bit))
 			* (MAXIMUM_CLUSTER_SOUND_DISTANCE / CLUSTER_SOUND_DISTANCE_VALUE_MASK);
@@ -1049,7 +1136,7 @@ void compute_sound_obstruction(
 			if (BIT_VECTOR_TEST_FLAG(
 				structure_bsp_get_cluster_pvs(
 					global_structure_bsp_get(),
-					camera->location.cluster_index),
+					listener_cluster_index),
 				source->location.game_location.cluster_index))
 			{
 				real_vector3d listener_to_source;
@@ -1057,7 +1144,7 @@ void compute_sound_obstruction(
 
 				source->obstruction = 0.45f;
 				vector_from_points3d(
-					&camera->position,
+					&listener_position,
 					&source->location.position,
 					&listener_to_source);
 				if (!collision_test_vector(
@@ -1067,7 +1154,7 @@ void compute_sound_obstruction(
 						FLAG(_collision_test_objects_bit) |
 						FLAG(_collision_test_objects_scenery_bit) |
 						FLAG(_collision_test_objects_machines_bit),
-					&camera->position,
+					&listener_position,
 					&listener_to_source,
 					NONE,
 					&collision))
