@@ -253,7 +253,7 @@
   "test_network_version.py": 20,
   "test_player_input_profile.py": 9,
   "test_postgame_touch.py": 4,
-  "test_present_dither.py": 7,
+  "test_present_dither.py": 6,
   "test_profile_feed.py": 1,
   "test_replay_check.py": 3,
   "test_replay_control.py": 12,

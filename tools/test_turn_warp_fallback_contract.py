@@ -183,7 +183,9 @@ class TurnWarpFallbackContract(unittest.TestCase):
                 text = probe_source.mask(path.read_text(errors='replace'), strings=False)
                 writes += re.findall(r'allowsNextDrawableTimeout\s*=(?!=)\s*(\w+)', text)
                 writes += re.findall(r'setAllowsNextDrawableTimeout:\s*(\w+)', text)
-        self.assertEqual(writes, ['YES'])
+        # the window's layer and the second display's: every layer that sets it leaves it on
+        self.assertTrue(writes)
+        self.assertEqual(set(writes), {'YES'})
 
     def test_the_mac_present_is_made_in_the_section_and_never_after_the_fall(self):
         self.assertRegex(HOST, r'#if TURN_WARP_PACING_FALLS\b[^#]*?\[commands commit\];\s*'

@@ -75,11 +75,23 @@ def test_the_pass_and_its_log_share_one_dither_decision():
     outside = source.replace(helper, '')
     assert re.search(r'format_levels\(picture\) > format_levels\(drawable\)', helper)
     assert not re.search(r'format_levels\([^)]*\)\s*>\s*format_levels\(', outside)
-    frame = probe_source.function_in(source, 'present_frame')
-    assert 'present_dither_state(picture.pixelFormat, target.pixelFormat' in frame
-    assert 'present_state_log(' in frame
-    assert 'dither_state == PRESENT_DITHER_CRT' in frame
-    assert 'dither_state == PRESENT_DITHER_ON || dither_state == PRESENT_DITHER_RAMP' in frame
+    state = probe_source.function_in(source, 'present_state')
+    assert 'present_dither_state(picture.pixelFormat, format' in state
+    assert 'present_dither_state(' not in outside.replace(state, '')
+    assert 'present_state_log(' in probe_source.function_in(source, 'present_frame')
+
+
+def test_every_display_takes_the_one_present_draw():
+    """Bug class: a present of its own for one display that skips the dither or the CRT (the two-screen crops did,
+    Dec 1 review). Only present_quad sets those passes' pipelines, and the ordinary present and both crops go to it."""
+    source = probe_source.text(METAL)
+    quad = probe_source.function_in(source, 'present_quad')
+    for function in ('crt_function', 'present_dither_function', 'duo_function'):
+        pick = f'setRenderPipelineState:quad_pipeline({function},'
+        assert quad.count(pick) == 1 and source.count(pick) == 1, function
+    metal = 'port/ios/host/gpu_metal.m'
+    for path in ('present_frame', 'duo_draw_inner', 'duo_draw_cover'):
+        probe_source.assert_reaches(metal, path, 'present_quad(')
 
 
 def test_the_state_line_follows_every_change_of_the_tuple():
@@ -110,13 +122,15 @@ def test_every_pass_that_draws_the_picture_to_the_drawable_takes_the_hdr_limit()
     parameters at buffer 1 and passes its color through hdr_limit, except the CRT effect, which only Hardcore draws,
     where HDR is never in force."""
     fragments = picture_fragments()
-    for name in ('present_fragment', 'present_dither_fragment', 'upscale_fragment'):
+    for name in ('present_fragment', 'present_dither_fragment', 'duo_fragment', 'upscale_fragment'):
         assert re.findall(r'&(\w+) \[\[buffer\(1\)\]\]', fragments[name]) == ['hdr'], name
         assert re.search(r'\bhdr_limit\b', fragments[name]), name
-    present = probe_source.function(METAL, 'present_frame')
-    drawn = set(re.findall(r'quad_pipeline\((\w+), target\.pixelFormat\)', present))
-    assert drawn == {'present_fragment', 'present_dither_function', 'crt_function'}, drawn
-    probe_source.assert_reaches(METAL, 'present_frame', 'hdr_cap_parameters', depth=1)
+    # the present's one draw, on every display (present_quad), and the Duo's crop of a player's view
+    quad = probe_source.function(METAL, 'present_quad')
+    drawn = set(re.findall(r'quad_pipeline\((\w+), format\)', quad))
+    assert drawn == {'present_fragment', 'present_dither_function', 'crt_function', 'duo_function'}, drawn
+    probe_source.assert_reaches(METAL, 'present_frame', 'present_quad', depth=1)
+    probe_source.assert_reaches(METAL, 'present_quad', 'hdr_cap_parameters', depth=1)
 
 
 def test_a_pictures_scale_is_carried_by_the_texture_itself():

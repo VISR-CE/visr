@@ -13,7 +13,7 @@ tools/crt_stills.m for look checks. Written from published descriptions of how a
 - bright phosphors glow onto their neighbors: a little of the picture's brightest light, blurred, is added back;
 - the tube's face bulges slightly (a 0.02 barrel, black beyond the curved edge) and its light falls off toward the
   corners (a soft vignette). The picture is assumed sRGB-like and worked in gamma 2.0 for speed. The present pass passes
-the picture's size and the drawn area's size in pixels (CrtSizes). */
+the size of the picture, or of the part of it drawn (present_crop_shader.h), and the drawn area's size in pixels (CrtSizes). */
 #pragma once
 
 #define CRT_SHADER_SOURCE \
@@ -29,14 +29,15 @@ the picture's size and the drawn area's size in pixels (CrtSizes). */
 	"\t\tdot(y, float3(1.0, -1.106, 1.703)));\n" \
 	"}\n" \
 	/* one line of the picture at u, as the composite signal leaves it: linear light */ \
-	"static float3 crt_line(texture2d<float> picture, sampler linear, float u, float v, float texel)\n" \
+	"static float3 crt_line(texture2d<float> picture, sampler linear, float4 crop, float u, float v, float texel)\n" \
 	"{\n" \
 	"\tconst float luma[5] = { 0.0, 0.25, 0.5, 0.25, 0.0 };\n" \
 	"\tconst float chroma[5] = { 0.12, 0.2, 0.36, 0.2, 0.12 };\n" \
 	"\tfloat3 sum = float3(0.0);\n" \
 	"\tfor (int tap = 0; tap < 5; tap++)\n" \
 	"\t{\n" \
-	"\t\tfloat3 yiq = crt_yiq(picture.sample(linear, float2(u + float(tap - 2) * texel, v)).rgb);\n" \
+	"\t\tfloat3 yiq = crt_yiq(picture.sample(linear,\n" \
+	"\t\t\tpresent_crop(picture, float2(u + float(tap - 2) * texel, v), crop)).rgb);\n" \
 	"\t\tsum += float3(yiq.x * luma[tap], yiq.yz * chroma[tap]);\n" \
 	"\t}\n" \
 	"\tfloat3 c = saturate(crt_rgb(sum));\n" \
@@ -51,7 +52,7 @@ the picture's size and the drawn area's size in pixels (CrtSizes). */
 	"\treturn exp(-0.5 * x * x) / (width * 2.5066283);\n" \
 	"}\n" \
 	"fragment float4 crt_fragment(PresentOut in [[stage_in]], texture2d<float> picture [[texture(0)]],\n" \
-	"\tsampler linear [[sampler(0)]], constant CrtSizes &sizes [[buffer(0)]])\n" \
+	"\tsampler linear [[sampler(0)]], constant CrtSizes &sizes [[buffer(0)]], constant float4 &crop [[buffer(2)]])\n" \
 	"{\n" \
 	/* the tube's face: a slight barrel, the picture's corners pulled in, black beyond them */ \
 	"\tfloat2 face = in.coordinates * 2.0 - 1.0;\n" \
@@ -62,8 +63,8 @@ the picture's size and the drawn area's size in pixels (CrtSizes). */
 	"\tfloat texel = 1.0 / sizes.source.x;\n" \
 	"\tfloat y = uv.y * sizes.source.y - 0.5;\n" \
 	"\tfloat row = floor(y), f = y - row;\n" \
-	"\tfloat3 above = crt_line(picture, linear, uv.x, (row + 0.5) / sizes.source.y, texel);\n" \
-	"\tfloat3 below = crt_line(picture, linear, uv.x, (row + 1.5) / sizes.source.y, texel);\n" \
+	"\tfloat3 above = crt_line(picture, linear, crop, uv.x, (row + 0.5) / sizes.source.y, texel);\n" \
+	"\tfloat3 below = crt_line(picture, linear, crop, uv.x, (row + 1.5) / sizes.source.y, texel);\n" \
 	"\tfloat3 color = above * crt_beam(f, above) + below * crt_beam(1.0 - f, below);\n" \
 	/* phosphor glow: the brightest light of the neighborhood, a little of it */ \
 	"\tfloat2 spread = 1.5 / sizes.source;\n" \
@@ -71,7 +72,7 @@ the picture's size and the drawn area's size in pixels (CrtSizes). */
 	"\tfor (int tap = 0; tap < 4; tap++)\n" \
 	"\t{\n" \
 	"\t\tfloat2 offset = float2(tap & 1 ? 1.0 : -1.0, tap & 2 ? 1.0 : -1.0) * spread;\n" \
-	"\t\tfloat3 c = picture.sample(linear, uv + offset).rgb;\n" \
+	"\t\tfloat3 c = picture.sample(linear, present_crop(picture, uv + offset, crop)).rgb;\n" \
 	"\t\tglow += max(c * c - 0.35, 0.0);\n" \
 	"\t}\n" \
 	"\tcolor += glow * 0.06;\n" \

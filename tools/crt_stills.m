@@ -17,6 +17,7 @@ TV); CROP, when given, also writes out.png's centered CROPxCROP pixels scaled 3x
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include "crt_shader.h"
+#include "present_crop_shader.h"
 
 static NSString *const source = @"#include <metal_stdlib>\n"
 	"using namespace metal;\n"
@@ -33,7 +34,7 @@ static NSString *const source = @"#include <metal_stdlib>\n"
 	"\tsampler linear [[sampler(0)]])\n"
 	"{\n"
 	"\treturn float4(picture.sample(linear, in.coordinates).rgb, 1.0);\n"
-	"}\n" CRT_SHADER_SOURCE;
+	"}\n" PRESENT_CROP_SOURCE CRT_SHADER_SOURCE;
 
 static CGImageRef load(const char *path)
 {
@@ -132,6 +133,7 @@ int main(int argc, char **argv)
 		[encoder setFragmentTexture:picture atIndex:0];
 		[encoder setFragmentSamplerState:sampler atIndex:0];
 		[encoder setFragmentBytes:sizes length:sizeof(sizes) atIndex:0];
+		[encoder setFragmentBytes:(float[4]){ 0.0f, 0.0f, 1.0f, 1.0f } length:4 * sizeof(float) atIndex:2];
 		[encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 		[encoder endEncoding];
 		[commands commit];

@@ -78,6 +78,13 @@ build with render validation; nothing otherwise */
 #import <QuartzCore/CAMetalLayer.h>
 #import <QuartzCore/QuartzCore.h>
 #include <TargetConditionals.h>
+#if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_TV && !TARGET_OS_VISION
+#define HALO_DUO_DUAL 1
+#include "host_duo_dual.h"
+#include "host_posture_layout.h"
+#else
+#define HALO_DUO_DUAL 0
+#endif
 #if __has_include(<MetalFX/MetalFX.h>) && !TARGET_OS_SIMULATOR
 #import <MetalFX/MetalFX.h>
 #define HAVE_METALFX 1
@@ -286,6 +293,7 @@ static id<MTLTexture> foveation_resolve(MetalTexture *record, NSUInteger width, 
 #include "host_config.h"
 #include "host_fixed_date.h"
 #include "crt_shader.h"
+#include "present_crop_shader.h"
 #include "../../linux/src/port_graphics_modes.h"
 #include "../../linux/include/halo_level_stencil.h"
 #include "../../linux/src/traced_shadows_format.h"
@@ -3662,6 +3670,14 @@ static NSMutableDictionary<NSNumber *, id<MTLRenderPipelineState>> *fill_pipelin
 /* the phone's companion picture while an external display shows the game (companion_present): its pipeline follows the
 phone layer's format, which layer_format_follow may have moved off BGRA8 before the display connected */
 static id<MTLFunction> companion_function;
+#if HALO_DUO_DUAL
+/* display.two_screens: one player's crop of the frame (duo_fragment), into the inner and cover drawables */
+static id<MTLFunction> duo_function;
+/* The guest's two player views, taken once per present in duo_prepare (host_duo_dual_viewports_take) */
+static unsigned duo_view_count;
+static float duo_views[8];
+#endif
+
 /* quad_pipeline's fragment functions: gpu_upscale's (the present quad into the display-sized back buffer, no depth);
 display.crt_effect's CRT television in Hardcore graphics (crt_shader.h; nil if it does not compile); the present
 dither (display.scene_precision); a copy between unlike formats (copy_as_draw) */
@@ -3795,6 +3811,7 @@ static NSString *const utility_source =
 	"\tout.coordinates = corner;\n"
 	"\treturn out;\n"
 	"}\n"
+	PRESENT_CROP_SOURCE
 	"fragment float4 present_fragment(PresentOut in [[stage_in]], texture2d<float> picture [[texture(0)]],\n"
 	"\tsampler linear [[sampler(0)]], constant float4 &hdr [[buffer(1)]])\n"
 	"{\n"
@@ -3808,11 +3825,11 @@ static NSString *const utility_source =
 	the frame holds it, the bottom third dithered */
 	"fragment float4 present_dither_fragment(PresentOut in [[stage_in]], texture2d<float> picture [[texture(0)]],\n"
 	"\tsampler linear [[sampler(0)]], texture2d<float> noise [[texture(1)]], constant float4 &dither [[buffer(0)]],\n"
-	"\tconstant float4 &hdr [[buffer(1)]])\n"
+	"\tconstant float4 &hdr [[buffer(1)]], constant float4 &crop [[buffer(2)]])\n"
 	"{\n"
 	/* (HDR light sources' present limit as present_fragment's: a float picture can reach this pass, into a 10-bit
 	drawable when the float layer was refused, or in the frames before main applies it) */
-	"\tfloat3 color = hdr_limit(picture.sample(linear, in.coordinates).rgb, hdr);\n"
+	"\tfloat3 color = hdr_limit(picture.sample(linear, present_crop(picture, in.coordinates, crop)).rgb, hdr);\n"
 	"\tbool dithered = true;\n"
 	"\tif (dither.y > 0.5)\n"
 	"\t{\n"
@@ -3839,6 +3856,10 @@ static NSString *const utility_source =
 	"fragment float4 companion_fragment(PresentOut in [[stage_in]], texture2d<float> picture [[texture(0)]],\n"
 	"\tsampler linear [[sampler(0)]], constant float &brightness [[buffer(0)]])\n"
 	"{ return float4(picture.sample(linear, in.coordinates).rgb * brightness, 1.0); }\n"
+	/* one player's crop (present_crop_shader.h) */
+	"fragment float4 duo_fragment(PresentOut in [[stage_in]], texture2d<float> picture [[texture(0)]],\n"
+	"\tsampler linear [[sampler(0)]], constant float4 &hdr [[buffer(1)]], constant float4 &crop [[buffer(2)]])\n"
+	"{ return float4(hdr_limit(picture.sample(linear, present_crop(picture, in.coordinates, crop)).rgb, hdr), 1.0); }\n"
 	/* gpu_upscale: alpha too, which the game's later draws may read; the
 	picture's part of its texture (gpu_texture_set_content): xy its size as
 	texture coordinates, zw its outermost texel centers (2 for a whole
@@ -9038,57 +9059,100 @@ static CFTimeInterval pacing_schedule(BOOL shown, uint32_t *next_frame_due)
 /* The phone's drawable is fetched off the game thread. A generation fences
 an in-flight nextDrawable across disconnect/reconnect, including reusing the
 same phone layer. Only one drawable is held, and only one request is in flight. */
-static os_unfair_lock companion_lock = OS_UNFAIR_LOCK_INIT;
-static CAMetalLayer *companion_layer;
-static id<CAMetalDrawable> companion_ready;
-static dispatch_semaphore_t companion_wanted;
-static unsigned companion_generation;
-static BOOL companion_busy, companion_statistics;
+/* probe-region: secondary-drawables */
+@interface VISRSecondaryDrawables : NSObject
+{
+@public
+	os_unfair_lock lock;
+	CAMetalLayer *layer;
+	id<CAMetalDrawable> ready;
+	dispatch_semaphore_t wanted;
+	unsigned generation, identity;
+	BOOL busy;
+}
+@end
+@implementation VISRSecondaryDrawables
+@end
+static VISRSecondaryDrawables *companion_drawables;
+static BOOL companion_statistics;
 static gpu_texture companion_target;
 static unsigned long companion_shown, companion_unshown;
 
-static void companion_drawable_request(CAMetalLayer *phone)
+/* The external display's companion and the Duo's outer display use the same
+nonblocking acquisition and generation fence, with separate workers so a
+missing cover cannot starve the companion. identity is a second fence for a
+layer UIKit reuses across scene generations. */
+static void secondary_drawable_request(VISRSecondaryDrawables *__strong *slot, CAMetalLayer *layer, unsigned identity)
 {
-	if (!companion_wanted && phone)
+	if (!*slot && layer)
 	{
-		companion_wanted = dispatch_semaphore_create(0);
+		VISRSecondaryDrawables *state = [VISRSecondaryDrawables new];
+		state->lock = (os_unfair_lock)OS_UNFAIR_LOCK_INIT;
+		state->wanted = dispatch_semaphore_create(0);
+		*slot = state;
 		NSThread *thread = [[NSThread alloc] initWithBlock:^{
 			for (;;)
 			{
-				dispatch_semaphore_wait(companion_wanted, DISPATCH_TIME_FOREVER);
+				dispatch_semaphore_wait(state->wanted, DISPATCH_TIME_FOREVER);
 				@autoreleasepool
 				{
-					os_unfair_lock_lock(&companion_lock);
-					CAMetalLayer *requested = companion_layer;
-					unsigned generation = companion_generation;
-					os_unfair_lock_unlock(&companion_lock);
-					/* nil is a skipped phone frame, never a reason to spin. */
+					os_unfair_lock_lock(&state->lock);
+					CAMetalLayer *requested = state->layer;
+					unsigned generation = state->generation;
+					os_unfair_lock_unlock(&state->lock);
+					/* nil is a skipped frame, never a reason to spin. */
 					id<CAMetalDrawable> next = [requested nextDrawable];
-					os_unfair_lock_lock(&companion_lock);
-					if (generation == companion_generation && requested == companion_layer)
-						companion_ready = next;
-					companion_busy = NO;
-					os_unfair_lock_unlock(&companion_lock);
+					os_unfair_lock_lock(&state->lock);
+					if (generation == state->generation && requested == state->layer)
+						state->ready = next;
+					state->busy = NO;
+					os_unfair_lock_unlock(&state->lock);
 				}
 			}
 		}];
-		thread.name = @"Companion drawables";
+		thread.name = @"Secondary drawables";
 		thread.qualityOfService = NSQualityOfServiceUserInteractive;
 		[thread start];
 	}
-	os_unfair_lock_lock(&companion_lock);
-	if (phone != companion_layer)
+	VISRSecondaryDrawables *state = *slot;
+	if (!state) return;
+	os_unfair_lock_lock(&state->lock);
+	if (layer != state->layer || identity != state->identity)
 	{
-		companion_generation++;
-		companion_layer = phone;
-		companion_ready = nil;
+		state->generation++;
+		state->identity = identity;
+		state->layer = layer;
+		state->ready = nil;
 	}
-	if (phone && !companion_ready && !companion_busy)
+	if (layer && !state->ready && !state->busy)
 	{
-		companion_busy = YES;
-		dispatch_semaphore_signal(companion_wanted);
+		state->busy = YES;
+		dispatch_semaphore_signal(state->wanted);
 	}
-	os_unfair_lock_unlock(&companion_lock);
+	os_unfair_lock_unlock(&state->lock);
+}
+
+#if HALO_DUO_DUAL
+static id<CAMetalDrawable> secondary_drawable_take(VISRSecondaryDrawables *__strong *slot,
+	CAMetalLayer *layer, unsigned identity)
+{
+	secondary_drawable_request(slot, layer, identity);
+	VISRSecondaryDrawables *state = *slot;
+	if (!state) return nil;
+	os_unfair_lock_lock(&state->lock);
+	id<CAMetalDrawable> drawable = state->ready;
+	state->ready = nil;
+	os_unfair_lock_unlock(&state->lock);
+	/* Replenish immediately; waiting until the next frame would halve the cover rate. */
+	secondary_drawable_request(slot, layer, identity);
+	return drawable;
+}
+#endif
+/* probe-region-end: secondary-drawables */
+
+static void companion_drawable_request(CAMetalLayer *phone)
+{
+	secondary_drawable_request(&companion_drawables, phone, 0);
 }
 
 static uint32_t gpu_metal_companion_size(uint32_t *width, uint32_t *height)
@@ -9117,14 +9181,14 @@ static void companion_present(BOOL main_shown)
 {
 	gpu_texture target = companion_target;
 	companion_target = 0;
-	if (!target || !host_external_active())
+	if (!target || !host_external_active() || !companion_drawables)
 		return;
 	MetalTexture *record = texture_record(target);
-	os_unfair_lock_lock(&companion_lock);
-	id<CAMetalDrawable> drawable = main_shown ? companion_ready : nil;
+	os_unfair_lock_lock(&companion_drawables->lock);
+	id<CAMetalDrawable> drawable = main_shown ? companion_drawables->ready : nil;
 	if (main_shown)
-		companion_ready = nil;
-	os_unfair_lock_unlock(&companion_lock);
+		companion_drawables->ready = nil;
+	os_unfair_lock_unlock(&companion_drawables->lock);
 	if (!drawable || !record || !record->texture)
 		companion_unshown++;
 	else
@@ -9165,6 +9229,368 @@ static void companion_present(BOOL main_shown)
 		companion_shown = companion_unshown = 0;
 	}
 }
+
+/* what the present does with this picture's bits in a drawable of this format. (The CRT only over Hardcore's 480-line
+picture: until the next level a mode change can leave the picture at the device's size) */
+static enum present_dither_state present_state(id<MTLTexture> picture, MTLPixelFormat format)
+{
+	return present_dither_state(picture.pixelFormat, format, crt_function && picture.height <= 540 && crt_enabled);
+}
+
+/* The present's one draw, whichever display it is on: the picture, or a player's crop of it (four fractions, x y width
+height; NULL, the whole), with the CRT, the dither or neither, for the drawable's own format, which follows the
+picture's (layer_format_follow). */
+static void present_quad(id<MTLRenderCommandEncoder> encoder, id<MTLTexture> picture, const float *crop,
+	MTLViewport viewport, MTLPixelFormat format, enum present_dither_state dither_state)
+{
+	static const float whole[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+	const float *part = crop ? crop : whole;
+
+	if (dither_state == PRESENT_DITHER_CRT)
+	{
+		float sizes[4] = { roundf((float)picture.width * part[2]), roundf((float)picture.height * part[3]),
+			(float)viewport.width, (float)viewport.height };
+
+		[encoder setRenderPipelineState:quad_pipeline(crt_function, format)];
+		[encoder setFragmentBytes:sizes length:sizeof(sizes) atIndex:0];
+	}
+	/* display.scene_precision: the dither where the picture has more bits than the drawable (never from an
+	8-bit frame: nothing is left to dither), and debug.precision_ramp's test ramp */
+	else if (dither_state == PRESENT_DITHER_ON || dither_state == PRESENT_DITHER_RAMP)
+	{
+		float dither[4] = { atomic_load(&present_dither_on) ? 1.0f / format_levels(format) : 0.0f,
+			precision_ramp ? 1.0f : 0.0f, 0.0f, 0.0f };
+
+		[encoder setRenderPipelineState:quad_pipeline(present_dither_function, format)];
+		[encoder setFragmentBytes:dither length:sizeof(dither) atIndex:0];
+		[encoder setFragmentTexture:dither_noise atIndex:1];
+	}
+#if HALO_DUO_DUAL
+	else if (crop)
+		[encoder setRenderPipelineState:quad_pipeline(duo_function, format)];
+#endif
+	else
+		[encoder setRenderPipelineState:quad_pipeline(present_fragment, format)];
+	/* (every present fragment reads its HDR light sources' cap at 1 and the crop at 2; one that does not ignores it) */
+	{
+		float cap[4];
+
+		hdr_cap_parameters(format, picture, cap);
+		[encoder setFragmentBytes:cap length:sizeof(cap) atIndex:1];
+	}
+	[encoder setFragmentBytes:part length:4 * sizeof(float) atIndex:2];
+	[encoder setViewport:viewport];
+	[encoder setFragmentTexture:picture atIndex:0];
+	[encoder setFragmentSamplerState:present_sampler atIndex:0];
+	[encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+}
+
+/* a layer's format, set on the main thread; `set` then runs there, if given (the built-in layer's caller holds the turn
+warp's presenter off until its format is settled). One it refuses is logged once and never asked for again */
+static void layer_format_set(CAMetalLayer *target, MTLPixelFormat wanted, _Atomic(uint32_t) *refused, const char *name,
+	void (^set)(void))
+{
+	host_main_async(^{
+		MTLPixelFormat reported = MTLPixelFormatInvalid;
+
+		@try
+		{
+			target.pixelFormat = wanted;
+			reported = target.pixelFormat;
+		}
+		@catch (NSException *exception)
+		{
+			platform_log("Metal: the %s refused %s: %s", name, pixel_format_name(wanted), exception.reason.UTF8String);
+		}
+		if (reported != wanted)
+		{
+			atomic_fetch_or(refused, layer_format_bit(wanted));
+			target.pixelFormat = MTLPixelFormatBGRA8Unorm;
+			hdr_layer_configure(target);
+			platform_log("Metal: the %s reports %s (%lu) for %s; it stays bgra8%s", name, pixel_format_name(reported),
+				(unsigned long)reported, pixel_format_name(wanted), wanted == MTLPixelFormatRGBA16Float ?
+				" until the next frame asks for the 10-bit layer, and HDR stays off from the next level" : "");
+		}
+		else
+		{
+			platform_log("Metal: the %s is %s (%lu)", name, pixel_format_name(wanted), (unsigned long)wanted);
+			/* (the float layer is the extended-range one, and any other is not: HDR light sources) */
+			hdr_layer_configure(target);
+		}
+		if (set)
+			set();
+	});
+}
+
+#if HALO_DUO_DUAL
+/* display.two_screens: the frame holds two stacked player views
+(compute_window_bounds shapes them for their displays); player 1's crop
+(HALO_VIEW_INNER) fills the game's drawable, which in the laptop L is the upper
+half's layer (host_external.m posture_picture), and player 2's crop
+(HALO_VIEW_COVER) goes to the outer display's layer (host_duo_dual.m).
+debug.duo_dual_simulate draws both into the game's drawable instead: player 1
+on the left half, player 2 at the cover's shape on the right. */
+static VISRSecondaryDrawables *duo_drawables;
+static struct host_duo_dual_snapshot duo_logged;
+static double duo_logged_aspect;
+static int duo_layout_active;
+static const char *duo_inactive_reason;
+#if !TARGET_OS_SIMULATOR
+static unsigned duo_first_generation = ~0u;
+#endif
+static os_unfair_lock duo_pacing_lock = OS_UNFAIR_LOCK_INIT;
+static struct host_duo_pacing duo_pacing;
+static unsigned duo_pacing_generation = ~0u;
+
+/* A frame with the cover connected: the cover's own pacing line (the frame pacer's and the encoder's are the inner
+display's). A new cover scene starts a new window. */
+static void duo_pacing_note(unsigned generation, BOOL had_drawable)
+{
+	struct host_duo_pacing_report report;
+	os_unfair_lock_lock(&duo_pacing_lock);
+	if (duo_pacing_generation != generation)
+	{
+		duo_pacing_generation = generation;
+		memset(&duo_pacing, 0, sizeof(duo_pacing));
+	}
+	int done = host_duo_pacing_frame(&duo_pacing, had_drawable, &report);
+	os_unfair_lock_unlock(&duo_pacing_lock);
+	if (done)
+		host_logf(HOST_LOG_INFO, "duo dual: cover: of the last %u frames, %u shown, %u had no drawable ready, %u given up; "
+			"%u came over 1.5 times the median %.1f ms after the one before (longest %.1f ms) t=%.3f",
+			report.frames, report.shown, report.missing, report.unshown, report.late, report.median * 1000.0,
+			report.longest * 1000.0, CACurrentMediaTime());
+	if (done && report.lags)
+		host_logf(HOST_LOG_INFO, "duo dual: latency: %u frames on both displays; the cover's came %.1f ms after the inner "
+			"display's (median; most %.1f ms) t=%.3f", report.lags, report.lag * 1000.0, report.lag_longest * 1000.0,
+			CACurrentMediaTime());
+}
+
+#if !TARGET_OS_SIMULATOR
+/* debug.latency_log: when a display showed the frame (the latency line's times are the inner display's) */
+static void duo_pair_note(id<CAMetalDrawable> drawable, int cover)
+{
+	uint64_t frame = host_frame_timeline_frame_id();
+
+	if (!host_frame_timeline_logging()) return;
+	[drawable addPresentedHandler:^(id<MTLDrawable> shown) {
+		os_unfair_lock_lock(&duo_pacing_lock);
+		host_duo_pacing_pair(&duo_pacing, frame, cover, shown.presentedTime);
+		os_unfair_lock_unlock(&duo_pacing_lock);
+	}];
+}
+#endif
+
+/* the cover's layer in the format of the game's own, so both displays show the same gradients */
+static void duo_cover_format_follow(CAMetalLayer *cover)
+{
+	static __weak CAMetalLayer *asked_layer;
+	static MTLPixelFormat asked;
+	static _Atomic(uint32_t) refused;
+	MTLPixelFormat wanted = layer_format_asked;
+
+	if ((atomic_load(&layer_formats_refused) | atomic_load(&refused)) & layer_format_bit(wanted))
+		wanted = MTLPixelFormatBGRA8Unorm;
+	if (cover == asked_layer && wanted == asked)
+		return;
+	asked_layer = cover;
+	asked = wanted;
+	if (cover.pixelFormat != wanted)
+		layer_format_set(cover, wanted, &refused, "cover's layer", nil);
+}
+
+static double duo_upright_aspect(const struct host_duo_dual_snapshot *state, id<MTLTexture> target)
+{
+	/* (the simulated layout draws two displays of the cover's shape, side by side) */
+	if (state->simulate) return state->cover_height > 0 ? state->cover_width / state->cover_height : 0;
+	return target.height ? (double)target.width / target.height : 0;
+}
+
+/* The simulated displays at their own shape, the game's own screen's view on the left and the cover on the right, a gap between. */
+static struct host_duo_rect duo_simulated_display(int half, double width, double height, const struct host_duo_dual_snapshot *state)
+{
+	return host_duo_dual_fit((struct host_duo_rect){width * (half * 0.5 + 0.005), 0, width * 0.49, height},
+		state->cover_width, state->cover_height);
+}
+
+/* *cover is the cover's drawable for this frame, or nil: with the layout active it gets player 2's crop; while the
+cover scene is connected but the frame is not two player views (menus, loading, a cinematic) it gets the whole
+picture, so the cover never holds a stale frame that looks like a hang (*whole). */
+static BOOL duo_prepare(struct host_duo_dual_snapshot *state, id<CAMetalDrawable> __strong *cover, BOOL *whole,
+	id<MTLTexture> target, BOOL ordinary_display)
+{
+	*whole = NO;
+	duo_view_count = host_duo_dual_viewports_take(duo_views);
+	host_duo_dual_snapshot(state);
+	const char *reason = state->reason ? state->reason : "setting off";
+	BOOL active = state->enabled && state->want_layout;
+	if (active && (!ordinary_display || !target || host_external_active()))
+	{
+		active = NO; reason = "another presentation output active";
+	}
+	if (active && !state->simulate)
+	{
+		/* The policy follows the same posture, but the picture may not have moved to the upper half yet. */
+		struct host_posture_layout posture;
+		host_posture_layout_snapshot(&posture);
+		if (!posture.laptop)
+		{
+			active = NO; reason = "upper-half picture not active";
+		}
+	}
+	if (active && !host_duo_dual_viewports_valid(duo_view_count, duo_views))
+	{
+		active = NO; reason = "not exactly 2 local player viewports";
+	}
+	double upright_aspect = active ? duo_upright_aspect(state, target) : 0;
+	if (active && (!isfinite(upright_aspect) || upright_aspect <= 0 || state->cover_width <= 0 || state->cover_height <= 0))
+	{
+		active = NO; reason = "geometry unavailable";
+	}
+	CAMetalLayer *cover_layer = nil;
+	if (state->enabled && !state->simulate && ordinary_display && target)
+	{
+		unsigned generation;
+		cover_layer = CFBridgingRelease(host_duo_dual_cover_acquire(&generation));
+		if (generation != state->generation)
+			cover_layer = nil;
+		if (active && !cover_layer)
+		{
+			active = NO; reason = "cover scene disconnected";
+		}
+	}
+	if (active && (!duo_function || !quad_pipeline(duo_function, target.pixelFormat) ||
+		(cover_layer && !quad_pipeline(duo_function, cover_layer.pixelFormat))))
+	{
+		active = NO; reason = "present pipeline unavailable";
+	}
+	if (!active && cover_layer && !(duo_function && quad_pipeline(duo_function, cover_layer.pixelFormat)))
+		cover_layer = nil;
+	*whole = !active && cover_layer;
+	secondary_drawable_request(&duo_drawables, cover_layer, state->generation);
+	*cover = nil;
+	if (cover_layer && duo_drawables)
+	{
+		*cover = secondary_drawable_take(&duo_drawables, cover_layer, state->generation);
+		/* Recheck the scene after taking a drawable, even if UIKit reused its layer. */
+		unsigned generation;
+		CAMetalLayer *current = CFBridgingRelease(host_duo_dual_cover_acquire(&generation));
+		if (current != cover_layer || generation != state->generation)
+		{
+			if (active) reason = "cover scene disconnected";
+			active = NO; *whole = NO; *cover = nil;
+			secondary_drawable_request(&duo_drawables, nil, generation);
+		}
+	}
+	if (cover_layer)
+		duo_cover_format_follow(cover_layer);
+	if (cover_layer)
+		duo_pacing_note(state->generation, *cover != nil);
+	if (active)
+	{
+		if (!duo_layout_active || duo_logged.generation != state->generation ||
+			duo_logged.simulate != state->simulate || duo_logged_aspect != upright_aspect ||
+			duo_logged.cover_width != state->cover_width || duo_logged.cover_height != state->cover_height)
+		{
+			host_logf(HOST_LOG_INFO, "duo dual: layout active, without the upscaler (inner drawable %lux%lu, upright aspect %.3f, cover=%.0fx%.0f)%s t=%.3f",
+				(unsigned long)target.width, (unsigned long)target.height, upright_aspect,
+				state->cover_width, state->cover_height, state->simulate ? " simulated" : "",
+				CACurrentMediaTime());
+			duo_logged = *state;
+			duo_logged_aspect = upright_aspect;
+		}
+		duo_inactive_reason = NULL;
+	}
+	else if ((state->enabled || duo_layout_active) &&
+		(!duo_inactive_reason || strcmp(reason, duo_inactive_reason)))
+	{
+		host_logf(HOST_LOG_INFO, "duo dual: layout inactive (%s) t=%.3f", reason, CACurrentMediaTime());
+		duo_inactive_reason = reason;
+	}
+	duo_layout_active = active;
+	double pixels_high[2] = {state->cover_height, (double)target.height};
+	if (state->simulate)
+		pixels_high[0] = pixels_high[1] = duo_simulated_display(0, target.width, target.height, state).height;
+	host_duo_dual_presenting(active ? state : NULL, upright_aspect, pixels_high, active || cover_layer != nil);
+	return active;
+}
+
+static void duo_draw(id<MTLRenderCommandEncoder> encoder, id<MTLTexture> picture,
+	const float *source, struct host_duo_rect destination, MTLPixelFormat format)
+{
+	float crop[4];
+	host_duo_dual_trim(source, picture.width, picture.height, destination, crop);
+	struct host_duo_rect fit = host_duo_dual_fit(destination, picture.width * crop[2], picture.height * crop[3]);
+	if (fabs(fit.width - destination.width) < 1 && fabs(fit.height - destination.height) < 1) fit = destination;
+	if (fit.width <= 0 || fit.height <= 0) return;
+	present_quad(encoder, picture, crop, (MTLViewport){fit.x, fit.y, fit.width, fit.height, 0, 1}, format,
+		present_state(picture, format));
+}
+
+static void duo_draw_inner(id<MTLRenderCommandEncoder> encoder, id<MTLTexture> picture,
+	id<MTLTexture> target, const struct host_duo_dual_snapshot *state)
+{
+	double width = target.width, height = target.height;
+	if (!state->simulate)
+	{
+		duo_draw(encoder, picture, host_duo_dual_crop(duo_views, 0), (struct host_duo_rect){0, 0, width, height}, target.pixelFormat);
+		return;
+	}
+	for (int half = 0; half < 2; half++)
+	{
+		duo_draw(encoder, picture, host_duo_dual_crop(duo_views, half), duo_simulated_display(half, width, height, state),
+			target.pixelFormat);
+	}
+}
+
+static void duo_draw_cover(id<CAMetalDrawable> cover, id<MTLTexture> picture,
+	const struct host_duo_dual_snapshot *state, BOOL whole)
+{
+	static const float everything[4] = {0, 0, 1, 1};
+	if (!cover) return;
+	MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+	pass.colorAttachments[0].texture = cover.texture;
+	pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+	pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+	pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1);
+	id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
+	if (!encoder)
+	{
+		host_logf(HOST_LOG_ERROR, "duo dual: error: cover encoder unavailable");
+		return;
+	}
+	encoder.label = @"duo cover present";
+	struct host_duo_rect display = {0, 0, cover.texture.width, cover.texture.height};
+	/* (a whole frame is laid out for the game's own screen: the cover fits it clear of its own cutout) */
+	duo_draw(encoder, picture, whole ? everything : host_duo_dual_crop(duo_views, 1),
+		whole ? host_duo_dual_safe(display, state->cover_insets) : display, cover.texture.pixelFormat);
+	[encoder endEncoding];
+#if !TARGET_OS_SIMULATOR
+	duo_pair_note(cover, 1);
+	unsigned shown_generation = state->generation;
+	[cover addPresentedHandler:^(id<MTLDrawable> shown) {
+		os_unfair_lock_lock(&duo_pacing_lock);
+		if (duo_pacing_generation == shown_generation)
+			host_duo_pacing_shown(&duo_pacing, shown.presentedTime);
+		os_unfair_lock_unlock(&duo_pacing_lock);
+	}];
+	if (duo_first_generation != state->generation)
+	{
+		duo_first_generation = state->generation;
+		[cover addPresentedHandler:^(id<MTLDrawable> shown) {
+			(void)shown;
+			host_logf(HOST_LOG_INFO, "duo dual: first drawable presented t=%.3f", CACurrentMediaTime());
+		}];
+	}
+#else
+	(void)state;
+#endif
+	[commands presentDrawable:cover];
+	[commands addCompletedHandler:^(id<MTLCommandBuffer> completed) {
+		if (completed.error) host_logf(HOST_LOG_ERROR, "duo dual: error: present: %s", completed.error.description.UTF8String);
+	}];
+}
+#endif
 
 /* display.frame_rate in the Mac app (host_gpu_dispatch.c): when the setting
 is "unlimited" or a cap above the display's rate, frames stop waiting for the
@@ -12091,35 +12517,7 @@ static void layer_format_follow(MTLPixelFormat wanted)
 	layer_format_asked = wanted;
 	atomic_store(&layer_format_reported, (uint32_t)wanted);
 	host_turn_warp_pause();
-	host_main_async(^{
-		MTLPixelFormat reported = MTLPixelFormatInvalid;
-
-		@try
-		{
-			target.pixelFormat = wanted;
-			reported = target.pixelFormat;
-		}
-		@catch (NSException *exception)
-		{
-			platform_log("Metal: the layer refused %s: %s", pixel_format_name(wanted), exception.reason.UTF8String);
-		}
-		if (reported != wanted)
-		{
-			atomic_fetch_or(&layer_formats_refused, layer_format_bit(wanted));
-			target.pixelFormat = MTLPixelFormatBGRA8Unorm;
-			hdr_layer_configure(target);
-			platform_log("Metal: the layer reports %s (%lu) for %s; the output stays bgra8%s", pixel_format_name(reported),
-				(unsigned long)reported, pixel_format_name(wanted), wanted == MTLPixelFormatRGBA16Float ?
-				" until the next frame asks for the 10-bit layer, and HDR stays off from the next level" : "");
-		}
-		else
-		{
-			platform_log("Metal: the layer is %s (%lu)", pixel_format_name(wanted), (unsigned long)wanted);
-			/* (the float layer is the extended-range one, and any other is not: HDR light sources) */
-			hdr_layer_configure(target);
-		}
-		host_turn_warp_resume();
-	});
+	layer_format_set(target, wanted, &layer_formats_refused, "layer", ^{ host_turn_warp_resume(); });
 }
 
 /* The present pass's state as a session judges it (the drawable's format, the picture's, the dither), logged from
@@ -12366,7 +12764,34 @@ static uint32_t present_frame(gpu_texture back_buffer)
 #endif
 			/* (debug.rate_map_test: the back buffer resolved first) */
 			id<MTLTexture> source_picture = foveation_picture(record);
+#if HALO_DUO_DUAL
+			struct host_duo_dual_snapshot duo_state;
+			id<CAMetalDrawable> duo_cover = nil;
+			BOOL duo_whole = NO;
+			BOOL duo_active = duo_prepare(&duo_state, &duo_cover, &duo_whole, target,
+				!offscreen && !virtual_frame && drawable != nil);
+			if (duo_active)
+			{
+				struct host_duo_dual_snapshot current;
+				host_duo_dual_snapshot(&current);
+				if (!current.enabled || !current.want_layout || current.generation != duo_state.generation ||
+					current.simulate != duo_state.simulate)
+				{
+					duo_active = NO;
+					duo_cover = nil;
+					duo_whole = NO;
+					duo_layout_active = 0;
+					host_duo_dual_presenting(NULL, 0, NULL, 0);
+					host_logf(HOST_LOG_INFO, "duo dual: layout inactive (scene or policy changed) t=%.3f",
+						CACurrentMediaTime());
+				}
+			}
+			/* Sampling each viewport uses the original final frame, including its HUD. */
+			/* (the crops are drawn straight from the frame, each at its display's size: no upscale pass for either) */
+			picture = duo_active ? source_picture : upscale(source_picture, width, height);
+#else
 			picture = upscale(source_picture, width, height);
+#endif
 			unsigned observed_path = picture ? scene_upscale_path((long)source_picture.width, (long)source_picture.height,
 				width, height, picture != source_picture) : HOST_UPSCALER_UNKNOWN;
 			if (observed_path != HOST_UPSCALER_NONE) frame_upscale_paths |= observed_path;
@@ -12386,42 +12811,24 @@ static uint32_t present_frame(gpu_texture back_buffer)
 				[pass_log appendFormat:@"\n  present: texture %u %lux%lu into %ldx%ld of drawable %ldx%ld %s/%s", back_buffer,
 					(unsigned long)picture.width, (unsigned long)picture.height, width, height, window_width, window_height,
 					load_name(pass.colorAttachments[0].loadAction), store_name(pass.colorAttachments[0].storeAction)];
-			/* (the CRT only over Hardcore's 480-line picture: until the next level a mode change can leave the
-			picture at the device's size) */
-			/* (each pipeline for the drawable's format, which follows the picture's: layer_format_follow) */
-			enum present_dither_state dither_state = present_dither_state(picture.pixelFormat, target.pixelFormat,
-				crt_function && picture.height <= 540 && crt_enabled);
+			enum present_dither_state dither_state = present_state(picture, target.pixelFormat);
 
 			present_state_log(drawable ? (__bridge void *)drawable.layer : NULL, target.pixelFormat, picture.pixelFormat,
 				dither_state);
-			if (dither_state == PRESENT_DITHER_CRT)
-			{
-				float sizes[4] = { (float)picture.width, (float)picture.height, (float)width, (float)height };
-
-				[present setRenderPipelineState:quad_pipeline(crt_function, target.pixelFormat)];
-				[present setFragmentBytes:sizes length:sizeof(sizes) atIndex:0];
-			}
-			/* display.scene_precision: the dither where the picture has more bits than the drawable (never from an
-			8-bit frame: nothing is left to dither), and debug.precision_ramp's test ramp */
-			else if (dither_state == PRESENT_DITHER_ON || dither_state == PRESENT_DITHER_RAMP)
-			{
-				float dither[4] = { atomic_load(&present_dither_on) ? 1.0f / format_levels(target.pixelFormat) : 0.0f,
-					precision_ramp ? 1.0f : 0.0f, 0.0f, 0.0f };
-
-				[present setRenderPipelineState:quad_pipeline(present_dither_function, target.pixelFormat)];
-				[present setFragmentBytes:dither length:sizeof(dither) atIndex:0];
-				[present setFragmentTexture:dither_noise atIndex:1];
-			}
+#if HALO_DUO_DUAL
+			if (duo_active)
+				duo_draw_inner(present, picture, target, &duo_state);
 			else
-				[present setRenderPipelineState:quad_pipeline(present_fragment, target.pixelFormat)];
-			[present setViewport:(MTLViewport){ (double)((window_width - width) / 2), (double)((window_height - height) / 2),
-				(double)width, (double)height, 0.0, 1.0 }];
-			[present setFragmentTexture:picture atIndex:0];
-			[present setFragmentSamplerState:present_sampler atIndex:0];
-			{ float cap[4]; hdr_cap_parameters(target.pixelFormat, picture, cap); [present setFragmentBytes:cap length:sizeof(cap) atIndex:1]; }
-			[present drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+#endif
+				present_quad(present, picture, NULL, (MTLViewport){ (double)((window_width - width) / 2),
+					(double)((window_height - height) / 2), (double)width, (double)height, 0.0, 1.0 }, target.pixelFormat,
+					dither_state);
 			host_perf_metal_end(perf_token, present);
 			[present endEncoding];
+#if HALO_DUO_DUAL
+			if (duo_cover)
+				duo_draw_cover(duo_cover, picture, &duo_state, duo_whole);
+#endif
 			use_texture(record);
 			{
 				CFTimeInterval hold;
@@ -12479,6 +12886,9 @@ static uint32_t present_frame(gpu_texture back_buffer)
 						[drawable addPresentedHandler:^(id<MTLDrawable> shown) {
 							host_frame_timeline_shown(timeline_frame, shown.presentedTime);
 						}];
+#if HALO_DUO_DUAL
+						if (duo_layout_active) duo_pair_note(drawable, 0);
+#endif
 					}
 #endif
 #if !TARGET_OS_SIMULATOR
@@ -13182,6 +13592,9 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 		fill_fragment = [utilities newFunctionWithName:@"fill_fragment"];
 		fill_pipelines = [NSMutableDictionary dictionary];
 		companion_function = quad_function(utilities, @"companion_fragment");
+#if HALO_DUO_DUAL
+		duo_function = quad_function(utilities, @"duo_fragment");
+#endif
 		upscale_function = quad_function(utilities, @"upscale_fragment");
 		present_dither_function = quad_function(utilities, @"present_dither_fragment");
 		copy_function = quad_function(utilities, @"copy_fragment");
