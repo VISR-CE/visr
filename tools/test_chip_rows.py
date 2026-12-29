@@ -507,11 +507,6 @@ def test_a_chip_draws_its_focus_outline_on_every_input_but_touch(tmp_path=None):
         cc.build([probe], output=directory / 'chip-focus-probe', extra_warnings=True, options=['-O1'])
         subprocess.run([str(directory / 'chip-focus-probe')], check=True)
 
-if __name__ == '__main__':
-    for name, test in sorted(globals().items()):
-        if name.startswith('test_'):
-            test()
-
 
 MENU_FUNCTIONS = ROOT / 'port/linux/game/menu_functions.c'
 

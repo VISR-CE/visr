@@ -8,7 +8,6 @@ definition in a probe overrides the default while an unstubbed call links to it.
 import json
 import subprocess
 import sys
-import tempfile
 import textwrap
 from pathlib import Path
 
@@ -50,99 +49,92 @@ def compile_stubs(output: Path, *defines: str) -> None:
              defines=defines)
 
 
-def main() -> None:
+def test_every_host_function_has_a_weak_default(tmp_path):
     subprocess.run([sys.executable, 'tools/host_stubs.py', '--check'], cwd=ROOT, check=True)
-    with tempfile.TemporaryDirectory(prefix='host-stubs-') as scratch:
-        scratch = Path(scratch)
-        # Every define set a probe is built with must still compile against the real headers.
-        for index, defines in enumerate(([], ['HALO_NATIVE_MAC=1'], ['HALO_IOS=1'], ['HALO_TESTER_BUILD=1'])):
-            compile_stubs(scratch / f'stubs{index}.o', *defines)
+    # Every define set a probe is built with must still compile against the real headers.
+    for index, defines in enumerate(([], ['HALO_NATIVE_MAC=1'], ['HALO_IOS=1'], ['HALO_TESTER_BUILD=1'])):
+        compile_stubs(tmp_path / f'stubs{index}.o', *defines)
 
-        # Ground truth from clang, not from the scanner under test: every exported function any host
-        # header declares has a weak default (headers that need UIKit are the documented exclusions).
-        defined = host_stubs.defined_names(STUBS.read_text())
-        for header in sorted(host_stubs.HOST.glob('*.h')):
-            if header.name in host_stubs.SKIP_HEADERS:
-                continue
-            missing = sorted(ast_functions(header) - defined)
-            assert not missing, f'{header.name}: no weak default for {missing}'
+    # Ground truth from clang, not from the scanner under test: every exported function any host
+    # header declares has a weak default (headers that need UIKit are the documented exclusions).
+    defined = host_stubs.defined_names(STUBS.read_text())
+    for header in sorted(host_stubs.HOST.glob('*.h')):
+        if header.name in host_stubs.SKIP_HEADERS:
+            continue
+        missing = sorted(ast_functions(header) - defined)
+        assert not missing, f'{header.name}: no weak default for {missing}'
 
-        # A header function without a weak default fails the check.
-        fake_host = scratch / 'host'
-        fake_host.mkdir()
-        (fake_host / 'host_fake.h').write_text('#pragma once\nint host_brand_new_call(int value);\n')
-        found = host_stubs.collect(fake_host)
-        assert list(found) == ['host_brand_new_call'], found
-        assert host_stubs.missing_defaults(found, STUBS.read_text()) == ['host_brand_new_call']
-        assert host_stubs.missing_defaults(host_stubs.collect(), STUBS.read_text()) == []
+    # A header function without a weak default fails the check.
+    fake_host = tmp_path / 'host'
+    fake_host.mkdir()
+    (fake_host / 'host_fake.h').write_text('#pragma once\nint host_brand_new_call(int value);\n')
+    found = host_stubs.collect(fake_host)
+    assert list(found) == ['host_brand_new_call'], found
+    assert host_stubs.missing_defaults(found, STUBS.read_text()) == ['host_brand_new_call']
+    assert host_stubs.missing_defaults(host_stubs.collect(), STUBS.read_text()) == []
 
-        # Scanner fixtures: extern "C", #if/#else/#elif, attributes, multi-line, block and function
-        # pointer parameters, unnamed parameters, noreturn, a non-void default that must abort.
-        (fake_host / 'host_fake.h').write_text(textwrap.dedent('''
-            #pragma once
-            #include <stddef.h>
-            #ifdef __cplusplus
-            extern "C" {
-            #endif
-            int host_fix_plain(int value);
-            void host_fix_multi(const char *name,
-                                unsigned long size);
-            #if defined(HALO_NATIVE_MAC)
-            int host_fix_mac(void);
-            #elif defined(HALO_IOS)
-            int host_fix_ios(void);
-            #else
-            int host_fix_other(void);
-            #endif
-            void host_fix_callback(int (*handler)(int), void (^done)(int), int *);
-            unsigned host_fix_unnamed(unsigned, const char *);
-            void host_fix_fatal(const char *format, ...) __attribute__((format(printf, 1, 2), noreturn));
-            static inline int host_fix_inline(void) { return 1; }
-            #ifdef __cplusplus
-            }
-            #endif
-            '''))
-        found = host_stubs.collect(fake_host)
-        expected = {'host_fix_plain', 'host_fix_multi', 'host_fix_mac', 'host_fix_ios', 'host_fix_other',
-                    'host_fix_callback', 'host_fix_unnamed', 'host_fix_fatal'}
-        assert set(found) == expected, sorted(set(found) ^ expected)
-        fixture_stub = scratch / 'fixture_stubs.c'
-        fixture_stub.write_text(host_stubs.render(found))
-        for defines in ([], ['HALO_NATIVE_MAC=1'], ['HALO_IOS=1']):
-            cc.build([fixture_stub], output=scratch / 'fixture.o', apple=True, language='objective-c', product="object",
-                     extra_warnings=True, options=['-fno-objc-arc', '-fblocks'], includes=[fake_host],
-                     defines=defines)
-
-        # A strong definition in the probe wins; a call it does not define gets the weak default.
-        probe = scratch / 'override.c'
-        probe.write_text(textwrap.dedent('''
-            #include <stdio.h>
-            #include <string.h>
-            #include "host.h"
-            #include "host_config.h"
-            #include "host_external.h"
-            #include "ios_host.h"
-            int host_external_active(void) { return 7; }
-            int main(void) {
-                char text[16] = "x";
-                host_config_string("any.key", "fallback", text, sizeof text);
-                if (host_external_active() != 7) return 1;
-                if (strcmp(text, "fallback")) return 2;
-                if (host_window_up() != 0) return 3;
-                host_logf(0, "ignored %d", 1);
-                return 0;
-            }
+    # Scanner fixtures: extern "C", #if/#else/#elif, attributes, multi-line, block and function
+    # pointer parameters, unnamed parameters, noreturn, a non-void default that must abort.
+    (fake_host / 'host_fake.h').write_text(textwrap.dedent('''
+        #pragma once
+        #include <stddef.h>
+        #ifdef __cplusplus
+        extern "C" {
+        #endif
+        int host_fix_plain(int value);
+        void host_fix_multi(const char *name,
+                            unsigned long size);
+        #if defined(HALO_NATIVE_MAC)
+        int host_fix_mac(void);
+        #elif defined(HALO_IOS)
+        int host_fix_ios(void);
+        #else
+        int host_fix_other(void);
+        #endif
+        void host_fix_callback(int (*handler)(int), void (^done)(int), int *);
+        unsigned host_fix_unnamed(unsigned, const char *);
+        void host_fix_fatal(const char *format, ...) __attribute__((format(printf, 1, 2), noreturn));
+        static inline int host_fix_inline(void) { return 1; }
+        #ifdef __cplusplus
+        }
+        #endif
         '''))
-        executable = scratch / 'override'
-        # (linked with the stub object the test just compiled, so build()'s own host_stubs stay off)
-        cc.build([probe, scratch / 'stubs0.o'], output=executable, apple=True, std='c11', extra_warnings=True,
-                 includes=STUB_INCLUDES)
-        subprocess.run([str(executable)], check=True)
-    print('host stubs ok')
+    found = host_stubs.collect(fake_host)
+    expected = {'host_fix_plain', 'host_fix_multi', 'host_fix_mac', 'host_fix_ios', 'host_fix_other',
+                'host_fix_callback', 'host_fix_unnamed', 'host_fix_fatal'}
+    assert set(found) == expected, sorted(set(found) ^ expected)
+    fixture_stub = tmp_path / 'fixture_stubs.c'
+    fixture_stub.write_text(host_stubs.render(found))
+    for defines in ([], ['HALO_NATIVE_MAC=1'], ['HALO_IOS=1']):
+        cc.build([fixture_stub], output=tmp_path / 'fixture.o', apple=True, language='objective-c', product="object",
+                 extra_warnings=True, options=['-fno-objc-arc', '-fblocks'], includes=[fake_host],
+                 defines=defines)
 
-
-if __name__ == '__main__':
-    main()
+    # A strong definition in the probe wins; a call it does not define gets the weak default.
+    probe = tmp_path / 'override.c'
+    probe.write_text(textwrap.dedent('''
+        #include <stdio.h>
+        #include <string.h>
+        #include "host.h"
+        #include "host_config.h"
+        #include "host_external.h"
+        #include "ios_host.h"
+        int host_external_active(void) { return 7; }
+        int main(void) {
+            char text[16] = "x";
+            host_config_string("any.key", "fallback", text, sizeof text);
+            if (host_external_active() != 7) return 1;
+            if (strcmp(text, "fallback")) return 2;
+            if (host_window_up() != 0) return 3;
+            host_logf(0, "ignored %d", 1);
+            return 0;
+        }
+    '''))
+    executable = tmp_path / 'override'
+    # (linked with the stub object the test just compiled, so build()'s own host_stubs stay off)
+    cc.build([probe, tmp_path / 'stubs0.o'], output=executable, apple=True, std='c11', extra_warnings=True,
+             includes=STUB_INCLUDES)
+    subprocess.run([str(executable)], check=True)
 
 
 def test_literal_text_is_not_code():

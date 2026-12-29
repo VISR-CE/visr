@@ -1,7 +1,6 @@
 """Controller prompt policy at the input/renderer boundary."""
 from pathlib import Path
 import subprocess
-import tempfile
 import re
 import sys
 
@@ -267,16 +266,3 @@ def test_a_legend_key_the_keyboard_does_not_press_fails_the_probe(tmp_path):
     # and so must dropping the digital buttons' own table
     unwired = lambda text: text.replace('HALO_GLYPH_MENU_DIGITAL_BINDINGS(MENU_DIGITAL)', ';')
     assert run_keyboard_menu_keys_probe(tmp_path, unwired) != 0
-
-
-if __name__ == '__main__':
-    with tempfile.TemporaryDirectory() as directory:
-        test_keyboard_symbol_and_original_legend_policy(Path(directory))
-        test_controller_glyph_policy(Path(directory))
-        test_controller_glyph_requests(Path(directory))
-        test_controller_glyph_draw_cache_and_clipping(Path(directory))
-        test_hud_glyph_layout_color_and_fallback(Path(directory))
-        test_native_controller_bridge_mapping(Path(directory))
-        test_virtual_keyboard_fallback_and_legend_patches(Path(directory))
-        test_initial_keyboard_owner(Path(directory))
-        test_backspace_is_the_secondary_menu_key_and_still_edits_text(Path(directory))

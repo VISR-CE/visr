@@ -1,7 +1,6 @@
 """Exercise Apple's real SF Symbol rasterizer without launching an app."""
 from pathlib import Path
 import subprocess
-import tempfile
 from probekit import cc
 ROOT = Path(__file__).resolve().parents[1]
 def test_native_glyph_coverage(tmp_path):
@@ -15,6 +14,3 @@ def test_native_glyph_coverage(tmp_path):
              options=['-fobjc-arc', '-iquote', str(ROOT / 'port/linux/include'), '-framework', 'AppKit',
                       '-framework', 'Foundation', '-framework', 'GameController'], host_stubs=True)
     subprocess.run([str(binary)], check=True)
-if __name__ == '__main__':
-    with tempfile.TemporaryDirectory() as directory:
-        test_native_glyph_coverage(Path(directory))

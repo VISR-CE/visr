@@ -26,9 +26,3 @@ def test_unsynchronized_frames_still_leave_the_refresh():
     assert probe_source.calls_in_order(sync, "host_turn_warp_pause()", "host_main_async(",
                                        "target.displaySyncEnabled = sync;", "host_turn_warp_resume()")
     assert "sync = !host_frame_rate_unlimited()" in sync
-
-
-if __name__ == "__main__":
-    test_unsynchronized_frames_wait_for_their_drawable()
-    test_unsynchronized_frames_still_leave_the_refresh()
-    print("mac unsynchronized present: ok")

@@ -79,7 +79,7 @@ def main():
                                  'port/ios/host/host_main_thread.c', 'port/ios/host/host_startup.c',
                                  'port/ios/host/host_startup_platform.m'],
               ['-DHALO_NATIVE_MAC=1', *objc, '-framework', 'QuartzCore', '-framework', 'CoreGraphics', *sdl_flags])
-    run('python3', 'tools/test_menu_display_rate.py')
+    run('python3', 'tools/run_tests.py', 'tools/test_menu_display_rate.py')
     mac_probe('shortcuts-probe', ['tools/macos_shortcuts_test.c'], sdl_flags)
     run('python3', 'tools/test_mac_shortcuts.py')
     # Verify both the native overrides and the shared host's original mobile flags.

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Run the asset-free Python/tooling checks used by GitHub Actions.
 
-Native Apple probes run separately through ios_test.py. The extracted-source
+Native Apple probes run separately through ios_test.py. ``--apple`` runs the
+files whose tests skip themselves without Apple's tools, on a Mac, and fails when
+one of them is skipped there too. The extracted-source
 harness (tools/harness) needs a 32-bit C runtime and runs as its own job in
 ci.yml. ``--shard N/M`` runs one of M parts of the suite, balanced by
 ci_test_weights.json; with no argument everything runs. See docs/ci.md.
@@ -9,11 +11,14 @@ ci_test_weights.json; with no argument everything runs. See docs/ci.md.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
+import xml.etree.ElementTree as ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 # These compile through xcrun and run in native Apple test jobs.
@@ -59,6 +64,56 @@ def test_files() -> list[str]:
                   if path.name not in APPLE_PROBES | STANDALONE)
 
 
+# A string constant that names Apple's tools or platform, which is how a test decides to skip itself elsewhere.
+APPLE_ONLY = {"darwin", "Darwin", "ditto", "xcrun"}
+# The jobs of ios.yml that already run a file by name.
+APPLE_RUNNERS = ("tools/ios_test.py", "tools/macos_test.py", ".github/workflows/ios.yml")
+# Tests in the Apple list that need something the Apple job does not have, with the reason.
+APPLE_SKIPS = {
+    "tools.test_profile::test_written_parts_import_in_perfetto": "run by hand: needs the perfetto package",
+    "tools.test_profile::test_normal_build_preprocesses_as_before": "run by hand: HALO_PROFILE_BASE names a base commit",
+    "tools.test_profile::test_new_files_are_empty_in_a_normal_build": "build.yml runs it, after a configured build",
+    "tools.test_profile::test_normal_build_has_no_profiling_symbols": "build.yml runs it, after a configured build",
+}
+
+
+def needs_apple_tools(source: str) -> bool:
+    """Whether a test file may skip a test off macOS: it builds with `apple=`, or names an Apple tool or platform."""
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.keyword) and node.arg == "apple":
+            if not (isinstance(node.value, ast.Constant) and node.value.value is False):
+                return True
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in APPLE_ONLY:
+            return True
+    return False
+
+
+def apple_files() -> list[str]:
+    """The pytest files the Linux jobs cannot run in full and no other step of the Apple job runs."""
+    named = "\n".join((ROOT / runner).read_text() for runner in APPLE_RUNNERS)
+    return [test for test in test_files() if test not in named and needs_apple_tools((ROOT / test).read_text())]
+
+
+def skipped_tests(report: Path) -> dict[str, str]:
+    """`file::test` and the reason for each skipped test in a JUnit report; an expected failure is not a skip."""
+    found = {}
+    for case in ElementTree.parse(report).iter("testcase"):
+        for skip in case.findall("skipped"):
+            if skip.get("type") != "pytest.xfail":
+                found[f"{case.get('classname')}::{case.get('name')}"] = skip.get("message", "")
+    return found
+
+
+def run_apple(options: list[str], junit: Path | None) -> int:
+    with tempfile.TemporaryDirectory() as folder:
+        report = junit or Path(folder) / "report.xml"
+        run(sys.executable, "-m", "pytest", *options, f"--junitxml={report}", *apple_files())
+        unexpected = {test: reason for test, reason in skipped_tests(report).items() if test not in APPLE_SKIPS}
+    for test, reason in unexpected.items():
+        print(f"{test} was skipped on a Mac, so no job runs it: {reason}", file=sys.stderr)
+    return 1 if unexpected else 0
+
+
 def split(tests: list[str], count: int, weights: dict[str, float]) -> list[list[str]]:
     """Split `tests` into `count` parts of about equal weight: heaviest first, each into the lightest part so far."""
     parts: list[list[str]] = [[] for _ in range(count)]
@@ -92,27 +147,33 @@ def strict_environment() -> dict[str, str] | None:
     return env
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--junit", type=Path, help="write pytest's JUnit report")
     parser.add_argument("--linux", action="store_true", help="also run standalone Linux linker/death probes")
+    parser.add_argument("--apple", action="store_true", help="run only the files that need Apple's tools, on a Mac")
     parser.add_argument("--shard", type=shard, default=(1, 1), metavar="N/M",
                         help="run part N of M of the test files; the checks that are not pytest run in part 1")
     args = parser.parse_args()
     if args.linux and sys.platform != "linux":
         parser.error("--linux requires Linux to execute the ELF linker probe")
+    if args.apple and (sys.platform != "darwin" or args.linux or args.shard != (1, 1)):
+        parser.error("--apple requires macOS and runs one fixed list of files")
     number, count = args.shard
     tests = split(test_files(), count, json.loads(WEIGHTS.read_text()))[number - 1]
     options = ["--quiet", "--strict-config", "--strict-markers", "--import-mode=prepend"]
     if args.junit:
         args.junit.parent.mkdir(parents=True, exist_ok=True)
+    if args.apple:
+        return run_apple(options, args.junit)
+    if args.junit:
         options.append(f"--junitxml={args.junit}")
     # Undefined names fail only when the line runs, and a test does not reach every line.
     if number == 1:
         run(sys.executable, "-m", "ruff", "check", "--quiet", "--select", "F821", "tools/")
     run(sys.executable, "-m", "pytest", *options, *tests, env=strict_environment())
     if number != 1:
-        return
+        return 0
     run(sys.executable, "tools/build_site.py", "--check")
     run(sys.executable, "tools/settings_schema.py", "--check")
     run(sys.executable, "tools/profile_check.py")
@@ -121,6 +182,8 @@ def main() -> None:
     if args.linux:
         for name in sorted(STANDALONE):
             run(sys.executable, f"tools/{name}")
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

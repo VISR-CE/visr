@@ -51,10 +51,3 @@ int main(void) {
     probe.write_text(program)
     cc.build([probe], output=binary, apple=True, sanitize=True, port_stubs=True)
     subprocess.run([str(binary)], check=True)
-
-
-if __name__ == "__main__":
-    import tempfile
-
-    with tempfile.TemporaryDirectory() as directory:
-        test_display_rate_label_updates_existing_string_storage(Path(directory))

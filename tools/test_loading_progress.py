@@ -284,9 +284,3 @@ def test_synchronous_warmup_counts_actual_backend_jobs():
                  options=["-O2", "-fobjc-arc", "-fblocks", "-framework", "Foundation"],
                  includes=[ROOT / "port/linux/src", ROOT / "port/ios/host"], host_stubs=True)
         subprocess.run([str(binary)], check=True)
-
-
-if __name__ == "__main__":
-    test_loading_controller_uses_measured_work_and_preserves_ready_tail()
-    test_compile_progress_bridge_writes_the_guest_snapshot()
-    test_synchronous_warmup_counts_actual_backend_jobs()

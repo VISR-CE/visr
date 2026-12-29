@@ -73,10 +73,3 @@ int main(void) {
     probe.write_text(program)
     cc.build([probe], output=binary, sanitize=True)
     subprocess.run([str(binary)], check=True)
-
-
-if __name__ == '__main__':
-    import tempfile
-
-    with tempfile.TemporaryDirectory() as directory:
-        test_hud_menu_visibility_follows_the_player_across_controller_slots(Path(directory))

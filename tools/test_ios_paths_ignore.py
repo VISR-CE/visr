@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 import yaml
 
+import ci_test
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -33,6 +34,8 @@ ENTRY_POINTS = (
     "tools/guest_signatures.py",
     "tools/game_flags.py",
 )
+# The iOS workflow runs this with --apple, which reads the files `ci_test.apple_files` lists.
+CI_TEST = "tools/ci_test.py"
 PROTECTED_PREFIXES = ("port/", "source/", "profiles/", "pgo/", "cost-model/", "tools/route_checks/")
 PROTECTED_TOOLS = re.compile(r"tools/(release[^/]*|guest_signatures[^/]*|game_flags[^/]*|ios_[^/]*|macos_[^/]*)$")
 # Files outside tools/ whose text can name a tools/ file on the build path.
@@ -147,6 +150,10 @@ def build_closure() -> frozenset:
         if path in seen:
             continue
         seen.add(path)
+        if path == CI_TEST:
+            # Its other names are the site's and the harness's checks, which only the Linux jobs run.
+            todo.extend(set(ci_test.apple_files()) - seen)
+            continue
         todo.extend(references(path, tools_by_name, modules) - seen)
     return frozenset(path for path in seen if path.startswith("tools/"))
 
@@ -175,6 +182,9 @@ def test_closure_reaches_known_build_tools():
         assert path in closure
     # ios_test.py runs these by path; a closure that misses them is broken.
     assert "tools/route_check.py" in closure
+    # The workflow runs the tooling tests that need Apple's tools through ci_test.py.
+    assert "tools/ci_test.py" in closure
+    assert "tools/test_c_locale.py" in closure
     # Nothing names guest_epoch.py by path: only the relative import in ios_guest_build.py reaches it, so this
     # fails if the closure stops following imports. The closure does not expand globs: a file the build reaches
     # only through a pattern has to be covered by PROTECTED_TOOLS or PROTECTED_PREFIXES.

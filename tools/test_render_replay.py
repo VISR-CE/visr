@@ -3,7 +3,6 @@ import gzip
 import struct
 
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -836,12 +835,3 @@ def test_check_reports_what_it_tolerates(tmp_path):
     # a second replay that exits nonzero fails the capture even when it left a picture that matches the record
     failed, text = checked("second-failed", [odd, record], statuses=(0, 3))
     assert failed and text.startswith("FAIL  scene:") and "the second replay failed (exit 3)" in text
-
-
-if __name__ == "__main__":
-    # tools/ios_test.py runs this file as a script: the job hosts' python has no pytest
-    for name, test in sorted(globals().items()):
-        if name.startswith("test_"):
-            with tempfile.TemporaryDirectory() as folder:
-                test(Path(folder)) if test.__code__.co_argcount else test()
-    print("render replay tool tests passed")

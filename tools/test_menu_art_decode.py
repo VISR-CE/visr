@@ -240,14 +240,3 @@ def test_a_saved_picture_is_saved_again_once_the_upscaled_one_appears(tmp_path):
 def test_palettized_textures_are_refused(tmp_path):
     binary = build(tmp_path)
     assert run(binary, format_word(0x0B, 2, 2), 0, bytes(16)) == "refused"
-
-
-if __name__ == "__main__":
-    import tempfile
-    for test in (test_swizzled_a8r8g8b8, test_linear_a8r8g8b8_with_a_wider_pitch, test_dxt1_blocks,
-                 test_a_picture_is_saved_from_the_upscaled_texture_when_there_is_one,
-                 test_a_saved_picture_is_saved_again_once_the_upscaled_one_appears,
-                 test_palettized_textures_are_refused):
-        with tempfile.TemporaryDirectory() as directory:
-            test(Path(directory))
-    print("menu art decode passed")

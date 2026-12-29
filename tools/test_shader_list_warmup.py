@@ -703,7 +703,3 @@ int main(int argc, char **argv) {
                 subprocess.run([str(binary), str(bundle_file), str(records),
                                 *(str(value) for value in expected), str(mode), str(soft), str(stereo_list)], check=True)
         assert not set(STEREO_SIDE) - {case[0] for case in cases}, "STEREO_SIDE names a case that does not exist"
-
-
-if __name__ == "__main__":
-    test_captured_pipelines_warm_from_bundled_and_local_records()

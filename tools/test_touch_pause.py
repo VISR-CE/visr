@@ -325,7 +325,3 @@ int main(void) {
         cc.build([probe], output=executable, includes=[temporary, ROOT / "port/ios/host"], extra_warnings=True,
                  options=["-O2"], port_stubs=True)
         subprocess.run([str(executable)], check=True)
-
-
-if __name__ == "__main__":
-    test_paused_touch_input_and_shared_hardware()

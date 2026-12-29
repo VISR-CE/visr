@@ -129,7 +129,3 @@ int main(int argc, char **argv) {
             records.mkdir()
             subprocess.run([str(binary), str(records), str(capture), str(generation), str(explicit),
                             str(lines), str(observations)], check=True)
-
-
-if __name__ == "__main__":
-    test_record_written_unless_an_active_generation_replaces_it()

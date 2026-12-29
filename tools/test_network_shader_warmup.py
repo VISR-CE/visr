@@ -117,10 +117,3 @@ int main(void) {
     source.write_text(program)
     cc.build([source], output=binary, apple=True, relaxed=["unused-variable"], sanitize=True, host_stubs=True)
     subprocess.run([str(binary)], check=True)
-
-
-if __name__ == "__main__":
-    import tempfile
-
-    with tempfile.TemporaryDirectory() as directory:
-        test_network_maps_select_shader_capture_before_the_first_frame(Path(directory))

@@ -11,8 +11,6 @@ from pathlib import Path
 import json
 import re
 import subprocess
-import sys
-import tempfile
 
 from menu_engine_names import engine_names
 from menu_probe_build import build_probe
@@ -165,15 +163,3 @@ def test_the_probe_fails_on_a_menu_the_builder_refuses(tmp_path):
 
 def test_the_loader_refuses_an_unknown_focus_and_accepts_card(tmp_path):
     check_loader_refuses_an_unknown_focus(tmp_path / "focus")
-
-
-if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as folder:
-        for name in sorted(PLATFORM_SETS):
-            check_platform_set(Path(folder) / name, name)
-            print(f"menus load: {name}")
-        check_probe_fails_on_a_refused_menu(Path(folder) / "refused")
-        print("the probe fails on a refused menu")
-        check_probe_fails_on_a_misspelled_path(Path(folder) / "misspelled")
-        print("the probe fails on a path the map does not have")
-    sys.exit(0)

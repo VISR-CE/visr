@@ -5,7 +5,6 @@ fail this probe before a password screen or network join can be reached.
 """
 from pathlib import Path
 import subprocess
-import tempfile
 from probekit import cc
 from test_network_discovery import function
 
@@ -337,8 +336,3 @@ int main(void)
     cc.build([probe], output=binary, std='c11', extra_warnings=True, options=['-iquote', ROOT / 'port/linux/src',
              '-iquote', ROOT / 'port/linux/include'], port_stubs=True)
     subprocess.run([str(binary)], check=True)
-
-
-if __name__ == '__main__':
-    with tempfile.TemporaryDirectory(prefix='join-warning-') as temporary:
-        test_join_warning(Path(temporary))

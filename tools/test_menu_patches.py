@@ -15,8 +15,8 @@ import sys
 
 from menu_probe_build import build_probe
 
-# the probes build with the Apple toolchain (xcrun clang), as tools/ios_test.py runs them; tools/ios_test.py runs
-# this file as a script, where pytest may not be installed
+# the probes build with the Apple toolchain (xcrun clang), as tools/ios_test.py runs them; it runs this file
+# through tools/run_tests.py, where pytest may not be installed
 try:
     import pytest
 except ImportError:
@@ -84,10 +84,3 @@ def test_dropping_the_campaign_back_scopes_fails_the_probe(tmp_path):
     failed = [mode for mode in ("apple", "tvos")
               if subprocess.run([str(binary), mode, str(tmp_path)], capture_output=True, text=True).returncode != 0]
     assert failed, "the probe passed without backs_note_only()"
-
-
-if __name__ == "__main__":
-    import tempfile
-
-    with tempfile.TemporaryDirectory() as directory:
-        test_menu_patches(Path(directory))

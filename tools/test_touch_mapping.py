@@ -50,7 +50,3 @@ def test_touch_buttons_reach_their_named_actions():
     mismatches = {title: (actual.get(title), action) for title, action in EXPECTED_ACTIONS.items()
                   if actual.get(title) != action}
     assert not mismatches, mismatches
-
-
-if __name__ == "__main__":
-    test_touch_buttons_reach_their_named_actions()

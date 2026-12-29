@@ -197,6 +197,15 @@ jobs:
           xcrun --sdk xros metal --version
       - name: iOS - ABI, memory, audio, and XISO regressions
         run: python3 tools/ios_test.py
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: '0.11.8'
+          python-version: '3.14'
+          enable-cache: true
+          cache-dependency-glob: tools/requirements-ci.txt
+      # Tests in the Tooling suite that skip themselves without Apple's tools. A skip here fails the step.
+      - name: iOS - Tooling tests that need Apple's tools
+        run: uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py --apple --junit reports/tooling-apple.xml
       - name: iOS - Build unsigned device IPA
         run: python3 tools/ios_build.py --unsigned --jobs 3 --ipa dist/VISR-iOS-unsigned.ipa
       # The game's sources each compile alone, so a prototype that is not the function's (which passes a float

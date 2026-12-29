@@ -41,7 +41,3 @@ def test_zero_border_resource_transitions_select_and_bind_the_correct_sampler():
         # The capability is immutable in production; each mode needs empty caches.
         for native in ("legacy", "native"):
             subprocess.run([str(binary), native], cwd=ROOT, check=True)
-
-
-if __name__ == "__main__":
-    test_zero_border_resource_transitions_select_and_bind_the_correct_sampler()

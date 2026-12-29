@@ -75,10 +75,3 @@ def test_string_data_is_never_renamed():
 def test_quoted_names_with_escaped_quotes_stay_whole():
     assert converted('.quad "_a\\"b"') == ['.quad "a\\"b"']
     assert converted(".quad _symbol") == [".quad symbol"]
-
-
-if __name__ == "__main__":
-    tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
-    for test in tests:
-        test()
-    print(f"ios_asm_convert: {len(tests)} tests passed")

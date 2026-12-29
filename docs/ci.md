@@ -29,7 +29,8 @@ settings; adding these files does not configure them.
 | `ci_build.py linux release` | Ubuntu 24.04, Arch container with clang/lld, 32-bit glibc and SDL3 | PR and `main` push gate for changes to shared source, port, build tools or its workflow. Compiles and links the complete native Linux game, verifies an ELF32 x86 executable, and runs the recorded network format, signed lobby, Unicode line-break, orphaned-sound, co-op queue-reset and Monitor-scaling probes. No game data or game launch. |
 | `settings_schema.py --check`, `profile_check.py`, `profile_catalog_check.py` | Ubuntu, Python 3.11+ | PR gate for generated schema/reference drift and shipped profile/catalog policy. `test_profile_check.py` and `test_route_check.py` also execute their assertions during pytest collection. |
 | `tools/ios_test.py` | ARM64 macOS, Xcode, Homebrew LLVM/lld, SDL3, pkgconf | Existing PR gate in `iOS / apple`, run once. Guest ABI, layout, memory, audio handoff, config/profile/data pack, network, timing, stereo math, capture/replay validators, sanitizers, XISO parser and Metal compilation probes. Uses synthetic inputs, not game maps. |
-| `test_menu_cancel.py`, `test_network_light_state.py`, `test_network_shader_warmup.py`, `test_shader_list_warmup.py` | macOS, `xcrun`, SDL3 where needed | Run by `ios_test.py`; deliberately excluded from the Ubuntu target because they invoke Apple's compiler driver. |
+| The files in `APPLE_PROBES` of `ci_test.py` | macOS, `xcrun`, SDL3 where needed | Run by `ios_test.py`; excluded from the Ubuntu target because they invoke Apple's compiler driver. `ios_test.py` runs a file with test functions through `run_tests.py`, which does not need pytest and runs every test in it. |
+| `ci_test.py --apple` | ARM64 macOS, Xcode, uv | PR gate in the `iOS` steps of `iOS / apple`. Runs the test files that skip some of their tests on Linux because they need Apple's tools. A skip fails the step unless `APPLE_SKIPS` lists the test with a reason. |
 | `bink_test.py --if-present` | macOS, Xcode | Existing native gate compiles the decoder. Movie decoding is unavailable without a legally supplied movie/disc image; successful compilation does not establish decoding coverage. |
 | `ios_build.py --unsigned` and `--simulator`, with iOS/tvOS/visionOS selectors | ARM64 macOS, Xcode device and simulator SDKs, Homebrew build dependencies | Existing automatic builds and artifacts for all three platforms. iOS and tvOS fail the workflow on error. The visionOS steps keep their pre-existing advisory `continue-on-error` until a successful hosted run is reviewed and the policy is changed. |
 | `ios_build.py --mac` | ARM64 macOS, Xcode Mac Catalyst SDK | The Mac Catalyst test host (the Mac runner and OpenGL ES reference runs; never shipped). Part of the `iOS` steps; reuses its guest build and tools. Build only, no game launch. |
@@ -41,8 +42,8 @@ settings; adding these files does not configure them.
 | Device benchmarks, cloud-save integration, controller/head tracking, external displays, audio output, thermal/performance measurements | Exact physical device and suitable accounts/peripherals | Attended device validation. Hosted compile/probe success does not replace these checks. |
 
 The portable target collects only the top level of `tools/`, adding new unit
-test modules automatically. It explicitly excludes the four Apple probe
-modules and the two standalone programs named above. It does not recursively
+test modules automatically. It leaves out the files in `APPLE_PROBES` and
+`STANDALONE` of `ci_test.py`, which other jobs run; `test_every_test_runs.py` fails when a test file is not in any job. It does not recursively
 collect `tools/harness`: the `Tooling / harness` job runs `pytest tools/harness/tests` on both Python versions,
 which compiles the 32-bit probes. It leaves out only the tests listed, with their reasons, in
 `tools/harness/tests/conftest.py`. A test skipped there fails the job unless the same file
@@ -70,6 +71,8 @@ uv run --no-project --with-requirements tools/requirements-ci.txt python tools/c
 uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py --linux
 # One of the parts CI runs; without --shard, everything runs:
 uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py --linux --shard 1/4
+# On a Mac, the files that skip themselves on Linux:
+uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py --apple
 python3 tools/ios_test.py
 ```
 

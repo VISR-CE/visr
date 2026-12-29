@@ -43,7 +43,3 @@ def test_host_no_profile():
     assert 'host_profile_screen' not in equiv
     xml = (ROOT / 'port/assets/menus/xbox/main_menu.multiplayer_type_select.lobby.xml').read_text()
     assert 'host_profile' not in xml
-
-
-if __name__ == '__main__':
-    test_host_no_profile()

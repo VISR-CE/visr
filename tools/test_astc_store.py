@@ -19,7 +19,3 @@ class AstcStoreTests(unittest.TestCase):
                      output=executable, std="c11", defines=["_POSIX_C_SOURCE=200809L"], extra_warnings=True,
                      options=["-pthread"], port_stubs=True)
             subprocess.run([str(executable)], check=True)
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -279,10 +279,3 @@ int main(void) {
         probe.write_text(harness + actual + driver)
         cc.build([probe], output=binary, extra_warnings=True, sanitize=True, options=["-O2"], port_stubs=True)
         subprocess.run([str(binary)], check=True)
-
-
-if __name__ == "__main__":
-    test_blocking_cache_poll_keeps_loading_frames_on_consecutive_refreshes()
-    test_non_apple_cache_poll_retains_the_upstream_yield()
-    if sys.platform == "darwin":
-        test_apple_sleep_wrapper_yields_for_the_requested_millisecond()

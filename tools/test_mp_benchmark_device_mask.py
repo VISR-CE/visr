@@ -95,7 +95,3 @@ def test_virtual_device_report() -> None:
         cc.build([source], output=executable, extra_warnings=True,
                  options=["-O2", "-iquote", str(ROOT / "port/linux/include")], port_stubs=True)
         subprocess.run([str(executable)], check=True)
-
-
-if __name__ == "__main__":
-    test_virtual_device_report()

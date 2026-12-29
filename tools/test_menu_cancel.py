@@ -5,8 +5,6 @@ screen. The tag loader and game boundaries are replaced, not cancel dispatch,
 history navigation, or handler dispatch. No game data or GPU is required.
 """
 from pathlib import Path
-import runpy
-import subprocess
 from xml.etree import ElementTree
 
 from probekit import source as probe_source
@@ -56,8 +54,3 @@ def test_native_profile_back_saves_and_confirmed_names_save():
     done = keyboard[keyboard.index('case _vkey_done:', keyboard.index('static boolean virtual_keyboard_select(\n\tvoid)\n{')):]
     assert 'if (virtual_keyboard_globals.last_exit_saved_text)' in done
     assert 'pc_menu_profile_name_saved(virtual_keyboard_globals.text_buffer)' in done
-
-
-if __name__ == "__main__":
-    test_settings_back_keeps_changes_and_video_applies_on_close()
-    test_native_profile_back_saves_and_confirmed_names_save()

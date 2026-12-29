@@ -533,9 +533,3 @@ def test_no_text_is_scaled_except_the_named_tile_name_scale():
     assert scaled, 'the tile names carry the scale'
     assert set(scaled.values()) == {str(g.MAP_GRID_NAME_TEXT_SCALE_PERCENT)}, scaled
     assert all(path.rsplit('/', 1)[-1] in ('map_grid_name', 'map_grid_no_art_name') for path in scaled), scaled
-
-
-if __name__ == '__main__':
-    for name, test in sorted(globals().items()):
-        if name.startswith('test_'):
-            test()

@@ -371,9 +371,3 @@ def test_carousel_arrows_draw_after_cards():
         "the arrows must draw after the cards"
     assert not probe_source.reach_contains("source/interface/ui_widget.c", "widget_instance_render_spinner_list",
                                            "ui_carousel_draw_arrows(", depth=1)
-
-
-if __name__ == "__main__":
-    test_carousel_production_integration()
-    test_hover_during_carousel_drag_does_not_move_focus()
-    test_carousel_arrows_draw_after_cards()

@@ -93,20 +93,20 @@ if xbox_menus.is_dir():
     run(*menu_check)
 
 # Touch button labels must reach their default game actions.
-run('python3', 'tools/test_touch_mapping.py')
-run('python3', 'tools/test_controller_glyphs.py')
-run('python3', 'tools/test_controller_glyph_raster.py')
+run('python3', 'tools/run_tests.py', 'tools/test_touch_mapping.py')
+run('python3', 'tools/run_tests.py', 'tools/test_controller_glyphs.py')
+run('python3', 'tools/run_tests.py', 'tools/test_controller_glyph_raster.py')
 # Held touch sticks must stop feeding movement while the pause menu is open.
-run('python3', 'tools/test_touch_pause.py')
-run('python3', 'tools/test_join_warning.py')
-run('python3', 'tools/test_host_no_profile.py')
-run('python3', 'tools/test_ios_asm_convert.py')
+run('python3', 'tools/run_tests.py', 'tools/test_touch_pause.py')
+run('python3', 'tools/run_tests.py', 'tools/test_join_warning.py')
+run('python3', 'tools/run_tests.py', 'tools/test_host_no_profile.py')
+run('python3', 'tools/run_tests.py', 'tools/test_ios_asm_convert.py')
 run('python3', 'tools/test_astc_rewrite.py')
 run('python3', 'tools/test_astc_encode.py')
 # The shared weak host stubs cover every host header function and compile under -Werror.
-run('python3', 'tools/test_host_stubs.py')
+run('python3', 'tools/run_tests.py', 'tools/test_host_stubs.py')
 run('python3', 'tools/astc_upload_test.py')
-run('python3', 'tools/test_astc_store.py')
+run('python3', 'tools/run_tests.py', 'tools/test_astc_store.py')
 run('python3', 'tools/astc_worker_test.py')
 
 # Pure network probes also run in the portable pytest suite.
@@ -590,8 +590,8 @@ probe('touch-controller-probe', ['port/ios/tests/touch_controller_probe.c'],
 # portrait only on a screen at least 640 points wide in portrait (host_portrait_rule.h)
 probe('portrait-rule-probe', ['port/ios/tests/portrait_rule_probe.c'],
     flags=['-O2', '-Wall', '-Wextra', '-Werror', '-Iport/ios/host'])
-run('python3', 'tools/test_menu_tap_targets.py')
-run('python3', 'tools/test_menu_carousel.py')
+run('python3', 'tools/run_tests.py', 'tools/test_menu_tap_targets.py')
+run('python3', 'tools/run_tests.py', 'tools/test_menu_carousel.py')
 probe('menu-pointer-probe', ['port/ios/tests/menu_pointer_probe.c'],
     flags=['-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host', '-Iport/linux/src',
     '-Iport/runtime/include'])
@@ -604,10 +604,10 @@ probe('menu-carousel-probe', ['port/ios/tests/menu_carousel_probe.c'],
     flags=['-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/runtime/include'])
 # the map picker's tile strip: its menu files' bands and parts, and its arithmetic and pointer rules
 # (port/ios/tests/menu_grid_probe.c, which the test builds)
-run('python3', 'tools/test_map_tile_strip.py')
+run('python3', 'tools/run_tests.py', 'tools/test_map_tile_strip.py')
 # chip rows (the server browser's and the map pickers' tabs): widths, art, and the rules
 # (port/ios/tests/menu_chip_row_probe.c and menu_map_tabs_probe.c, which the test builds)
-run('python3', 'tools/test_chip_rows.py')
+run('python3', 'tools/run_tests.py', 'tools/test_chip_rows.py')
 # a look and pinch on the Vision Pro's menus: the ray to the menus' surface, the hand's travel, the picture fractions
 probe('menu-gaze-probe', ['port/ios/tests/menu_gaze_probe.c'],
     flags=['-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host', '-Iport/linux/src',
@@ -627,11 +627,11 @@ probe('input-replay-probe-without-suspension', ['port/ios/tests/input_replay_pro
 # tick-keyed controller actions without changing normal split-screen play
 probe('mp-benchmark-probe', ['port/ios/tests/mp_benchmark_probe.c', 'port/linux/src/mp_benchmark_probe.c'],
     flags=['-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-iquote', 'port/linux/include'])
-run('python3', 'tools/test_mp_benchmark_device_mask.py')
+run('python3', 'tools/run_tests.py', 'tools/test_mp_benchmark_device_mask.py')
 probe('mp-benchmark-context-probe', ['port/ios/tests/mp_benchmark_context_probe.c',
     'port/linux/src/mp_benchmark_probe.c'],
     flags=['-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-iquote', 'port/linux/include'])
-run('python3', 'tools/test_replay_control.py')
+run('python3', 'tools/run_tests.py', 'tools/test_replay_control.py')
 run('python3', 'tools/test_checkpoint_timing.py')
 run('python3', 'tools/test_portal_clip_nan.py')
 run('python3', 'tools/test_route_check.py')
@@ -928,8 +928,8 @@ probe('metal-scene-park-probe', ['port/ios/tests/metal_scene_park_probe.c'],
 probe('immediate-batch-probe', ['port/ios/tests/immediate_batch_probe.c'],
     flags=['-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/src'])
 run('python3', 'tools/renderer_build_probe.py')
-run('python3', 'tools/test_metal_border.py')
-run('python3', 'tools/test_mac_unsynced_present.py')
+run('python3', 'tools/run_tests.py', 'tools/test_metal_border.py')
+run('python3', 'tools/run_tests.py', 'tools/test_mac_unsynced_present.py')
 # render validation (port/ios/host/gpu_validate.c): deliberately bad draws through a backend that draws
 # nothing, each checked for its named reason; then that a build without the option has none of it
 probe('gpu-validate-probe', ['port/ios/tests/gpu_validate_probe.c', 'port/ios/host/gpu_validate.c'],
@@ -952,7 +952,7 @@ for source in ('gpu_capture.c', 'gpu_replay.c'):
     symbols = subprocess.check_output(['xcrun', 'nm', '-g', str(BUILD/'gpu-capture-off.o')], text=True, cwd=ROOT)
     if symbols.strip():
         raise SystemExit(f'{source} defines symbols without HALO_RENDER_CAPTURE:\n{symbols}')
-run('python3', 'tools/test_render_replay.py')
+run('python3', 'tools/run_tests.py', 'tools/test_render_replay.py')
 # the Metal backend's pipelines compiled off the game thread (metal_compile_async.h): its table
 # under the thread sanitizer, then everything under the address and undefined-behavior ones
 probe('metal-compile-probe-thread', ['port/ios/tests/metal_compile_probe.c'],
@@ -965,8 +965,8 @@ for sanitizer in ('thread', 'address,undefined'):
     probe("compile-progress-probe", ['port/ios/tests/compile_progress_probe.c'],
         flags=['-O2', '-Wall', '-Wextra', '-Werror', f'-fsanitize={sanitizer}', '--include-directory=port/linux/src',
         '--include-directory=port/ios/host'])
-run('python3', 'tools/test_loading_progress.py')
-run('python3', 'tools/test_loading_cadence.py')
+run('python3', 'tools/run_tests.py', 'tools/test_loading_progress.py')
+run('python3', 'tools/run_tests.py', 'tools/test_loading_cadence.py')
 run('python3', 'tools/scene_class_test.py')
 # the Apple host's socket adapter: every address it returns is laid out as the game reads it (a datagram's
 # source read with recvmsg was not, so a host took an internet play joiner's datagrams for its own machine's)
@@ -1340,15 +1340,15 @@ for path in sorted((ROOT / 'port/assets/menus/xbox').glob('*.xml')):
 dialog = ElementTree.parse(ROOT / 'port/assets/menus/xbox/main_menu.quit_select.xml')
 assert any(w.get('name', '').endswith('/quit_screen') for w in dialog.iter('widget'))
 print('menus without Quit: no screen opens the confirmation')
-run('python3', 'tools/test_menu_cancel.py')
-run('python3', 'tools/test_menu_visibility.py')
+run('python3', 'tools/run_tests.py', 'tools/test_menu_cancel.py')
+run('python3', 'tools/run_tests.py', 'tools/test_menu_visibility.py')
 # the Xbox look's patch table: rows added, taken out and replaced in the map's lists, their places, descriptions and
 # tags, and patches that do not fit or resolve left unmade (menu_tags.c, port/ios/tests/menu_patch_probe.c)
-run('python3', 'tools/test_menu_patches.py')
+run('python3', 'tools/run_tests.py', 'tools/test_menu_patches.py')
 # the shipped menus load through the real builder for every platform set (menu_tags.c, port/ios/tests/menu_load_probe.c)
-run('python3', 'tools/test_menu_builder_loads.py')
+run('python3', 'tools/run_tests.py', 'tools/test_menu_builder_loads.py')
 # the decode behind the menus' picture cache: swizzled, linear and DXT textures read back as RGBA (xbox_textures.c)
-run('python3', 'tools/test_menu_art_decode.py')
+run('python3', 'tools/run_tests.py', 'tools/test_menu_art_decode.py')
 
 # Imported images are removed only from private Documents after final map verification.
 probe('import-source-probe', ['port/ios/tests/import_source_probe.m', 'port/runtime/xiso.c'],
@@ -1358,10 +1358,10 @@ probe('import-source-probe', ['port/ios/tests/import_source_probe.m', 'port/runt
 # Parse untrusted XISO metadata and exercise extraction/cancellation under sanitizers.
 run('python3', 'tools/ios_xiso_test.py')
 run('python3', 'tools/test_network_light_state.py')
-run('python3', 'tools/test_network_shader_warmup.py')
-run('python3', 'tools/test_shader_list_warmup.py')
+run('python3', 'tools/run_tests.py', 'tools/test_network_shader_warmup.py')
+run('python3', 'tools/run_tests.py', 'tools/test_shader_list_warmup.py')
 run('python3', 'tools/test_pixel_key_samples.py')
-run('python3', 'tools/test_shader_list_record.py')
+run('python3', 'tools/run_tests.py', 'tools/test_shader_list_record.py')
 # AppKit import publication, SDL event services, and native/mobile window flags.
 run('python3', 'tools/macos_test.py')
 # the Bink movie decoder (port/runtime/bink_decoder.c on port/third_party/ffmpeg-bink) builds for this Mac,
