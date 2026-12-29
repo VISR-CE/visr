@@ -302,7 +302,7 @@ static VISRDuoCapture *capture;
         NSError *error = nil;
         AVCaptureDeviceInput *input = [AVCaptureDeviceInput deviceInputWithDevice:device error:&error];
         if (!input) {
-            host_logf(HOST_LOG_ERROR, "duo dual: error: camera input: %s", error.localizedDescription.UTF8String);
+            host_logf(HOST_LOG_ERROR, "duo dual: error: camera input: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
             return NO;
         }
         AVCaptureSession *session = [AVCaptureSession new];
@@ -335,9 +335,12 @@ static VISRDuoCapture *capture;
                 }
             }
         }
-        if (!smallest || ![device lockForConfiguration:&error]) {
-            host_logf(HOST_LOG_ERROR, "duo dual: error: lowest camera format: %s",
-                error ? error.localizedDescription.UTF8String : "no eligible format");
+        if (!smallest) {
+            host_logf(HOST_LOG_ERROR, "duo dual: error: no eligible camera format");
+            return NO;
+        }
+        if (![device lockForConfiguration:&error]) {
+            host_logf(HOST_LOG_ERROR, "duo dual: error: lowest camera format: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
             return NO;
         }
         device.activeFormat = smallest;
@@ -360,7 +363,7 @@ static VISRDuoCapture *capture;
 - (void)runtimeError:(NSNotification *)note
 {
     NSError *error = note.userInfo[AVCaptureSessionErrorKey];
-    host_logf(HOST_LOG_ERROR, "duo dual: error: capture runtime: %s", error.localizedDescription.UTF8String);
+    host_logf(HOST_LOG_ERROR, "duo dual: error: capture runtime: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
     dispatch_async(self.queue, ^{
         if (note.object != self.session) return;
         struct host_duo_capture state = self.state;
