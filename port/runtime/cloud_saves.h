@@ -245,6 +245,11 @@ void cloud_engine_answer(struct cloud_engine *engine, int carry_on);
    CLOUD_NOT_FOUND when there is none; or the store's failure, with the present version still current. */
 enum cloud_status cloud_engine_restore_copy(struct cloud_engine *engine, const char *unit);
 
+/* Which account is signed in, as the SHA-256 of its identifier: CLOUD_OK and its hash. When that cannot be told, the
+   store's failure and the last account this device knew: the one it syncs with, or the one ACCOUNT_CHANGED asks about;
+   "" when it never synced. Moves nothing. */
+enum cloud_status cloud_engine_account(struct cloud_engine *engine, char hash[CLOUD_HASH_SIZE]);
+
 /* Deletes everything in the cloud and forgets the bases; local slots stay. */
 enum cloud_status cloud_engine_delete_cloud(struct cloud_engine *engine);
 

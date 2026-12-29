@@ -1480,6 +1480,31 @@ static void test_updated_with_the_storage_full_download(void)
 	device_end(&a); device_end(&b);
 }
 
+/* What a request from the Settings app is held to: whoever is signed in, else the last account this device knew. */
+static void test_account_asked_for(void)
+{
+	struct device a;
+	char one[CLOUD_HASH_SIZE], two[CLOUD_HASH_SIZE], hash[CLOUD_HASH_SIZE];
+
+	device_make(&a, "device-a");
+	cloud.account[0] = 0;
+	CHECK(cloud_engine_account(a.engine, hash) == CLOUD_NO_ACCOUNT && !hash[0]);   /* never synced */
+	strcpy(cloud.account, "person-one");
+	CHECK(cloud_engine_account(a.engine, one) == CLOUD_OK && strlen(one) == CLOUD_HASH_SIZE - 1);
+	put_profile(&a, SLOT, "Chief", 3, 1, 1);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE);
+	cloud.account[0] = 0;
+	device_restart(&a);
+	CHECK(cloud_engine_account(a.engine, hash) == CLOUD_NO_ACCOUNT && !strcmp(hash, one));
+	strcpy(cloud.account, "person-two");
+	CHECK(cloud_engine_account(a.engine, two) == CLOUD_OK && strcmp(two, one));
+	/* asking is not answering: the question about the new account still comes, and is then the last one known */
+	CHECK(launch(&a) == CLOUD_STATE_ACCOUNT_CHANGED);
+	cloud.account[0] = 0;
+	CHECK(cloud_engine_account(a.engine, hash) == CLOUD_NO_ACCOUNT && !strcmp(hash, two));
+	device_end(&a);
+}
+
 static void test_account_switched(void)
 {
 	struct device a, b;
@@ -2787,6 +2812,7 @@ int main(int argc, char **argv)
 		{ "an upload's reply lost", test_reply_lost },
 		{ "another device saves first", test_another_device_saves_first },
 		{ "no network and no account", test_no_network_and_no_account },
+		{ "the account asked for", test_account_asked_for },
 		{ "storage full", test_storage_full },
 		{ "updated with the storage full, a delete", test_updated_with_the_storage_full_delete },
 		{ "updated with the storage full, a download", test_updated_with_the_storage_full_download },

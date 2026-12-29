@@ -3200,10 +3200,30 @@ static enum cloud_status zone_check(struct cloud_engine *engine)
 	return CLOUD_RETRY;
 }
 
+/* the signed-in account's hash; a store that names none has failed */
+static enum cloud_status account_now(struct cloud_engine *engine, char hash[CLOUD_HASH_SIZE])
+{
+	char identifier[256] = "";
+	enum cloud_status status = engine->store.account(engine->store.context, identifier, sizeof(identifier));
+
+	if (status == CLOUD_OK && !identifier[0])
+		return CLOUD_FAILED;
+	if (status == CLOUD_OK)
+		cloud_sha256_hex((const uint8_t *)identifier, strlen(identifier), hash);
+	return status;
+}
+
+enum cloud_status cloud_engine_account(struct cloud_engine *engine, char hash[CLOUD_HASH_SIZE])
+{
+	copy_text(hash, CLOUD_HASH_SIZE,
+		engine->paused == CLOUD_STATE_ACCOUNT_CHANGED ? engine->pending_account : engine->account);
+	return account_now(engine, hash);
+}
+
 /* the account, then the cloud's records; 0 with the pass's state set when the pass cannot go on */
 static int pass_begin(struct cloud_engine *engine, enum cloud_state *state)
 {
-	char identifier[256] = "", hash[CLOUD_HASH_SIZE];
+	char hash[CLOUD_HASH_SIZE];
 	enum cloud_status status;
 
 	engine->pending = engine->quota = engine->newer = engine->failed = engine->uploaded = engine->slots_unread = 0;
@@ -3213,19 +3233,18 @@ static int pass_begin(struct cloud_engine *engine, enum cloud_state *state)
 		*state = CLOUD_STATE_CLOUD_DELETED;
 		return 0;
 	}
-	status = engine->store.account(engine->store.context, identifier, sizeof(identifier));
-	if (engine->paused && (status != CLOUD_OK || !identifier[0]))
+	status = account_now(engine, hash);
+	if (engine->paused && status != CLOUD_OK)
 	{
 		*state = (enum cloud_state)engine->paused;
 		return 0;
 	}
-	if (status != CLOUD_OK || !identifier[0])
+	if (status != CLOUD_OK)
 	{
 		*state = status == CLOUD_NO_ACCOUNT ? CLOUD_STATE_NO_ACCOUNT : status == CLOUD_RETRY ? CLOUD_STATE_PENDING :
 			CLOUD_STATE_FAILED;
 		return 0;
 	}
-	cloud_sha256_hex((const uint8_t *)identifier, strlen(identifier), hash);
 	if (!engine->account[0])
 	{
 		copy_text(engine->account, sizeof(engine->account), hash);

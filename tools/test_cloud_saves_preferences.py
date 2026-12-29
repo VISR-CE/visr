@@ -35,6 +35,8 @@ int host_cloud_saves_enabled(void);
 - (NSString *)stringForKey:(NSString *)key;
 - (void)setBool:(BOOL)value forKey:(NSString *)key;
 - (void)setObject:(id)value forKey:(NSString *)key;
+- (NSDictionary *)dictionaryForKey:(NSString *)key;
+- (void)removeObjectForKey:(NSString *)key;
 @end
 @implementation ProbeDefaults {
     NSMutableDictionary *stored;
@@ -50,6 +52,8 @@ int host_cloud_saves_enabled(void);
 - (NSString *)stringForKey:(NSString *)key { return stored[key] ?: registered[key]; }
 - (void)setBool:(BOOL)value forKey:(NSString *)key { stored[key] = @(value); }
 - (void)setObject:(id)value forKey:(NSString *)key { stored[key] = value; }
+- (NSDictionary *)dictionaryForKey:(NSString *)key { return stored[key] ?: registered[key]; }
+- (void)removeObjectForKey:(NSString *)key { [stored removeObjectForKey:key]; }
 @end
 '''
 
@@ -58,7 +62,8 @@ int host_cloud_saves_enabled(void);
 def test_host_requires_opt_in_and_reenable_waits_for_launch(tmp_path):
     host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
     functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
-        "cloud_publish", "cloud_stop", "host_cloud_saves_enabled", "cloud_requests_dropped",
+        "cloud_publish", "cloud_stop", "host_cloud_saves_enabled",
+        "cloud_request_kinds", "cloud_request_seen_key", "cloud_request_over", "cloud_requests_dropped",
         "host_cloud_saves_sync_allowed",
         "host_cloud_saves_set_enabled", "host_cloud_saves_status",
     ])
@@ -142,25 +147,35 @@ int main(void) { @autoreleasepool {
         subprocess.run([str(binary)], env={**environment, **overrides}, check=True)
 
 
-@needs_foundation
-def test_a_settings_request_stands_until_it_is_carried_out(tmp_path):
-    """The Settings page's recovery rows are the player's requests. One that could not reach iCloud is asked again by
-    the next launch, and one that ends with the app is not forgotten halfway. One found by a run that cannot carry it
-    out at all is dropped: the class is a request that outlives the launch it was made for."""
+def requests_source(main):
+    """The launch's real work on the Settings requests, with the cloud, the clock and the account played by the test."""
     host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
+    limit = probe_source.macro_in(host, "CLOUD_REQUEST_SECONDS", "host_cloud_saves.m")
     functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
         "cloud_publish", "cloud_publish_waiting", "cloud_stop", "host_cloud_saves_enabled",
-        "cloud_requests_dropped", "cloud_delete_requested",
-        "cloud_restore_requested", "cloud_launch"])
-    start = probe_source.function_in(host, "host_cloud_saves_start", "host_cloud_saves.m")
-    assert probe_source.calls_in_order(start, "cloud_launch()") and "setBool" not in start, "only the launch's work may take a request back"
+        "cloud_request_kinds", "cloud_request_seen_key", "cloud_request_over", "cloud_requests_dropped",
+        "cloud_requests_seen", "cloud_request_turn", "cloud_requests_note_account",
+        "cloud_delete_requested", "cloud_restore_requested", "cloud_launch"])
     source = PREAMBLE + r'''
 #include "port/runtime/cloud_saves.h"
 #define HOST_LOG_WARN 1
+#undef host_logf
+#define host_logf(level, ...) ((void)(level), warnings++, snprintf(warned, sizeof(warned), __VA_ARGS__))
+static int warnings;
+static char warned[256];
 static _Atomic int cloud_launch_done;
 static struct cloud_engine *cloud_engine;
 static enum cloud_status answer;
 static int deletes, restores, passes, asked_during;
+static int accounts;                                /* times the account was asked for */
+static const char *signed_in, *last_known = "";    /* signed_in NULL: signed out, or not known now */
+static long long now = 1800000000;
+static long long cloud_now(void *context) { (void)context; return now; }
+enum cloud_status cloud_engine_account(struct cloud_engine *engine, char hash[CLOUD_HASH_SIZE]) {
+    (void)engine; accounts++;
+    snprintf(hash, CLOUD_HASH_SIZE, "%s", signed_in ? signed_in : last_known);
+    return signed_in ? CLOUD_OK : CLOUD_NO_ACCOUNT;
+}
 static BOOL on(NSString *key) { return [NSUserDefaults.standardUserDefaults boolForKey:key]; }
 enum cloud_status cloud_engine_delete_cloud(struct cloud_engine *engine) {
     (void)engine; deletes++; asked_during = on(@"cloud_saves_delete"); return answer;
@@ -170,14 +185,36 @@ enum cloud_status cloud_engine_restore_copy(struct cloud_engine *engine, const c
 }
 static void cloud_pass(enum cloud_pass pass) { assert(pass == CLOUD_PASS_LAUNCH); passes++; }
 '''
-    source = (source + functions).replace("NSUserDefaults", "ProbeDefaults")
-    source += r'''
+    turns = probe_source.enumeration_in(host, "CLOUD_REQUEST_WAIT", "host_cloud_saves.m")
+    source += limit + "\n" + turns + "\n" + functions + r'''
 static void launch(enum cloud_status status) {
-    answer = status; deletes = restores = passes = 0; asked_during = -1;
+    answer = status; deletes = restores = passes = 0; accounts = warnings = 0; asked_during = -1;
     atomic_store(&cloud_active, 1); atomic_store(&cloud_launch_done, 0);
     cloud_launch();
     assert(atomic_load(&cloud_launch_done));
 }
+'''
+    return (source + main).replace("NSUserDefaults", "ProbeDefaults")
+
+
+def run_requests(tmp_path, main):
+    path = tmp_path / "requests.m"
+    path.write_text(requests_source(main))
+    binary = tmp_path / "requests"
+    cc.build([path], output=binary, apple=True, includes=["."],
+             options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"], host_stubs=True)
+    subprocess.run([str(binary)], check=True)
+
+
+@needs_foundation
+def test_a_settings_request_stands_until_it_is_carried_out(tmp_path):
+    """The Settings page's recovery rows are the player's requests. One that could not reach iCloud is asked again by
+    the next launch, and one that ends with the app is not forgotten halfway. One found by a run that cannot carry it
+    out at all is dropped: the class is a request that outlives the launch it was made for."""
+    host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
+    start = probe_source.function_in(host, "host_cloud_saves_start", "host_cloud_saves.m")
+    assert probe_source.calls_in_order(start, "cloud_launch()") and "setBool" not in start, "only the launch's work may take a request back"
+    run_requests(tmp_path, r'''
 int main(void) { @autoreleasepool {
     ProbeDefaults *defaults = ProbeDefaults.standardUserDefaults;
     static const enum cloud_status failures[] = { CLOUD_RETRY, CLOUD_NO_ACCOUNT, CLOUD_FAILED };
@@ -230,10 +267,113 @@ int main(void) { @autoreleasepool {
     assert(!deletes && !restores && !passes && atomic_load(&cloud_launch_done));
     assert(!on(@"cloud_saves_delete") && !on(@"cloud_saves_restore") && on(@"cloud_saves"));
 } return 0; }
-'''
-    path = tmp_path / "requests.m"
-    path.write_text(source)
-    binary = tmp_path / "requests"
-    cc.build([path], output=binary, apple=True, includes=["."],
-             options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"], host_stubs=True)
-    subprocess.run([str(binary)], check=True)
+''')
+
+
+@needs_foundation
+def test_a_settings_request_does_not_outlive_its_day_or_its_account(tmp_path):
+    """Every kind of stored request: one that cannot run yet is tried again for a day from the launch that first saw it,
+    for the account it was seen with. After that, or for anybody else, it is dropped, its switch goes off and the log
+    says so. The class is a stored request that runs in circumstances the player did not ask it for."""
+    run_requests(tmp_path, r'''
+#define A_DAY (24 * 60 * 60)
+static NSString *kind;
+static int runs(void) { return [kind hasSuffix:@"delete"] ? deletes : restores; }
+static void ask(void) {   /* a new request, on a device that syncs */
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"cloud_saves"];
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:kind];
+}
+static void take_back(void) { [NSUserDefaults.standardUserDefaults setBool:NO forKey:kind]; launch(CLOUD_OK); }
+static void dropped(void) {
+    assert(!deletes && !restores && passes == 1 && !on(kind) && on(@"cloud_saves"));
+    assert(warnings == 1 && strstr(warned, kind.UTF8String) && strstr(warned, "dropped"));
+    launch(CLOUD_OK);
+    assert(!deletes && !restores && passes == 1 && !warnings);
+}
+int main(void) { @autoreleasepool {
+    assert(cloud_request_kinds().count == 2);
+    for (kind in cloud_request_kinds()) {
+        /* one that can run at once runs at once, with no question about the account, whoever synced last */
+        signed_in = "anna"; last_known = "ben";
+        ask(); launch(CLOUD_OK);
+        assert(runs() == 1 && !on(kind) && !accounts && !warnings);
+
+        /* within the day it is tried at every launch, and the last of them carries it out */
+        signed_in = NULL; last_known = "anna";
+        ask(); launch(CLOUD_NO_ACCOUNT);
+        assert(runs() == 1 && on(kind));
+        now += A_DAY / 2; launch(CLOUD_NO_ACCOUNT);
+        assert(on(kind) && warnings == 1);
+        now += A_DAY / 2; signed_in = "anna"; launch(CLOUD_OK);
+        assert(runs() == 1 && !on(kind));
+
+        /* the day is counted from the first launch that saw it, not from the latest */
+        signed_in = NULL;
+        ask(); launch(CLOUD_NO_ACCOUNT);
+        now += A_DAY - 1; launch(CLOUD_NO_ACCOUNT);
+        assert(on(kind));
+        now += 2; signed_in = "anna"; launch(CLOUD_OK);
+        dropped();
+
+        /* somebody else signs in: the account was known from the last sync, or from the launch that saw the request */
+        for (int seen = 0; seen < 2; seen++) {
+            signed_in = seen ? "anna" : NULL; last_known = seen ? "ben" : "anna";
+            ask(); launch(CLOUD_RETRY);
+            assert(runs() == 1 && on(kind));
+            now += 60; signed_in = "ben"; launch(CLOUD_OK);
+            dropped();
+        }
+
+        /* while nobody can say who is signed in, a request that belongs to an account does not run */
+        signed_in = NULL; last_known = "anna";
+        ask(); launch(CLOUD_NO_ACCOUNT);
+        now += 60; launch(CLOUD_OK);
+        assert(!deletes && !restores && on(kind) && warnings == 1);
+        take_back();
+
+        /* a device that never synced has no account to hold it to; the first one seen is it */
+        signed_in = NULL; last_known = "";
+        ask(); launch(CLOUD_NO_ACCOUNT);
+        now += 60; signed_in = "anna"; launch(CLOUD_RETRY);
+        assert(runs() == 1 && on(kind));
+        now += 60; signed_in = "ben"; launch(CLOUD_OK);
+        dropped();
+
+        /* a clock that moved back: the request is not dropped, and has a day from there, not until the old date */
+        signed_in = NULL; last_known = "anna";
+        ask(); launch(CLOUD_NO_ACCOUNT);
+        now -= 400LL * A_DAY; launch(CLOUD_NO_ACCOUNT);
+        assert(on(kind));
+        now += A_DAY + 1; signed_in = "anna"; launch(CLOUD_OK);
+        dropped();
+
+        /* taken back, carried out or dropped by a run that does not sync, it is forgotten: the next is a new one */
+        for (int end = 0; end < 3; end++) {
+            signed_in = NULL; last_known = "anna";
+            ask(); launch(CLOUD_NO_ACCOUNT);
+            assert(on(kind));
+            if (end == 0) take_back();
+            else if (end == 1) { signed_in = "anna"; launch(CLOUD_OK); }
+            else {   /* the switch went off too, so that run finds only the note */
+                [NSUserDefaults.standardUserDefaults setBool:NO forKey:kind];
+                [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"cloud_saves"];
+                launch(CLOUD_OK);
+            }
+            assert(!on(kind));
+            now += 3 * A_DAY; signed_in = "ben";
+            ask(); launch(CLOUD_OK);
+            assert(runs() == 1 && !on(kind) && !warnings);
+        }
+    }
+
+    /* both at once: the restore waits behind the deletion, and its day runs too */
+    signed_in = NULL; last_known = "anna";
+    kind = @"cloud_saves_restore"; ask();
+    kind = @"cloud_saves_delete"; ask();
+    launch(CLOUD_NO_ACCOUNT);
+    assert(deletes == 1 && !restores && on(@"cloud_saves_delete") && on(@"cloud_saves_restore"));
+    now += A_DAY + 1; signed_in = "anna"; launch(CLOUD_OK);
+    assert(!deletes && !restores && passes == 1 && warnings == 2);
+    assert(!on(@"cloud_saves_delete") && !on(@"cloud_saves_restore"));
+} return 0; }
+''')

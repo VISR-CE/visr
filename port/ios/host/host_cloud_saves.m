@@ -30,6 +30,7 @@
 #define CLOUD_WAIT_SECONDS 8           /* at launch, on a device that has saves */
 #define CLOUD_WAIT_EMPTY_SECONDS 20    /* on one that has none: a new device, or a purged Apple TV */
 #define CLOUD_ANSWER_SECONDS 20        /* for what a notice's button asks for */
+#define CLOUD_REQUEST_SECONDS (24 * 60 * 60)   /* a Settings request that cannot run: outlasts a short sign-out, and the player still remembers asking */
 
 static struct cloud_engine *cloud_engine;      /* cloud_queue only */
 static dispatch_queue_t cloud_queue;
@@ -185,15 +186,81 @@ static int cloud_profile_has_container(NSString *container) {
         [(id)services isKindOfClass:NSString.class];
 }
 
+/* What the player can ask for in the Settings app, in the order a launch looks at it. A request that cannot run yet
+   stays on for the next launch, with a note of when the app first saw it and for which iCloud account. */
+static NSArray<NSString *> *cloud_request_kinds(void) { return @[@"cloud_saves_delete", @"cloud_saves_restore"]; }
+static NSString *cloud_request_seen_key(NSString *kind) { return [kind stringByAppendingString:@"_seen"]; }
+
+/* The request is carried out (dropped NULL) or dropped, with the reason for the log. */
+static void cloud_request_over(NSString *kind, const char *dropped) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    [defaults setBool:NO forKey:kind];
+    [defaults removeObjectForKey:cloud_request_seen_key(kind)];
+    if (dropped) host_logf(HOST_LOG_WARN, "cloud saves: the request %s is dropped: %s", kind.UTF8String, dropped);
+}
+
+/* A Settings request found by a run that does not sync is dropped, not kept: iCloud saves are off, or this build cannot
+   use iCloud. Kept, it would be carried out at the first launch that does sync, however much later, and "Delete saves
+   from iCloud" would then remove saves made after the player asked. A run that syncs but finds no account keeps it for
+   CLOUD_REQUEST_SECONDS (cloud_requests_seen): being signed out can be brief, and the player would have to know to ask
+   again. */
+static void cloud_requests_dropped(void) {
+    for (NSString *kind in cloud_request_kinds())
+        cloud_request_over(kind, [NSUserDefaults.standardUserDefaults boolForKey:kind] ? "this run does not sync" : NULL);
+}
+
+/* Before a launch acts on any request: notes the time of a new one and drops one that is too old. The Settings app does
+   not say when a switch was turned on, so the first launch that sees it is the earliest time known. A time in the future
+   means the clock was moved back since; the request's age is unknown then, and is counted from now. */
+static void cloud_requests_seen(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    long long now = cloud_now(NULL);
+    for (NSString *kind in cloud_request_kinds()) {
+        NSDictionary *seen = [defaults dictionaryForKey:cloud_request_seen_key(kind)];
+        long long first = [seen[@"time"] longLongValue];
+        if (![defaults boolForKey:kind]) cloud_request_over(kind, NULL);   /* taken back: the next is a new one */
+        else if (!seen || first > now)
+            [defaults setObject:@{@"time": @(now), @"account": seen[@"account"] ?: @""} forKey:cloud_request_seen_key(kind)];
+        else if (now - first > CLOUD_REQUEST_SECONDS) cloud_request_over(kind, "it is more than a day old");
+    }
+}
+
+/* Whether a request runs at this launch. One that already waited runs only for the account it was made for, and waits on
+   while nobody can say which account that is; a new one is not asked about. */
+enum cloud_request_turn { CLOUD_REQUEST_NONE, CLOUD_REQUEST_RUN, CLOUD_REQUEST_WAIT };
+static enum cloud_request_turn cloud_request_turn(NSString *kind) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *account = [defaults dictionaryForKey:cloud_request_seen_key(kind)][@"account"];
+    char hash[CLOUD_HASH_SIZE];
+    if (![defaults boolForKey:kind]) return CLOUD_REQUEST_NONE;
+    if (!account.length) return CLOUD_REQUEST_RUN;
+    if (cloud_engine_account(cloud_engine, hash) != CLOUD_OK) return CLOUD_REQUEST_WAIT;
+    if ([account isEqualToString:@(hash)]) return CLOUD_REQUEST_RUN;
+    cloud_request_over(kind, "it was made for another iCloud account");
+    return CLOUD_REQUEST_NONE;
+}
+
+/* After the launch's work, for each request that is still on: the account it is for, as far as this device knows. */
+static void cloud_requests_note_account(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    for (NSString *kind in cloud_request_kinds()) {
+        NSDictionary *seen = [defaults dictionaryForKey:cloud_request_seen_key(kind)];
+        char hash[CLOUD_HASH_SIZE];
+        if (![defaults boolForKey:kind] || !seen || [seen[@"account"] length]) continue;
+        cloud_engine_account(cloud_engine, hash);
+        [defaults setObject:@{@"time": seen[@"time"], @"account": @(hash)} forKey:cloud_request_seen_key(kind)];
+    }
+}
+
 /* The Settings page's "Delete saves from iCloud": the cloud's copy goes, this device's saves stay, and the setting
    goes off so that nothing is uploaded again unasked. The request stands until all of that is done: when iCloud cannot be
    reached, or the app ends in between, the next launch asks again, and this run uploads nothing the player asked to be
    rid of. */
-static void cloud_delete_requested(void) {
+static void cloud_delete_requested(enum cloud_request_turn turn) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    if (cloud_engine_delete_cloud(cloud_engine) == CLOUD_OK) {
+    if (turn == CLOUD_REQUEST_RUN && cloud_engine_delete_cloud(cloud_engine) == CLOUD_OK) {
         [defaults setBool:NO forKey:@"cloud_saves"];
-        [defaults setBool:NO forKey:@"cloud_saves_delete"];
+        cloud_request_over(@"cloud_saves_delete", NULL);
         cloud_publish(@"Off");
     } else {
         cloud_publish_waiting();
@@ -205,45 +272,37 @@ static void cloud_delete_requested(void) {
 /* The Settings page's "Restore the last set-aside save". The request is taken back before the restore, because one that
    went through and is made again swaps the save back. It stands for the next launch when iCloud could not be reached:
    nothing on this device or in the cloud's current saves has changed then. */
-static void cloud_restore_requested(void) {
+static void cloud_restore_requested(enum cloud_request_turn turn) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     [defaults setBool:NO forKey:@"cloud_saves_restore"];
-    enum cloud_status status = cloud_engine_restore_copy(cloud_engine, NULL);
+    enum cloud_status status = turn == CLOUD_REQUEST_RUN ? cloud_engine_restore_copy(cloud_engine, NULL) : CLOUD_RETRY;
     if (status == CLOUD_RETRY || status == CLOUD_NO_ACCOUNT) {
         [defaults setBool:YES forKey:@"cloud_saves_restore"];
         host_logf(HOST_LOG_WARN, "cloud saves: could not restore the set-aside save now; the next launch tries again");
-    } else if (status != CLOUD_OK)
-        host_logf(HOST_LOG_WARN, "cloud saves: there was no set-aside save to restore, or it could not be read");
-}
-
-/* A Settings request found by a run that does not sync is dropped, not kept: iCloud saves are off, or this build cannot
-   use iCloud. Kept, it would be carried out at the first launch that does sync, however much later, and "Delete saves
-   from iCloud" would then remove saves made after the player asked. A run that syncs but finds no
-   account keeps it (cloud_delete_requested, cloud_restore_requested): being signed out can be brief, and the player
-   would have to know to ask again. */
-static void cloud_requests_dropped(void) {
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    for (NSString *key in @[@"cloud_saves_delete", @"cloud_saves_restore"]) {
-        if (![defaults boolForKey:key]) continue;
-        [defaults setBool:NO forKey:key];
-        host_logf(HOST_LOG_WARN, "cloud saves: this run does not sync, so the request %s is dropped", key.UTF8String);
+        return;
     }
+    cloud_request_over(@"cloud_saves_restore", NULL);
+    if (status != CLOUD_OK)
+        host_logf(HOST_LOG_WARN, "cloud saves: there was no set-aside save to restore, or it could not be read");
 }
 
 /* The launch's work on cloud_queue: what the player asked for in Settings, then the pass that may write local saves. */
 static void cloud_launch(void) {
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     /* (off and on again since the start leaves this run without sync too) */
     if (!host_cloud_saves_enabled() || !atomic_load(&cloud_active)) cloud_requests_dropped();
     else {
-        if ([defaults boolForKey:@"cloud_saves_delete"])
-            cloud_delete_requested();
+        cloud_requests_seen();
+        enum cloud_request_turn turn = cloud_request_turn(@"cloud_saves_delete");
+        if (turn != CLOUD_REQUEST_NONE)
+            cloud_delete_requested(turn);
         else {
-            if ([defaults boolForKey:@"cloud_saves_restore"]) cloud_restore_requested();
+            turn = cloud_request_turn(@"cloud_saves_restore");
+            if (turn != CLOUD_REQUEST_NONE) cloud_restore_requested(turn);
             cloud_pass(CLOUD_PASS_LAUNCH);
         }
     }
     atomic_store(&cloud_launch_done, 1);
+    cloud_requests_note_account();   /* may ask iCloud, so the game does not wait for it */
 }
 
 void host_cloud_saves_start(const char *data_root, const char *save_root) {
