@@ -14261,7 +14261,19 @@ HS_EVALUATE_NO_OP(radiosity_hack_start_evaluate)
 HS_EVALUATE_NO_OP(radiosity_hack_save_evaluate)
 HS_EVALUATE_NO_OP(radiosity_hack_find_point_evaluate)
 HS_EVALUATE_RETURN_LONG(hs_players_evaluate, hs_players)
-HS_EVALUATE_RETURN_LONG(game_time_get_evaluate, game_time_get)
+/* port: stopped when no level is loaded (hs_thread_has_game_time) */
+static void game_time_get_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	if (hs_thread_has_game_time(thread_index))
+	{
+		hs_return(thread_index, game_time_get());
+	}
+
+	return;
+}
 HS_EVALUATE_RETURN_SHORT(scripted_camera_time_evaluate, scripted_camera_time)
 HS_EVALUATE_RETURN_SHORT(game_difficulty_level_get_ignore_easy_evaluate, game_difficulty_level_get_ignore_easy)
 HS_EVALUATE_RETURN_SHORT(game_difficulty_level_get_evaluate, game_difficulty_level_get)

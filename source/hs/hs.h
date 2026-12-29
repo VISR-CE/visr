@@ -200,6 +200,10 @@ boolean hs_runtime_waiting_on_call(
 global of the map (hs_runtime.c) */
 boolean hs_runtime_thread_is_console_command(
 	long thread_index);
+/* port: FALSE, with the thread stopped, when no level is loaded to keep game
+time (hs_runtime.c) */
+boolean hs_thread_has_game_time(
+	long thread_index);
 char const *hs_runtime_get_executing_thread_name(
 	void);
 boolean hs_wake_by_name(

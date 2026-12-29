@@ -322,8 +322,7 @@ enum
 {
 	_hs_thread_in_function_call_bit = 0,
 	_hs_thread_sleeping_bit,
-	/* port: the thread's stack overflowed (hs_stack_overflow); hs_thread_main
-	ends it */
+	/* port: the thread was stopped (hs_thread_stop); hs_thread_main ends it */
 	_hs_thread_stack_overflow_bit,
 	_hs_global_external_bit = 15,
 };
@@ -516,6 +515,9 @@ static long hs_thread_new(
 	long script_index);
 static boolean hs_stack_push(
 	long thread_index);
+static void hs_thread_stop(
+	long thread_index,
+	char const *reason);
 static void hs_stack_overflow(
 	long thread_index);
 static void hs_syntax_error(
@@ -1542,6 +1544,24 @@ static boolean hs_stack_push(
 	return TRUE;
 }
 
+/* port: a script that can't go on is stopped: this says why, once, and
+hs_thread_main ends the thread once the evaluation in hand returns */
+static void hs_thread_stop(
+	long thread_index,
+	char const *reason)
+{
+	struct hs_thread_datum *thread = hs_thread_get(thread_index);
+
+	if (!TEST_FLAG(thread->flags, _hs_thread_stack_overflow_bit))
+	{
+		error(_error_silent, "a problem occurred while executing the script %s: %s. (it was stopped)",
+			hs_thread_format(thread_index), reason);
+		SET_FLAG(thread->flags, _hs_thread_stack_overflow_bit, TRUE);
+	}
+
+	return;
+}
+
 /* port: a script whose stack overflows is ended rather than let write past
 its thread's stack: the push or allocation is refused (its caller returns),
 and hs_thread_main lets the thread's frames go once the evaluation in hand
@@ -1549,14 +1569,7 @@ returns */
 static void hs_stack_overflow(
 	long thread_index)
 {
-	struct hs_thread_datum *thread = hs_thread_get(thread_index);
-
-	if (!TEST_FLAG(thread->flags, _hs_thread_stack_overflow_bit))
-	{
-		error(_error_silent, "a problem occurred while executing the script %s: stack overflow. (it was stopped)",
-			hs_thread_format(thread_index));
-		SET_FLAG(thread->flags, _hs_thread_stack_overflow_bit, TRUE);
-	}
+	hs_thread_stop(thread_index, "stack overflow");
 
 	return;
 }
@@ -1566,16 +1579,25 @@ static void hs_stack_overflow(
 static void hs_syntax_error(
 	long thread_index)
 {
-	struct hs_thread_datum *thread = hs_thread_get(thread_index);
-
-	if (!TEST_FLAG(thread->flags, _hs_thread_stack_overflow_bit))
-	{
-		error(_error_silent, "a problem occurred while executing the script %s: corrupt syntax tree. (it was stopped)",
-			hs_thread_format(thread_index));
-		SET_FLAG(thread->flags, _hs_thread_stack_overflow_bit, TRUE);
-	}
+	hs_thread_stop(thread_index, "corrupt syntax tree");
 
 	return;
+}
+
+/* port: whether there is a game time for the thread to read. A console
+command can run with no level loaded (init.txt), and there is none then: the
+thread is stopped, for a sleep that took it as 0 would never be over */
+boolean hs_thread_has_game_time(
+	long thread_index)
+{
+	boolean result = game_time_initialized();
+
+	if (!result)
+	{
+		hs_thread_stop(thread_index, "no level is loaded to keep time");
+	}
+
+	return result;
 }
 
 static char const *hs_thread_format(
@@ -2714,6 +2736,8 @@ void hs_evaluate_sleep_until(
 	/* port: none on a stack overflow (hs_stack_overflow) */
 	if (!condition || !ticks || !timeout || !start_time || !argument_index)
 		return;
+	if (!hs_thread_has_game_time(thread_index))
+		return;
 
 	if (initialize)
 	{
@@ -2788,6 +2812,8 @@ void hs_evaluate_sleep(
 
 	/* port: none on a stack overflow (hs_stack_overflow) */
 	if (!ticks || !script_index || !argument_index)
+		return;
+	if (!hs_thread_has_game_time(thread_index))
 		return;
 
 	if (initialize)
