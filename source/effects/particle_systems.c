@@ -1610,7 +1610,8 @@ static void particle_system_render(
 
 						build_sprites_begin(
 							&sprite_data,
-							2,
+							/* port: the one sprite built below; the Xbox set aside two */
+							1,
 							state_definition->bitmaps.index,
 							shader,
 							/* port: camera-facing sprites take soft edges (halo_soft_particles_prepare) */
@@ -1672,7 +1673,8 @@ static void particle_system_render(
 
 						build_sprites_begin(
 							&sprite_data,
-							2,
+							/* port: the one sprite built below; the Xbox set aside two */
+							1,
 							transition_state_definition->bitmaps.index,
 							transition_shader,
 							/* port: camera-facing sprites take soft edges (halo_soft_particles_prepare) */

@@ -46,7 +46,13 @@ enum
 	RASTERIZER_MAXIMUM_DYNAMIC_SCREEN_VERTICES = 16384,
 	RASTERIZER_MAXIMUM_DYNAMIC_MODEL_VERTICES = 2048,
 	RASTERIZER_MAXIMUM_DYNAMIC_MODEL_PROCESSED_VERTICES = 8192,
-	RASTERIZER_MAXIMUM_DYNAMIC_VERTEX_BUFFERS = 1024,
+	/* port: a system particle takes one of these for each sprite it draws, and
+	each sprite is one transparent geometry group. The Xbox's 1024 over its 384
+	groups let the windows of a split screen share the table; the native
+	builds' 2048 groups overran it in one crowded window, and the frame's
+	remaining sprites were not drawn. One table serves every window, so there
+	is an entry for each group four windows can hold */
+	RASTERIZER_MAXIMUM_DYNAMIC_VERTEX_BUFFERS = 4 * RASTERIZER_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS,
 	RASTERIZER_MAXIMUM_DETAIL_OBJECTS_PER_FRAME = 4096,
 	RASTERIZER_NODES_PER_MODEL_VERTEX = 2,
 	RASTERIZER_MAXIMUM_NODES_PER_MODEL = 44,
