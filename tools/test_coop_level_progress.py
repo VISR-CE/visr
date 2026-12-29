@@ -375,5 +375,7 @@ def test_a_level_the_player_did_not_start_writes_nothing(fault, tmp_path):
 def test_a_map_load_asks_whose_level_it_is():
     """The two things only `main_new_map` can do: settle the level's owner, and load the player's saved game."""
     body = probe_source.function(MAIN, "main_new_map")
-    assert body.index("main_new_map_ownership(options);") < body.index("game_state_try_and_load_from_persistent_storage();")
-    assert "if (main_globals.allow_persistent_storage && saved_game_run_is_the_players())" in body
+    assert probe_source.calls_in_order(
+        body, "main_new_map_ownership(options)",
+        "if (main_globals.allow_persistent_storage && saved_game_run_is_the_players())",
+        "game_state_try_and_load_from_persistent_storage()")

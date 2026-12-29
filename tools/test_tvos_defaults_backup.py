@@ -240,7 +240,7 @@ def test_coming_back_to_the_app_runs_a_pass_before_the_game_writes_again():
     text = (SOURCE_ROOT / HOST).read_text()
     start = probe_source.body_in(text, "host_defaults_backup_start")
     observer = start[start.index("UIApplicationWillEnterForegroundNotification"):]
-    assert "backup_pass()" in observer[:observer.index("}];")]
+    assert probe_source.calls_in_order(observer.split("}];")[0], "backup_pass()")
 
 
 def test_a_purge_whose_files_cannot_go_back_keeps_the_archive(probe, tmp_path):
