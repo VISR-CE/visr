@@ -4,6 +4,7 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #include <SDL3/SDL.h>
+#include <stdatomic.h>
 #include "ios_host.h"
 #include "host_main_thread.h"
 #include "host_menu_pointer.h"
@@ -107,12 +108,20 @@ void host_menu_pointer_attach(void *root_view) {
 
 #if !TARGET_OS_TV && !TARGET_OS_VISION
 /* UIKit keeps the editable field above the keyboard, including landscape and floating keyboards. */
+/* probe-region: menu-text-prompt */
 @interface HaloMenuText : NSObject <UITextFieldDelegate>
 @property(nonatomic, strong) UIAlertController *alert;
 @property(nonatomic, copy) NSString *answer;
 @property(nonatomic) int result;
 @end
+/* the prompt is up and unanswered. The poll asks once per event while the game's thread waits to read the
+   controller, so it reads this and never waits for the main thread */
+static atomic_int menu_text_up;
 @implementation HaloMenuText
+/* (the setters publish, so no change to the prompt can leave it behind) */
+- (void)publish { atomic_store(&menu_text_up, _alert && !_result); }
+- (void)setAlert:(UIAlertController *)alert { _alert = alert; [self publish]; }
+- (void)setResult:(int)result { _result = result; [self publish]; }
 - (void)finish:(int)result {
     if (!self.alert || self.result) return;
     self.answer = self.alert.textFields.firstObject.text ?: @"";
@@ -126,14 +135,7 @@ void host_menu_pointer_attach(void *root_view) {
 @end
 static HaloMenuText *menu_text;
 
-int host_menu_text_active(void) {
-    if (!host_on_main_thread()) {
-        __block int active = 0;
-        host_main_sync(^{ active = host_menu_text_active(); });
-        return active;
-    }
-    return menu_text.alert && !menu_text.result;
-}
+int host_menu_text_active(void) { return atomic_load(&menu_text_up); }
 
 static int menu_text_prompt_main(int on, const char *title, const char *text, int masked) {
     if (!menu_text) menu_text = [HaloMenuText new];
@@ -195,4 +197,5 @@ int host_menu_text_result(char *buffer, uint32_t size) {
     menu_text.result = 0;
     return result;
 }
+/* probe-region-end: menu-text-prompt */
 #endif
