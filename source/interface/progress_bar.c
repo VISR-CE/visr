@@ -1558,6 +1558,7 @@ static void progress_bar_set_fixed_function(
 		IDirect3DDevice8_CreateVertexShader(global_d3d_device, NULL, pass_through_program, &pass_through_shader, 0);
 	if (pass_through_shader)
 		IDirect3DDevice8_SetVertexShader(global_d3d_device, pass_through_shader);
+	rasterizer_vertex_shader_forget();
 
 	return;
 }

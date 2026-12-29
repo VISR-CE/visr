@@ -124,6 +124,8 @@ void rasterizer_set_vertex_shader_permutation(
 	short vertex_shader_index,
 	short vertex_type,
 	short permutation_index);
+void rasterizer_vertex_shader_forget(
+	void);
 void rasterizer_water_set_visibility_for_window(
 	boolean visibility);
 
