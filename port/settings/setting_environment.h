@@ -182,6 +182,7 @@ static const struct setting_environment setting_environments[] = {
 	{ "debug.render_scale_sweep", "HALO_RENDER_SCALE_SWEEP", _setting_environment_value },
 	{ "debug.render_validation", "HALO_RENDER_VALIDATION", _setting_environment_value },
 	{ "debug.render_validation_allow", "HALO_RENDER_VALIDATION_ALLOW", _setting_environment_value },
+	{ "debug.savings_counters", "HALO_SAVINGS_COUNTERS", _setting_environment_value },
 	{ "debug.scenario_help", "HALO_SCENARIO_HELP", _setting_environment_value },
 	{ "debug.scene_format", "HALO_SCENE_FORMAT", _setting_environment_value },
 	{ "debug.screen_lean", "HALO_SCREEN_LEAN", _setting_environment_value },
