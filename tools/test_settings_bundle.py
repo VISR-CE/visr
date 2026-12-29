@@ -43,6 +43,12 @@ def test_cloud_saves_require_player_opt_in():
     assert switch["DefaultValue"] is False
 
 
+def test_the_footer_says_which_recovery_action_needs_cloud_saves_on():
+    rows = settings_bundle.with_cloud_rows({"PreferenceSpecifiers": []})["PreferenceSpecifiers"]
+    footer = next(row["FooterText"] for row in rows if row.get("Title") == "iCloud Saves" and "FooterText" in row)
+    assert "Restoring needs iCloud Saves on. Deleting also works with it off." in footer
+
+
 @pytest.mark.parametrize("cloud", ["on", "off"])
 @pytest.mark.parametrize("shader", ["on", "off"])
 def test_generated_settings_follow_each_build_capability(tmp_path, cloud, shader):

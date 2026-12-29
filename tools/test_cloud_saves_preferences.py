@@ -64,8 +64,8 @@ def test_host_requires_opt_in_and_reenable_waits_for_launch(tmp_path):
     host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
     functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
         "cloud_publish", "cloud_stop", "host_cloud_saves_enabled",
-        "cloud_request_kinds", "cloud_request_seen_key", "cloud_request_over", "cloud_requests_dropped",
-        "host_cloud_saves_sync_allowed",
+        "cloud_request_kinds", "cloud_request_seen_key", "cloud_request_over", "cloud_request_dropped",
+        "cloud_requests_dropped", "host_cloud_saves_sync_allowed",
         "host_cloud_saves_set_enabled", "host_cloud_saves_status",
     ])
     # End where the bookkeeping begins. Reaching it represents cloud startup;
@@ -76,6 +76,7 @@ def test_host_requires_opt_in_and_reenable_waits_for_launch(tmp_path):
 #define HALO_CLOUD_CONTAINER "unused"
 struct cloud_store { int unused; };
 static int startup_calls, container_in_profile = 1, store_opens = 1;
+static int cloud_delete_only;
 static int cloud_profile_has_container(NSString *container) { (void)container; return container_in_profile; }
 /* fake: opens or refuses the store as the probe sets per case */
 static int host_cloudkit_store(const char *container, struct cloud_store *store) {
@@ -91,13 +92,24 @@ static void requests_make(void) {
     source += r'''
 int main(void) { @autoreleasepool {
     assert(!host_cloud_saves_enabled());
-    /* a request made while iCloud saves are off is not kept for the day they are turned on */
-    requests_make();
-    host_cloud_saves_start("unused", "unused");
-    assert(!startup_calls && !host_cloud_saves_enabled());
-    if (!getenv("PROBE_SUPPRESS"))
-        assert(!request_stands(@"cloud_saves_delete") && !request_stands(@"cloud_saves_restore"));
-    assert(!strcmp(host_cloud_saves_status(), "Off"));
+    /* iCloud saves off, by which requests stand: only a delete goes on to iCloud, and that run does not sync. A restore
+       is not kept for the day they are turned on, and with nothing to delete the run has no business with iCloud */
+    for (int asked = 0; asked < 4; asked++) {
+        int suppressed = getenv("PROBE_SUPPRESS") != NULL, deletes = !suppressed && (asked & 1);
+        startup_calls = 0;
+        [ProbeDefaults.standardUserDefaults setBool:(asked & 1) != 0 forKey:@"cloud_saves_delete"];
+        [ProbeDefaults.standardUserDefaults setBool:(asked & 2) != 0 forKey:@"cloud_saves_restore"];
+        host_cloud_saves_start("unused", "unused");
+        assert(startup_calls == deletes && cloud_delete_only == deletes);
+        assert(!host_cloud_saves_enabled() && !atomic_load(&cloud_active) && !host_cloud_saves_sync_allowed());
+        assert(request_stands(@"cloud_saves_delete") == (asked & 1));
+        assert(request_stands(@"cloud_saves_restore") == (suppressed && (asked & 2)));
+        assert(!strcmp(host_cloud_saves_status(), "Off"));
+        cloud_delete_only = 0;
+    }
+    [ProbeDefaults.standardUserDefaults setBool:NO forKey:@"cloud_saves_delete"];
+    [ProbeDefaults.standardUserDefaults setBool:NO forKey:@"cloud_saves_restore"];
+    startup_calls = 0;
     [ProbeDefaults.standardUserDefaults setBool:YES forKey:@"cloud_saves"];
     assert(!strcmp(host_cloud_saves_status(), "Starts next launch"));
     host_cloud_saves_set_enabled(1);
@@ -121,15 +133,20 @@ int main(void) { @autoreleasepool {
     assert(!host_cloud_saves_sync_allowed());
 
     /* a request that outlives the launch it was made for: a build that cannot use iCloud drops one, and does not leave
-       it for a later build that can; a test run touches nothing; a start that goes ahead leaves it to the launch's work */
-    for (int i = 0; i < 4; i++) {
+       it for a later build that can; a test run touches nothing; a start that goes ahead leaves it to the launch's
+       work, except a restore with iCloud saves off */
+    for (int i = 0; i < 8; i++) {
         static const int profile[] = { -1, 0, 1, 1 }, store[] = { 1, 1, 0, 1 };
-        container_in_profile = profile[i]; store_opens = store[i]; startup_calls = 0;
+        int saves_on = i < 4;
+        container_in_profile = profile[i % 4]; store_opens = store[i % 4]; startup_calls = 0; cloud_delete_only = 0;
+        [ProbeDefaults.standardUserDefaults setBool:saves_on forKey:@"cloud_saves"];
         requests_make();
         host_cloud_saves_start("unused", "unused");
-        int suppressed = getenv("PROBE_SUPPRESS") != NULL, stands = suppressed || i == 3;
-        assert(request_stands(@"cloud_saves_delete") == stands && request_stands(@"cloud_saves_restore") == stands);
-        assert(startup_calls == (!suppressed && i == 3) && host_cloud_saves_enabled());
+        int suppressed = getenv("PROBE_SUPPRESS") != NULL, goes_on = i % 4 == 3;
+        assert(request_stands(@"cloud_saves_delete") == (suppressed || goes_on));
+        assert(request_stands(@"cloud_saves_restore") == (suppressed || (goes_on && saves_on)));
+        assert(startup_calls == (!suppressed && goes_on) && host_cloud_saves_enabled() == saves_on);
+        assert(cloud_delete_only == (!suppressed && goes_on && !saves_on));
     }
 } return 0; }
 '''
@@ -154,7 +171,7 @@ def requests_source(main):
     limit = probe_source.macro_in(host, "CLOUD_REQUEST_SECONDS", "host_cloud_saves.m")
     functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
         "cloud_publish", "cloud_publish_waiting", "cloud_stop", "host_cloud_saves_enabled",
-        "cloud_request_kinds", "cloud_request_seen_key", "cloud_request_over", "cloud_requests_dropped",
+        "cloud_request_kinds", "cloud_request_seen_key", "cloud_request_over", "cloud_request_dropped",
         "cloud_requests_seen", "cloud_request_turn", "cloud_requests_note_account",
         "cloud_delete_requested", "cloud_restore_requested", "cloud_launch"])
     source = PREAMBLE + r'''
@@ -188,12 +205,13 @@ static void cloud_pass(enum cloud_pass pass) { assert(pass == CLOUD_PASS_LAUNCH)
 '''
     turns = probe_source.enumeration_in(host, "CLOUD_REQUEST_WAIT", "host_cloud_saves.m")
     source += limit + "\n" + turns + "\n" + functions + r'''
-static void launch(enum cloud_status status) {
+static void launch_as(int active, enum cloud_status status) {
     answer = status; deletes = restores = passes = 0; accounts = warnings = 0; asked_during = -1;
-    atomic_store(&cloud_active, 1); atomic_store(&cloud_launch_done, 0);
+    atomic_store(&cloud_active, active); atomic_store(&cloud_launch_done, 0);
     cloud_launch();
     assert(atomic_load(&cloud_launch_done));
 }
+static void launch(enum cloud_status status) { launch_as(1, status); }
 '''
     return (source + main).replace("NSUserDefaults", "ProbeDefaults")
 
@@ -248,25 +266,33 @@ int main(void) { @autoreleasepool {
     launch(CLOUD_NOT_FOUND);
     assert(restores == 1 && passes == 1 && !on(@"cloud_saves_restore"));
 
-    /* sync turned off before the launch's work began: the request is dropped, so that it cannot be carried out on
-       the day sync is turned on again, against saves made after it was asked */
-    [defaults setBool:YES forKey:@"cloud_saves_delete"];
-    [defaults setBool:YES forKey:@"cloud_saves_restore"];
-    [defaults setBool:NO forKey:@"cloud_saves"];
-    launch(CLOUD_OK);
-    assert(!deletes && !restores && !passes && !on(@"cloud_saves_delete") && !on(@"cloud_saves_restore"));
-    [defaults setBool:YES forKey:@"cloud_saves"];
-    launch(CLOUD_OK);
-    assert(!deletes && !restores && passes == 1 && on(@"cloud_saves"));
+    /* a run that does not sync, however it came to that: iCloud saves off since before the start, turned off before the
+       launch's work, or turned off and on again before it. For every mix of requests: a delete is carried out and
+       leaves them off, a restore is dropped, no save goes up or down, and nothing is left for a later launch */
+    static const struct { int saves, active; } without_sync[] = { { 0, 0 }, { 0, 1 }, { 1, 0 } };
+    for (int i = 0; i < 3; i++) for (int asked = 0; asked < 4; asked++) {
+        int asked_delete = asked & 1, saves = without_sync[i].saves;
+        [defaults setBool:asked_delete forKey:@"cloud_saves_delete"];
+        [defaults setBool:(asked & 2) != 0 forKey:@"cloud_saves_restore"];
+        [defaults setBool:saves forKey:@"cloud_saves"];
+        launch_as(without_sync[i].active, CLOUD_OK);
+        assert(deletes == asked_delete && !restores && !passes && atomic_load(&cloud_launch_done));
+        assert(!on(@"cloud_saves_delete") && !on(@"cloud_saves_restore"));
+        assert(on(@"cloud_saves") == (saves && !asked_delete));
+        [defaults setBool:YES forKey:@"cloud_saves"];
+        launch(CLOUD_OK);
+        assert(!deletes && !restores && passes == 1 && on(@"cloud_saves"));
+    }
 
-    /* turned off and on again before the launch's work began: this run does not sync, so the same holds */
+    /* killed or refused halfway: the request stands, nothing is synced, and the next launch does it again */
+    [defaults setBool:NO forKey:@"cloud_saves"];
     [defaults setBool:YES forKey:@"cloud_saves_delete"];
-    [defaults setBool:YES forKey:@"cloud_saves_restore"];
-    deletes = restores = passes = 0;
-    atomic_store(&cloud_active, 0); atomic_store(&cloud_launch_done, 0);
-    cloud_launch();
-    assert(!deletes && !restores && !passes && atomic_load(&cloud_launch_done));
-    assert(!on(@"cloud_saves_delete") && !on(@"cloud_saves_restore") && on(@"cloud_saves"));
+    for (int i = 0; i < 2; i++) {
+        launch_as(0, failures[i]);
+        assert(deletes == 1 && !passes && on(@"cloud_saves_delete") && !on(@"cloud_saves"));
+    }
+    launch_as(0, CLOUD_OK);
+    assert(deletes == 1 && !passes && !on(@"cloud_saves_delete") && !on(@"cloud_saves"));
 } return 0; }
 ''')
 
@@ -279,21 +305,22 @@ def test_a_settings_request_does_not_outlive_its_day_or_its_account(tmp_path):
     run_requests(tmp_path, r'''
 #define A_DAY (24 * 60 * 60)
 static NSString *kind;
+static int syncs;   /* iCloud saves are on; off, only a delete has a day (a restore is dropped at once) */
 static int runs(void) { return [kind hasSuffix:@"delete"] ? deletes : restores; }
-static void ask(void) {   /* a new request, on a device that syncs */
-    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"cloud_saves"];
+static void ask(void) {   /* a new request */
+    [NSUserDefaults.standardUserDefaults setBool:syncs forKey:@"cloud_saves"];
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:kind];
 }
 static void take_back(void) { [NSUserDefaults.standardUserDefaults setBool:NO forKey:kind]; launch(CLOUD_OK); }
 static void dropped(void) {
-    assert(!deletes && !restores && passes == 1 && !on(kind) && on(@"cloud_saves"));
+    assert(!deletes && !restores && passes == syncs && !on(kind) && on(@"cloud_saves") == syncs);
     assert(warnings == 1 && strstr(warned, kind.UTF8String) && strstr(warned, "dropped"));
     launch(CLOUD_OK);
-    assert(!deletes && !restores && passes == 1 && !warnings);
+    assert(!deletes && !restores && passes == syncs && !warnings);
 }
 int main(void) { @autoreleasepool {
     assert(cloud_request_kinds().count == 2);
-    for (kind in cloud_request_kinds()) {
+    for (kind in cloud_request_kinds()) for (syncs = [kind hasSuffix:@"delete"] ? 0 : 1; syncs < 2; syncs++) {
         /* one that can run at once runs at once, with no question about the account, whoever synced last */
         signed_in = "anna"; last_known = "ben";
         ask(); launch(CLOUD_OK);
@@ -369,7 +396,7 @@ int main(void) { @autoreleasepool {
 
     /* both at once: the restore waits behind the deletion, and its day runs too */
     signed_in = NULL; last_known = "anna";
-    kind = @"cloud_saves_restore"; ask();
+    syncs = 1; kind = @"cloud_saves_restore"; ask();
     kind = @"cloud_saves_delete"; ask();
     launch(CLOUD_NO_ACCOUNT);
     assert(deletes == 1 && !restores && on(@"cloud_saves_delete") && on(@"cloud_saves_restore"));

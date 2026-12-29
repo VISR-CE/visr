@@ -39,6 +39,7 @@ static dispatch_source_t cloud_timer;
 static pthread_mutex_t cloud_gate = PTHREAD_MUTEX_INITIALIZER;
 static int cloud_game_started;                 /* under cloud_gate */
 static _Atomic int cloud_active, cloud_launch_done;
+static int cloud_delete_only;                  /* iCloud saves are off: this run deletes them from iCloud as asked, and never syncs */
 static char cloud_save_root[1024], cloud_state_path[1100];
 
 static long long cloud_now(void *context) { (void)context; return (long long)time(NULL); }
@@ -202,14 +203,15 @@ static void cloud_request_over(NSString *kind, const char *dropped) {
     if (dropped) host_logf(HOST_LOG_WARN, "cloud saves: the request %s is dropped: %s", kind.UTF8String, dropped);
 }
 
-/* A Settings request found by a run that does not sync is dropped, not kept: iCloud saves are off, or this build cannot
-   use iCloud. Kept, it would be carried out at the first launch that does sync, however much later, and "Delete saves
-   from iCloud" would then remove saves made after the player asked. A run that syncs but finds no account keeps it for
-   CLOUD_REQUEST_SECONDS (cloud_requests_seen): being signed out can be brief, and the player would have to know to ask
-   again. */
+/* Drops a request this run cannot carry out, rather than leaving it to run on a later day against saves made since. A
+   build that cannot use iCloud drops both. With iCloud saves off a restore is dropped, and a delete still runs: it syncs
+   nothing. A run that finds no account keeps a request for CLOUD_REQUEST_SECONDS (cloud_requests_seen): being signed out
+   can be brief, and the player would have to know to ask again. */
+static void cloud_request_dropped(NSString *kind) {
+    cloud_request_over(kind, [NSUserDefaults.standardUserDefaults boolForKey:kind] ? "this run does not sync" : NULL);
+}
 static void cloud_requests_dropped(void) {
-    for (NSString *kind in cloud_request_kinds())
-        cloud_request_over(kind, [NSUserDefaults.standardUserDefaults boolForKey:kind] ? "this run does not sync" : NULL);
+    for (NSString *kind in cloud_request_kinds()) cloud_request_dropped(kind);
 }
 
 /* Before a launch acts on any request: notes the time of a new one and drops one that is too old. The Settings app does
@@ -292,17 +294,16 @@ static void cloud_restore_requested(enum cloud_request_turn turn) {
 /* The launch's work on cloud_queue: what the player asked for in Settings, then the pass that may write local saves. */
 static void cloud_launch(void) {
     /* (off and on again since the start leaves this run without sync too) */
-    if (!host_cloud_saves_enabled() || !atomic_load(&cloud_active)) cloud_requests_dropped();
-    else {
-        cloud_requests_seen();
-        enum cloud_request_turn turn = cloud_request_turn(@"cloud_saves_delete");
-        if (turn != CLOUD_REQUEST_NONE)
-            cloud_delete_requested(turn);
-        else {
-            turn = cloud_request_turn(@"cloud_saves_restore");
-            if (turn != CLOUD_REQUEST_NONE) cloud_restore_requested(turn);
-            cloud_pass(CLOUD_PASS_LAUNCH);
-        }
+    int syncs = host_cloud_saves_enabled() && atomic_load(&cloud_active);
+    if (!syncs) cloud_request_dropped(@"cloud_saves_restore");
+    cloud_requests_seen();
+    enum cloud_request_turn turn = cloud_request_turn(@"cloud_saves_delete");
+    if (turn != CLOUD_REQUEST_NONE)
+        cloud_delete_requested(turn);
+    else if (syncs) {
+        turn = cloud_request_turn(@"cloud_saves_restore");
+        if (turn != CLOUD_REQUEST_NONE) cloud_restore_requested(turn);
+        cloud_pass(CLOUD_PASS_LAUNCH);
     }
     atomic_store(&cloud_launch_done, 1);
     cloud_requests_note_account();   /* may ask iCloud, so the game does not wait for it */
@@ -318,11 +319,12 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
         host_logf(HOST_LOG_INFO, "cloud saves: off for this run");
         return;
     }
-    if (!host_cloud_saves_enabled()) {
-        cloud_requests_dropped();
+    int syncs = host_cloud_saves_enabled();
+    if (!syncs) {
+        cloud_request_dropped(@"cloud_saves_restore");
         cloud_publish(host_player_text(_text_cloud_saves_off));
         host_logf(HOST_LOG_INFO, "cloud saves: off in Settings");
-        return;
+        if (![defaults boolForKey:@"cloud_saves_delete"]) return;
     }
     int in_profile = cloud_profile_has_container(@HALO_CLOUD_CONTAINER);
 #if TARGET_OS_SIMULATOR
@@ -342,6 +344,7 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
         cloud_publish(host_player_text(_text_cloud_saves_unavailable));
         return;
     }
+    cloud_delete_only = !syncs;
     /* the bookkeeping, in a folder of its own that device backups leave out: a device restored
        from another's backup must not take over what that one knew of the cloud */
     NSString *folder = [@(data_root) stringByAppendingPathComponent:@"cloud-saves"];
@@ -371,9 +374,12 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
     if (!cloud_engine) return;
     cloud_queue = dispatch_queue_create("visr.cloud-saves",
         dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
-    atomic_store(&cloud_active, 1);
-    cloud_publish(host_player_text(_text_cloud_saves_checking));
-    host_logf(HOST_LOG_INFO, "cloud saves: on, container %s", HALO_CLOUD_CONTAINER);
+    if (syncs) {
+        atomic_store(&cloud_active, 1);
+        cloud_publish(host_player_text(_text_cloud_saves_checking));
+        host_logf(HOST_LOG_INFO, "cloud saves: on, container %s", HALO_CLOUD_CONTAINER);
+    } else
+        host_logf(HOST_LOG_INFO, "cloud saves: only deleting the saves in iCloud, as asked, container %s", HALO_CLOUD_CONTAINER);
     dispatch_async(cloud_queue, ^{ cloud_launch(); });
 }
 
@@ -577,7 +583,7 @@ void host_cloud_saves_before_game(void) {
 
 void host_cloud_saves_directory_removed(const char *path) {
     char slot[CLOUD_SLOT_ID_SIZE];
-    if (!cloud_state_path[0] || !cloud_slot_of_path(cloud_save_root, path, slot)) return;
+    if (cloud_delete_only || !cloud_state_path[0] || !cloud_slot_of_path(cloud_save_root, path, slot)) return;
     /* written before the game goes on, so that a crash right after cannot turn the deletion into a
        missing save that is restored */
     cloud_note_local_delete(cloud_state_path, slot);

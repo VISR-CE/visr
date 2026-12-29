@@ -1566,6 +1566,26 @@ static void test_cloud_data_deleted(void)
 		CHECK(launch(&a) == CLOUD_STATE_IDLE && cloud.zone && cloud_saves_held() == 2);
 		device_end(&a); device_end(&b);
 	}
+	/* deleted by a device whose iCloud saves are off, so that its engine has run no pass: nothing goes up or down, its own
+	   saves stay, and the others meet the same question. Again after it was killed before it could note the deletion */
+	two_in_step(&a, &b);
+	device_restart(&b);
+	cloud.saves = cloud.fetches = 0;
+	CHECK(cloud_engine_delete_cloud(b.engine) == CLOUD_OK && !cloud.zone && cloud_saves_held() == 0);
+	device_restart(&b);
+	CHECK(cloud_engine_delete_cloud(b.engine) == CLOUD_OK && !cloud.zone);
+	CHECK(cloud.saves == 0 && cloud.fetches == 0);
+	CHECK(has_file(&b, SLOT, "blam.sav") && has_file(&b, SLOT, "savegame.bin"));
+	CHECK(launch(&a) == CLOUD_STATE_CLOUD_DELETED);
+	CHECK(notices(&a, &notice) == 1 && notice.kind == CLOUD_NOTICE_CLOUD_DELETED);
+	CHECK(has_file(&a, SLOT, "blam.sav") && cloud.saves == 0 && !cloud.zone);
+	/* the one that deleted turns iCloud saves on later: its saves go up as on a first launch. The other still waits
+	   for its player's answer, and then agrees */
+	CHECK(launch(&b) == CLOUD_STATE_IDLE && cloud.zone && cloud_saves_held() == 2);
+	CHECK(launch(&a) == CLOUD_STATE_CLOUD_DELETED);
+	cloud_engine_answer(a.engine, 1);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && cloud_saves_held() == 2 && has_file(&a, SLOT, "blam.sav"));
+	device_end(&a); device_end(&b);
 	/* a device with nothing to lose or send stays quiet and does not make the zone again */
 	two_in_step(&a, &b);
 	device_make(&c, "Apple TV");
