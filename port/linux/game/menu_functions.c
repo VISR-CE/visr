@@ -5424,14 +5424,9 @@ static void list_detail_focus(struct list_detail_kind const *kind, struct widget
 	}
 	if (!held || (focused && focused->visible && !focused->disabled))
 		return;
-	for (row = list->child; row; row = row->next)
-	{
-		if (list_detail_row_index(kind, row) == 0 && row->visible)
-		{
-			list_detail_focus_row(kind, list, 0);
-			return;
-		}
-	}
+	/* (the list shrank from under the focused row: the entry still chosen, which the panel shows, takes the focus) */
+	if (kind->state->count)
+		list_detail_focus_row(kind, list, (short)(kind->state->chosen - kind->state->first));
 }
 
 /* the tab the kind's setting names, else the first */

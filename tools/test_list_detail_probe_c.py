@@ -252,6 +252,63 @@ static int joint_shown(void)
     return shown;
 }
 
+/* a repeatable random number (the same run on every machine) */
+static unsigned long random_state;
+static int random_below(int limit)
+{
+    random_state = (random_state * 1103515245u + 12345u) & 0x7fffffffu;
+    return (int)((random_state >> 16) % (unsigned)limit);
+}
+/* what holds after every tick, whatever was pressed and however the list changed before it */
+static void invariants_check(void)
+{
+    int row = NONE, shown = MIN(entries, WINDOW);
+
+    assert(state.count == entries);
+    assert(state.first >= 0 && state.first <= MAX(0, entries - WINDOW));
+    assert(entries ? state.chosen >= state.first && state.chosen < state.first + shown : state.chosen == 0);
+    assert(shown_rows() == shown && joint_shown() != NONE);
+    assert(screen.focused_child && screen.focused_child->visible && !screen.focused_child->disabled);
+    if (screen.focused_child == the_list)
+    {
+        row = focused_row();
+        if (!entries) /* (emptied under the focus, which waits on its hidden row for the entries to come back) */
+            return;
+        assert(row != NONE && rows[row].visible && !rows[row].disabled && state.chosen == state.first + row);
+        assert(joint_shown() == row);
+    }
+    else if (screen.focused_child == the_tabs)
+        assert(the_tabs->focused_child && the_tabs->focused_child->visible && !the_tabs->focused_child->disabled);
+}
+/* one input as the screen answers it: to the row focused, else to the tabs */
+static void random_input(void)
+{
+    struct widget_instance *row = screen.focused_child == the_list ? the_list->focused_child : NULL;
+    int tab;
+
+    switch (random_below(8))
+    {
+    case 0: case 1: case 2:
+        if (row) list_detail_rows_navigation(&kind, row, TRUE); else chip_row_leave(the_tabs);
+        break;
+    case 3: case 4:
+        if (row) list_detail_rows_navigation(&kind, row, FALSE);
+        break;
+    case 5:
+        tab = random_below(TAB_COUNT);
+        if (row) list_detail_rows_tab_step(&kind, row, random_below(2)); else { focus_chain(&tabs[tab]); chip_select(&tabs[tab]); }
+        break;
+    case 6: /* (A, on a row the last tick showed) */
+        opened_row = 0;
+        if (row) { list_detail_open(&kind, row, 0, NULL, FALSE); assert(opened_row >= 0 && opened_row < WINDOW); }
+        break;
+    case 7: /* (a child screen closed, or Left from the panel) */
+        if (random_below(2)) { screen_create(); list_detail_initialize(&kind, &screen); }
+        else list_detail_detail_left(&kind, the_list);
+        break;
+    }
+}
+
 int main(void)
 {
     int step, last;
@@ -379,8 +436,10 @@ int main(void)
     list_detail_chosen_focus(&kind, the_list);
     update();
     assert(focused_row() == WINDOW - 1 && state.chosen == WINDOW + 2);
-    entries = 1;
+    entries = 4;
     update();
+    assert(state.first == 0 && state.chosen == 3 && shown_rows() == 4 && focused_row() == 3 && joint_shown() == 3);
+    entries = 1;
     update();
     assert(state.first == 0 && state.chosen == 0 && shown_rows() == 1 && focused_row() == 0);
 
@@ -491,6 +550,36 @@ int main(void)
     state.count = 5; state.first = 2; state.chosen = 3; state.tab_counts[1] = 4;
     list_detail_reset(&kind);
     assert(!state.count && !state.first && !state.chosen && !state.tab_counts[1]);
+
+    /* any order of inputs, several between two ticks, over a list that grows, shrinks and empties meanwhile */
+    for (step = 0; step < 200; step++)
+    {
+        int tick, presses;
+
+        random_state = (unsigned long)step + 1;
+        kept = NONE; entries = (short)random_below(3 * WINDOW); tab_value = tab_values[0];
+        list_detail_reset(&kind);
+        screen_create();
+        list_detail_initialize(&kind, &screen);
+        for (tick = 0; tick < 200; tick++)
+        {
+            list_detail_update(&kind, the_list);
+            invariants_check();
+            for (presses = random_below(4); presses; presses--)
+                random_input();
+            if (!random_below(6))
+                entries = (short)(random_below(3) ? random_below(3 * WINDOW) : 0);
+        }
+        /* and a way out is always left: Up reaches the tabs from any row */
+        entries = (short)(1 + random_below(3 * WINDOW));
+        list_detail_update(&kind, the_list);
+        for (tick = 0; tick <= 3 * WINDOW && screen.focused_child == the_list; tick++)
+        {
+            list_detail_rows_navigation(&kind, the_list->focused_child, FALSE);
+            list_detail_update(&kind, the_list);
+        }
+        assert(screen.focused_child != the_list);
+    }
     puts("ok");
     return 0;
 }
