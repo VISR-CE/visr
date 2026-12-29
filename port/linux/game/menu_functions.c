@@ -5008,6 +5008,9 @@ void ui_widget_port_widget_deleted(struct widget_instance *widget)
 	same address must not be taken for the field, nor its text entry stay up over a game) */
 	if (widget && text_field_editing(widget))
 		text_field_end(FALSE);
+	/* (the Map screen's list: its strip is looked up in it) */
+	if (widget && map_list.grid_list == widget)
+		map_list.grid_list = NULL;
 }
 
 /* a member's group (-1 for an action) and its place in it, counted over the row's members before it */

@@ -545,6 +545,7 @@ static const char *fake_env(const char *name) { (void)name; return tv ? "1" : NU
 int halo_menu_text_system(void) { return touch || keyboard; }
 ''' + probe_source.function("port/runtime/guest/runtime/guest_sdl.c", "platform_text_system") + r'''
 static struct { struct widget_instance *row; } chip_bindings[2];
+static struct { struct widget_instance *grid_list; } map_list;
 static int system_opened, system_shown, grid_launches, grid_active, grid_gone, finished;
 static wchar_t *grid_buffer; static word grid_size; static wchar_t const *grid_caption;
 static void (*grid_saved)(wchar_t const *); static void (*grid_canceled)(void);
@@ -642,7 +643,11 @@ int main(void) {
         text_field_insert("de");
         ui_widget_port_widget_deleted(&other); ui_widget_port_widget_deleted(NULL);
         assert(text_field.row == &row && ui_widget_port_text_editing());
+        map_list.grid_list = &other;
         ui_widget_port_widget_deleted(&row);
+        assert(map_list.grid_list == &other);
+        ui_widget_port_widget_deleted(&other);
+        assert(!map_list.grid_list);
         assert(!ui_widget_port_text_editing() && !text_field_grid && !grid_active);
         assert(system_shown == 0 && done_calls == 0 && !strcmp(text_field.text, "abc"));
     }
@@ -851,3 +856,19 @@ def test_grid_capacity_check_finds_a_field_past_the_grid():
     _, _, over = _grid_capacity_findings(menu_text, probe_source.read(HEADER))
     assert ("multiplayer.game_password", "PASSWORD_LENGTH") in over, over
     assert ('""', "PASSWORD_LENGTH") in over, over
+
+
+def test_every_kept_widget_is_let_go_when_it_is_deleted():
+    """Bug class: a pointer kept to a deleted widget, whose memory the next screen's widgets reuse. Every widget the
+    menu code keeps in file-scope state is named, by its state and member, in the engine's deletion hook."""
+    text = (ROOT / MENU).read_text(encoding="latin-1")
+    structs = re.findall(r"^static struct(?: \w+)?\s*\n?\{\n(.*?)^\} (\w+)", text, re.M | re.S)
+    kept = {(name, member) for body, name in structs
+            for member in re.findall(r"^\tstruct widget_instance \*(\w+);", body, re.M)}
+    kept |= {(name, "") for name in re.findall(r"^static struct widget_instance \*(\w+)(?: = NULL)?;", text, re.M)}
+    assert {("text_field", "row"), ("map_list", "grid_list"), ("chip_bindings", "row")} <= kept
+    hook = probe_source.function(ROOT / MENU, "ui_widget_port_widget_deleted")
+    hook += probe_source.function(ROOT / MENU, "text_field_editing")
+    missed = [f"{name}.{member}" for name, member in sorted(kept)
+              if not re.search(rf"\b{name}(?:\[\w+\])?" + (rf"\.{member}\b" if member else r"\b"), hook)]
+    assert not missed, missed
