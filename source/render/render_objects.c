@@ -1055,7 +1055,7 @@ static void render_object_list(
 					int halo_projectile_offset(long, float *);
 					real_matrix4x3 const *object_node_matrices = node_matrices;
 
-					bounding_sphere_center = object->object.bounding_sphere_center;
+					object_get_drawn_bounding_sphere_center(object_index, &bounding_sphere_center);
 					node_matrices = halo_projectile_matrices(
 						object_index,
 						node_matrices,
@@ -1109,8 +1109,10 @@ static void render_object_list(
 							model_effect.type =
 								_render_model_effect_type_active_camouflage;
 							model_effect.source_object_index = object_index;
-							model_effect.source_object_centroid =
-								object->object.bounding_sphere_center;
+							/* port: (as it is drawn: the pass sorts by it) */
+							object_get_drawn_bounding_sphere_center(
+								object_index,
+								&model_effect.source_object_centroid);
 							model_effect.intensity = unit->unit.active_camouflage;
 							model_effect.parameter =
 								unit->unit.active_camouflage_super_amount;
@@ -1123,8 +1125,9 @@ static void render_object_list(
 					{
 						model_effect.type = _render_model_effect_type_modifier;
 						model_effect.source_object_index = object_index;
-						model_effect.source_object_centroid =
-							object->object.bounding_sphere_center;
+						object_get_drawn_bounding_sphere_center(
+							object_index,
+							&model_effect.source_object_centroid);
 					}
 
 					{
@@ -1328,6 +1331,8 @@ static boolean render_object_shadow_begin(
 	real shadow_intensity = level_of_detail;
 
 	object_get_bounding_sphere(data->object_index, &center, &radius);
+	/* port: the shadow is projected about the object as the frame draws it */
+	object_get_drawn_bounding_sphere_center(data->object_index, &center);
 
 	perpendicular3d(&data->lighting->shadow_vector, &shadow_right);
 	normalize3d(&shadow_right);
@@ -1878,17 +1883,19 @@ static void render_object(
 			if (editor_preprocess_rendered_object(data->object_index, data->lighting))
 			{
 				struct render_model_effect model_effect;
+				real_point3d drawn_center; /* port: */
 
 				model_effect.type = _render_model_effect_type_none;
 				model_effect.modifier_shader = NULL;
 				model_effect.modifier_animation.values = NULL;
 				model_effect.modifier_animation.colors = NULL;
 
+				object_get_drawn_bounding_sphere_center(data->object_index, &drawn_center);
 				data->no_planar_fog =
 					render.fog.planar_mode != _render_planar_fog_mode_normal ||
 					plane3d_distance_to_point(
 						&render.fog.plane,
-						&object->object.bounding_sphere_center) >
+						&drawn_center) >
 						definition->object.bounding_radius;
 
 				/* port: the object whose lights a longer point light list is gathered for, while it and its

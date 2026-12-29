@@ -2084,6 +2084,34 @@ real_matrix4x3 *object_get_node_matrix(
 	return &((real_matrix4x3 *)object_header_block_get(object_index, &object_get(object_index)->object.node_matrices))[node_index];
 }
 
+/* port: the center of the object's bounding sphere where the frame draws the
+object: between its last two ticks (port/linux/game/render_interpolation.c).
+What a frame places on a drawn object (a waypoint, its shadow's volume) is
+placed from this, not from object.bounding_sphere_center, which is the latest
+tick's and is up to a tick's motion ahead. While a tick runs the two are the
+same. What decides (culling, clusters, hits) keeps the tick's. */
+void object_get_drawn_bounding_sphere_center(
+	long object_index,
+	real_point3d *center)
+{
+	struct object_datum *object = object_get(object_index);
+	real_matrix4x3 *drawn = render_interpolation_object_node_matrices(object_index);
+
+	if (drawn)
+	{
+		struct object_definition *definition =
+			object_definition_get(object->definition_index);
+
+		matrix4x3_transform_point(drawn, &definition->object.bounding_offset, center);
+	}
+	else
+	{
+		*center = object->object.bounding_sphere_center;
+	}
+
+	return;
+}
+
 short object_get_marker_by_name(
 	long object_index,
 	char const *name,

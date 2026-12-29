@@ -642,6 +642,8 @@ static void slayer_player_update(
 					index,
 					NONE,
 					NONE);
+				/* port: the waypoint goes with the player as drawn */
+				game_engine_set_goal_object(index, target_player->unit_index);
 			}
 		}
 

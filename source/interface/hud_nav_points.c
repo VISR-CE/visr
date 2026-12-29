@@ -846,13 +846,10 @@ void hud_render_nav_points(
 				if (!hud_nav_object_try_and_get(nav_point->reference_index))
 					continue;
 
-				{
-					real radius;
-					object_get_bounding_sphere(
-						nav_point->reference_index,
-						&position,
-						&radius);
-				}
+				/* port: on the object as the frame draws it */
+				object_get_drawn_bounding_sphere_center(
+					nav_point->reference_index,
+					&position);
 				break;
 
 			case _hud_nav_point_type_game_engine_flag:
@@ -970,13 +967,10 @@ static void hud_update_nav_point_local_player(
 						continue;
 					}
 
-					{
-						real radius;
-						object_get_bounding_sphere(
-							reference_object_index,
-							&position,
-							&radius);
-					}
+					/* port: on the object as the frame draws it */
+					object_get_drawn_bounding_sphere_center(
+						reference_object_index,
+						&position);
 				}
 				break;
 

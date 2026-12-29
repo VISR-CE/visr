@@ -964,6 +964,8 @@ static void oddball_engine_update(
 						NONE,
 						NONE,
 						owner_player_index);
+					/* port: the waypoint goes with the player as drawn */
+					game_engine_set_goal_object((short)ball_index, unit_index);
 				}
 			}
 		}

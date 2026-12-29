@@ -427,6 +427,8 @@ void object_placement_data_new(struct object_placement_data *data, long definiti
 void object_disconnect_from_map(long object_index);
 short object_get_first_cluster(struct object_cluster_iterator *iterator, long object_index);
 real_matrix4x3 *object_get_node_matrices(long object_index);
+/* port: the bounding sphere's center where the frame draws the object */
+void object_get_drawn_bounding_sphere_center(long object_index, real_point3d *center);
 char const *object_get_attachment_marker_name(long object_index, short attachment_index);
 boolean object_has_node(long object_index, short node_index);
 void object_set_automatic_deactivation(long object_index, boolean automatic_deactivation);

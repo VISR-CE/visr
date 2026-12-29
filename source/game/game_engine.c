@@ -922,6 +922,7 @@ struct netgame_goal global_goal[MAX(32, MULTIPLAYER_MAXIMUM_PLAYERS)] = { 0 };
 frames between the ticks can draw the waypoint where the object is drawn.
 Kept apart from the goal, whose size is the game's. */
 static long global_goal_object_index[NUMBEROF(global_goal)]; /* the index plus one; 0 is none */
+static real_vector3d global_goal_object_offset[NUMBEROF(global_goal)]; /* the goal from the object's root when it was set */
 struct game_variant global_variant = { 0 };
 struct game_engine *game_engine = NULL;
 
@@ -6714,9 +6715,11 @@ real_point3d *game_engine_get_goal_position(
 		global_goal[index].in_use);
 	*position = global_goal[index].position;
 	/* port: a goal is set in a tick, from the object's tick state, while the
-	frames between the ticks draw the object between its last two ticks. Moved
-	by how far the drawn object is from its tick state, the waypoint moves with
-	the object (a falling flag's waypoint no longer steps at 30 Hz). */
+	frames between the ticks draw the object between its last two ticks. Placed
+	from the drawn object's root as it was from the root it was set at, the
+	waypoint moves with the object (a falling flag's waypoint no longer steps at
+	30 Hz). The goal is set before the tick moves the objects, so its own place
+	is a tick older than the object's. */
 	if (VALID_INDEX(index, NUMBEROF(global_goal)) &&
 		global_goal_object_index[index] != 0)
 	{
@@ -6725,12 +6728,7 @@ real_point3d *game_engine_get_goal_position(
 
 		if (drawn)
 		{
-			real_matrix4x3 *tick = (real_matrix4x3 *)object_header_block_get(
-				object_index, &object_get(object_index)->object.node_matrices);
-
-			position->x += drawn->position.x - tick->position.x;
-			position->y += drawn->position.y - tick->position.y;
-			position->z += drawn->position.z - tick->position.z;
+			point_from_line3d(&drawn->position, &global_goal_object_offset[index], 1.f, position);
 		}
 	}
 
@@ -6742,7 +6740,19 @@ void game_engine_set_goal_object(
 	long object_index)
 {
 	if (VALID_INDEX(goal_index, NUMBEROF(global_goal)))
+	{
 		global_goal_object_index[goal_index] = object_index == NONE ? 0 : object_index + 1;
+		if (object_index != NONE)
+		{
+			real_matrix4x3 *root = (real_matrix4x3 *)object_header_block_get(
+				object_index, &object_get(object_index)->object.node_matrices);
+
+			vector_from_points3d(
+				&root->position,
+				&global_goal[goal_index].position,
+				&global_goal_object_offset[goal_index]);
+		}
+	}
 
 	return;
 }
