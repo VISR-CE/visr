@@ -57,6 +57,7 @@ FILE_ONLY_PLAYER = {
     'network.coop_friendly_fire', 'network.coop_own_friendly_fire', 'network.coop_ally_friendly_fire',
     'network.coop_enemies_mode', 'network.coop_enemies', 'network.coop_enemies_multiplier',
     'network.brokers_file', 'network.stun_servers', 'network.block_mouse_aim_assist',
+    'network.follow_camera', 'network.team_changes',
     'discord.application_id',
 }
 

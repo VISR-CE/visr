@@ -1034,3 +1034,25 @@ Settings > Network Setup turns it on): a player's device then opens no
 listening port and sends no map to other players. `network.map_share` stays
 on: a host on a Custom Edition map listens on TCP port 5153 for its own
 game's machines and sends them the map when they ask.
+
+Host camera and team rules
+-------------------------
+
+`network.follow_camera` and `network.team_changes` default to `false`,
+matching the Xbox. Both are set in `config.toml`; no menu row shows them.
+Starting a game puts the host's choices in bits 2 and 3 of
+`network_game.cooperative_flags`, next to the collision and ally-damage
+rules. The game-settings fragments already carry that byte to clients, so
+the packet layout and network version are unchanged. Clients read the
+host's rules, not their own config. A host without these rules leaves both
+bits zero, which is off.
+
+`network.follow_camera` restores the multiplayer death camera's 15-second
+delay before it follows a living player. Off, the camera stays at the body
+until the player respawns. Online co-op and the local campaign are unchanged.
+
+`network.team_changes` gates the `swap player team` handler during a game.
+Choosing a team in the lobby works with either value. Only the lobby has a
+control that runs the handler, and the server accepts player settings only
+while its lobby is open, so `true` does not add an in-game team change by
+itself.

@@ -1483,6 +1483,17 @@ static const struct config_setting config_settings[] =
 		"online co-op. CO-OP OPTIONS' ALLY FRIENDLY FIRE writes its choice\n"
 		"here; false protects allies without changing player-to-player damage,\n"
 		"enemy damage, AI-on-AI damage or scripted deaths.", _tier_player },
+	{ "network.follow_camera", _config_boolean, "false", "HALO_NET_FOLLOW_CAMERA", _environment_value,
+		_platform_all,
+		"Whether a dead multiplayer player follows a living player after 15\n"
+		"seconds in the games this machine hosts. The host's value applies to\n"
+		"every player; off, as on the Xbox, leaves the camera at the body.\n"
+		"Online co-op always watches a teammate.", _tier_player },
+	{ "network.team_changes", _config_boolean, "false", "HALO_NET_TEAM_CHANGES", _environment_value,
+		_platform_all,
+		"Whether the host permits changing teams during a game. Off matches the\n"
+		"Xbox. Teams can always be changed in the lobby, and no control asks\n"
+		"for a change during a game yet.", _tier_player },
 	{ "network.coop_player_collisions", _config_boolean, "true", "HALO_NET_COOP_PLAYER_COLLISIONS", _environment_value,
 		_platform_all,
 		"Whether the players of an online co-op game bump into each other;\n"

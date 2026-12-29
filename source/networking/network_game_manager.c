@@ -876,3 +876,21 @@ boolean network_game_create_game_objects(
 }
 
 /* ---------- private code */
+
+/* port: use the host's settings even when this machine's config differs.
+Older hosts leave these bits zero, preserving the Xbox defaults. */
+boolean network_game_allow_follow_camera(
+	void)
+{
+	struct network_game *game = network_game_get_game();
+
+	return game && TEST_FLAG(game->cooperative_flags, _network_game_allow_follow_camera_bit);
+}
+
+boolean network_game_allow_team_changes(
+	void)
+{
+	struct network_game *game = network_game_get_game();
+
+	return game && TEST_FLAG(game->cooperative_flags, _network_game_allow_team_changes_bit);
+}

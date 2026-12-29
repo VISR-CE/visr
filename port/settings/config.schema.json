@@ -5535,6 +5535,30 @@
           ],
           "x-tier": "player"
         },
+        "follow_camera": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether a dead multiplayer player follows a living player after 15 seconds in the games this machine hosts. The host's value applies to every player; off, as on the Xbox, leaves the camera at the body. Online co-op always watches a teammate.",
+          "x-environment": "HALO_NET_FOLLOW_CAMERA",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ],
+          "x-tier": "player"
+        },
+        "team_changes": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether the host permits changing teams during a game. Off matches the Xbox. Teams can always be changed in the lobby, and no control asks for a change during a game yet.",
+          "x-environment": "HALO_NET_TEAM_CHANGES",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ],
+          "x-tier": "player"
+        },
         "coop_player_collisions": {
           "type": "boolean",
           "default": true,

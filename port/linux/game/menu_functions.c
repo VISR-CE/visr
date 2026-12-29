@@ -2485,6 +2485,7 @@ void network_game_server_port_set_settings(wchar_t const *name, long maximum_pla
 void network_game_server_port_set_cooperative_friendly_fire(short friendly_fire);
 void network_game_server_port_set_cooperative_player_collisions(boolean player_collisions);
 void network_game_server_port_set_cooperative_ally_friendly_fire(boolean ally_friendly_fire);
+void network_game_server_port_set_host_options(boolean follow_camera, boolean team_changes);
 void *global_network_game_client_get(void);
 void *global_network_game_server_get(void);
 boolean network_game_is_splitscreen_local(void);
@@ -4840,6 +4841,8 @@ static boolean server_start(void)
 	/* (its listing's password: a PUBLIC internet game's, else none) */
 	p2p_set_hosting_password(multiplayer.mode == _multiplayer_mode_host_internet && !server_settings_private() ?
 		multiplayer.game_password : NULL);
+	network_game_server_port_set_host_options(config_boolean("network.follow_camera"),
+		config_boolean("network.team_changes"));
 	/* the gametype as Server Setup's options left it (co-op keeps its own,
 	and its FRIENDLY FIRE) */
 	if (hosting_cooperative())

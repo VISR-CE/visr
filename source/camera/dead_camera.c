@@ -24,6 +24,7 @@ symbols in this file:
 #include "game/game_engine.h"
 #include "game/players.h"
 #include "memory/data.h"
+#include "networking/network_game_manager.h"
 #include "objects/objects.h"
 
 /* ---------- constants */
@@ -109,17 +110,16 @@ void dead_camera_new(
 	pitch = real_local_random_range(0.47123894f, 1.0995574f);
 	camera->facing.pitch = -pitch;
 	camera->timer = dead_camera_constants.dead_timer;
-	if (unit_index != NONE)
+	/* port: a multiplayer player waiting to respawn stays on the death
+	camera, as on the Xbox, unless the host allows the follow camera */
+	if (unit_index != NONE || (game_engine_running() && !network_game_allow_follow_camera()))
 	{
 		switch_timer = FLT_MAX;
 	}
 	else
 	{
-		/* port: a multiplayer player waiting to respawn stays on the death
-		camera, as on the Xbox; the follow camera after
-		multiplayer_switch_timer is off (a host's option comes later) */
 		switch_timer = game_engine_running()
-			? FLT_MAX
+			? dead_camera_constants.multiplayer_switch_timer
 			: dead_camera_constants.singleplayer_switch_timer;
 	}
 	camera->switch_timer = switch_timer;

@@ -2908,6 +2908,10 @@ static boolean multiplayer_game_swap_teams(
 	long player_index;
 
 	match_assert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 1572, event);
+	/* port: lobby team selection stays available. This does not add an
+	in-game request path: the server still accepts settings only in pregame. */
+	if (game_engine_running() && !network_game_allow_team_changes())
+		return TRUE;
 	game = network_game_get_game();
 	if (game && game->variant.universal_variant.teams == TRUE)
 	{

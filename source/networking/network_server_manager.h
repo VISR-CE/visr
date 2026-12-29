@@ -84,6 +84,10 @@ void network_game_server_port_set_cooperative_player_collisions(
 /* port: the host's damage policy for friendly AI and vehicles in online co-op. */
 void network_game_server_port_set_cooperative_ally_friendly_fire(
 	boolean ally_friendly_fire);
+/* port: shared host rules, sent with the existing pregame settings. */
+void network_game_server_port_set_host_options(
+	boolean follow_camera,
+	boolean team_changes);
 boolean network_game_server_ban_player(
 	char const *text);
 /* port: the host's kick command: as the ban command, but nothing kept (no

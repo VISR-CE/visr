@@ -5659,3 +5659,18 @@ boolean network_game_server_reset_to_pregame(
 
 	return success;
 }
+
+/* port: the existing flags byte also carries competitive host rules. */
+void network_game_server_port_set_host_options(
+	boolean follow_camera,
+	boolean team_changes)
+{
+	struct network_game_server *server = global_network_game_server_get();
+
+	if (!server)
+		return;
+	SET_FLAG(server->game.cooperative_flags, _network_game_allow_follow_camera_bit, follow_camera);
+	SET_FLAG(server->game.cooperative_flags, _network_game_allow_team_changes_bit, team_changes);
+	if (server->state == _network_game_server_state_pregame && !network_game_server_send_game_data_pregame(server))
+		network_event("network_game_server_port_set_host_options() failed to send updated game settings to clients");
+}

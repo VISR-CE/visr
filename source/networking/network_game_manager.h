@@ -50,14 +50,21 @@ enum
 	_network_game_cooperative_no_player_collisions_bit = 0,
 	/* port: ALLY FRIENDLY FIRE is OFF when bit 1 is set. */
 	_network_game_cooperative_no_ally_friendly_fire_bit = 1,
+	/* port: host rules shared by competitive and cooperative games. */
+	_network_game_allow_follow_camera_bit = 2,
+	_network_game_allow_team_changes_bit = 3,
 };
+
+/* port: the host's rules, read from the replicated game settings. */
+boolean network_game_allow_follow_camera(void);
+boolean network_game_allow_team_changes(void);
 
 struct network_game
 {
 	wchar_t name[16];
 	struct network_game_map map;
 	struct game_variant variant;
-	/* port: co-op's switches (_network_game_cooperative_*_bit), in a byte the
+	/* port: host rules (including _network_game_cooperative_*_bit), in a byte the
 	Xbox's game left as padding, which builds before them send as 0 */
 	byte cooperative_flags;
 	char minimum_players;
