@@ -170,40 +170,71 @@ def test_full_rate_players_range():
 
 
 # A setting read by name: the host's `host_config_string`, `host_config_real` and the rest, and the game's
-# `config_boolean`, `config_string`, `config_scene_integer` and the rest, with the name as a literal.
-SETTING_READ = re.compile(r'\b(?:host_config_[a-z_0-9]+|config_(?:integer|string|boolean|real|text|scene_[a-z]+))\s*\(\s*"([^"]+)"')
+# `config_boolean`, `config_string`, `config_scene_integer` and the rest, with the name as a literal or as a macro
+# that some scanned file defines as a string (`#define HOST_GAME_THREAD_SETTING "debug.game_thread"`).
+SETTING_READ = re.compile(r'\b(?:host_config_[a-z_0-9]+|config_(?:integer|string|boolean|real|text|scene_[a-z]+))'
+                          r'\s*\(\s*(?:"([^"]+)"|([A-Z][A-Z0-9_]*)\s*[,)])')
+STRING_MACRO = re.compile(r'^[ \t]*#[ \t]*define[ \t]+([A-Z][A-Z0-9_]*)[ \t]+"([^"]+)"', re.M)
 READ_TREES = ('port/ios', 'port/macos', 'port/runtime', 'port/linux', 'source')
 READ_SUFFIXES = {'.c', '.h', '.m', '.mm', '.cpp'}
 
 
-def undeclared_reads(path, names):
-    """(file, name) for each setting a file reads by a literal name that `config_settings` does not declare. A read of
-    the variable workload's table (`variable.display.encode_thread`) is a read of the key it holds."""
+def read_files():
+    """the host's and the game's own source files, where settings are read"""
+    listed = subprocess.run(['git', 'ls-files', '--', *READ_TREES], cwd=source.ROOT, capture_output=True,
+                            text=True, check=True).stdout.splitlines()
+    return [name for name in listed if Path(name).suffix in READ_SUFFIXES and '/tests/' not in name
+            and '/third_party/' not in name]
+
+
+def string_macros(files):
+    """{macro: every string some file defines it as}. A macro with two definitions (one per platform, say) reads
+    either setting, so both count."""
+    macros = {}
+    for name in files:
+        for macro, value in STRING_MACRO.findall(source.mask(source.read(name), strings=False)):
+            macros.setdefault(macro, set()).add(value)
+    return macros
+
+
+def undeclared_reads(path, names, macros):
+    """(file, name) for each setting a file reads, by a literal name or through a string macro, that `config_settings`
+    does not declare. A read of the variable workload's table (`variable.display.encode_thread`) is a read of the key
+    it holds. An upper-case argument that is not a string macro (a scene constant) is not a setting name."""
     text = source.mask(source.read(path), strings=False)
-    return {(path, name) for name in SETTING_READ.findall(text) if name.removeprefix('variable.') not in names}
+    read = set()
+    for literal, macro in SETTING_READ.findall(text):
+        read |= {literal} if literal else macros.get(macro, set())
+    return {(path, name) for name in read if name.removeprefix('variable.') not in names}
 
 
 def test_every_setting_read_by_name_is_declared():
     """Class: a setting read in code that `config_settings` (port_config.c) never declared, so it is in no schema, no
-    document and no `set_check`, and config.toml logs "unknown setting" for it. Every literal name the host or the game
-    reads is declared."""
+    document and no `set_check`, and config.toml logs "unknown setting" for it. Every name the host or the game
+    reads, as a literal or through a string macro, is declared."""
     names = set(schema.config_settings())
-    listed = subprocess.run(['git', 'ls-files', '--', *READ_TREES], cwd=source.ROOT, capture_output=True,
-                            text=True, check=True).stdout.splitlines()
-    files = [name for name in listed if Path(name).suffix in READ_SUFFIXES and '/tests/' not in name
-             and '/third_party/' not in name]
+    files = read_files()
     # (the scan does reach the host's Objective-C and C files and the game's)
     assert {'port/ios/host/host_touch.m', 'port/ios/host/host_game_thread.c', 'port/linux/src/d3d8_device.c'} <= set(files)
-    found = set().union(*(undeclared_reads(name, names) for name in files))
+    macros = string_macros(files)
+    found = set().union(*(undeclared_reads(name, names, macros) for name in files))
     assert not found, f'read but not declared in config_settings (port/linux/src/port_config.c): {sorted(found)}'
 
 
 def test_an_undeclared_read_is_caught():
+    """both forms of a read: the name as a literal, and the name behind a macro defined in the same file or a header"""
     names = set(schema.config_settings())
-    path = 'port/ios/host/host_game_thread.c'
-    assert not undeclared_reads(path, names)
-    with source.mutating(path, '"debug.game_thread"', '"debug.game_thread_undeclared"'):
-        assert undeclared_reads(path, names)
+    files = read_files()
+    literal, macro = 'port/linux/src/d3d8_device.c', 'port/ios/host/host_game_thread.c'
+    macros = string_macros(files)
+    assert not undeclared_reads(literal, names, macros) and not undeclared_reads(macro, names, macros)
+    with source.mutating(literal, '"display.frame_pacing"', '"display.frame_pacing_undeclared"'):
+        assert undeclared_reads(literal, names, string_macros(files))
+    with source.mutating(macro, '"debug.game_thread"', '"debug.game_thread_undeclared"'):
+        assert undeclared_reads(macro, names, string_macros(files)) == {(macro, 'debug.game_thread_undeclared')}
+    header, reader = 'port/linux/include/menu_filters.h', 'port/linux/game/menu_functions.c'
+    with source.mutating(header, '"network.browser_sort"', '"network.browser_sort_undeclared"'):
+        assert undeclared_reads(reader, names, string_macros(files)) == {(reader, 'network.browser_sort_undeclared')}
 
 
 # How a setting's help says a change waits: until the app starts again, or until a level loads. One pattern for every
