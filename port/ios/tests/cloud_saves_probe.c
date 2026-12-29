@@ -5,6 +5,8 @@
    The harness checks the first rule itself, whatever a test asserts: each time an engine is let
    change a device's files (local_write_begin to local_write_end), every file that changed or went
    away must hold bytes the cloud was given at some time, or nothing at all (all zeros). */
+#include "test_wait.h"
+
 #include <assert.h>
 #include <dirent.h>
 #include <dlfcn.h>
@@ -1659,12 +1661,11 @@ static void *pass_run(void *context)
 }
 
 /* fake: the system's write, with a pass started just before it when a test asked for one; the pass gets
-   half a second to finish, which it does unless it waits for the note */
+   0.4 s to finish, which it does unless it waits for the note */
 ssize_t write(int fd, const void *data, size_t size)
 {
 	static ssize_t (*system_write)(int, const void *, size_t);
 	struct device *device = pass_in_the_write;
-	int i;
 
 	if (!system_write)
 		*(void **)&system_write = dlsym(RTLD_NEXT, "write");
@@ -1672,8 +1673,7 @@ ssize_t write(int fd, const void *data, size_t size)
 	{
 		pass_in_the_write = NULL;
 		CHECK(pthread_create(&pass_thread, NULL, pass_run, device) == 0);
-		for (i = 0; i < 500 && !atomic_load(&pass_done); i++)
-			usleep(1000);
+		(void)TEST_WAIT_UNTIL_FOR(atomic_load(&pass_done), 0.4);   /* TEST_WAIT_SHORT_ON_PURPOSE: the pass may be waiting for this very write */
 	}
 	return system_write(fd, data, size);
 }
