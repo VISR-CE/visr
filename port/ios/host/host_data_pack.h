@@ -27,7 +27,7 @@ typedef BOOL (^HostPackValidator)(NSString *folder, NSError **error);
                compatibility:(NSString *)compatibility
                    validator:(HostPackValidator)validator;
 // The folder a launch starting now would use, read without opening a store: nothing on disk changes, and an open
-// store's in-memory state is not touched. A trial an earlier process left counts as rolled back. For looks before
+// store's in-memory state is not touched. A trial that has used up its launches counts as rolled back. For looks before
 // the launch menu (the upscaling gate); bundled when the root has nothing usable.
 + (NSString *)peekFolderAtRoot:(NSString *)root
                        bundled:(NSString *)bundled

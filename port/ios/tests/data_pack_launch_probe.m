@@ -286,9 +286,11 @@ static void shared_store_launches(uint8_t *secret, NSData *key) {
     // A device left in the 0.6.3 state (the shard quarantined, its sequence used up) takes the next sequence and keeps it.
     root = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     assert([Store(root, key) stageEnvelope:first error:NULL]);
-    assert(![[Store(root, key) beginLaunch] isEqual:@"/bundled"]);                 // 0.6.3's check began a launch
-    [HostDataPackStore forgetSharedStores];                                          // (the next process)
-    assert([[Store(root, key) menuSnapshot][@"folder"] isEqual:@"/bundled"]);       // and the menu read it as a crash
+    for (int launch = 0; launch < 2; launch++) {
+        assert(![[Store(root, key) beginLaunch] isEqual:@"/bundled"]);             // every launch the pack has, ended early
+        [HostDataPackStore forgetSharedStores];                                      // (the next process)
+    }
+    assert([[Store(root, key) menuSnapshot][@"folder"] isEqual:@"/bundled"]);       // and the menu gives the pack up
     assert([State(root)[@"quarantined"] longLongValue] == 1793231748 && [State(root)[@"highest"] longLongValue] == 1793231748);
     [HostDataPackStore forgetSharedStores];
     menu = Shared(root, key);
@@ -374,7 +376,10 @@ static void shared_store_launches(uint8_t *secret, NSData *key) {
     [HostDataPackStore forgetSharedStores];
     NSString *trial41 = [Store(root, key) beginLaunch];                                          // a launch that never got healthy
     [HostDataPackStore forgetSharedStores];
-    assert(![trial41 isEqual:candidate40] && [Peek(root) isEqual:candidate40]);                // its trial counts as rolled back
+    assert(![trial41 isEqual:candidate40] && [Peek(root) isEqual:trial41]);                    // it has another launch
+    assert([[Store(root, key) beginLaunch] isEqual:trial41]);
+    [HostDataPackStore forgetSharedStores];
+    assert([Peek(root) isEqual:candidate40]);                                                    // its trial counts as rolled back
     stateBytes = [NSData dataWithContentsOfFile:[root stringByAppendingPathComponent:@"state.json"]];
     assert([State(root)[@"trial"] boolValue] && [[NSData dataWithContentsOfFile:[root stringByAppendingPathComponent:@"state.json"]] isEqual:stateBytes]);
     [NSFileManager.defaultManager removeItemAtPath:root error:NULL];
@@ -409,13 +414,87 @@ static NSData *RecordingEnvelope(uint8_t *secret, long long sequence) {
    recordings root quarantined the catalog's trial as they did a profile shard's (the legacy store began the launch, the
    menu's store read it as a crash), so its sequence is used up: the same catalog is refused for good, and only the
    catalog signed again at a higher sequence stages and stays. */
+/* Class: one early end taken as proof the pack is bad. A launch ends before its first frame for reasons that have
+   nothing to do with the pack (swiped away while loading, memory pressure), so a trial gets two. */
+static void trial_launches(uint8_t *secret, NSData *key)
+{
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSString *note = [root stringByAppendingPathComponent:@"trials.txt"];
+    NSString *(^Peek)(NSString *) = ^NSString *(NSString *at) {
+        return [HostDataPackStore peekFolderAtRoot:at bundled:@"/bundled" kind:@"profiles" channel:@"stable" publicKey:key compatibility:@"profiles-2"
+            validator:^BOOL(NSString *folder, NSError **error) {
+                (void)error;
+                return [NSFileManager.defaultManager fileExistsAtPath:[folder stringByAppendingPathComponent:@"test.toml"]];
+            }];
+    };
+    HostDataPackStore *store = Store(root, key);
+    assert([store stageEnvelope:Envelope(secret, 10) error:NULL]);
+    NSString *healthy = [store menuSnapshot][@"folder"];
+    [store selectMenuFolder:healthy]; [store markHealthy];
+    assert(![files fileExistsAtPath:note]);
+
+    // Ended once: the peek, the menu and the launch all still offer it, and a good launch settles it.
+    assert([store stageEnvelope:Envelope(secret, 11) error:NULL]);
+    [HostDataPackStore forgetSharedStores];
+    NSString *trial = [Store(root, key) beginLaunch];
+    assert(![trial isEqual:healthy] && ![trial isEqual:@"/bundled"]);
+    [HostDataPackStore forgetSharedStores];
+    store = Store(root, key);
+    assert([Peek(root) isEqual:trial] && [[store menuSnapshot][@"folder"] isEqual:trial]);
+    assert([[store beginLaunch] isEqual:trial] && [State(root)[@"quarantined"] longLongValue] == 0);
+    // Starting it again in this process is the same launch.
+    assert([[Store(root, key) beginLaunch] isEqual:trial] && [Peek(root) isEqual:trial]);
+    [store markHealthy];
+    assert(![files fileExistsAtPath:note] && ![State(root)[@"trial"] boolValue]);
+    [HostDataPackStore forgetSharedStores];
+    assert([[Store(root, key) beginLaunch] isEqual:trial]);
+
+    // Ended twice, the menu's choice counting like a launch: quarantined, and the healthy pack is back. A new trial starts fresh.
+    for (long long sequence = 12; sequence < 14; sequence++) {
+        [HostDataPackStore forgetSharedStores];
+        assert([Store(root, key) stageEnvelope:Envelope(secret, sequence) error:NULL]);
+        store = Store(root, key);
+        NSString *bad = [store menuSnapshot][@"folder"];
+        assert(![bad isEqual:trial]);
+        [store retainMenuFolder:bad]; [store selectMenuFolder:bad];
+        [HostDataPackStore forgetSharedStores];
+        assert([[Store(root, key) beginLaunch] isEqual:bad]);
+        [HostDataPackStore forgetSharedStores];
+        assert([Peek(root) isEqual:trial]);
+        store = Store(root, key);
+        assert([[store menuSnapshot][@"folder"] isEqual:trial] && [[store beginLaunch] isEqual:trial]);
+        assert([State(root)[@"quarantined"] longLongValue] == sequence);
+        assert(![store stageEnvelope:Envelope(secret, sequence) error:NULL]);
+    }
+
+    // A trial whose files are damaged is not run again; the healthy pack is.
+    [HostDataPackStore forgetSharedStores];
+    assert([Store(root, key) stageEnvelope:Envelope(secret, 14) error:NULL]);
+    NSString *torn = [Store(root, key) beginLaunch];
+    assert(![torn isEqual:trial] && [files removeItemAtPath:torn error:NULL]);
+    [HostDataPackStore forgetSharedStores];
+    assert([Peek(root) isEqual:trial] && [[Store(root, key) beginLaunch] isEqual:trial]);
+
+    // A launch that cannot be counted (a folder in the note's place) does not run the trial, or it could end early forever.
+    [HostDataPackStore forgetSharedStores];
+    assert([Store(root, key) stageEnvelope:Envelope(secret, 15) error:NULL]);
+    [files removeItemAtPath:note error:NULL];
+    assert([files createDirectoryAtPath:[note stringByAppendingPathComponent:@"x"] withIntermediateDirectories:YES attributes:nil error:NULL]);
+    assert([[Store(root, key) beginLaunch] isEqual:@"/bundled"]);
+    [files removeItemAtPath:root error:NULL];
+    puts("PASS: a trial pack has two launches before an early end rolls it back");
+}
+
 static void recordings_quarantined_by_063(uint8_t *secret, NSData *key) {
     [HostDataPackStore forgetSharedStores];
     NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSData *live = RecordingEnvelope(secret, 1793178642);
     assert([RecordingStore(root, key, NO) stageEnvelope:live error:NULL]);
-    assert(![[RecordingStore(root, key, NO) beginLaunch] isEqual:@"/bundled"]);      // 0.6.3's legacy store began a launch
-    [HostDataPackStore forgetSharedStores];                                           // (the next process)
+    for (int launch = 0; launch < 2; launch++) {
+        assert(![[RecordingStore(root, key, NO) beginLaunch] isEqual:@"/bundled"]);  // every launch the catalog has, ended early
+        [HostDataPackStore forgetSharedStores];                                       // (the next process)
+    }
     assert([[RecordingStore(root, key, NO) menuSnapshot][@"folder"] isEqual:@"/bundled"]);
     assert([State(root)[@"quarantined"] longLongValue] == 1793178642);
     // 0.6.4, one store per root: the live catalog is refused at every check, so Benchmark stays unavailable
@@ -453,6 +532,7 @@ int main(void) { @autoreleasepool {
     NSData *key = [NSData dataWithBytes:public length:32], *envelope = Envelope(secret, 1);
     shared_store_launches(secret, key);
     recordings_quarantined_by_063(secret, key);
+    trial_launches(secret, key);
     // Menu candidates stay pending until selected; abandoned menus do not quarantine them.
     NSString *menuRoot = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     HostDataPackStore *menu = Store(menuRoot, key);
@@ -532,6 +612,8 @@ int main(void) { @autoreleasepool {
             assert(healthSignals == 1);
             assert([[Store(root, key) beginLaunch] isEqual:trial]);
         } else {
+            assert([[Store(root, key) beginLaunch] isEqual:trial]);          // one early end proves nothing about the pack
+            [HostDataPackStore forgetSharedStores];
             assert([[Store(root, key) beginLaunch] isEqual:@"/bundled"]);
             assert(![Store(root, key) stageEnvelope:envelope error:NULL]);   // quarantined, not taken again
         }

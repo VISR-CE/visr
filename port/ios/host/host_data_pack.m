@@ -275,6 +275,9 @@ static NSMutableSet<NSString *> *PackTrialRoots;
 static void PackNoteTrial(NSString *root) {
     @synchronized(HostDataPackStore.class) { if (!PackTrialRoots) PackTrialRoots = [NSMutableSet set]; [PackTrialRoots addObject:root.stringByStandardizingPath]; }
 }
+// Launches a trial snapshot gets to reach markHealthy. A launch also ends early for reasons that are not the snapshot's
+// (closed while a map loads, or stopped by the system), so one ended launch does not give it up.
+enum { PackTrialLaunches = 2 };
 static BOOL PackTrialIsOurs(NSString *root) {
     @synchronized(HostDataPackStore.class) { return [PackTrialRoots containsObject:root.stringByStandardizingPath]; }
 }
@@ -307,7 +310,7 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     NSDictionary *state = look->_state;
     uint64_t quarantined = [state[@"quarantined"] unsignedLongLongValue];
     NSString *active = state[@"active"];
-    if ([state[@"trial"] boolValue] && !PackTrialIsOurs(root)) {
+    if ([look trialGivenUp:state]) {
         quarantined = MAX(quarantined, (uint64_t)[[[active componentsSeparatedByString:@"-"] firstObject] longLongValue]);
         active = state[@"healthy"];
     }
@@ -316,6 +319,7 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     NSDictionary *pack = pending.length ? [look generation:pending] : nil;
     NSString *name = pack && [pack[@"manifest"][@"sequence"] unsignedLongLongValue] > quarantined ? pending : nil;
     if (!name && active.length && [look generation:active]) name = active;
+    if (!name && [state[@"healthy"] length] && [look generation:state[@"healthy"]]) name = state[@"healthy"];
     return name ? [[look generationPath:name] stringByAppendingPathComponent:@"files"] : bundled;
 }
 /* Probes only: a new launch, as far as the stores are concerned. */
@@ -353,7 +357,7 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
         // install: every cached generation goes, so none is activated without the state that admitted it.
         host_logf(HOST_LOG_INFO, "data-packs: %s state %s; starting the store over", _kind.UTF8String, stateMissing ? "is missing (cache purged, or first launch)" : "is unreadable or does not match this build");
         for (NSString *name in [manager contentsOfDirectoryAtPath:_root error:NULL]) {
-            if (([self generationName:name] && name.length) || PackStaleStage(name) || [name isEqual:@"state.json"] || [name isEqual:@"feed-validator.txt"] || [name isEqual:@"refused-validator.txt"] || [name isEqual:@"refused.txt"] || [name isEqual:@"damaged.txt"]) {
+            if (([self generationName:name] && name.length) || PackStaleStage(name) || [name isEqual:@"state.json"] || [name isEqual:@"feed-validator.txt"] || [name isEqual:@"refused-validator.txt"] || [name isEqual:@"refused.txt"] || [name isEqual:@"damaged.txt"] || [name isEqual:@"trials.txt"]) {
                 NSError *removal = nil;
                 if (![manager removeItemAtPath:[self generationPath:name] error:&removal]) {
                     host_logf(HOST_LOG_WARN, "data-packs: %s store unavailable (cannot remove %s: %s)", _kind.UTF8String, name.UTF8String, removal.localizedDescription.UTF8String ?: "unknown error");
@@ -554,11 +558,48 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     [self forgetGeneration:name state:state reason:damaged ? "its files are damaged" : "its files are missing"];
 }
 - (void)prune {
-    NSMutableSet *keep = [NSMutableSet setWithObjects:_state[@"active"], _state[@"healthy"], _state[@"pending"], @"state.json", @"feed-validator.txt", @"refused-validator.txt", @"refused.txt", @"damaged.txt", nil];
+    NSMutableSet *keep = [NSMutableSet setWithObjects:_state[@"active"], _state[@"healthy"], _state[@"pending"], @"state.json", @"feed-validator.txt", @"refused-validator.txt", @"refused.txt", @"damaged.txt", @"trials.txt", nil];
     [keep unionSet:_menuGenerations ?: [NSSet set]];
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:_root error:NULL]) {
         if (![keep containsObject:name] && ([self generationName:name] || PackStaleStage(name))) [NSFileManager.defaultManager removeItemAtPath:[self generationPath:name] error:NULL];
     }
+}
+/* The snapshot on trial and how many launches it has been given ("name count"). It is written before the state that
+   starts the trial. A trial without a note was started by a version that kept none: that was its first launch. */
+- (NSString *)trialsPath { return [_root stringByAppendingPathComponent:@"trials.txt"]; }
+- (NSInteger)trialLaunches:(NSString *)name {
+    NSArray<NSString *> *note = [[NSString stringWithContentsOfFile:self.trialsPath encoding:NSUTF8StringEncoding error:NULL] componentsSeparatedByString:@" "];
+    return note.count == 2 && [note[0] isEqual:name] ? MAX(1, note[1].integerValue) : 1;
+}
+- (BOOL)trialGivenUp:(NSDictionary *)state {
+    return [state[@"trial"] boolValue] && !PackTrialIsOurs(_root) && [self trialLaunches:state[@"active"]] >= PackTrialLaunches;
+}
+/* Counts the launch about to run name on trial; state is the one before the caller changes it. NO if it cannot be
+   counted: the caller then runs the bundled files, or a snapshot that never works would be tried without end. */
+- (BOOL)countTrial:(NSString *)name state:(NSDictionary *)state {
+    BOOL again = [state[@"trial"] boolValue] && [state[@"active"] isEqual:name];
+    if (again && PackTrialIsOurs(_root)) return YES;
+    NSInteger launches = again ? [self trialLaunches:name] + 1 : 1;
+    return [[NSString stringWithFormat:@"%@ %ld", name, (long)launches] writeToFile:self.trialsPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+}
+/* What earlier launches left: a trial that used up its launches is quarantined, and an active snapshot that does not
+   load gives way to the healthy one, then to the bundled files. Returns the active snapshot's pack. Only the state
+   dictionary changes; the caller saves it. */
+- (NSDictionary *)settleActive:(NSMutableDictionary *)state {
+    if ([self trialGivenUp:state]) {
+        host_logf(HOST_LOG_WARN, "data-packs: %s snapshot %s is given up after %d launches that did not finish loading", _kind.UTF8String, [state[@"active"] UTF8String], PackTrialLaunches);
+        [self quarantine:state[@"active"] state:state];
+        state[@"active"] = state[@"healthy"]; state[@"trial"] = @NO;
+    }
+    for (int tries = 0; tries < 2 && [state[@"active"] length]; ++tries) {
+        NSString *active = state[@"active"];
+        NSDictionary *pack = [self generation:active];
+        if (pack) return pack;
+        [self dropGeneration:active state:state];
+        if ([state[@"healthy"] isEqual:active]) state[@"healthy"] = @"";
+        state[@"active"] = state[@"healthy"]; state[@"trial"] = @NO;
+    }
+    return nil;
 }
 - (NSString *)beginLaunch { @synchronized(self) {
     if (_launchStarted) {
@@ -568,50 +609,33 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     _launchStarted = YES;
     if (!_stateValid) return [_launchFolder copy];
     NSMutableDictionary *next = [_state mutableCopy];
-    if ([next[@"trial"] boolValue] && !PackTrialIsOurs(_root)) {
-        [self quarantine:next[@"active"] state:next];
-        next[@"active"] = next[@"healthy"]; next[@"trial"] = @NO;
-    }
+    NSDictionary *activePack = [self settleActive:next];
     NSString *active = next[@"active"];
-    NSDictionary *activePack = active.length ? [self generation:active] : nil;
-    if (active.length && !activePack) {
-        [self dropGeneration:active state:next];
-        active = next[@"healthy"];
-        activePack = active.length ? [self generation:active] : nil;
-        if (!activePack) {
-            if (active.length) [self dropGeneration:active state:next];
-            active = @""; next[@"healthy"] = @"";
-        }
-        next[@"active"] = active;
-    }
+    BOOL counted = YES;
     NSString *pending = next[@"pending"];
     if (pending.length) {
         NSDictionary *candidate = [self generation:pending];
         if (candidate && [candidate[@"manifest"][@"sequence"] unsignedLongLongValue] > [next[@"quarantined"] unsignedLongLongValue]) {
+            counted = [self countTrial:pending state:next];
             active = pending; activePack = candidate;
-            next[@"active"] = pending; next[@"trial"] = @YES; PackNoteTrial(_root);
+            next[@"active"] = pending; next[@"trial"] = @YES;
         } else if (!candidate) [self dropGeneration:pending state:next];
         next[@"pending"] = @"";
     }
-    if (![self writeState:next error:NULL]) { [self selectBundled]; return [_launchFolder copy]; }
+    // A trial an earlier launch did not finish is given another.
+    if ([next[@"trial"] boolValue] && ![active isEqual:pending]) counted = [self countTrial:active state:next];
+    if (!counted || ![self writeState:next error:NULL]) { [self selectBundled]; return [_launchFolder copy]; }
+    if ([next[@"trial"] boolValue]) PackNoteTrial(_root);
     if (activePack) [self selectGeneration:active pack:activePack]; else [self selectBundled];
     if (activePack && [self wasDamaged:active]) [NSFileManager.defaultManager removeItemAtPath:self.damagedPath error:NULL];
     [self prune];
     return [_launchFolder copy];
 } }
 - (NSDictionary *)menuSnapshot { @synchronized(self) {
-    // Roll back a prior crashed launch once, but do not start a new trial for a menu candidate.
+    // Settle what earlier launches left once, but do not start a new trial for a menu candidate.
     if (!_menuPrepared && !_launchStarted && _stateValid) {
         NSMutableDictionary *next = [_state mutableCopy];
-        if ([next[@"trial"] boolValue] && !PackTrialIsOurs(_root)) {
-            [self quarantine:next[@"active"] state:next];
-            next[@"active"] = next[@"healthy"]; next[@"trial"] = @NO;
-        }
-        NSString *active = next[@"active"];
-        if (active.length && ![self generation:active]) {
-            [self dropGeneration:active state:next];
-            next[@"active"] = @""; next[@"healthy"] = @"";
-        }
+        [self settleActive:next];
         if (![self writeState:next error:NULL]) return @{@"folder": _bundled, @"metadata": [self bundledIdentity]};
     }
     _menuPrepared = YES;
@@ -650,12 +674,13 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     NSDictionary *pack = [self generation:name];
     if (!pack) { [self selectBundled]; return; }
     NSMutableDictionary *next = [_state mutableCopy];
+    BOOL counted = [name isEqual:next[@"healthy"]] || [self countTrial:name state:next];
     next[@"active"] = name;
     // A boolean, as loadState requires: @(!x) is an integer NSNumber, and a state holding one is unreadable at the next
     // start, which then starts the store over (losing the snapshot and the crash rollback).
     next[@"trial"] = [name isEqual:next[@"healthy"]] ? @NO : @YES;
     if ([name isEqual:next[@"pending"]]) next[@"pending"] = @"";
-    if ([self writeState:next error:NULL]) { [self selectGeneration:name pack:pack]; if ([next[@"trial"] boolValue]) PackNoteTrial(_root); }
+    if (counted && [self writeState:next error:NULL]) { [self selectGeneration:name pack:pack]; if ([next[@"trial"] boolValue]) PackNoteTrial(_root); }
     else {
         host_logf(HOST_LOG_WARN, "data-packs: %s selected snapshot trial could not be persisted", _kind.UTF8String);
         [self selectBundled];
@@ -669,6 +694,7 @@ static BOOL PackStaleStage(NSString *name) { return [name hasPrefix:@".stage-"] 
     if ([self writeState:next error:NULL]) {
         host_logf(HOST_LOG_INFO, "data-packs: %s snapshot %llu is healthy", _kind.UTF8String,
             [_identity[@"sequence"] unsignedLongLongValue]);
+        [NSFileManager.defaultManager removeItemAtPath:self.trialsPath error:NULL];
         [self prune];
     }
 } }

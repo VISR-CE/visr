@@ -151,6 +151,8 @@ int main(int argc, const char **argv) { @autoreleasepool {
     store = Store(root);
     CHECK(![[store beginLaunch] isEqual:first], "second generation activates");
     store = Store(root);
+    CHECK(![[store beginLaunch] isEqual:first], "one early end leaves the generation another launch");
+    store = Store(root);
     CHECK([[store beginLaunch] isEqual:first], "unhealthy generation restores last healthy");
     CHECK(![store stageEnvelope:Envelope(2, nil, nil) error:NULL], "quarantined sequence cannot retry");
     CHECK(![store stageEnvelope:Envelope(1, nil, nil) error:NULL], "older sequence cannot replay");
