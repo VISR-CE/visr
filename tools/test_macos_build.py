@@ -1,5 +1,6 @@
 """Native macOS command contract: separate SDK and local ad hoc development product."""
 import builtins
+import re
 import subprocess
 from types import SimpleNamespace
 from pathlib import Path
@@ -224,3 +225,23 @@ def test_native_unsigned_cloud_saves_build_does_not_request_provisioning():
     assert '-DHALO_CLOUD_SAVES=ON' in configure
     assert 'CODE_SIGNING_ALLOWED=NO' in build
     assert '-allowProvisioningUpdates' not in build
+
+
+def test_native_defines_every_guest_import_whose_ios_file_it_leaves_out():
+    """The Mac app drops some iOS host files, and only its link misses a guest import they defined, so each such import
+    needs another definition in the sources it keeps."""
+    left_out = {macos_build.ROOT / "port/ios" / name for block in re.findall(r"list\(REMOVE_ITEM HALO_NATIVE_SOURCES ([^)]*)\)",
+        (macos_build.ROOT / "port/ios/CMakeLists.txt").read_text()) for name in block.split()}
+    assert left_out and all(path.is_file() for path in left_out)
+    imports = {line.strip() for path in (macos_build.ROOT / "port/runtime").glob("host_imports*.list")
+               for line in path.read_text().splitlines() if line.strip() and not line.startswith("#")}
+
+    def defined(paths):
+        return {name for path in paths for name in
+                re.findall(r"^[A-Za-z_][^;{}#=\n]*?\b(\w+)\([^;{}]*\)\s*\{", path.read_text(), re.MULTILINE)} & imports
+
+    kept = [path for folder in ("port/ios/host", "port/macos", "port/linux/src")
+            for path in sorted((macos_build.ROOT / folder).glob("*.[cm]")) if path not in left_out]
+    needed = defined(left_out)
+    assert "host_duo_dual_viewports" in needed
+    assert sorted(needed - defined(kept)) == []
