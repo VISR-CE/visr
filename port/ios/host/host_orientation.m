@@ -217,16 +217,18 @@ static const char *orientation_name(UIInterfaceOrientation orientation) {
 /* A move between the cover and inner screens (either direction, any orientation)
    can leave SDL's view, the layer's drawable and the SDL window at the old
    screen's size. After the geometry settles, force the view to layout and make
-   the layer and the window agree with the scene's bounds. */
+   the layer and the window agree with the scene's bounds.
+   The writes need the game thread out of a frame (`between_frames`): they change the size of the layer it draws
+   to. Without that, a mismatch is only reported (1) and nothing is written. */
 static double last_relayout_log;
 static double relayout_again_at;
-static void relayout_to_scene(void) {
+static int relayout_to_scene(int between_frames) {
 #if !TARGET_OS_VISION && !TARGET_OS_MACCATALYST && !TARGET_OS_TV
     SDL_Window *sdl = host_sdl_window();
     CAMetalLayer *layer = (__bridge CAMetalLayer *)host_sdl_metal_layer();
-    if (!sdl || !layer) return;
+    if (!sdl || !layer) return 0;
     int pinned_w = 0, pinned_h = 0;
-    if (host_sdl_output_cap(&pinned_w, &pinned_h) && pinned_w) return;
+    if (host_sdl_output_cap(&pinned_w, &pinned_h) && pinned_w) return 0;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class] ||
             ![scene.session.role isEqualToString:UIWindowSceneSessionRoleApplication]) continue;
@@ -234,13 +236,20 @@ static void relayout_to_scene(void) {
         for (UIWindow *window in windowScene.windows) {
             if (window.hidden || !window.rootViewController) continue;
             CGRect bounds = windowScene.coordinateSpace.bounds;
-            if (!CGRectEqualToRect(window.frame, bounds)) window.frame = bounds;
             UIView *view = window.rootViewController.view;
+            if (!between_frames && (!CGRectEqualToRect(window.frame, bounds) ||
+                !CGRectEqualToRect(view.frame, window.bounds))) return 1;
+            if (!CGRectEqualToRect(window.frame, bounds)) window.frame = bounds;
             BOOL changed = NO;
             if (!CGRectEqualToRect(view.frame, window.bounds)) { view.frame = window.bounds; changed = YES; }
             for (UIView *sub in view.subviews) {
                 if (![NSStringFromClass(sub.class) isEqualToString:@"HaloControls"]) continue;
-                if (!CGRectEqualToRect(sub.frame, view.bounds)) { sub.frame = view.bounds; [sub setNeedsLayout]; changed = YES; }
+                if (!CGRectEqualToRect(sub.frame, view.bounds)) {
+                    if (!between_frames) return 1;
+                    sub.frame = view.bounds;
+                    [sub setNeedsLayout];
+                    changed = YES;
+                }
             }
             /* The SDL metal view (the layer's delegate) can keep the previous screen's frame while the
                drawable already matches, so SDL never sees a resize. Check the layer's own bounds too. */
@@ -260,6 +269,7 @@ static void relayout_to_scene(void) {
             SDL_GetWindowSizeInPixels(sdl, &pw, &ph);
             BOOL sdl_off = width != (int)bounds.size.width || height != (int)bounds.size.height ||
                            abs(pw - (int)want.width) > 1 || abs(ph - (int)want.height) > 1;
+            if (!between_frames) return changed || layer.contentsScale != scale || layer_off || sdl_off;
             double now = CACurrentMediaTime();
             BOOL log_it = (changed || layer_off || sdl_off) && now - last_relayout_log > 0.25;
             if (log_it) last_relayout_log = now;
@@ -285,14 +295,16 @@ static void relayout_to_scene(void) {
             }
             if (log_it && changed && !layer_off && !sdl_off)
                 host_logf(HOST_LOG_INFO, "relayout: views resized to %.0fx%.0f", bounds.size.width, bounds.size.height);
-            return;
+            return 0;
         }
     }
 #endif
+    (void)between_frames;
+    return 0;
 }
 
-void host_geometry_poll(void) {
-    if (!NSThread.isMainThread) return;
+int host_geometry_poll(int between_frames) {
+    if (!NSThread.isMainThread) return 0;
     struct host_geometry geometry;
     double now = CACurrentMediaTime();
     if (host_geometry_debounce_settled(&geometry_debounce, now, &geometry)) {
@@ -303,20 +315,21 @@ void host_geometry_poll(void) {
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_VISION
         portrait_screen_check();
 #endif
-        relayout_to_scene();
+        int due = relayout_to_scene(between_frames);
         relayout_again_at = now + 0.4;    /* the display move and rotation can finish after the first settle */
         host_logf(HOST_LOG_INFO, "scene geometry settled %.0fx%.0f orientation=%d (%s) generation=%u",
             geometry.width, geometry.height, geometry.orientation,
             orientation_name((UIInterfaceOrientation)geometry.orientation), generation);
-        return;
+        return due;
     }
     /* Safety net: every frame, make the views, layer and SDL window agree with the scene.
        The check only writes on a mismatch, so a steady frame costs a few comparisons. */
-    relayout_to_scene();
+    int due = relayout_to_scene(between_frames);
     if (relayout_again_at > 0 && now >= relayout_again_at) {
         relayout_again_at = 0;
-        relayout_to_scene();
+        due = relayout_to_scene(between_frames);
     }
+    return due;
 }
 
 /* SDL 3.4.16 owns these controllers. These categories add only orientation

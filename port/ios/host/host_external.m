@@ -1041,10 +1041,15 @@ void host_external_topology_now(struct host_topology *out) {
         host_topology_derive(&facts,NULL,out);
     });
 }
-static void host_external_poll_main(void) {
+/* The next poll from the game thread waits for main: the first one, and one whose work would change the size of
+   the layer the game draws to (host_geometry_poll). */
+static atomic_int poll_waits=1;
+static void host_external_poll_main(int between_frames) {
     host_hinge_poll();
 #if TARGET_OS_IOS && !TARGET_OS_TV
-    host_geometry_poll();
+    if(host_geometry_poll(between_frames))atomic_store(&poll_waits,1);
+#else
+    (void)between_frames;
 #endif
     host_posture_poll();
     topology_facts_poll();
@@ -1482,9 +1487,14 @@ static double host_external_companion_dim_main(void) {
 
 /* Scene callbacks and these adapters share main-thread ownership. No state lock
    is held while the game waits for the main executor. */
+/* The poll comes just before the controller read, so the game thread does not wait for it: it is queued on main, one
+   at a time (a slow main skips polls, it never collects them). It waits only when poll_waits asks. */
 void host_external_poll(void) {
-    if(!host_game_thread_enabled() || host_on_main_thread()){host_external_poll_main();return;}
-    host_main_sync(^{ host_external_poll_main(); });
+    static atomic_int queued;
+    if(!host_game_thread_enabled() || host_on_main_thread()){host_external_poll_main(1);return;}
+    if(atomic_exchange(&poll_waits,0)){host_main_sync(^{ host_external_poll_main(1); });return;}
+    if(atomic_exchange(&queued,1))return;
+    host_main_async(^{ atomic_store(&queued,0);host_external_poll_main(0); });
 }
 void host_external_displays(struct host_external_displays *out) {
     if(!host_game_thread_enabled() || host_on_main_thread()){host_external_displays_main(out);return;}

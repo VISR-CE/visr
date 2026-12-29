@@ -951,8 +951,8 @@ __attribute__((weak)) BOOL host_framings_validate_file(NSString *path)
 #endif
 __attribute__((weak)) int host_game_thread_enabled(void)
 { int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
-__attribute__((weak)) void host_geometry_poll(void)
-{ }
+__attribute__((weak)) int host_geometry_poll(int between_frames)
+{ (void)between_frames; return 0; }
 __attribute__((weak)) unsigned host_geometry_settled_generation(void)
 { fprintf(stderr, "host_stubs: probe called host_geometry_settled_generation without defining it\n"); abort(); }
 __attribute__((weak)) unsigned host_geometry_settled_size(double *width, double *height)
