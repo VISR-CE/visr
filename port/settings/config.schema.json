@@ -2260,6 +2260,17 @@
             "desktop"
           ]
         },
+        "reference_free_elements": {
+          "type": "boolean",
+          "default": true,
+          "description": "A free reference for an object or light that joins a cluster is found in a table of the free ones, 32 at a time, and not by looking at each reference in turn. The same references are given out in the same order. Read once, when the first map loads; false looks at each as before.",
+          "x-environment": "HALO_REFERENCE_FREE_ELEMENTS",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
         "collision_candidates": {
           "type": "boolean",
           "default": true,

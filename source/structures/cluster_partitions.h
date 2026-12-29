@@ -21,6 +21,15 @@ header included in hcex build.
 
 /* ---------- structures */
 
+/* port: which of a reference array's elements are free, a bit for each
+absolute index (cluster_partitions.c's cluster_partition_port_find_free).
+Not in the game state, and kept only while valid. */
+struct cluster_partition_port_free_elements
+{
+	unsigned long *bits;
+	boolean valid;
+};
+
 struct cluster_partition
 {
 	long *cluster_first_data_references;
@@ -45,6 +54,8 @@ struct cluster_partition
 	struct cluster_partition_port_candidate *port_candidates;
 	long *port_cluster_first_candidates;
 	boolean port_candidates_valid;
+	struct cluster_partition_port_free_elements port_data_free_elements;
+	struct cluster_partition_port_free_elements port_cluster_free_elements;
 };
 
 /* port: a reference's place in its cluster's candidate list, by the
