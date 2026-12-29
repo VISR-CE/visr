@@ -7789,8 +7789,15 @@ static boolean browser_join_big_finish(struct widget_instance *widget, boolean *
 	short controller = browser_join_big.controller;
 	short index;
 
+	/* (nothing to confirm: an invite opened Direct Link over the warning,
+	which ended the browsing, and Back from there shows the warning again;
+	either button leaves it for the browser, which starts afresh) */
 	if (!browser_join_big.active)
-		return campaign_fail();
+	{
+		ui_widget_port_go_back(widget);
+		*widget_deleted = TRUE;
+		return TRUE;
+	}
 	browser_join_big.returning = TRUE;
 	ui_widget_port_go_back(widget);
 	browser_join_big.returning = FALSE;
@@ -10241,9 +10248,13 @@ static void invite_jump(struct widget_instance *screen)
 
 	multiplayer.invite_jump = FALSE;
 	/* (from Join Game's Server Browser, whose browsing "gamespy screen
-	dispose" would otherwise end only when the screen goes) */
-	if (multiplayer.mode == _multiplayer_mode_server_browser)
+	dispose" would otherwise end only when the screen goes; from its
+	FILTERS too, which keep the browsing for a return that is not next) */
+	if (multiplayer.mode == _multiplayer_mode_server_browser || browser_filters_returning)
+	{
+		browser_filters_returning = FALSE;
 		lobby_browser_end();
+	}
 	multiplayer.mode = _multiplayer_mode_direct_link;
 	/* (as Multiplayer's "mp type menu initialize", which this skips: one
 	player, as co-op's setup may have left two) */

@@ -35,6 +35,7 @@ def test_join_warning(tmp_path):
         'static boolean lobby_browser_select(struct widget_instance *widget, short controller, short row,\n\tboolean *widget_deleted, boolean confirmed)\n{',
         'static boolean browser_join_big_finish(',
         'static boolean browser_filters_open(',
+        'static void invite_jump(',
     )
     production = join_enum + '\n'.join(function(source, signature) for signature in signatures)
     production += '\n__attribute__((unused)) static void use_row_gray(void) { (void)browser_listing_blocked; }\n'
@@ -67,18 +68,19 @@ typedef unsigned char byte;
 #define PASSWORD_NAME "password"
 #define JOIN_BIG_NAME "warning"
 #define FILTERS_NAME "filters"
+#define CODE_NAME "code"
 #define csmemcpy memcpy
 enum { _multiplayer_mode_lan, _multiplayer_mode_server_browser, _multiplayer_mode_direct_link };
 struct event_record { int unused; };
-struct widget_instance { char const *name; short row; struct widget_instance *child, *next; boolean disabled, visible; };
+struct widget_instance { char const *name; int definition_tag_index; short row; struct widget_instance *child, *next; boolean disabled, visible; };
 struct advertised_game { unsigned char key_id[8], xnaddr[12]; int player_count, maximum_player_count, open, live, valid; };
-static struct { short mode, game_count, game_chosen; struct advertised_game *games[4]; unsigned char preview_key_id[8], preview_xnaddr[12]; short preview_roster_count; struct p2p_roster_player preview_roster[P2P_LISTING_MAXIMUM_ROSTER]; } multiplayer;
+static struct { boolean invite_jump; short mode, game_count, game_chosen; struct advertised_game *games[4]; unsigned char preview_key_id[8], preview_xnaddr[12]; short preview_roster_count; struct p2p_roster_player preview_roster[P2P_LISTING_MAXIMUM_ROSTER]; } multiplayer;
 struct list_detail_state { short count, first, chosen, hidden; short tab_counts[4]; };
 static struct list_detail_state browser_list;
 static struct { short controller; boolean ready, joining; unsigned long begin_time; struct p2p_listing games[4], password_game; short roster_count; struct p2p_roster_player roster[P2P_LISTING_MAXIMUM_ROSTER]; } lobby_browser;
 static long capacity = 8, full_rate;
 static short const maximum_players[] = {2, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128};
-static int joins, passwords, warnings, previews, failures, backs, controller_seen, begins, stops;
+static int codes, joins, passwords, warnings, previews, failures, backs, controller_seen, begins, stops;
 static struct p2p_listing joined, available[4];
 static int available_count;
 static struct widget_instance join_button = { .name="join_game_button_join", .row=NONE };
@@ -117,8 +119,11 @@ static boolean host_development_hooks(void) { return FALSE; }
 static boolean prejoin_fake_open(struct widget_instance *w, short c, struct p2p_listing const *g, boolean *d) { (void)w; (void)c; (void)g; (void)d; return FALSE; }
 static int multiplayer_player(short c) { controller_seen=c; return 1; }
 static int ui_widget_port_join(struct widget_instance *w, struct advertised_game *g, char const *name, boolean *deleted) { (void)w; (void)g; (void)name; (void)deleted; joins++; return 1; }
-static int ui_widget_port_open(struct widget_instance *w, char const *name, boolean *deleted) { (void)w; *deleted=1; if (!strcmp(name, JOIN_BIG_NAME)) { warnings++; lobby_browser_end(); } else if (!strcmp(name, PASSWORD_NAME)) passwords++; else if (!strcmp(name, PREVIEW_NAME)) previews++; else if (!strcmp(name, FILTERS_NAME)) { filter_opens++; lobby_browser_end(); } else assert(0); return 1; }
+static int ui_widget_port_open(struct widget_instance *w, char const *name, boolean *deleted) { (void)w; *deleted=1; if (!strcmp(name, JOIN_BIG_NAME)) { warnings++; lobby_browser_end(); } else if (!strcmp(name, PASSWORD_NAME)) passwords++; else if (!strcmp(name, CODE_NAME)) codes++; else if (!strcmp(name, PREVIEW_NAME)) previews++; else if (!strcmp(name, FILTERS_NAME)) { filter_opens++; lobby_browser_end(); } else assert(0); return 1; }
 static void ui_widget_port_go_back(struct widget_instance *w) { boolean deleted=0; backs++; browser_initialize(w,NULL,&deleted); }
+static short player_spawn_count;
+static void player_ui_reset_single_player_local_player_controllers(void) { }
+static int tag_loaded(unsigned long group, char const *name) { (void)group; (void)name; return 7; }
 static struct widget_instance *ui_widget_port_active_screen(short p) { (void)p; return xbox_look ? &xbox_screen : &join_button; }
 static struct widget_instance *named(struct widget_instance *w, char const *name, int n) { (void)w; (void)n; return !xbox_look && !strcmp(name,"join_game_button_join") ? &join_button : NULL; }
 static short browser_row_index(struct widget_instance *w) { return w->row; }
@@ -185,8 +190,10 @@ int main(void)
         assert(warnings==1 && !joins && !passwords && browser_join_big.active && !stops);
         assert(browser_join_big_finish(&join_button,&deleted,TRUE));
         assert(joins==1 && controller_seen==2 && !browser_join_big.active && !begins);
-        assert(!browser_join_big_finish(&join_button,&deleted,TRUE)); assert(joins==1);
+        /* a second confirm joins nothing (it only leaves the warning, if that is up again) */
+        assert(browser_join_big_finish(&join_button,&deleted,TRUE)); assert(joins==1);
         assert(!strcmp(joined.invite,"original invite"));
+        browser_list.count=1;
         browser_select(pick,NULL,2,&deleted); assert(warnings==2 && joins==1);
         reset(mode);
         browser_select(pick,NULL,1,&deleted);
@@ -243,6 +250,29 @@ int main(void)
     assert(joins==1 && joined.identifier[0]==42 && !strcmp(joined.invite,"original invite"));
     reset(1); browser_select(&row,NULL,1,&deleted);
     lobby_browser_end(); assert(!browser_join_big.active && stops==1);
+    /* An invite taken over the warning or FILTERS opens Direct Link above it: browsing ends whatever screen of the
+    browser was up, and Back from Direct Link shows a warning with nothing left to confirm, which both of its
+    buttons leave without joining. */
+    for (int confirmed=0; confirmed<2; confirmed++)
+    {
+        reset(_multiplayer_mode_server_browser); codes=0;
+        browser_select(&row,NULL,1,&deleted); assert(warnings==1 && browser_join_big.active);
+        invite_jump(&join_button);
+        assert(codes==1 && stops==1 && !browser_join_big.active && multiplayer.mode==_multiplayer_mode_direct_link);
+        deleted=0;
+        assert(browser_join_big_finish(&join_button,&deleted,confirmed));
+        assert(deleted && backs==1 && begins==1 && !joins && !passwords);
+    }
+    for (int again=0; again<2; again++)
+    {
+        /* (again: the browser came back from Direct Link, whose mode stays) */
+        reset(again ? _multiplayer_mode_direct_link : _multiplayer_mode_server_browser);
+        assert(browser_filters_open(&row,&deleted) && !stops);
+        invite_jump(&join_button);
+        assert(stops==1 && !browser_filters_returning);
+        ui_widget_port_go_back(&row); assert(begins==1);
+    }
+    filter_opens=0;
     /* FILTERS keeps the server browser's session: opening it neither stops browsing nor, on the way back, starts it
     again, and the focus returns to FILTERS. */
     reset(_multiplayer_mode_server_browser);
