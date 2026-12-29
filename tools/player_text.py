@@ -32,6 +32,11 @@ def unquote(value):
     return re.sub(r'\\(.)', lambda match: '\n' if match.group(1) == 'n' else match.group(1), value)
 
 
+def values(english):
+    """The names of the values a text takes."""
+    return {name[1:-1] for name in PLACEHOLDER.findall(english)}
+
+
 def entries(source=None):
     """{ID: English} of code.toml in file order (read by hand: Python 3.10 has no tomllib)."""
     found, table = {}, None
@@ -52,7 +57,7 @@ def entries(source=None):
             raise ValueError(f'code.toml:{number}: {identifier} has no text')
         if '|' in english:
             raise ValueError(f'code.toml:{number}: {identifier} has a |, which separates the menus\' texts')
-        if re.search(r'[{}]', PLACEHOLDER.sub('', english)):
+        if set('{}') & set(PLACEHOLDER.sub('', english)):
             raise ValueError(f'code.toml:{number}: {identifier} has a brace that is not a {{name}}')
         if TRIGRAPH.search(english):
             raise ValueError(f'code.toml:{number}: {identifier} has a C trigraph')

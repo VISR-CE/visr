@@ -99,7 +99,7 @@ def calls(text):
 
 def test_values_named_in_code_are_the_ones_the_entries_have():
     texts = player_text.entries()
-    names = {player_text.constant(identifier): set(re.findall(r'\{([a-z0-9_]+)\}', english))
+    names = {player_text.constant(identifier): player_text.values(english)
              for identifier, english in texts.items()}
     wrong, used = [], set()
     for path in code_files():
