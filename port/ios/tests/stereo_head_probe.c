@@ -203,6 +203,8 @@ void halo_shader_list_warm_launch(void) {} /* d3d8_device.c: the launch's shader
 /* main.c's player windows: 1 unless a case splits the screen */
 static short probe_windows = 1;
 short main_get_window_count(void) { return probe_windows; }
+/* fake: no network game, which only decides whether the headset coming off holds the game */
+int menu_in_network_game(void) { return 0; }
 void halo_controller_sample_draw(void) {}
 
 #include "../../linux/game/stereo.c"

@@ -229,6 +229,8 @@ void halo_screen_commit_stereo_scale(void) {}
 void halo_shader_list_warm_launch(void) {} /* d3d8_device.c: the launch's shader warm-up, asked at a frame's begin */
 /* main.c: one player window (split screen keeps the mono path) */
 short main_get_window_count(void) { return 1; }
+/* fake: no network game, which only decides whether the headset coming off holds the game */
+int menu_in_network_game(void) { return 0; }
 void halo_controller_sample_draw(void) {}
 
 #include "../../linux/game/stereo.c"

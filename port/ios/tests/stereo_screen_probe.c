@@ -49,6 +49,8 @@ void halo_screen_commit_stereo_scale(void) {}
 void halo_shader_list_warm_launch(void) {} /* d3d8_device.c: the launch's shader warm-up, asked at a frame's begin */
 /* main.c: one player window (split screen keeps the mono path) */
 short main_get_window_count(void) { return 1; }
+/* fake: no network game, which only decides whether the headset coming off holds the game */
+int menu_in_network_game(void) { return 0; }
 void platform_video_drawable_size(int *width, int *height) { *width = 1920; *height = 1080; }
 void platform_video_safe_insets(float *insets) { insets[0] = insets[1] = insets[2] = insets[3] = 0.0f; }
 int platform_fixed_timestep(void) { return 1; }
