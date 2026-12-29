@@ -39,10 +39,15 @@ def builds_before_the_renderer_is_set(theater):
     """Whether host_theater_adopt starts the presenters' build before it sets the layer renderer, and nothing else
     sets one: no frame presents without the renderer, so the build has started before any frame can."""
     adopt = probe_source.body_in(theater, "host_theater_adopt", "host_theater.m")
-    sets = r"\blayer_renderer = (?!nil\b)"
+    setter = probe_source.body_in(theater, "layer_renderer_set", "host_theater.m")
+    code = probe_source.mask(theater)
+    sets = r"\blayer_renderer = "
+    # the setter's calls, but for its definition and the one with nil, which takes the layer away
+    calls = r"(?<!static void )\blayer_renderer_set\((?!nil\))"
     return (probe_source.calls_in_order(adopt, "cp_layer_renderer_configuration_get_color_format",
-                                        "presenter_formats_keep", "presenters_warm", "layer_renderer = ")
-            and len(re.findall(sets, probe_source.mask(theater))) == len(re.findall(sets, probe_source.mask(adopt))) == 1)
+                                        "presenter_formats_keep", "presenters_warm", "layer_renderer_set(")
+            and len(re.findall(sets, code)) == len(re.findall(sets, probe_source.mask(setter))) == 1
+            and len(re.findall(calls, code)) == len(re.findall(calls, probe_source.mask(adopt))) == 1)
 
 
 class PresenterPrepareTests(unittest.TestCase):
@@ -117,7 +122,7 @@ class PresenterPrepareTests(unittest.TestCase):
 
     def test_negative_control_a_space_opening_that_builds_late_or_elsewhere_is_caught(self):
         theater = probe_source.read(HOST / "host_theater.m")
-        setting = "layer_renderer = (__bridge cp_layer_renderer_t)renderer;"
+        setting = "layer_renderer_set((__bridge cp_layer_renderer_t)renderer);"
         adopt = probe_source.body_in(theater, "host_theater_adopt", "host_theater.m")
         late = adopt.replace(setting, "", 1).replace("presenters_warm(", setting + " presenters_warm(", 1)
         self.assertFalse(builds_before_the_renderer_is_set(probe_source.mutated(theater, adopt, late)))

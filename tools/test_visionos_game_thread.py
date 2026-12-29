@@ -17,8 +17,7 @@ with host_main_poll_hop, which waits everywhere but on the headset: a text field
 the head-tracked picture still once per field.
 
 Bug class 3: with the game on main, a changed path does something it did not do before. The attach must take the
-renderer up at once there, a dropped frame's submission is ended only with the game thread, and so is the frame a
-background hold finds open.
+renderer up at once there, and the frame a background hold finds open is ended early only with the game thread.
 """
 from pathlib import Path
 import json
@@ -90,9 +89,10 @@ def test_game_on_main_keeps_its_paths():
     # the game on main: the renderer is taken up inside the attach, before anything is left in the latch
     assert source.calls_in_order(source.body(THEATER, 'host_theater_attach'), 'host_game_thread_enabled',
                                  'host_theater_adopt', 'host_renderer_latch_publish')
-    # a dropped frame's submission is ended only as the gate says, never by frame_drop itself
-    drop = calls('frame_drop')
-    assert {'frame_forget', 'host_game_thread_enabled'} <= drop and not drop & {'cp_frame_end_submission'}
+    # a frame given up early is ended the same way with and without the game thread, and in one place
+    # (test_theater_frame_finished.py runs every way out against the Compositor's rules)
+    assert 'host_game_thread_enabled' not in calls('frame_finish')
+    assert 'frame_finish' in calls('host_theater_active')
     # a background hold ends the open frame only with the game thread
     hold = source.body(THEATER, 'host_theater_frame_end_for_hold')
     assert source.calls_in_order(hold, 'host_game_thread_enabled', 'host_theater_frame_end_if_owner')
