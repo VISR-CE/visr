@@ -137,6 +137,77 @@ def test_deleted_widget_keeps_no_caption_shift():
 SCROLL_ARROWS = ("scroll_up_arrow", "scroll_down_arrow")
 
 
+def test_background_click_answers_no_question():
+    """A click beside the buttons dismisses a message, but never picks A for the player on a screen that asks for A or
+    B (delete, exit), whatever else that screen draws."""
+    if not cc.available():
+        raise SkipTest("A C compiler is required for the background click probe")
+    body = probe_source.mask(probe_source.body(WIDGET, "ui_widgets_process_mouse"), strings=False)
+    start = body.rindex("else", 0, body.index("ui_mouse_only_buttons"))
+    background = body[body.index("{", start):probe_source.block_end(body, start)]
+    harness = r'''
+#include <assert.h>
+#include <stddef.h>
+#include <string.h>
+typedef short boolean;
+#define TRUE 1
+#define FALSE 0
+#define NONE (-1)
+#define MAXIMUM_NUMBER_OF_LOCAL_PLAYERS 4
+enum { _gamepad_analog_button_a, _gamepad_analog_button_b, _gamepad_analog_button_x, _widget_event_dpad_up = 40 };
+enum { _ui_mouse_target_item, _ui_mouse_target_button };
+struct widget_instance { long definition_tag_index; };
+static struct { short kind, button_index; } ui_mouse_targets[8];
+static long ui_mouse_target_count;
+static struct widget_instance screen;
+static char const *screen_name;
+static short joined, claim_controller, presses;
+static struct widget_instance *ui_mouse_menu(void) { return &screen; }
+static char const *tag_get_name(long index) { (void)index; return screen_name; }
+static boolean player_ui_local_player_wants_to_play_multiplayer(short player) { return player < joined; }
+static void halo_ui_pointer_feedback(int kind) { (void)kind; }
+static void ui_mouse_press(short button) { assert(button == _gamepad_analog_button_a); presses++; }
+__DECISION__
+static short click(char const *name, int count, short const *buttons) {
+    screen_name = name;
+    presses = 0;
+    claim_controller = NONE;
+    ui_mouse_target_count = count;
+    for (int i = 0; i < count; i++) {
+        ui_mouse_targets[i].kind = buttons[i] < 0 ? _ui_mouse_target_item : _ui_mouse_target_button;
+        ui_mouse_targets[i].button_index = buttons[i];
+    }
+    __BACKGROUND__
+    return presses;
+}
+int main(void) {
+    enum { A = _gamepad_analog_button_a, B = _gamepad_analog_button_b, UP = _widget_event_dpad_up, ITEM = -1 };
+    /* a message: its one button, or none drawn */
+    assert(click("message", 0, NULL) == 1);
+    assert(click("message", 1, (short const[]){ A }) == 1);
+    assert(click("message", 1, (short const[]){ B }) == 1);
+    /* a question: in either order, and beside a scroll arrow */
+    assert(click("question", 2, (short const[]){ A, B }) == 0);
+    assert(click("question", 2, (short const[]){ B, A }) == 0);
+    assert(click("question", 3, (short const[]){ B, UP, A }) == 0);
+    /* something to pick */
+    assert(click("list", 2, (short const[]){ A, ITEM }) == 0);
+    /* the split screen pregame: a click joins the next player whatever is drawn */
+    joined = 1;
+    assert(click("splitscreen_pregame", 2, (short const[]){ A, B }) == 1 && claim_controller == 1);
+    return 0;
+}
+'''
+    program = (harness.replace("__DECISION__", probe_source.function(WIDGET, "ui_mouse_only_buttons"))
+        .replace("__BACKGROUND__", background))
+    with tempfile.TemporaryDirectory() as directory:
+        probe = Path(directory) / "probe.c"
+        binary = Path(directory) / "probe"
+        probe.write_text(program)
+        cc.build([probe], output=binary, relaxed=["unused-function"], options=["-O1"])
+        subprocess.run([str(binary)], check=True)
+
+
 def tappables():
     """(name, width, height) of every widget a tap activates (an `a` handler) or that steps a list."""
     found = {}

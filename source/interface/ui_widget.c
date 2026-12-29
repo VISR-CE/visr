@@ -10039,6 +10039,28 @@ int ui_widget_port_map_picture_set(struct widget_instance *picture, short displa
 	return art;
 }
 
+/* port: whether the screen draws nothing to pick but buttons, and in *choice whether those ask a question (an A and a
+B, as DELETE and CANCEL): a click beside the buttons is no answer to one */
+static boolean ui_mouse_only_buttons(
+	boolean *choice)
+{
+	boolean accept = FALSE, cancel = FALSE;
+	long index;
+
+	*choice = FALSE;
+	for (index = 0; index < ui_mouse_target_count; index++)
+	{
+		if (ui_mouse_targets[index].kind != _ui_mouse_target_button)
+			return FALSE;
+		if (ui_mouse_targets[index].button_index == _gamepad_analog_button_a)
+			accept = TRUE;
+		else if (ui_mouse_targets[index].button_index == _gamepad_analog_button_b)
+			cancel = TRUE;
+	}
+	*choice = accept && cancel;
+	return TRUE;
+}
+
 static void ui_widgets_process_mouse(
 	void)
 {
@@ -10452,16 +10474,11 @@ static void ui_widgets_process_mouse(
 			}
 			else
 			{
-				long index;
+				boolean choice;
 
 				/* a screen with nothing to pick (a message to dismiss): the
 				click is its A */
-				for (index = 0; index < ui_mouse_target_count; index++)
-				{
-					if (ui_mouse_targets[index].kind != _ui_mouse_target_button)
-						break;
-				}
-				if (index == ui_mouse_target_count)
+				if (ui_mouse_only_buttons(&choice))
 				{
 					struct widget_instance *menu = ui_mouse_menu();
 
@@ -10481,8 +10498,11 @@ static void ui_widgets_process_mouse(
 							}
 						}
 					}
-					halo_ui_pointer_feedback(2);
-					ui_mouse_press(_gamepad_analog_button_a);
+					if (claim_controller != NONE || !choice)
+					{
+						halo_ui_pointer_feedback(2);
+						ui_mouse_press(_gamepad_analog_button_a);
+					}
 				}
 			}
 		}
