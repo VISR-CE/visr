@@ -1566,19 +1566,14 @@ static void download_fail(
 	char const *reason)
 {
 	struct download *download = &map_share_globals.download;
-	wchar_t text[512];
 	char message[512];
-	short index;
 
 	error(_error_silent, "map sharing: the download of %s failed: %s", download->level_name, reason);
 	snprintf(message, sizeof(message), "%s\r\n\r\n%s", download->message, reason);
-	for (index = 0; message[index] && index < NUMBEROF(text) - 1; index++)
-		text[index] = (wchar_t)(unsigned char)message[index];
-	text[index] = 0;
 	download_report(_progress_failed);
 	download_end(FALSE);
 	download->state = _download_failed;
-	display_error_text_when_main_menu_loaded(text);
+	display_error_string_when_main_menu_loaded(message);
 	network_game_abort();
 }
 

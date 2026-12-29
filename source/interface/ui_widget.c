@@ -2539,6 +2539,21 @@ void display_error_text_when_main_menu_loaded(
 	return;
 }
 
+/* port: the same, of text in single bytes (the string catalog's) */
+void display_error_string_when_main_menu_loaded(
+	char const *string)
+{
+	wchar_t text[512];
+	short index;
+
+	for (index = 0; string[index] && index < NUMBEROF(text) - 1; index++)
+		text[index] = (wchar_t)(unsigned char)string[index];
+	text[index] = 0;
+	display_error_text_when_main_menu_loaded(text);
+
+	return;
+}
+
 void display_error_abort_to_dashboard_deferred(
 	short error_code,
 	boolean optional)

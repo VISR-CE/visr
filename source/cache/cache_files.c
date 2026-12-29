@@ -1123,10 +1123,8 @@ boolean cache_files_map_present(
 	void platform_log(char const *format, ...);
 	int config_boolean(const char *name); /* port/linux/src/port_config.c's */
 	struct network_game_client *global_network_game_client_get(void);
-	wchar_t error_text[512];
 	char const *name = tag_name_strip_path(map_name);
 	char message[512];
-	short index;
 
 	if (!map_name || !map_name[0])
 		return TRUE;
@@ -1183,10 +1181,7 @@ boolean cache_files_map_present(
 			" Map downloads are off: DOWNLOAD MAPS in Settings > Network Setup turns them on.");
 	}
 	platform_log("map missing: %s", message);
-	for (index = 0; message[index] && index < NUMBEROF(error_text) - 1; index++)
-		error_text[index] = (wchar_t)(unsigned char)message[index];
-	error_text[index] = 0;
-	display_error_text_when_main_menu_loaded(error_text);
+	display_error_string_when_main_menu_loaded(message);
 
 	return FALSE;
 }
@@ -1194,6 +1189,9 @@ boolean cache_files_map_present(
 boolean cache_files_give_time_to_precache(
 	char const *map_name)
 {
+	/* port: the map there was no room to prepare, not tried again at each
+	call: the load at the game's start tries once more, and tells the player */
+	static char storage_full_map_name[256];
 	boolean result = FALSE;
 
 	/* port: no map named yet is nothing to precache. A client joining over

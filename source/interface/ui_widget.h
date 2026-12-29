@@ -142,6 +142,8 @@ void display_error_text_deferred(
 	short local_player_index);
 void display_error_text_when_main_menu_loaded(
 	wchar_t const *text);
+void display_error_string_when_main_menu_loaded(
+	char const *string);
 void display_error_abort_to_dashboard_deferred(
 	short error_code,
 	boolean optional);
