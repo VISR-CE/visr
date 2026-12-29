@@ -311,6 +311,15 @@ static boolean basis_is_rotation(real_matrix4x3 const *matrix)
 	return determinant > 0.5f;
 }
 
+/* whether what the latest tick has on root LATEST can be carried to where the root is drawn on its way there from
+PREVIOUS: a root that did not move carries it as it is; one that did has to be blended and turned back, which a
+matrix with no scale or a basis that is not a rotation cannot be */
+static boolean root_carries_pose(real_matrix4x3 const *previous, real_matrix4x3 const *latest)
+{
+	return !memcmp(previous, latest, sizeof(real_matrix4x3)) ||
+		(previous->scale != 0.0f && latest->scale != 0.0f && basis_is_rotation(previous) && basis_is_rotation(latest));
+}
+
 /* the basis vectors are the matrix's columns (x forward, y left, z up) */
 static void quaternion_from_basis(real_matrix4x3 const *matrix, struct interpolation_quaternion *q)
 {
@@ -951,6 +960,10 @@ static struct motion_verdict const *object_verdict(
 		record->verdict = motion_record_draw(record->motion, carrier_drawn(record), record->carrier_node != NONE,
 			record->nodes_changed != 0, &object);
 	}
+	/* decided here and not where it is drawn: its riders, its lights and the
+	camera on it read the verdict, and must be drawn at its time */
+	if (record->verdict.draw == _motion_verdict_draw_pose_on_blended_root && !root_carries_pose(&previous[0], &latest[0]))
+		record->verdict.draw = _motion_verdict_draw_latest;
 	record->verdict_tick = record->tick;
 	/* debug.frame_trace: every object whose pose changed, and how it is
 	drawn. "pose on blended root" is where this build draws what earlier ones
@@ -1032,9 +1045,6 @@ real_matrix4x3 *render_interpolation_object_node_matrices(long object_index)
 			is between the two ticks, so the object keeps its place beside
 			what is blended (its camera, its riders); the rest are blended,
 			above */
-			struct interpolation_rotation const *previous_rotation =
-				&record->rotations[(record->latest ^ 1) * record->node_capacity];
-			struct interpolation_rotation const *latest_rotation = &record->rotations[record->latest * record->node_capacity];
 			real_matrix4x3 latest_inverse, carry;
 
 			if (!memcmp(&previous[0], &latest[0], sizeof(real_matrix4x3)))
@@ -1046,14 +1056,6 @@ real_matrix4x3 *render_interpolation_object_node_matrices(long object_index)
 					if (record->nodes_changed >> node_index & 1)
 						blended[node_index] = latest[node_index];
 				}
-			}
-			else if (!(latest[0].scale != 0.0f) || !(previous[0].scale != 0.0f) ||
-				!previous_rotation->is_rotation || !latest_rotation->is_rotation)
-			{
-				/* a root whose latest matrix cannot be turned back (no scale,
-				or a basis that is not a rotation): the carry would be
-				garbage, so whole at the latest tick, as it always was */
-				memcpy(blended, latest, record->node_count * sizeof(real_matrix4x3));
 			}
 			else
 			{

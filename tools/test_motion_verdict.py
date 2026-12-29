@@ -764,6 +764,51 @@ static int guarded_ride(real turn, int *carrier_whole)
 	return how;
 }
 
+/* A carrier flying steadily with a mirrored root, whose part (node 1) leaps on tick 5: the part cannot be carried on a
+root no quaternion holds, so the carrier is drawn whole at the latest tick. Its passenger sits on the root, which took
+no other pose, and goes with it all the same. Returns how the passenger is drawn; *carrier_how: the carrier */
+static int mirrored_ride(int *carrier_how)
+{
+	real x = 0.0f;
+	int tick, how = -2;
+
+	begin();
+	memset(&self_check, 0, sizeof(self_check));
+	for (tick = 0; tick < 7; tick++)
+	{
+		real_matrix4x3 nodes[2], seat, rider;
+
+		tick_begin();
+		x += 0.8f;
+		nodes[0] = placed(x, 0.0f, 5.0f, 0.0f);
+		nodes[0].left.j = -nodes[0].left.j;
+		seat = placed(3.0f, tick >= 5 ? 1.0f : 0.0f, 0.5f, 0.0f);
+		matrix4x3_multiply(&nodes[0], &seat, &nodes[1]);
+		seat = placed(0.0f, 0.2f, 0.1f, 0.0f);
+		matrix4x3_multiply(&nodes[0], &seat, &rider);
+		object_tick(CARRIER, nodes, 2, NONE, NULL);
+		carrier_node_index = 0;
+		object_tick(PASSENGER, &rider, 1, CARRIER, &nodes[0]);
+		carrier_node_index = 1;
+		if (tick == 5)
+		{
+			real_matrix4x3 const *rider_drawn, *carrier_drawn;
+			real_point3d at, latest_at;
+
+			how = drawn_how(PASSENGER);
+			*carrier_how = interpolated_objects[CARRIER].verdict.draw;
+			render_interpolation_object_node_matrices(CARRIER);
+			rider_drawn = interpolated_objects[PASSENGER].nodes + 2 * interpolated_objects[PASSENGER].node_capacity;
+			carrier_drawn = interpolated_objects[CARRIER].nodes + 2 * interpolated_objects[CARRIER].node_capacity;
+			matrix4x3_inverse_transform_point(&carrier_drawn[0], &rider_drawn[0].position, &at);
+			matrix4x3_inverse_transform_point(&nodes[0], &rider.position, &latest_at);
+			check(distance(&at, &latest_at) < 1e-3, "mirrored ride", "a rider on a carrier whose root cannot carry its pose is drawn off its seat by", (int)(1000.0 * distance(&at, &latest_at)));
+			check(distance(&carrier_drawn[1].position, &nodes[1].position) < 1e-3, "mirrored ride", "the part is not drawn where the latest tick has it, off by", (int)(1000.0 * distance(&carrier_drawn[1].position, &nodes[1].position)));
+		}
+	}
+	return how;
+}
+
 /* A passenger that has flown steadily by itself is, on tick 5, on a carrier the game made that tick: the carrier has
 no tick before and is not drawn between ticks at all, so the passenger is drawn at the latest tick with it. Returns how
 the passenger is drawn */
@@ -1066,6 +1111,8 @@ static void record_cases(void)
 	/* a carrier drawn whole because its pose changed on a root that turned too sharply to carry it (nothing jumped)
 	takes its rider with it */
 	check(guarded_ride(0.5f, &carrier_how) == 1 && carrier_how == 1 && reason_then == _motion_verdict_reason_carrier, "guarded ride", "a rider is not drawn whole with a carrier drawn whole for its pose; the carrier's case held", carrier_how);
+	/* ... and so does one drawn whole because its root cannot be turned back */
+	check(mirrored_ride(&carrier_how) == 1 && carrier_how == _motion_verdict_draw_latest, "mirrored ride", "a rider is not drawn whole with a carrier whose root cannot carry its pose; the carrier is drawn", carrier_how);
 	/* ... and so does a carrier in its first tick, which is not drawn between ticks at all */
 	check(new_carrier_ride() == 1 && reason_then == _motion_verdict_reason_carrier, "new carrier", "a rider on a carrier made this tick is not drawn at the latest tick with it, reason", reason_then);
 
@@ -1154,8 +1201,10 @@ int main(void)
 	/* a root whose basis is not a rotation cannot carry a pose: whole at the latest tick, as before */
 	ship_stretched = 1;
 	check(latest_whole(0.4f, 0.0f, NONE, 0.0f, 1, 4), "stretched root", "a pose was carried on a basis that is not a rotation", 0);
-	check(interpolated_objects[SHIP].verdict.draw == _motion_verdict_draw_pose_on_blended_root, "stretched root",
-		"the case did not reach the carry", interpolated_objects[SHIP].verdict.draw);
+	check(interpolated_objects[SHIP].verdict.motion != _motion_verdict_jump && interpolated_objects[SHIP].nodes_changed != 0, "stretched root",
+		"the case is a jump or has no changed pose, so it says nothing of the carry", interpolated_objects[SHIP].verdict.motion);
+	check(interpolated_objects[SHIP].verdict.draw == _motion_verdict_draw_latest, "stretched root",
+		"the verdict the ship's riders read is not how it is drawn", interpolated_objects[SHIP].verdict.draw);
 	ship_stretched = 0;
 	/* a root that did not move draws exactly what it drew before */
 	check(still_root_exact(), "still root", "a changed pose on a still root is not the latest tick's nodes to the bit", 0);
@@ -1499,6 +1548,10 @@ MUTATIONS = {
     "only a carrier that jumped takes its riders to the latest tick": (
         "source", "\tcase _motion_verdict_draw_latest:\n\t\thow = 1;", "\tcase _motion_verdict_draw_latest:\n\t\thow = carrier->verdict.motion == _motion_verdict_jump;",
         "guarded ride:"),
+    "a carrier whose root cannot carry its pose says it is drawn at the latest tick": (
+        "source", "_motion_verdict_draw_pose_on_blended_root && !root_carries_pose(&previous[0], &latest[0]))",
+        "_motion_verdict_draw_pose_on_blended_root && !root_carries_pose(&previous[0], &latest[0]) && 0)",
+        "a rider is not drawn whole with a carrier whose root cannot carry its pose"),
     "a camera's step is judged per tick of game time": (
         "header", "MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE * ticks * ticks", "MOTION_CAMERA_CUT_DISTANCE * MOTION_CAMERA_CUT_DISTANCE",
         "camera: a camera's step is judged per tick"),
