@@ -284,7 +284,8 @@ def probe(tmp_path_factory):
         pytest.skip("A C compiler is required for the menu fill probe")
     device = "port/linux/src/d3d8_device.c"
     widget, keyboard = "source/interface/ui_widget.c", "source/interface/virtual_keyboard.c"
-    helpers = "\n".join(probe_source.region(device, name) for name in ("ui-surface", "menu-window"))
+    helpers = (probe_source.region(device, "ui-surface") + "\n"
+               + probe_source.region(device, "menu-window"))
     pointer = "\n".join([
         probe_source.function(device, "ui_pointer_geometry"),
         probe_source.function(device, "ui_surface_geometry"),

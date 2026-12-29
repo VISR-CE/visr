@@ -2,7 +2,6 @@
 import copy
 import json
 import re
-import subprocess
 from pathlib import Path
 import sys
 
@@ -181,9 +180,7 @@ READ_SUFFIXES = {'.c', '.h', '.m', '.mm', '.cpp'}
 
 def read_files():
     """the host's and the game's own source files, where settings are read"""
-    listed = subprocess.run(['git', 'ls-files', '--', *READ_TREES], cwd=source.ROOT, capture_output=True,
-                            text=True, check=True).stdout.splitlines()
-    return [name for name in listed if Path(name).suffix in READ_SUFFIXES and '/tests/' not in name
+    return [name for name in source.tracked(*READ_TREES) if Path(name).suffix in READ_SUFFIXES and '/tests/' not in name
             and '/third_party/' not in name]
 
 

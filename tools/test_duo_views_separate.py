@@ -167,8 +167,7 @@ def spellings(path: str, text: str) -> list[str]:
 
 
 def tree_files():
-    names = subprocess.run(["git", "ls-files", "--", *TREES], cwd=ROOT, capture_output=True, text=True, check=True)
-    return [name for name in names.stdout.splitlines()
+    return [name for name in probe_source.tracked(*TREES)
             if Path(name).suffix in SUFFIXES and "/tests/" not in name and "/third_party/" not in name]
 
 

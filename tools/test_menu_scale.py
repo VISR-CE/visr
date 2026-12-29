@@ -46,7 +46,8 @@ def test_widget_viewport_and_pointer_round_trip(tmp_path, apple):
     """Execute the actual drawing coefficients and input inverse together."""
     if not cc.available():
         pytest.skip("A C compiler is required for the menu transform probe")
-    helpers = "\n".join(probe_source.region("port/linux/src/d3d8_device.c", name) for name in ("ui-surface", "menu-window"))
+    helpers = (probe_source.region("port/linux/src/d3d8_device.c", "ui-surface") + "\n"
+               + probe_source.region("port/linux/src/d3d8_device.c", "menu-window"))
     coefficients = probe_source.region("port/linux/src/d3d8_device.c", "menu-zoom-coefficients")
     harness = r'''
 #define _POSIX_C_SOURCE 200809L
