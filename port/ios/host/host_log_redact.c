@@ -8,6 +8,7 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 /* a mark whose end is not on its line: how far to look for it (a name can hold a line break) */
 #define MARK_SEARCH_BYTES 256
@@ -89,12 +90,12 @@ static size_t local_host_name(cursor c) {
     if (!at_word_start(c) || (c.at > c.start && (c.at[-1] == '-' || c.at[-1] == '.'))) return 0;
     while (at < c.end && (is_word(*at) || *at == '-' || *at == '.')) at++;
     while (at > c.at && at[-1] == '.') at--;
-    return (size_t)(at - c.at) > length && !memcmp(at - length, suffix, length) ? (size_t)(at - c.at) : 0;
+    return (size_t)(at - c.at) > length && !strncasecmp(at - length, suffix, length) ? (size_t)(at - c.at) : 0;
 }
 
 static size_t join_link(cursor c) {
     const char *at = c.at + 5;
-    if (!at_word_start(c) || !begins(c, "halo:")) return 0;
+    if (!at_word_start(c) || (size_t)(c.end - c.at) < 5 || strncasecmp(c.at, "halo:", 5)) return 0;
     while (at < c.end && !isspace((unsigned char)*at) && !strchr("\"'<>)", *at)) at++;
     return at - c.at > 5 ? (size_t)(at - c.at) : 0;
 }
@@ -106,7 +107,8 @@ static size_t personal_folder(cursor c) {
         size_t length = strlen(holders[i]);
         if ((size_t)(c.at - c.start) >= length && !memcmp(c.at - length, holders[i], length)) {
             const char *at = c.at;
-            while (at < c.end && !strchr("/\\\"'\n", *at)) at++;
+            /* an apostrophe inside the name (Sam's Disk) does not end it; a closing quote does */
+            while (at < c.end && !strchr("/\\\"\n", *at) && (*at != '\'' || (at + 1 < c.end && is_word(at[1])))) at++;
             return (size_t)(at - c.at);
         }
     }

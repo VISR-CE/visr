@@ -30,6 +30,10 @@ static void check_redaction(void) {
         @"route fe80::1c2b:3d4e:5f60 up": @"route [address] up",
         @"radio a0:b1:c2:d3:e4:f5 up": @"radio [address] up",
         @"resolved sams-ipad.local ok": @"resolved [host] ok",
+        @"resolved SAMS-IPAD.LOCAL ok": @"resolved [host] ok",
+        @"link HALO:join?code=ABCD next": @"link [link] next",
+        @"at '/Volumes/Sam's Disk/x.iso' ok": @"at '/Volumes/[name]/x.iso' ok",
+        @"at '/Volumes/Disk' ok": @"at '/Volumes/[name]' ok",
     };
     [changed enumerateKeysAndObjectsUsingBlock:^(NSString *before, NSString *after, BOOL *stop) {
         (void)stop;
