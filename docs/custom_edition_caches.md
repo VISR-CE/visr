@@ -97,9 +97,15 @@ versions of this port do (`levels\test\<name>\<name>`) and the file is in
 error's text is wrapped to its dialog, in the menus' smaller font when it
 would not fit; `debug.txt` has the details.
 
-A Custom Edition campaign map has no next level: winning it ends the game
-as the campaign's last level does (alone) or plays it again (network
-co-op), and it is not the campaign's saved game.
+A Custom Edition campaign map goes on to the next mission its script names:
+`(map_name <name>)` wins the level, and the next one is the campaign map of
+that name in `custom_maps` (alone, in split screen, and for the host of a
+network co-op game). Only the file's name counts, so a folder in front of it
+is ignored. A name that is not a Custom Edition campaign map in `custom_maps`
+is refused, the level plays on, and `debug.txt` says why. A map that wins
+without naming a mission ends the game as the campaign's last level does
+(alone) or plays again (network co-op). None of them is the campaign's saved
+game.
 
 ### From the console
 
