@@ -34,6 +34,8 @@ what happened when the name is gone:
   of the function `last`, for a probe that needs a run of definitions with the macros and file-scope variables
   between them (a file under `source/`, where `region()` markers do not go). Each name is found as `function()`
   finds it, with the same message when it is gone, and `last` must come after `first`.
+- `tracked(*patterns)`: the paths Git tracks (all, or those matching `git ls-files` patterns), for a test that walks
+  the repository. When Git refuses, the failure carries what Git said instead of only an exit status.
 
 Paths are relative to the repository root; files are read as latin-1, as the compiler reads them. Each helper has a
 `*_in(text, ...)` form for text a test already holds.
@@ -44,6 +46,7 @@ import contextlib
 import difflib
 import functools
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -102,6 +105,15 @@ def text(path, errors: str = "strict") -> str:
     """A repository source file as UTF-8 text with its parts in place (`parts`): what a test reads in place of
     `Path.read_text()`, so that cutting a large file into included parts moves no test. No `mutating` substitution."""
     return _whole(_resolve(path), "utf-8", errors)
+
+
+def tracked(*patterns: str, root: Path = ROOT) -> list[str]:
+    """The paths Git tracks under `root`, relative to it, limited to `patterns` when given."""
+    listed = subprocess.run(["git", "ls-files", "-z", "--", *patterns], cwd=root, capture_output=True, check=False)
+    if listed.returncode:
+        said = listed.stderr.decode(errors="replace").strip() or "it printed nothing"
+        raise RuntimeError(f"git ls-files failed in {root} (exit {listed.returncode}): {said}")
+    return [path for path in listed.stdout.decode().split("\0") if path]
 
 
 def read(path) -> str:

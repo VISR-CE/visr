@@ -8,9 +8,12 @@ the probes in port/ios/tests set it to exercise both answers.
 """
 from pathlib import Path
 import re
-import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+
+from probekit import source as probe_source  # noqa: E402
 HELPER = ROOT / 'port/linux/src/halo_host_flags.h'
 SOURCES = ('*.c', '*.h', '*.cpp', '*.m', '*.mm')
 SETS = re.compile(r'\b(?:setenv|unsetenv)\s*\(\s*"HALO_HOST_VISIONOS"')
@@ -29,8 +32,7 @@ def test_the_check_finds_a_read():
 
 
 def test_the_game_reads_the_vision_pro_flag_only_through_the_helper():
-    listed = subprocess.run(['git', 'ls-files', '--', *SOURCES], cwd=ROOT, capture_output=True, text=True,
-                            check=True).stdout.split()
+    listed = probe_source.tracked(*SOURCES)
     found = []
     for name in listed:
         path = ROOT / name

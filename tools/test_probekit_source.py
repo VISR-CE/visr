@@ -479,3 +479,26 @@ FOLDER_WALKS = ("test_external_screen_boolean.py", "test_level_stencil_seam.py",
 def test_the_folder_walks_still_exist():
     for name in FOLDER_WALKS:
         assert (source.ROOT / "tools" / name).is_file(), f"{name} is gone: take it off FOLDER_WALKS"
+
+
+def test_a_git_failure_carries_what_git_said(tmp_path, monkeypatch):
+    # bug class: a captured command fails and the test shows only its exit status
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    monkeypatch.delenv("GIT_DIR", raising=False)
+    with pytest.raises(RuntimeError, match="not a git repository"):
+        source.tracked(root=tmp_path)
+
+
+def test_tracked_paths_can_be_limited_to_patterns():
+    assert source.tracked("tools/probekit/source.py") == ["tools/probekit/source.py"]
+    assert "tools/probekit/source.py" in source.tracked()
+
+
+# test_render_replay.py also runs in a copy without Git, where it lists nothing; test_map_share_send.py has not moved yet
+OWN_LISTING = {"test_render_replay.py", "test_map_share_send.py"}
+
+
+def test_tests_list_tracked_files_through_the_helper():
+    call = re.compile(r"[\"']ls-files[\"']")
+    own = {path.name for path in (source.ROOT / "tools").glob("test_*.py") if call.search(path.read_text())}
+    assert own <= OWN_LISTING, f"use probekit.source.tracked(): {sorted(own - OWN_LISTING)}"

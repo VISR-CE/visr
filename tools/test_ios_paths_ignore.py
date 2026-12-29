@@ -8,7 +8,7 @@ imports and file names mentioned in the text, which errs toward protecting too m
 
 import ast
 import re
-import subprocess
+import sys
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
@@ -17,6 +17,10 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+
+from probekit import source as probe_source  # noqa: E402
+
 WORKFLOW = ROOT / ".github" / "workflows" / "ios.yml"
 
 # Entry points of the Apple build and test path, and file families that must never skip it.
@@ -64,8 +68,7 @@ def ignore_lists() -> dict:
 
 @lru_cache(maxsize=None)
 def tracked() -> tuple:
-    result = subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True, check=True)
-    return tuple(result.stdout.split())
+    return tuple(probe_source.tracked())
 
 
 PATHS_IGNORE_BLOCK = re.compile(r"^(\s*)paths-ignore:\n(?:\1\s+(?:-|#).*\n)*", re.MULTILINE)

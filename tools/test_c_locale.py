@@ -32,8 +32,7 @@ SWIFT_FORMATTERS = re.compile(r'\b(?:Date|Number)Formatter\s*\(|\.formatted\s*\(
 
 
 def shipped_sources():
-    listed = subprocess.run(['git', 'ls-files', '-z', 'port', 'source'], cwd=ROOT, capture_output=True, check=True)
-    for name in listed.stdout.decode().split('\0'):
+    for name in source.tracked('port', 'source'):
         if Path(name).suffix in SUFFIXES and not name.startswith(NOT_SHIPPED):
             yield name, (ROOT / name).read_bytes().decode('utf-8', 'replace')
 

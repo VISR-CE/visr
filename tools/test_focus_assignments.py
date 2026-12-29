@@ -12,7 +12,6 @@ the decompiled engine; it sets focus where it loads and dispatches widgets, so i
 
 from pathlib import Path
 import re
-import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,9 +49,7 @@ CLEAR = re.compile(r"^\(?\s*(?:[\w>.\-\[\]]+\s*=\s*)*(?:NULL|0)\s*\)?$")
 
 
 def sources():
-    out = subprocess.run(["git", "ls-files", "port"], cwd=ROOT, check=True,
-                         capture_output=True, text=True).stdout
-    return [path for path in out.split() if path.endswith((".c", ".m", ".h")) and "/assets/" not in path and "/tests/" not in path]
+    return [path for path in probe_source.tracked("port") if path.endswith((".c", ".m", ".h")) and "/assets/" not in path and "/tests/" not in path]
 
 
 def functions_by_line(text):

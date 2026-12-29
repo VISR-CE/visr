@@ -5,12 +5,16 @@ Set VISR_PRIVATE_TERMS to a file with one case-insensitive term per line (device
 names) to add those to the scan; the list stays outside the repository, and the check is skipped when it is absent."""
 import os
 import re
-import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+from probekit import source as probe_source  # noqa: E402
+
 _OCTET = r"(?:25[0-5]|2[0-4]\d|1?\d?\d)"
 PATTERNS = {
     "home folder": re.compile(r"/Users/[A-Za-z0-9_.-]+|/home/[A-Za-z][A-Za-z0-9_.-]*"),
@@ -60,8 +64,7 @@ def scan_text(rel, text, patterns):
 
 
 def tracked():
-    out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
-    return [p for p in out.decode().split("\0") if p and p != SELF and not p.startswith(ALLOW_PREFIXES)]
+    return [p for p in probe_source.tracked() if p != SELF and not p.startswith(ALLOW_PREFIXES)]
 
 
 def scan_tree(patterns):

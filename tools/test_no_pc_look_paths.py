@@ -7,9 +7,12 @@ any such path in a tracked file. The changelog keeps its history, other projects
 """
 from pathlib import Path
 import re
-import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+
+from probekit import source as probe_source  # noqa: E402
 # The port's live tag namespaces under pc\.
 LIVE = ('xbox', 'patch')
 # A tag path: `pc` then backslashes (one, or escaped) or a slash, then a name; not a folder such as cache/pc/v1.
@@ -21,8 +24,7 @@ SKIP_PREFIXES = ('port/third_party/', 'LICENSES/')
 
 
 def tracked():
-    out = subprocess.run(['git', 'ls-files', '-z'], cwd=ROOT, capture_output=True, check=True).stdout.decode()
-    return [path for path in out.split('\0') if path and path not in SKIP and not path.startswith(SKIP_PREFIXES)]
+    return [path for path in probe_source.tracked() if path not in SKIP and not path.startswith(SKIP_PREFIXES)]
 
 
 def retired_paths(text):
