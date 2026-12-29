@@ -42,18 +42,14 @@ def mistakes(text):
             if limit is not None and limit != ci_install.STEP_MINUTES[manager]:
                 found.append(f"{where}: ci_install.py {manager} needs timeout-minutes: {ci_install.STEP_MINUTES[manager]}")
         for line in script.splitlines():
-            if INSTALLS.search(line) and not re.search(r"\bci_install\.py|\btimeout --kill-after=\d+ \d+ ", line):
+            if INSTALLS.search(line) and not re.search(r"\bci_install\.py|\btimeout --kill-after=\d+ \d+ |\bbounded \d+ ", line):
                 found.append(f"{where}: no time limit on `{line.strip()}`")
         if not calls and "||" not in script:
             found.append(f"{where}: no second attempt")
     return found
 
 
-# release.yml still installs without a limit.
-CHECKED = sorted(path for path in WORKFLOWS.glob("*.yml") if path.name != "release.yml")
-
-
-@pytest.mark.parametrize("path", CHECKED, ids=lambda path: path.name)
+@pytest.mark.parametrize("path", sorted(WORKFLOWS.glob("*.yml")), ids=lambda path: path.name)
 def test_every_package_install_is_bounded_and_tried_twice(path):
     assert not mistakes(path.read_text())
 
@@ -145,6 +141,25 @@ def test_a_stalled_command_is_stopped_with_everything_it_started(tmp_path, monke
     else:
         pytest.fail("the stalled command never started")
     assert ci_install.run_bounded([sys.executable, "-c", "raise SystemExit(7)"], 60) == 7
+
+
+def release_bounded():
+    return yaml.safe_load((WORKFLOWS / "release.yml").read_text())["env"]["RELEASE_BOUNDED"]
+
+
+def test_the_release_workflow_stops_a_stalled_command(tmp_path):
+    def bounded(seconds, *command):
+        return subprocess.run([sys.executable, "-c", release_bounded(), str(seconds), *command], check=False).returncode
+
+    assert bounded(60, sys.executable, "-c", "pass") == 0
+    assert bounded(60, sys.executable, "-c", "raise SystemExit(7)") == 1
+    for seconds in (3, 15, 60):
+        note = tmp_path / f"pid{seconds}"
+        assert bounded(seconds, sys.executable, "-c", STALL, str(note)) == 124
+        if note.exists() and note.read_text():
+            assert wait_until_gone(int(note.read_text()))
+            return
+    pytest.fail("the stalled command never started")
 
 
 def fake_commands(folder, failures):

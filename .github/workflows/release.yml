@@ -49,6 +49,16 @@ env:
   # changing both lines and the policy.
   RELEASE_HOMEBREW_CORE_PIN: 424196fcd6ddcff867054edf33034db4d0c248c4
   RELEASE_COMPILER_VERSION: Homebrew clang version 23.1.4
+  # Runs a command with a time limit in seconds and stops everything it started when that passes. It is here and not
+  # in tools/ because the jobs check out the source being released, which may be older than this workflow.
+  RELEASE_BOUNDED: |
+    import os, signal, subprocess, sys
+    process = subprocess.Popen(sys.argv[2:], start_new_session=True)
+    try:
+        sys.exit(1 if process.wait(timeout=float(sys.argv[1])) else 0)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        sys.exit(124)
 
 concurrency:
   group: ${{ inputs.mode == 'validate' && format('visr-validate-{0}', inputs.source_sha) || inputs.mode == 'unsigned' && format('visr-unsigned-{0}', inputs.resume_tag) || 'visr-release' }}
@@ -82,19 +92,27 @@ jobs:
           policy_compiler="$(python3 -c 'import json, os; print(json.loads(os.environ["RELEASE_BUILD_POLICY"]).get("guest_compiler_version", ""))')"
           test "$policy_compiler" = "$RELEASE_COMPILER_VERSION" || { echo "The policy names '$policy_compiler'; the workflow pins '$RELEASE_COMPILER_VERSION'" >&2; exit 1; }
       - name: Install the pinned build toolchain
+        timeout-minutes: 50
         run: |
           set -euo pipefail
+          bounded() { python3 -c "$RELEASE_BOUNDED" "$@"; }
           export HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_AUTO_UPDATE=1
           core="$(brew --repo homebrew/core)"
-          rm -rf "$core"
-          mkdir -p "$core"
-          git -C "$core" init --quiet
-          git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git
-          git -C "$core" fetch --quiet --filter=blob:none origin main
-          git -C "$core" checkout --quiet --force "$RELEASE_HOMEBREW_CORE_PIN"
+          fetch_core() {
+            rm -rf "$core"
+            mkdir -p "$core"
+            git -C "$core" init --quiet &&
+              git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git &&
+              bounded 420 git -C "$core" fetch --quiet --filter=blob:none origin main &&
+              bounded 180 git -C "$core" checkout --quiet --force "$RELEASE_HOMEBREW_CORE_PIN"
+          }
+          fetch_core || fetch_core
           brew uninstall --force --ignore-dependencies llvm lld
           for formula in cmake ninja llvm lld sdl3 pkgconf; do
-            brew list --formula --versions "$formula" > /dev/null 2>&1 || brew install "$formula"
+            brew list --formula --versions "$formula" > /dev/null 2>&1 || bounded 600 brew install "$formula" || {
+              brew cleanup --prune=all || true
+              bounded 600 brew install "$formula"
+            }
           done
           actual="$("$(brew --prefix llvm)/bin/clang" --version | head -n 1)"
           test "$actual" = "$RELEASE_COMPILER_VERSION" || { echo "The toolchain is '$actual'; the release pins '$RELEASE_COMPILER_VERSION'" >&2; exit 1; }
@@ -320,19 +338,27 @@ jobs:
       - name: Select an accepted Xcode build
         run: python3 tools/xcode_select.py
       - name: Install the pinned build toolchain
+        timeout-minutes: 50
         run: |
           set -euo pipefail
+          bounded() { python3 -c "$RELEASE_BOUNDED" "$@"; }
           export HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_AUTO_UPDATE=1
           core="$(brew --repo homebrew/core)"
-          rm -rf "$core"
-          mkdir -p "$core"
-          git -C "$core" init --quiet
-          git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git
-          git -C "$core" fetch --quiet --filter=blob:none origin main
-          git -C "$core" checkout --quiet --force "$RELEASE_HOMEBREW_CORE_PIN"
+          fetch_core() {
+            rm -rf "$core"
+            mkdir -p "$core"
+            git -C "$core" init --quiet &&
+              git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git &&
+              bounded 420 git -C "$core" fetch --quiet --filter=blob:none origin main &&
+              bounded 180 git -C "$core" checkout --quiet --force "$RELEASE_HOMEBREW_CORE_PIN"
+          }
+          fetch_core || fetch_core
           brew uninstall --force --ignore-dependencies llvm lld
           for formula in cmake ninja llvm lld sdl3 pkgconf; do
-            brew list --formula --versions "$formula" > /dev/null 2>&1 || brew install "$formula"
+            brew list --formula --versions "$formula" > /dev/null 2>&1 || bounded 600 brew install "$formula" || {
+              brew cleanup --prune=all || true
+              bounded 600 brew install "$formula"
+            }
           done
           actual="$("$(brew --prefix llvm)/bin/clang" --version | head -n 1)"
           test "$actual" = "$RELEASE_COMPILER_VERSION" || { echo "The toolchain is '$actual'; the release pins '$RELEASE_COMPILER_VERSION'" >&2; exit 1; }
@@ -376,19 +402,27 @@ jobs:
         with:
           version: '0.11.8'
       - name: Install the pinned build toolchain
+        timeout-minutes: 50
         run: |
           set -euo pipefail
+          bounded() { python3 -c "$RELEASE_BOUNDED" "$@"; }
           export HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_AUTO_UPDATE=1
           core="$(brew --repo homebrew/core)"
-          rm -rf "$core"
-          mkdir -p "$core"
-          git -C "$core" init --quiet
-          git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git
-          git -C "$core" fetch --quiet --filter=blob:none origin main
-          git -C "$core" checkout --quiet --force "$RELEASE_HOMEBREW_CORE_PIN"
+          fetch_core() {
+            rm -rf "$core"
+            mkdir -p "$core"
+            git -C "$core" init --quiet &&
+              git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git &&
+              bounded 420 git -C "$core" fetch --quiet --filter=blob:none origin main &&
+              bounded 180 git -C "$core" checkout --quiet --force "$RELEASE_HOMEBREW_CORE_PIN"
+          }
+          fetch_core || fetch_core
           brew uninstall --force --ignore-dependencies llvm lld
           for formula in cmake ninja llvm lld sdl3 pkgconf; do
-            brew list --formula --versions "$formula" > /dev/null 2>&1 || brew install "$formula"
+            brew list --formula --versions "$formula" > /dev/null 2>&1 || bounded 600 brew install "$formula" || {
+              brew cleanup --prune=all || true
+              bounded 600 brew install "$formula"
+            }
           done
           actual="$("$(brew --prefix llvm)/bin/clang" --version | head -n 1)"
           test "$actual" = "$RELEASE_COMPILER_VERSION" || { echo "The toolchain is '$actual'; the release pins '$RELEASE_COMPILER_VERSION'" >&2; exit 1; }
