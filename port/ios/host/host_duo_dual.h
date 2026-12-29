@@ -9,6 +9,9 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+/* display.two_screens is on, as the last poll read it (any thread, a plain load): the presenter asks this before it
+   calls anything else here, so a frame with the setting off takes no lock and makes no call for the feature. */
+extern _Atomic bool host_duo_dual_on;
 struct host_duo_dual_snapshot {
     int enabled, simulate, want_layout;
     unsigned generation;

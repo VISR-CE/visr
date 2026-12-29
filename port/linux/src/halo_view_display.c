@@ -6,6 +6,9 @@ The frame's view displays (halo_view_display.h). Game thread only.
 
 #include "../include/halo_view_display.h"
 #include <string.h>
+#ifdef HALO_ILP32
+#include "port_config.h"
+#endif
 
 static struct halo_view_display displays[2];
 /* presented: the host has two displays up, whatever the frame draws; separate: and the frame draws one view on each */
@@ -15,9 +18,30 @@ short main_get_window_count(void);
 static float holes[HALO_VIEW_HOLES][4];
 static int hole_count;
 
+#ifdef HALO_ILP32
+_Bool halo_two_screens_on(void)
+{
+	static unsigned long read_at = (unsigned long)-1;
+	static _Bool on;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		on = !halo_two_screens_off(config_string("display.two_screens"));
+	}
+	return on;
+}
+#endif
+
 void halo_view_displays_latch(void)
 {
 #ifdef HALO_ILP32
+	if (!halo_two_screens_on())
+	{
+		closed = presented = separate = 0;
+		hole_count = 0;
+		return;
+	}
 	closed = host_duo_dual_closed();
 	presented = host_duo_dual_view_displays(displays);
 	/* (the displays first: before the game's globals exist, as the rasterizer starts, the host shows none, and the count

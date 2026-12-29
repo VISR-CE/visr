@@ -11,6 +11,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 
+_Atomic bool host_duo_dual_on;
 static struct host_duo_dual_snapshot snapshot = {.reason = "not decided yet"};
 static pthread_mutex_t snapshot_lock = PTHREAD_MUTEX_INITIALIZER;
 static unsigned presenting_generation;
@@ -632,14 +633,19 @@ void host_duo_dual_poll(void)
     host_config_string("display.two_screens", "off", value, sizeof(value));
     enum host_duo_mode mode = host_duo_dual_mode(value);
     int setting_on = mode != HOST_DUO_OFF;
+    atomic_store_explicit(&host_duo_dual_on, setting_on, memory_order_relaxed);
+    /* a hinge that has answered once, and an accessory the system took, are the capability */
+    folds |= hinge.available;
+    /* off: one more pass takes down what the setting had up, then nothing below runs until it is on again */
+    static int up;
+    if (!setting_on && !up) return;
+    up = setting_on;
     host_config_string("debug.duo_dual_simulate", "false", value, sizeof(value));
     int simulate = setting_on && !strcmp(value, "true");
     int active = app_active && scene_active && root_view.window != nil;
     host_config_string("debug.duo_cover_half", "bottom", value, sizeof(value));
     int cover_upright = host_duo_dual_cover_upright((int)game_scene.effectiveGeometry.interfaceOrientation,
         !strcmp(value, "top"));
-    /* a hinge that has answered once, and an accessory the system took, are the capability */
-    folds |= hinge.available;
     atomic_store(&able, host_duo_dual_device(mode, folds, simulate));
     NSUserDefaults *kept = NSUserDefaults.standardUserDefaults;
     NSProcessInfo *process = NSProcessInfo.processInfo;
@@ -650,7 +656,8 @@ void host_duo_dual_poll(void)
 #endif
     struct host_duo_dual_input input = {
         mode, has_cover, active, posture.posture, cover_upright,
-        atomic_load_explicit(&local_players, memory_order_relaxed), camera_permission(),
+        atomic_load_explicit(&local_players, memory_order_relaxed),
+        setting_on ? camera_permission() : HOST_DUO_PERMISSION_RESTRICTED,
         (enum host_duo_answer)atomic_load(&answer), host_external_active(), strained, hinge_closed};
     if (simulate) {
         host_config_string("debug.duo_dual_simulate_permission", "granted", value, sizeof(value));

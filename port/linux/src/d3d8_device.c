@@ -3445,7 +3445,7 @@ void halo_render_scene_begin(short rasterizer_target, long x0, long y0, long x1,
 	{
 		scene_views_now++;
 #ifdef HALO_ILP32
-		if (!halo_two_screens_off(config_string("display.two_screens")))
+		if (halo_two_screens_on())
 		{
 			if (duo_player_views_count < 2)
 			{
@@ -10974,7 +10974,7 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 	if (device.gl_ready)
 	{
 #ifdef HALO_ILP32
-		if (!halo_two_screens_off(config_string("display.two_screens")))
+		if (halo_two_screens_on())
 		{
 			host_duo_dual_viewports(players_port_local_player_count() == 2 ? duo_player_views_count : 0,
 				duo_player_views);

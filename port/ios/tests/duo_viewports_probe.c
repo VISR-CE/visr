@@ -12,12 +12,8 @@ static int enabled, native_scene, scene_views_now;
 static long native_scene_bounds[4];
 static float duo_player_views[8];
 static unsigned duo_player_views_count;
-/* fake: returns the setting each case turns on or off */
-static const char *config_string(const char *key)
-{
-    assert(!strcmp(key, "display.two_screens"));
-    return enabled ? "auto" : "off";
-}
+/* fake: the setting each case turns on or off */
+_Bool halo_two_screens_on(void) { return enabled; }
 static long halo_screen_width(void) { return 960; }
 #include "duo_viewports_under_test.inc"
 /* Compile the guest window calculation too, including its unchanged fallback. */

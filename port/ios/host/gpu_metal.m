@@ -12765,11 +12765,18 @@ static uint32_t present_frame(gpu_texture back_buffer)
 			/* (debug.rate_map_test: the back buffer resolved first) */
 			id<MTLTexture> source_picture = foveation_picture(record);
 #if HALO_DUO_DUAL
-			struct host_duo_dual_snapshot duo_state;
+			struct host_duo_dual_snapshot duo_state = {0};
 			id<CAMetalDrawable> duo_cover = nil;
 			BOOL duo_whole = NO;
-			BOOL duo_active = duo_prepare(&duo_state, &duo_cover, &duo_whole, target,
-				!offscreen && !virtual_frame && drawable != nil);
+			BOOL duo_active = NO;
+			/* (display.two_screens off: one load and nothing else, once a frame has seen the layout taken down) */
+			static BOOL duo_up;
+			if (duo_up || atomic_load_explicit(&host_duo_dual_on, memory_order_relaxed))
+			{
+				duo_active = duo_prepare(&duo_state, &duo_cover, &duo_whole, target,
+					!offscreen && !virtual_frame && drawable != nil);
+				duo_up = duo_state.enabled || duo_layout_active;
+			}
 			if (duo_active)
 			{
 				struct host_duo_dual_snapshot current;

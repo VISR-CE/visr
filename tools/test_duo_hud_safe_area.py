@@ -21,7 +21,7 @@ def test_view_hud_follows_its_own_display(tmp_path):
              "hud_reticle_frame_end", "hud_reticle_reach"]
     functions = "\n".join(function(hud, name) for name in names)
     displays = (ROOT / "port/linux/src/halo_view_display.c").read_text().replace(
-        '#include "../include/halo_view_display.h"', "")
+        '#include "../include/halo_view_display.h"', "").replace('#include "port_config.h"', "")
     header = (ROOT / "port/linux/include/halo_view_display.h").read_text()
     program = r'''
 #define HALO_ILP32 1
@@ -98,6 +98,8 @@ static double tested_scale;
 static unsigned long changes = 1;
 /* fake: the settings' change count, which a case steps */
 static unsigned long config_changes(void) { return changes; }
+/* fake: two-screen play is on */
+static const char *config_string(const char *name) { (void)name; return "auto"; }
 static double tested_two_screens_scale;
 /* fake: automatic margin, and the HUD sizes under test: split screen's and two-screen play's */
 static double config_real(const char *name)

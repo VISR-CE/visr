@@ -34,6 +34,10 @@ _Bool host_duo_dual_closed(void) { return host_closed != 0; }
 int host_duo_dual_holes(float *out) { (void)out; return 0; }
 /* fake: the views the frame draws, as each case sets it; counts its readers */
 short main_get_window_count(void) { window_reads++; return (short)windows; }
+/* fake: two-screen play is on (off is test_duo_off_costs_nothing.py's) */
+static const char *config_string(const char *key) { (void)key; return "auto"; }
+/* fake: no setting changes */
+static unsigned long config_changes(void) { return 1; }
 /* DISPLAYS */
 int main(void)
 {
@@ -73,7 +77,7 @@ def build(tmp_path, displays):
     # (the header by its path: port/linux/include holds the guest's own stdio.h)
     header = f'#include "{ROOT / "port/linux/include/halo_view_display.h"}"'
     text = PROBE.replace('#include "halo_view_display.h"', header).replace(
-        "/* DISPLAYS */", displays.replace('#include "../include/halo_view_display.h"', ""))
+        "/* DISPLAYS */", re.sub(r'#include "(\.\./include/halo_view_display|port_config)\.h"', "", displays))
     source, binary = tmp_path / "probe.c", tmp_path / "probe"
     source.write_text(text)
     cc.build([source], output=binary, defines=["HALO_ILP32=1"])

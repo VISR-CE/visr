@@ -14,7 +14,7 @@ for it.
 
 /* display.two_screens says never: "off", or "false", which the host has always taken for it (an environment's value is
 not checked against the setting's choices). The one reading of it, the host's (host_duo_dual_mode) and the game's
-(d3d8_device.c), which each compared it by hand */
+(halo_two_screens_on) */
 static inline int halo_two_screens_off(const char *value)
 {
 	return !strcmp(value, "off") || !strcmp(value, "false");
@@ -55,6 +55,9 @@ int host_duo_dual_holes(float *out); /* HALO_VIEW_HOLES of them */
 before the frame's windows are shaped (main.c), so the windows, the HUD and the
 divider of one frame cannot disagree */
 void halo_view_displays_latch(void);
+/* display.two_screens is on (game thread): read again only when a setting changes, so a frame may ask. While it is off
+the game makes no call to the host for the feature. */
+_Bool halo_two_screens_on(void);
 /* the same frame's answer of host_duo_dual_closed */
 _Bool halo_view_display_closed(void);
 /* THE answer to "does each view have a display of its own": the frame draws two views and the host shows each on its
