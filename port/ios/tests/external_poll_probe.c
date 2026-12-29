@@ -11,6 +11,7 @@ and a poll that was asked to wait may block; the rest are queued, never two at o
 #include <unistd.h>
 
 static atomic_int poll_waits = 1, polls, waited_polls, report_due;
+/* fake: the game thread is on, the only case where the poll can wait for main */
 int host_game_thread_enabled(void) { return 1; }
 static void host_external_poll_main(int between_frames) {
     assert(host_on_main_thread());

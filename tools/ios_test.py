@@ -185,8 +185,8 @@ probe('main-thread-probe', ['port/ios/tests/main_thread_probe.c', 'port/ios/host
     probe_source.inline('port/ios/host/host_external.m', 'host_external_poll', which='host_game_thread_enabled') +
     probe_source.inline('port/ios/host/host_external.m', 'external_commit_due'))
 probe('external-poll-probe', ['port/ios/tests/external_poll_probe.c', 'port/ios/host/host_main_thread.c'],
-    flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-fblocks', '-fsanitize=thread',
-    '-Iport/ios/host', f'-I{BUILD}', '-framework', 'CoreFoundation'])
+    std='c11', extra_warnings=True, includes=['port/ios/host', BUILD],
+    options=['-O2', '-fblocks', '-fsanitize=thread', '-framework', 'CoreFoundation'])
 # Debug-log window statistics: one median and 95th percentile definition for every log.
 probe('window-stats-probe', ['port/ios/tests/window_stats_probe.c', 'port/ios/host/host_window_stats.c'],
     flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host'])
