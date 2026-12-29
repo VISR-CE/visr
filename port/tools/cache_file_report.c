@@ -12,9 +12,11 @@ in DIRECTORY (by default the cache's own directory): bitmaps.map, sounds.map
 and loc.map. OpenSauce caches are refused. A cache that loads is then
 converted for this build as far as its bytes alone go
 (custom_edition_cache_convert), and --dump-tags writes the converted tags,
-as they would sit at 0x40440000, to FILE. Every file gets a block of
-"key: value" lines; the exit status is 0 when every file was recognized and
-every Custom Edition cache loaded and converted.
+as they would sit at 0x40440000, to FILE. A Halo PC cache is checked
+and listed, not loaded (cache_file_inspect). Every file gets a block of
+"key: value" lines; the exit status is 0 when every file was recognized,
+every Custom Edition cache loaded and converted and every Halo PC cache
+passed its checks.
 */
 
 /* ---------- headers */
@@ -29,6 +31,7 @@ every Custom Edition cache loaded and converted.
 /* ---------- constants */
 
 #define PATH_BYTES 1024
+#define MAXIMUM_REPORTED_GROUPS 128
 
 /* ---------- structures */
 
@@ -105,6 +108,14 @@ static void directory_of(
 	return;
 }
 
+static char const *const resource_map_names[NUMBER_OF_RESOURCE_MAP_TYPES] =
+{
+	"none",
+	"bitmaps",
+	"sounds",
+	"loc",
+};
+
 static void print_flags(
 	char const *key,
 	uint32_t flags,
@@ -177,13 +188,6 @@ static int report_custom_edition_cache(
 	};
 	struct stdio_source resource_sources[NUMBER_OF_RESOURCE_MAP_TYPES];
 	struct resource_map resource_map_storage[NUMBER_OF_RESOURCE_MAP_TYPES];
-	static char const *const resource_map_names[NUMBER_OF_RESOURCE_MAP_TYPES] =
-	{
-		"none",
-		"bitmaps",
-		"sounds",
-		"loc",
-	};
 	struct resource_map *resource_maps[NUMBER_OF_RESOURCE_MAP_TYPES];
 	struct custom_edition_load_report report;
 	uint32_t tag_cache_bytes = CUSTOM_EDITION_TAG_CACHE_BYTES;
@@ -325,6 +329,93 @@ static int report_custom_edition_cache(
 	return status == _cache_file_status_ok;
 }
 
+/* the tags of each group in a cache, in the order the groups first appear */
+struct group_counts
+{
+	struct
+	{
+		uint32_t group;
+		uint32_t tag_count;
+	} groups[MAXIMUM_REPORTED_GROUPS];
+	int group_count;
+	char scenario_name[PATH_BYTES];
+};
+
+static int count_group(
+	void *context,
+	uint32_t group,
+	char const *name,
+	int is_scenario)
+{
+	struct group_counts *counts = context;
+	int index;
+
+	if (is_scenario)
+	{
+		snprintf(counts->scenario_name, sizeof(counts->scenario_name), "%s", name);
+	}
+	for (index = 0; index < counts->group_count && counts->groups[index].group != group; index++)
+	{
+	}
+	if (index == counts->group_count)
+	{
+		if (index == MAXIMUM_REPORTED_GROUPS)
+		{
+			return 1;
+		}
+		counts->groups[index].group = group;
+		counts->groups[index].tag_count = 0;
+		counts->group_count++;
+	}
+	counts->groups[index].tag_count++;
+
+	return 1;
+}
+
+static int report_pc_cache(
+	struct cache_file_source *source)
+{
+	struct cache_file_identity identity;
+	struct pc_cache_listing listing;
+	struct group_counts counts;
+	enum cache_file_status status = cache_file_inspect(source, &identity, &listing);
+	int index;
+
+	printf("inspect: %s\n", cache_file_status_describe(status));
+	if (status != _cache_file_status_ok)
+	{
+		if (listing.problem_tag_index >= 0)
+		{
+			printf("problem_tag: %" PRId32 "\n", listing.problem_tag_index);
+		}
+		return 0;
+	}
+	memset(&counts, 0, sizeof(counts));
+	status = cache_file_tag_names(source, count_group, &counts);
+	printf("tag_count: %" PRIu32 "\n", listing.tag_count);
+	printf("scenario_tag: %" PRIu32 " %s\n", listing.scenario_tag_index, counts.scenario_name);
+	printf("model_data: 0x%" PRIx32 " bytes at 0x%" PRIx32 "\n", listing.model_data_size, listing.model_data_offset);
+	print_flags("resource_maps_needed", listing.resource_maps_needed, resource_map_names, NUMBER_OF_RESOURCE_MAP_TYPES);
+	printf("tag_groups:");
+	for (index = 0; index < counts.group_count; index++)
+	{
+		uint32_t group = counts.groups[index].group;
+		int shift;
+
+		printf(" ");
+		for (shift = 24; shift >= 0; shift -= 8)
+		{
+			int character = (int)((group >> shift) & 0xFF);
+
+			printf("%c", character > ' ' && character < 0x7F ? character : '_');
+		}
+		printf("=%" PRIu32, counts.groups[index].tag_count);
+	}
+	printf("\n");
+
+	return status == _cache_file_status_ok;
+}
+
 static int report_file(
 	char const *path,
 	char const *maps_directory_option,
@@ -373,6 +464,10 @@ static int report_file(
 		{
 			resource_map_close(&map);
 		}
+	}
+	else if (identity.format == _cache_file_format_pc_cache)
+	{
+		succeeded = report_pc_cache(&source.source);
 	}
 	stdio_source_close(&source);
 	printf("\n");

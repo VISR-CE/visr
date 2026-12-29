@@ -55,6 +55,8 @@ globals) never read; one that sets any is refused. */
 #define GBXMODEL_GROUP_TAG 'mod2'
 
 #define NO_TAG_INDEX (-1)
+/* (the pixels of a Halo PC cache's bitmaps and the samples of its sounds) */
+#define PC_CACHE_RESOURCE_MAPS ((1u << _resource_map_bitmaps) | (1u << _resource_map_sounds))
 #define ABSOLUTE_INDEX_MASK 0xFFFFUL
 
 /* the cache header (OpenSauce cache_files_structures.hpp, s_cache_header) */
@@ -430,6 +432,14 @@ final inversion, as OpenSauce's Memory::CRC and CalculateChecksum do */
 
 /* ---------- structures */
 
+/* where a cache's tag index puts its tags (tag_index_parse) */
+struct tag_index
+{
+	uint32_t instances_offset; /* in the tag data */
+	uint32_t tag_count;
+	uint32_t scenario_handle;
+};
+
 struct element_layout;
 
 /* a tag block field and the layout of its elements */
@@ -795,6 +805,7 @@ static char const *const cache_file_status_descriptions[NUMBER_OF_CACHE_FILE_STA
 	"a tag name lies outside the tag data or is not terminated",
 	"a tag's address lies outside the tag data",
 	"the scenario tag is missing, misplaced or not a scenario",
+	"the scenario type in the header is not one the game has",
 	"the model vertex and index data do not fit in the file",
 	"the model data is too large (the most the game loads is 0xFFFFFFE bytes)",
 	"a tag of a group that resource maps never hold is marked as held by one",
@@ -822,6 +833,7 @@ static char const *const cache_file_format_descriptions[NUMBER_OF_CACHE_FILE_FOR
 	"not a Halo map file",
 	"Xbox cache",
 	"cache of an unknown version",
+	"Halo PC cache",
 	"Custom Edition cache",
 	"Custom Edition resource map",
 };
@@ -1022,6 +1034,23 @@ static enum cache_file_status crc32_update_from_file(
 	return status;
 }
 
+static enum cache_file_format cache_version_format(
+	int32_t version)
+{
+	switch (version)
+	{
+	case CACHE_FILE_VERSION_XBOX:
+		return _cache_file_format_xbox_cache;
+	case CACHE_FILE_VERSION_PC:
+		return _cache_file_format_pc_cache;
+	case CACHE_FILE_VERSION_CUSTOM_EDITION:
+		return _cache_file_format_custom_edition_cache;
+	default:
+		return _cache_file_format_other_cache;
+	}
+}
+
+/* (a Halo PC cache's header has the same fields) */
 static enum cache_file_status custom_edition_header_verify(
 	uint8_t const *bytes,
 	struct cache_file_identity *identity)
@@ -1078,18 +1107,7 @@ static enum cache_file_status cache_header_identify(
 	identity->tag_data_size = read_u32(bytes + CACHE_HEADER_TAG_DATA_SIZE_OFFSET);
 	identity->scenario_type = read_s16(bytes + CACHE_HEADER_SCENARIO_TYPE_OFFSET);
 	identity->checksum = read_u32(bytes + CACHE_HEADER_CHECKSUM_OFFSET);
-	switch (identity->version)
-	{
-	case CACHE_FILE_VERSION_XBOX:
-		identity->format = _cache_file_format_xbox_cache;
-		break;
-	case CACHE_FILE_VERSION_CUSTOM_EDITION:
-		identity->format = _cache_file_format_custom_edition_cache;
-		break;
-	default:
-		identity->format = _cache_file_format_other_cache;
-		break;
-	}
+	identity->format = cache_version_format(identity->version);
 	if (!copy_string_field(identity->name, bytes + CACHE_HEADER_NAME_OFFSET) ||
 		!copy_string_field(identity->build, bytes + CACHE_HEADER_BUILD_OFFSET))
 	{
@@ -1205,6 +1223,210 @@ static int tag_name_terminated(
 	}
 
 	return search_bytes && memchr(tags + name_offset, 0, search_bytes) != NULL;
+}
+
+/* A cache whose tag index this module reads: a Custom Edition cache, or a
+Halo PC cache, which has the same header and tag index but which
+cache_file_identify refuses because it cannot be loaded yet. */
+static enum cache_file_status tag_cache_identify(
+	struct cache_file_source *source,
+	struct cache_file_identity *identity)
+{
+	uint8_t header[CACHE_FILE_HEADER_BYTES];
+	enum cache_file_status status = cache_file_identify(source, identity);
+
+	if (status == _cache_file_status_unsupported_version && identity->format == _cache_file_format_pc_cache)
+	{
+		if (!source->read(source->context, 0, CACHE_FILE_HEADER_BYTES, header))
+		{
+			return _cache_file_status_read_failed;
+		}
+		return custom_edition_header_verify(header, identity);
+	}
+	if (status == _cache_file_status_ok && identity->format != _cache_file_format_custom_edition_cache)
+	{
+		return _cache_file_status_unsupported_version;
+	}
+
+	return status;
+}
+
+/* The tag index at the start of the tag data. The instances lie in the tag
+data, at the address the tag cache gives them. */
+static enum cache_file_status tag_index_parse(
+	uint8_t const *bytes,
+	uint32_t tag_data_size,
+	struct tag_index *index)
+{
+	uint32_t instances_address = read_u32(bytes + TAG_INDEX_INSTANCES_OFFSET);
+
+	index->tag_count = read_u32(bytes + TAG_INDEX_COUNT_OFFSET);
+	index->instances_offset = instances_address - CUSTOM_EDITION_TAG_CACHE_ADDRESS;
+	index->scenario_handle = read_u32(bytes + TAG_INDEX_SCENARIO_OFFSET);
+	if (read_u32(bytes + TAG_INDEX_SIGNATURE_OFFSET) != TAG_INDEX_SIGNATURE)
+	{
+		return _cache_file_status_bad_tag_index_signature;
+	}
+	if (!index->tag_count || index->tag_count > ABSOLUTE_INDEX_MASK + 1 ||
+		instances_address < CUSTOM_EDITION_TAG_CACHE_ADDRESS ||
+		!range_fits(index->instances_offset, index->tag_count * TAG_INSTANCE_BYTES, tag_data_size))
+	{
+		return _cache_file_status_bad_tag_instances_range;
+	}
+
+	return _cache_file_status_ok;
+}
+
+/* Reads a cache's tag data and its index; the caller frees *tag_data, which
+is NULL unless the status is ok. */
+static enum cache_file_status tag_data_open(
+	struct cache_file_source *source,
+	struct cache_file_identity *identity,
+	struct tag_index *index,
+	uint8_t **tag_data)
+{
+	enum cache_file_status status = tag_cache_identify(source, identity);
+
+	*tag_data = NULL;
+	if (status != _cache_file_status_ok)
+	{
+		return status;
+	}
+	*tag_data = malloc(identity->tag_data_size);
+	if (!*tag_data)
+	{
+		return _cache_file_status_out_of_memory;
+	}
+	if (source->read(source->context, identity->tag_data_offset, identity->tag_data_size, *tag_data))
+	{
+		status = tag_index_parse(*tag_data, identity->tag_data_size, index);
+	}
+	else
+	{
+		status = _cache_file_status_read_failed;
+	}
+	if (status != _cache_file_status_ok)
+	{
+		free(*tag_data);
+		*tag_data = NULL;
+	}
+
+	return status;
+}
+
+/* a tag's name, or NULL when it does not lie in the tag data and end there */
+static char const *tag_instance_name(
+	uint8_t const *tag_data,
+	uint32_t tag_data_size,
+	uint8_t const *instance)
+{
+	uint32_t address = read_u32(instance + TAG_INSTANCE_NAME_OFFSET);
+	uint32_t offset = address - CUSTOM_EDITION_TAG_CACHE_ADDRESS;
+
+	if (address < CUSTOM_EDITION_TAG_CACHE_ADDRESS || !tag_name_terminated(tag_data, tag_data_size, offset))
+	{
+		return NULL;
+	}
+
+	return (char const *)tag_data + offset;
+}
+
+static enum cache_file_status pc_tag_instance_verify(
+	uint8_t const *tag_data,
+	uint32_t tag_data_size,
+	uint8_t const *instance,
+	uint32_t tag_index)
+{
+	uint32_t address = read_u32(instance + TAG_INSTANCE_ADDRESS_OFFSET);
+
+	if ((read_u32(instance + TAG_INSTANCE_HANDLE_OFFSET) & ABSOLUTE_INDEX_MASK) != tag_index)
+	{
+		return _cache_file_status_bad_tag_handle;
+	}
+	if (!tag_instance_name(tag_data, tag_data_size, instance))
+	{
+		return _cache_file_status_bad_tag_name;
+	}
+	/* every tag of a Halo PC cache is in the map */
+	if (read_u32(instance + TAG_INSTANCE_IN_RESOURCE_MAP_OFFSET))
+	{
+		return _cache_file_status_unexpected_external_tag;
+	}
+	/* (a structure BSP is read to an address of its own, from the scenario's
+	structure BSP block) */
+	if (read_u32(instance + TAG_INSTANCE_GROUP_OFFSET) != STRUCTURE_BSP_GROUP_TAG &&
+		(address < CUSTOM_EDITION_TAG_CACHE_ADDRESS ||
+			address - CUSTOM_EDITION_TAG_CACHE_ADDRESS >= tag_data_size))
+	{
+		return _cache_file_status_bad_tag_address;
+	}
+
+	return _cache_file_status_ok;
+}
+
+static enum cache_file_status pc_tag_data_verify(
+	uint8_t const *tag_data,
+	struct cache_file_identity const *identity,
+	struct tag_index const *index,
+	struct pc_cache_listing *listing)
+{
+	uint8_t const *instances = tag_data + index->instances_offset;
+	uint8_t const *scenario;
+	uint32_t vertex_data_bytes = read_u32(tag_data + TAG_INDEX_INDEX_DATA_OFFSET_OFFSET);
+	uint32_t scenario_index = index->scenario_handle & ABSOLUTE_INDEX_MASK;
+	uint32_t scenario_offset;
+	uint32_t tag_index;
+
+	listing->tag_count = index->tag_count;
+	listing->scenario_tag_index = scenario_index;
+	listing->model_data_offset = read_u32(tag_data + TAG_INDEX_VERTEX_DATA_OFFSET_OFFSET);
+	listing->model_data_size = read_u32(tag_data + TAG_INDEX_MODEL_DATA_SIZE_OFFSET);
+	listing->resource_maps_needed = PC_CACHE_RESOURCE_MAPS;
+	if (identity->scenario_type < _cache_file_scenario_type_solo ||
+		identity->scenario_type > _cache_file_scenario_type_main_menu)
+	{
+		return _cache_file_status_bad_scenario_type;
+	}
+	if (index->instances_offset < TAG_INDEX_BYTES || (index->instances_offset & 3))
+	{
+		return _cache_file_status_bad_tag_instances_range;
+	}
+	if (listing->model_data_offset < CACHE_FILE_HEADER_BYTES ||
+		!range_fits(listing->model_data_offset, listing->model_data_size, identity->file_length) ||
+		vertex_data_bytes > listing->model_data_size)
+	{
+		return _cache_file_status_bad_model_data_range;
+	}
+	if (listing->model_data_size >= CACHE_FILE_MODEL_DATA_MAXIMUM_BYTES)
+	{
+		return _cache_file_status_model_data_too_large;
+	}
+	for (tag_index = 0; tag_index < index->tag_count; tag_index++)
+	{
+		enum cache_file_status status = pc_tag_instance_verify(tag_data, identity->tag_data_size,
+			instances + tag_index * TAG_INSTANCE_BYTES, tag_index);
+
+		if (status != _cache_file_status_ok)
+		{
+			listing->problem_tag_index = (int32_t)tag_index;
+			return status;
+		}
+	}
+	if (scenario_index >= index->tag_count)
+	{
+		return _cache_file_status_bad_scenario_tag;
+	}
+	scenario = instances + scenario_index * TAG_INSTANCE_BYTES;
+	scenario_offset = read_u32(scenario + TAG_INSTANCE_ADDRESS_OFFSET) - CUSTOM_EDITION_TAG_CACHE_ADDRESS;
+	if (read_u32(scenario + TAG_INSTANCE_HANDLE_OFFSET) != index->scenario_handle ||
+		read_u32(scenario + TAG_INSTANCE_GROUP_OFFSET) != SCENARIO_GROUP_TAG ||
+		!range_fits(scenario_offset, SCENARIO_BYTES, identity->tag_data_size))
+	{
+		listing->problem_tag_index = (int32_t)scenario_index;
+		return _cache_file_status_bad_scenario_tag;
+	}
+
+	return _cache_file_status_ok;
 }
 
 /* the name of a tag instance, terminated within the tag data (checked at
@@ -2081,27 +2303,13 @@ enum cache_file_format cache_file_header_format(
 	void const *header)
 {
 	uint8_t const *bytes = header;
-	enum cache_file_format format;
 
 	if (read_u32(bytes) != CACHE_HEADER_SIGNATURE ||
 		read_u32(bytes + CACHE_HEADER_FOOTER_OFFSET) != CACHE_FOOTER_SIGNATURE)
 	{
 		return _cache_file_format_unrecognized;
 	}
-	switch (read_s32(bytes + CACHE_HEADER_VERSION_OFFSET))
-	{
-	case CACHE_FILE_VERSION_XBOX:
-		format = _cache_file_format_xbox_cache;
-		break;
-	case CACHE_FILE_VERSION_CUSTOM_EDITION:
-		format = _cache_file_format_custom_edition_cache;
-		break;
-	default:
-		format = _cache_file_format_other_cache;
-		break;
-	}
-
-	return format;
+	return cache_version_format(read_s32(bytes + CACHE_HEADER_VERSION_OFFSET));
 }
 
 enum cache_file_status resource_map_open(
@@ -2191,58 +2399,44 @@ enum cache_file_status cache_file_resource_maps_needed(
 	uint32_t *types)
 {
 	struct cache_file_identity identity;
-	uint8_t tag_index[TAG_INDEX_BYTES];
+	struct tag_index index;
+	uint8_t tag_index_bytes[TAG_INDEX_BYTES];
 	uint8_t *instances;
-	uint32_t instances_address;
-	uint32_t instances_offset;
-	int32_t tag_count;
-	int32_t tag_index_value;
+	uint32_t tag_index;
 	enum cache_file_status status = cache_file_identify(source, &identity);
 
 	*types = 0;
-	if (status == _cache_file_status_ok && identity.format != _cache_file_format_custom_edition_cache)
-	{
-		status = _cache_file_status_unsupported_version;
-	}
 	if (status != _cache_file_status_ok)
 	{
 		return status;
 	}
-	if (identity.tag_data_size < TAG_INDEX_BYTES ||
-		!source->read(source->context, identity.tag_data_offset, TAG_INDEX_BYTES, tag_index))
+	if (identity.format != _cache_file_format_custom_edition_cache)
+	{
+		return _cache_file_status_unsupported_version;
+	}
+	if (!source->read(source->context, identity.tag_data_offset, TAG_INDEX_BYTES, tag_index_bytes))
 	{
 		return _cache_file_status_read_failed;
 	}
-	if (read_u32(tag_index + TAG_INDEX_SIGNATURE_OFFSET) != TAG_INDEX_SIGNATURE)
+	status = tag_index_parse(tag_index_bytes, identity.tag_data_size, &index);
+	if (status != _cache_file_status_ok)
 	{
-		return _cache_file_status_bad_tag_index_signature;
+		return status;
 	}
-	/* (the instances lie in the tag data, at the address the tag cache
-	gives them) */
-	tag_count = read_s32(tag_index + TAG_INDEX_COUNT_OFFSET);
-	instances_address = read_u32(tag_index + TAG_INDEX_INSTANCES_OFFSET);
-	if (tag_count <= 0 || (uint32_t)tag_count > ABSOLUTE_INDEX_MASK + 1 ||
-		instances_address < CUSTOM_EDITION_TAG_CACHE_ADDRESS ||
-		!range_fits(instances_address - CUSTOM_EDITION_TAG_CACHE_ADDRESS, (uint32_t)tag_count * TAG_INSTANCE_BYTES,
-			identity.tag_data_size))
-	{
-		return _cache_file_status_bad_tag_instances_range;
-	}
-	instances_offset = instances_address - CUSTOM_EDITION_TAG_CACHE_ADDRESS;
-	instances = malloc((size_t)tag_count * TAG_INSTANCE_BYTES);
+	instances = malloc((size_t)index.tag_count * TAG_INSTANCE_BYTES);
 	if (!instances)
 	{
 		return _cache_file_status_out_of_memory;
 	}
-	if (!source->read(source->context, identity.tag_data_offset + instances_offset,
-		(uint32_t)tag_count * TAG_INSTANCE_BYTES, instances))
+	if (!source->read(source->context, identity.tag_data_offset + index.instances_offset,
+		index.tag_count * TAG_INSTANCE_BYTES, instances))
 	{
 		free(instances);
 		return _cache_file_status_read_failed;
 	}
-	for (tag_index_value = 0; tag_index_value < tag_count; tag_index_value++)
+	for (tag_index = 0; tag_index < index.tag_count; tag_index++)
 	{
-		uint8_t const *instance = instances + (uint32_t)tag_index_value * TAG_INSTANCE_BYTES;
+		uint8_t const *instance = instances + tag_index * TAG_INSTANCE_BYTES;
 
 		if (!read_u32(instance + TAG_INSTANCE_IN_RESOURCE_MAP_OFFSET))
 		{
@@ -2274,67 +2468,50 @@ enum cache_file_status cache_file_tag_names(
 	void *context)
 {
 	struct cache_file_identity identity;
+	struct tag_index index;
 	uint8_t *tag_data;
-	uint32_t instances_offset;
-	int32_t tag_count;
-	int32_t tag_index_value;
-	uint32_t scenario_handle;
-	enum cache_file_status status = cache_file_identify(source, &identity);
+	uint32_t tag_index;
+	enum cache_file_status status = tag_data_open(source, &identity, &index, &tag_data);
 
-	if (status == _cache_file_status_ok && identity.format != _cache_file_format_custom_edition_cache)
+	for (tag_index = 0; status == _cache_file_status_ok && tag_index < index.tag_count; tag_index++)
 	{
-		status = _cache_file_status_unsupported_version;
-	}
-	if (status != _cache_file_status_ok)
-	{
-		return status;
-	}
-	if (identity.tag_data_size < TAG_INDEX_BYTES)
-	{
-		return _cache_file_status_bad_tag_data_range;
-	}
-	tag_data = malloc(identity.tag_data_size);
-	if (!tag_data)
-	{
-		return _cache_file_status_out_of_memory;
-	}
-	if (!source->read(source->context, identity.tag_data_offset, identity.tag_data_size, tag_data))
-	{
-		free(tag_data);
-		return _cache_file_status_read_failed;
-	}
-	status = _cache_file_status_ok;
-	tag_count = read_s32(tag_data + TAG_INDEX_COUNT_OFFSET);
-	instances_offset = read_u32(tag_data + TAG_INDEX_INSTANCES_OFFSET) - CUSTOM_EDITION_TAG_CACHE_ADDRESS;
-	scenario_handle = read_u32(tag_data + TAG_INDEX_SCENARIO_OFFSET);
-	if (read_u32(tag_data + TAG_INDEX_SIGNATURE_OFFSET) != TAG_INDEX_SIGNATURE)
-	{
-		status = _cache_file_status_bad_tag_index_signature;
-	}
-	else if (tag_count <= 0 || (uint32_t)tag_count > ABSOLUTE_INDEX_MASK + 1 ||
-		read_u32(tag_data + TAG_INDEX_INSTANCES_OFFSET) < CUSTOM_EDITION_TAG_CACHE_ADDRESS ||
-		!range_fits(instances_offset, (uint32_t)tag_count * TAG_INSTANCE_BYTES, identity.tag_data_size))
-	{
-		status = _cache_file_status_bad_tag_instances_range;
-	}
-	for (tag_index_value = 0; status == _cache_file_status_ok && tag_index_value < tag_count; tag_index_value++)
-	{
-		uint8_t const *instance = tag_data + instances_offset + (uint32_t)tag_index_value * TAG_INSTANCE_BYTES;
-		uint32_t name_address = read_u32(instance + TAG_INSTANCE_NAME_OFFSET);
-		uint32_t name_offset = name_address - CUSTOM_EDITION_TAG_CACHE_ADDRESS;
+		uint8_t const *instance = tag_data + index.instances_offset + tag_index * TAG_INSTANCE_BYTES;
+		char const *name = tag_instance_name(tag_data, identity.tag_data_size, instance);
 
-		/* (a name inside the tag data, ended there) */
-		if (name_address < CUSTOM_EDITION_TAG_CACHE_ADDRESS ||
-			!tag_name_terminated(tag_data, identity.tag_data_size, name_offset))
+		if (!name)
 		{
 			status = _cache_file_status_bad_tag_name;
 			break;
 		}
-		if (!visit(context, read_u32(instance + TAG_INSTANCE_GROUP_OFFSET), (char const *)tag_data + name_offset,
-			((read_u32(instance + TAG_INSTANCE_HANDLE_OFFSET) ^ scenario_handle) & ABSOLUTE_INDEX_MASK) == 0))
+		if (!visit(context, read_u32(instance + TAG_INSTANCE_GROUP_OFFSET), name,
+			((read_u32(instance + TAG_INSTANCE_HANDLE_OFFSET) ^ index.scenario_handle) & ABSOLUTE_INDEX_MASK) == 0))
 		{
 			break;
 		}
+	}
+	free(tag_data);
+
+	return status;
+}
+
+enum cache_file_status cache_file_inspect(
+	struct cache_file_source *source,
+	struct cache_file_identity *identity,
+	struct pc_cache_listing *listing)
+{
+	struct tag_index index;
+	uint8_t *tag_data;
+	enum cache_file_status status = tag_data_open(source, identity, &index, &tag_data);
+
+	memset(listing, 0, sizeof(*listing));
+	listing->problem_tag_index = NO_TAG_INDEX;
+	if (status == _cache_file_status_ok && identity->format != _cache_file_format_pc_cache)
+	{
+		status = _cache_file_status_unsupported_version;
+	}
+	if (status == _cache_file_status_ok)
+	{
+		status = pc_tag_data_verify(tag_data, identity, &index, listing);
 	}
 	free(tag_data);
 

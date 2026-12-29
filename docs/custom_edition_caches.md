@@ -159,6 +159,14 @@ Resource maps are looked for next to the cache (or in `--maps`):
 `bitmaps.map`, `sounds.map` and `loc.map`. `--dump-tags` writes the converted
 tags to a file, as they would sit at `0x40440000`.
 
+The tool also checks and lists the caches of Halo PC (version 7, build
+`01.00.00.0564`), which the game does not load. `cache_file_inspect`
+bounds-checks the header, the tag index, every instance and the model data,
+and reports the tag count, the scenario, the size and place of the model data,
+the resource maps the cache needs and the number of tags in each group. For a
+refused cache, `problem_tag` is the index of the first tag that failed a
+check.
+
 Loading, step by step (`custom_edition_cache_load`):
 
 1. The header: signatures, version 609, terminated strings, file length (0,

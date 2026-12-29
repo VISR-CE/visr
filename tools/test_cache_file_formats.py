@@ -1154,8 +1154,8 @@ def test_compressed_xbox_caches_are_recognized(report_tool, tmp_path):
 
 
 def test_other_cache_versions_are_named_not_loaded(report_tool, tmp_path):
-    path = tmp_path / "pc.map"
-    path.write_bytes(xbox_header(build=b"01.00.00.0564", version=7))
+    path = tmp_path / "other.map"
+    path.write_bytes(xbox_header(build=b"01.00.00.0000", version=8))
     returncode, report = report_one(report_tool, path)
     assert returncode == 1
     assert report["format"] == "cache of an unknown version"
@@ -1483,6 +1483,277 @@ def test_tag_names_are_searched_no_further_than_a_name_may_reach(report_tool, tm
         count = cache.where["tag_count"] - (names != "ok")
         assert result.stdout.splitlines() == [names, str(count)], length
         assert report_one(report_tool, path)[1]["load"] == names, length
+
+
+# ---------- Halo PC's caches (version 7): recognized, checked and listed, not loaded
+
+PC_TAG_COUNT_BEFORE_EXTRAS = 9
+
+
+def write_pc_cache(tmp_path, **options):
+    """A Map in Halo PC's format: version 7, with every tag in the map."""
+    cache = Map(**options)
+    path = cache.write(tmp_path, name="pc.map")
+    data = bytearray(path.read_bytes())
+    struct.pack_into("<I", data, 4, 7)
+    data[0x40:0x60] = b"01.00.00.0564".ljust(0x20, b"\0")
+    for tag_index in range(cache.where["tag_count"]):
+        instance = cache.where["instances"] + tag_index * 0x20
+        if struct.unpack_from("<I", data, instance + 0x18)[0]:
+            struct.pack_into("<II", data, instance + 0x14, cache.addresses["test\\weapon"], 0)
+    path.write_bytes(data)
+    return cache, path
+
+
+def test_a_halo_pc_cache_is_listed_not_loaded(report_tool, tmp_path):
+    cache, path = write_pc_cache(tmp_path, extra_tags=[("tagc", "test\\collection", False)])
+    returncode, report = report_one(report_tool, path)
+    assert returncode == 0
+    assert report["format"] == "Halo PC cache"
+    # the loader's own answer does not change
+    assert report["identify"] == "the cache version is not one this build knows"
+    assert "load" not in report
+    assert report["inspect"] == "ok"
+    assert report["tag_count"] == str(PC_TAG_COUNT_BEFORE_EXTRAS + 1) == str(cache.where["tag_count"])
+    assert report["scenario_tag"] == "0 test\\scenario"
+    assert report["model_data"] == f"0x400 bytes at {HEADER_BYTES + 0x1000:#x}"
+    assert report["resource_maps_needed"] == "bitmaps, sounds"
+    assert report["tag_groups"] == "scnr=1 sbsp=1 bitm=2 snd!=1 ustr=1 font=1 hmt_=1 weap=1 tagc=1"
+
+
+def test_a_custom_edition_cache_is_not_inspected(report_tool, tmp_path):
+    _, report = report_one(report_tool, Map().write(tmp_path))
+    assert report["load"] == "ok" and "inspect" not in report
+
+
+# each check alone: the damage, the answer, and the tag it names (None for a check of no single tag)
+MALFORMED_PC_CACHES = {
+    "compressed": (header_case(0x0C, "<I", 1),
+        "the cache is compressed, which Custom Edition caches never are", None),
+    "file length past the file": (header_case(0x08, "<I", 0x02000000),
+        "the file length in the header does not fit the file or the size limit", None),
+    "tag data past the file": (header_case(0x10, "<I", 0x02000000),
+        "the tag data range in the header does not fit the file or the tag cache", None),
+    "tag data smaller than its index": (header_case(0x14, "<I", 0x24),
+        "the tag data range in the header does not fit the file or the tag cache", None),
+    "tag data whose end wraps": (header_case(0x14, "<I", 0xFFFFFFFF),
+        "the tag data range in the header does not fit the file or the tag cache", None),
+    "scenario type below the first": (header_case(0x60, "<h", -1),
+        "the scenario type in the header is not one the game has", None),
+    "scenario type past the last": (header_case(0x60, "<h", 3),
+        "the scenario type in the header is not one the game has", None),
+    "index signature": (tag_data_case("index", 0x24, "<I", 0),
+        "the tag index signature is not 'tags'", None),
+    "no tags": (tag_data_case("index", 0x0C, "<I", 0),
+        "the tag instances do not fit in the tag data", None),
+    "tag count past the tag data": (tag_data_case("index", 0x0C, "<I", 0x10000),
+        "the tag instances do not fit in the tag data", None),
+    "tag count whose size wraps": (tag_data_case("index", 0x0C, "<I", 0x08000001),
+        "the tag instances do not fit in the tag data", None),
+    "instances below the tag data": (tag_data_case("index", 0x00, "<I", BASE - 0x20),
+        "the tag instances do not fit in the tag data", None),
+    "instances over the index": (tag_data_case("index", 0x00, "<I", BASE + 0x24),
+        "the tag instances do not fit in the tag data", None),
+    "instances not aligned": (tag_data_case("index", 0x00, "<I", BASE + 0x29),
+        "the tag instances do not fit in the tag data", None),
+    "model data in the header": (tag_data_case("index", 0x14, "<I", HEADER_BYTES - 4),
+        "the model vertex and index data do not fit in the file", None),
+    "model data past the file": (tag_data_case("index", 0x20, "<I", 0x02000000),
+        "the model vertex and index data do not fit in the file", None),
+    "model data whose end wraps": (tag_data_case("index", 0x20, "<I", 0xFFFFFFFF),
+        "the model vertex and index data do not fit in the file", None),
+    "indices past the model data": (tag_data_case("index", 0x1C, "<I", 0x401),
+        "the model vertex and index data do not fit in the file", None),
+    "handle of another tag": (instance_case(4, 0x0C, "<I", 0xE1790005),
+        "a tag handle does not match its position in the index", 4),
+    "name below the tag data": (instance_case(5, 0x10, "<I", 0),
+        "a tag name lies outside the tag data or is not terminated", 5),
+    "name past the tag data": (instance_case(5, 0x10, "<I", 0xFFFFFFFF),
+        "a tag name lies outside the tag data or is not terminated", 5),
+    "tag in a resource map": (instance_case(3, 0x18, "<I", 1),
+        "a tag of a group that resource maps never hold is marked as held by one", 3),
+    "tag below the tag data": (instance_case(6, 0x14, "<I", BASE - 4),
+        "a tag's address lies outside the tag data", 6),
+    "tag past the tag data": (instance_case(6, 0x14, "<I", 0xFFFFFFFF),
+        "a tag's address lies outside the tag data", 6),
+    "scenario handle past the tags": (tag_data_case("index", 0x04, "<I", 0xE174FFFF),
+        "the scenario tag is missing, misplaced or not a scenario", None),
+    "scenario handle with another salt": (tag_data_case("index", 0x04, "<I", 0x00010000),
+        "the scenario tag is missing, misplaced or not a scenario", 0),
+    "scenario handle of another group": (tag_data_case("index", 0x04, "<I", 0xE1760002),
+        "the scenario tag is missing, misplaced or not a scenario", 2),
+}
+
+
+def test_a_halo_pc_cache_without_its_footer_is_not_recognized(report_tool, tmp_path):
+    cache, path = write_pc_cache(tmp_path)
+    returncode, report = report_one(report_tool, header_case(0x7FC, "<I", 0)(cache, path))
+    assert returncode == 1
+    assert report["identify"] == "the header or footer signature is wrong"
+    assert "inspect" not in report
+
+
+@pytest.mark.parametrize("case", MALFORMED_PC_CACHES)
+def test_each_check_of_a_halo_pc_cache_refuses_alone(report_tool, tmp_path, case):
+    damage, message, tag_index = MALFORMED_PC_CACHES[case]
+    cache, path = write_pc_cache(tmp_path)
+    returncode, report = report_one(report_tool, damage(cache, path))
+    assert returncode == 1
+    assert report["inspect"] == message
+    assert report.get("problem_tag") == (None if tag_index is None else str(tag_index))
+    # nothing of a refused cache is listed
+    assert not {"tag_count", "scenario_tag", "model_data", "resource_maps_needed", "tag_groups"} & set(report)
+
+
+PC_CACHE_DAMAGE_PROBE = r"""
+#include "cache_file_formats.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct memory_file { unsigned char *bytes; uint32_t size; };
+
+static int memory_read(void *context, uint32_t offset, uint32_t size, void *buffer)
+{
+	struct memory_file const *file = context;
+
+	if (offset > file->size || size > file->size - offset)
+		return 0;
+	memcpy(buffer, file->bytes + offset, size);
+	return 1;
+}
+
+static int name_check(void *context, uint32_t group, char const *name, int is_scenario)
+{
+	(void)context;
+	(void)group;
+	(void)is_scenario;
+	return strlen(name) <= 255;
+}
+
+static uint32_t random_state = 0x2A6D365B;
+
+static uint32_t random_next(void)
+{
+	random_state ^= random_state << 13;
+	random_state ^= random_state >> 17;
+	return random_state ^= random_state << 5;
+}
+
+/* 1 for a cache that is accepted, 0 for one that is refused; ends the probe for a listing that is not within the file */
+static int inspect(struct memory_file *file)
+{
+	struct cache_file_source source;
+	struct cache_file_identity identity;
+	struct pc_cache_listing listing;
+	enum cache_file_status status;
+
+	source.context = file;
+	source.read = memory_read;
+	source.size = file->size;
+	status = cache_file_inspect(&source, &identity, &listing);
+	(void)cache_file_tag_names(&source, name_check, NULL);
+	if (status != _cache_file_status_ok)
+		return 0;
+	if (!listing.tag_count || listing.scenario_tag_index >= listing.tag_count || listing.problem_tag_index != -1 ||
+		(uint64_t)listing.model_data_offset + listing.model_data_size > file->size ||
+		(uint64_t)identity.tag_data_offset + identity.tag_data_size > file->size)
+	{
+		printf("accepted a listing outside the file\n");
+		exit(3);
+	}
+	return 1;
+}
+
+static void put(struct memory_file *file, uint32_t offset, uint32_t value)
+{
+	memcpy(file->bytes + offset, &value, sizeof(value));
+}
+
+/* cache, tag data offset, tag count */
+int main(int argc, char **argv)
+{
+	static uint32_t const edges[] = { 0, 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0x40440000, 0x4043FFFF };
+	struct memory_file whole = { NULL, 0 }, file;
+	FILE *input = argc == 4 ? fopen(argv[1], "rb") : NULL;
+	uint32_t tag_data_offset, table_bytes, size, round, accepted = 0, refused = 0;
+
+	if (!input || fseek(input, 0, SEEK_END))
+		return 2;
+	whole.size = (uint32_t)ftell(input);
+	whole.bytes = malloc(whole.size);
+	file.bytes = malloc(whole.size);
+	if (!whole.bytes || !file.bytes || fseek(input, 0, SEEK_SET) ||
+		fread(whole.bytes, 1, whole.size, input) != whole.size)
+		return 2;
+	fclose(input);
+	tag_data_offset = (uint32_t)strtoul(argv[2], NULL, 0);
+	table_bytes = 0x28 + (uint32_t)strtoul(argv[3], NULL, 0) * 0x20;
+
+	/* the file cut short everywhere from an empty file to the last byte of the instances */
+	for (size = 0; size < tag_data_offset + table_bytes; size += size < 0x800 || size >= tag_data_offset ? 1 : 0x40)
+	{
+		file.size = size;
+		memcpy(file.bytes, whole.bytes, size);
+		if (inspect(&file))
+			return 4;
+	}
+	/* a header that says so too: length 0 (the whole file) and tag data that ends where the file does */
+	for (size = tag_data_offset; size < tag_data_offset + table_bytes; size++)
+	{
+		file.size = size;
+		memcpy(file.bytes, whole.bytes, size);
+		put(&file, 0x08, 0);
+		put(&file, 0x14, size - tag_data_offset);
+		if (inspect(&file))
+			return 5;
+	}
+	/* a few words of the header, the index and the instances replaced */
+	file.size = whole.size;
+	for (round = 0; round < 60000; round++)
+	{
+		uint32_t changes = 1 + random_next() % 3;
+
+		memcpy(file.bytes, whole.bytes, whole.size);
+		while (changes--)
+		{
+			uint32_t offset = random_next() % 4 ? tag_data_offset + random_next() % (table_bytes / 4) * 4 :
+				random_next() % 0x19 * 4;
+			uint32_t old, value;
+
+			memcpy(&old, file.bytes + offset, sizeof(old));
+			switch (random_next() % 4)
+			{
+			case 0: value = random_next(); break;
+			case 1: value = edges[random_next() % (sizeof(edges) / sizeof(*edges))]; break;
+			case 2: value = old + random_next() % 0x2000 - 0x1000; break;
+			default: value = old ^ 1u << random_next() % 32; break;
+			}
+			put(&file, offset, value);
+		}
+		if (inspect(&file))
+			accepted++;
+		else
+			refused++;
+	}
+	printf("%s\n", accepted && refused > accepted ? "ok" : "the damage does not reach the checks");
+	free(whole.bytes);
+	free(file.bytes);
+	return 0;
+}
+"""
+
+
+def test_a_damaged_halo_pc_cache_is_refused_or_listed_within_the_file(tmp_path):
+    """Cut short at every byte of its header, index and instances, and with 60,000 seeded changes to them: no read
+    leaves a buffer (the probe is sanitized), and an accepted cache's listing stays within the file."""
+    cache, path = write_pc_cache(tmp_path)
+    source, probe = tmp_path / "damage.c", tmp_path / "damage"
+    source.write_text(PC_CACHE_DAMAGE_PROBE)
+    cc.build([source, MODULE], output=probe, includes=[MODULE.parent], std="c99", sanitize=True)
+    result = subprocess.run([str(probe), str(path), str(cache.where["index"]), str(cache.where["tag_count"])],
+                            capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
+    assert (result.returncode, result.stdout) == (0, "ok\n"), result.stderr[-2000:]
 
 
 # Work done on a map before the tag validator, which refuses blocks that name the same elements: each block of these

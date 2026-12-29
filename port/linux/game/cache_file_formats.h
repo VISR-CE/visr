@@ -34,6 +34,7 @@ against the file or buffer it refers to before it is used.
 #define CACHE_FILE_STRING_BYTES 32
 
 #define CACHE_FILE_VERSION_XBOX 5
+#define CACHE_FILE_VERSION_PC 7
 #define CACHE_FILE_VERSION_CUSTOM_EDITION 609
 
 /* Halo PC and Custom Edition keep tag data at a fixed address, as the Xbox
@@ -65,6 +66,8 @@ enum cache_file_format
 	_cache_file_format_xbox_cache,
 	/* a cache header with a version this module does not know */
 	_cache_file_format_other_cache,
+	/* recognized and inspected, not loaded (cache_file_inspect) */
+	_cache_file_format_pc_cache,
 	_cache_file_format_custom_edition_cache,
 	_cache_file_format_resource_map,
 
@@ -122,6 +125,7 @@ enum cache_file_status
 	_cache_file_status_bad_tag_name,
 	_cache_file_status_bad_tag_address,
 	_cache_file_status_bad_scenario_tag,
+	_cache_file_status_bad_scenario_type,
 	_cache_file_status_bad_model_data_range,
 	_cache_file_status_model_data_too_large,
 	_cache_file_status_unexpected_external_tag,
@@ -386,7 +390,8 @@ enum cache_file_status cache_file_resource_maps_needed(
 	struct cache_file_source *source,
 	uint32_t *types);
 
-/* Each tag of a Custom Edition cache, from its tag index and names alone:
+/* Each tag of a Custom Edition or Halo PC cache, from its tag index and
+names alone:
 `visit` is given the tag's group (as a four-character code, 'sbsp'), its
 path ("levels\a10\a10a") and whether it is the scenario's tag (by the
 handle the tag index names, whatever group it was given), until it returns
@@ -400,6 +405,28 @@ enum cache_file_status cache_file_tag_names(
 	struct cache_file_source *source,
 	cache_file_tag_name_proc visit,
 	void *context);
+
+/* What a Halo PC cache holds, from its tag index alone. */
+struct pc_cache_listing
+{
+	uint32_t tag_count;
+	uint32_t scenario_tag_index;
+	uint32_t model_data_offset; /* in the file */
+	uint32_t model_data_size;
+	/* a bit (1 << type) for each resource_map_type the tags' pixels and
+	samples are read from */
+	uint32_t resource_maps_needed;
+	int32_t problem_tag_index; /* the tag refused, or -1 */
+};
+
+/* Checks and lists a Halo PC cache (version 7), which cache_file_identify
+names but refuses with _cache_file_status_unsupported_version: nothing loads
+one yet. `identity` and `listing` are filled as far as the checks got. A
+cache of any other version is _cache_file_status_unsupported_version. */
+enum cache_file_status cache_file_inspect(
+	struct cache_file_source *source,
+	struct cache_file_identity *identity,
+	struct pc_cache_listing *listing);
 
 /* The format of a cache header already in memory (CACHE_FILE_HEADER_BYTES
 bytes), from its signatures and version alone: for callers that hold a
