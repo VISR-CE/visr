@@ -42,7 +42,7 @@ typedef struct defaults_backup_summary {
 	int units_left_out; /* save: units past the budget */
 	size_t bytes;       /* save: the archive's size */
 	int stored;         /* save: 1 when the archive differed from the stored one and was written */
-	int kept_previous;  /* save: 1 when the folder had lost config.toml (a purge) and the stored archive was kept */
+	int kept_previous;  /* save: 1 when the folder was found emptied (a purge) and the stored archive was kept */
 	int failed;         /* restore: files that could not be written back */
 } defaults_backup_summary;
 
@@ -52,8 +52,10 @@ typedef struct defaults_backup_summary {
 size_t defaults_backup_room(size_t others, size_t stored);
 
 /* Builds the archive of `data_root` (config.toml beside save/) within `limit` bytes and stores it when it differs
-   from the one stored. A folder without config.toml (a purge, not a player's deletion) never replaces a stored
-   archive that holds files: that archive is what the next launch restores from. A config.toml that is there but past
+   from the one stored. A folder the system emptied is not one the player deleted from: it lacks the mark an earlier
+   pass left in it, so the stored archive's missing files are put back first, also when the running app has written a new
+   config.toml since. When they cannot be, or config.toml is still absent, the stored archive that holds files stays:
+   it is what the next launch restores from. A config.toml that is there but past
    the budget is left out like any other unit, and the rest is stored. With less room in the store than `limit` the
    archive is built to fit it, the newest first, so a removed file does not stay in it for want of room; with room for
    less than is stored and for less than every file, what is stored stays. Returns 0, or -1 when nothing could be

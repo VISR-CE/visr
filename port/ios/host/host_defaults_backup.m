@@ -110,6 +110,9 @@ void host_defaults_backup_start(void) {
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:nil
         usingBlock:^(NSNotification *note) { (void)note; dispatch_async(backup_queue, ^{ backup_pass(); }); }];
+    /* (the system may have emptied the folder meanwhile: its files go back before the game writes there again) */
+    [center addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:nil
+        usingBlock:^(NSNotification *note) { (void)note; dispatch_async(backup_queue, ^{ backup_pass(); }); }];
     [center addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil
         usingBlock:^(NSNotification *note) {
             (void)note;
