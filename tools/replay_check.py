@@ -90,9 +90,16 @@ def runner(out, *options):
     return subprocess.run(command, cwd=ROOT).returncode
 
 
-def newest_take(folder, map_name):
-    """the base path (no extension) of the newest complete take of a map in a recordings folder, or None"""
-    takes = sorted(folder.glob(f"take-{map_name}-*.actions"), key=lambda path: path.stat().st_mtime)
+def take_names(folder, map_name):
+    """the .actions file names of a map's takes in a recordings folder (one that is not there has none)"""
+    return {path.name for path in folder.glob(f"take-{map_name}-*.actions")}
+
+
+def newest_take(folder, map_name, before=frozenset()):
+    """the base path (no extension) of the newest complete take of a map in a recordings folder, or None; the names
+    in before (take_names) are takes an earlier run left, which are not this one's"""
+    takes = sorted((folder / name for name in take_names(folder, map_name) - before),
+                   key=lambda path: path.stat().st_mtime)
     for actions in reversed(takes):
         base = actions.with_suffix("")
         if all(base.with_suffix(suffix).is_file() for suffix in (".input", ".route")):
@@ -202,14 +209,17 @@ def main():
             extra += ["--set", "debug.benchmark_staging=" + json.dumps(args.staging)]
         if args.enemy_multiplier != 1.0:
             extra += ["--set", f"debug.enemy_multiplier={args.enemy_multiplier}"]
+        # (mac_run.py copies the app's whole recordings folder into the run's, older takes with it)
+        recordings = args.out / "record" / "recordings"
+        before = take_names(data / "recordings", args.map) | take_names(recordings, args.map)
         status = runner(args.out / "record", *launch, "--exit-after", str(args.seconds), "--set", 'debug.input_record="auto"', *extra,
                         # (the suite refuses a take with the original audio-driven mouths)
                         "--set", "debug.benchmark_lip_sync=true",
                         "--set", f'debug.test_input="bot:{args.bot}"', "--init", f"game_difficulty_set {args.difficulty}",
                         "--init", f"map_name {args.map}")
-        take = newest_take(args.out / "record" / "recordings", args.map)
+        take = newest_take(recordings, args.map, before)
         if take is None:
-            print(f"replay_check: the recording run (exit {status}) left no take of {args.map}")
+            print(f"replay_check: the recording run (exit {status}) left no complete new take of {args.map}")
             return 2
     seeds = take.with_suffix(".seeds")
     lines = len(take.with_suffix(".actions").read_text().splitlines()) - 1

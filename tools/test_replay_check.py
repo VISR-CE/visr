@@ -206,3 +206,39 @@ def test_recording_run_uses_the_runner_option(tmp_path, monkeypatch):
     monkeypatch.setattr(replay_check, "runner", lambda *args: calls.append(args) or 0)
     assert replay_check.main() == 2  # The stub runner leaves no take.
     assert calls[0][1:3] == ("--runner", "appkit")
+
+
+@pytest.mark.parametrize("already_in", ["data", "out"])
+@pytest.mark.parametrize("left", ["nothing", "incomplete", "complete"])
+def test_only_a_take_the_recording_run_wrote_is_replayed(tmp_path, monkeypatch, already_in, left):
+    """The class: a tool that takes the newest file in a folder it did not empty for what its own run wrote. A
+    recording run that ended without a complete take replayed an older run's, and passed."""
+    app = tmp_path / "VISR.app"
+    (app / "Contents").mkdir(parents=True)
+    (app / "Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "test.runner"}))
+    monkeypatch.setattr(replay_check.mac_run, "native_app_default", lambda: app)
+    monkeypatch.setattr(replay_check.mac_run, "native_data_folder", lambda _: tmp_path / "data")
+    monkeypatch.setattr(sys, "argv", ["replay_check.py", "--out", str(tmp_path / "out"), "--map", "b30"])
+    copied = tmp_path / "out/record/recordings"
+    source = take(tmp_path)
+
+    def write(folder, name, suffixes=(".actions", ".input", ".route", ".seeds")):
+        folder.mkdir(parents=True, exist_ok=True)
+        for suffix in suffixes:
+            (folder / name).with_suffix(suffix).write_bytes(source.with_suffix(suffix).read_bytes())
+
+    write(tmp_path / "data/recordings" if already_in == "data" else copied, "take-b30-20260101-000000")
+
+    def runner(out, *options):
+        if out.name == "record":
+            write(copied, "take-b30-20260101-000000")  # mac_run.py copies the whole folder
+            if left != "nothing":
+                write(copied, "take-b30-20260102-000000", (".actions",) if left == "incomplete" else
+                      (".actions", ".input", ".route", ".seeds"))
+        return 0
+
+    monkeypatch.setattr(replay_check, "runner", runner)
+    replayed = []
+    monkeypatch.setattr(replay_check, "write_local_routes", lambda base, *_: replayed.append(base.name))
+    assert replay_check.main() == 2  # Nothing to replay, or no reports from the launch stub.
+    assert set(replayed) == ({"take-b30-20260102-000000"} if left == "complete" else set())
