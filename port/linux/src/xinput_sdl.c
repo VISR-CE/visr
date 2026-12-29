@@ -1560,7 +1560,8 @@ static void controllers_update(void)
 #endif
 }
 
-/* the SDL gamepads in connection order, at most one per port */
+/* The SDL gamepads by port, at most one per port. The Apple hosts order them (recognized controllers first) and list a
+0 for the port of a controller that went away while its player plays on (host_gamepad_seats.h): NULL here. */
 static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 {
 	SDL_JoystickID *ids;
@@ -1571,29 +1572,9 @@ static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 	if (!ids)
 		return 0;
 #ifdef HALO_ILP32
-	{
-		/* iOS can list input devices with a few gamepad buttons (the
-		emulator's keyboard, some phones' key devices) as generic gamepads:
-		recognised controllers take the first ports */
-		int pass;
-
-		for (pass = 0; pass < 2; pass++)
-		{
-			for (index = 0; index < count && found < PORT_COUNT; index++)
-			{
-				SDL_Gamepad *gamepad = SDL_GetGamepadFromID(ids[index]);
-				SDL_GamepadType type;
-				BOOL recognised;
-
-				if (!gamepad)
-					continue;
-				type = SDL_GetGamepadType(gamepad);
-				recognised = type != SDL_GAMEPAD_TYPE_UNKNOWN && type != SDL_GAMEPAD_TYPE_STANDARD;
-				if (recognised == (pass == 0))
-					gamepads[found++] = gamepad;
-			}
-		}
-	}
+	for (index = 0; index < count && index < PORT_COUNT; index++)
+		gamepads[index] = ids[index] ? SDL_GetGamepadFromID(ids[index]) : NULL;
+	found = index;
 #else
 	for (index = 0; index < count && found < PORT_COUNT; index++)
 	{
@@ -1615,6 +1596,8 @@ static BOOL gamepad_idle(SDL_Gamepad *gamepad)
 {
 	int index;
 
+	if (!gamepad)
+		return TRUE;
 	for (index = 0; index < SDL_GAMEPAD_BUTTON_COUNT; index++)
 	{
 		if (SDL_GetGamepadButton(gamepad, (SDL_GamepadButton)index))
@@ -1630,20 +1613,20 @@ static BOOL gamepad_idle(SDL_Gamepad *gamepad)
 
 /* the gamepad of a port: the first shares port 0 with the keyboard, but for
 two or more players with one gamepad (co-op, split screen), port 1 has it
-(the keyboard's player is 1, the gamepad's 2). It changes port only at rest:
-a button held across the change would be pressed again on the other port
+(the keyboard's player is 1, the gamepad's 2). A gamepad connected after that
+goes to port 0, and the first one's player keeps it. It changes port only at
+rest: a button held across the change would be pressed again on the other port
 (the B that leaves a profile screen leaving the game as player 1's) */
 static SDL_Gamepad *port_gamepad(SDL_Gamepad *gamepads[PORT_COUNT], int count, int port)
 {
-	if (count == 1)
-	{
-		BOOL split = pc_menu_split_players() != 0;
+	BOOL split = pc_menu_split_players() != 0;
 
-		if (split != lone_gamepad_split && gamepad_idle(gamepads[0]))
-			lone_gamepad_split = split;
-		if (lone_gamepad_split)
-			return port == 1 ? gamepads[0] : NULL;
-	}
+	/* (two gamepads never start it: their players have a port each) */
+	if (split != lone_gamepad_split && count > 0 && (count == 1 || !split) && gamepad_idle(gamepads[0]) &&
+		gamepad_idle(gamepads[1]))
+		lone_gamepad_split = split;
+	if (lone_gamepad_split && port < 2)
+		port ^= 1;
 	return port < count ? gamepads[port] : NULL;
 }
 
@@ -1658,7 +1641,7 @@ int xinput_sdl_has_physical_gamepad(void)
 	orders them last); only a recognized controller type counts as a real one */
 	for (index = 0; index < count; index++)
 	{
-		SDL_GamepadType type = SDL_GetGamepadType(gamepads[index]);
+		SDL_GamepadType type = gamepads[index] ? SDL_GetGamepadType(gamepads[index]) : SDL_GAMEPAD_TYPE_UNKNOWN;
 
 		if (type != SDL_GAMEPAD_TYPE_UNKNOWN && type != SDL_GAMEPAD_TYPE_STANDARD)
 			return 1;
@@ -2349,13 +2332,15 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 			else
 				keyboard_controls(&input, &state->Gamepad);
 		}
-		if (port_gamepad(gamepads, count, 0))
+		SDL_Gamepad *pad = port_gamepad(gamepads, count, 0);
+
+		if (pad)
 		{
 			static struct halo_glyph_held pad_use;
 			XINPUT_GAMEPAD activity = {0};
-			sdl_gamepad_state(gamepads[0], &activity);
+			sdl_gamepad_state(pad, &activity);
 			glyph_pad_activity(&pad_use, &activity);
-			sdl_gamepad_state(gamepads[0], &state->Gamepad);
+			sdl_gamepad_state(pad, &state->Gamepad);
 		}
 		/* the Sense controllers, before the test input and the replay
 		filter, so recordings see them; Create (Back) held with the right

@@ -57,6 +57,52 @@ static void *enumerator(void *context) {
     return NULL;
 }
 
+/* The ports are the players'. While two or more share the device, a controller that goes away leaves its port empty and
+   gets it back, whoever is first; with one player the ports close up. */
+static void drop_and_return(void) {
+    uint32_t out[8];
+    SDL_JoystickID primary;
+
+    atomic_store(&hidden, -1);
+    SDL_SetHint("VISR_LOCAL_PLAYERS", "1");
+    assert(host_gamepad_merge_enumerate(&merge, out, 8, NULL, &primary, NULL) == 2);
+    SDL_JoystickID first = primary, second = out[1];
+    /* player two's: a hole, never player one's controller */
+    assert(SDL_DetachVirtualJoystick(second));
+    assert(host_gamepad_merge_enumerate(&merge, out, 8, NULL, &primary, NULL) == 2);
+    assert(primary == first && out[1] == 0);
+    second = attach("hardware back");
+    assert(host_gamepad_merge_enumerate(&merge, out, 8, NULL, &primary, NULL) == 2);
+    assert(primary == first && out[1] == second);
+    /* player one's: the virtual pad alone on port one, player two's stays */
+    assert(SDL_DetachVirtualJoystick(first));
+    assert(host_gamepad_merge_enumerate(&merge, out, 8, NULL, &primary, NULL) == 2);
+    assert(out[0] == merge.virtual_id && primary == 0 && out[1] == second);
+    assert(!host_gamepad_merge_primary(&merge));
+    first = attach("hardware back");
+    assert(host_gamepad_merge_enumerate(&merge, out, 8, NULL, &primary, NULL) == 2);
+    assert(primary == first && out[1] == second && SDL_GetGamepadFromID(first));
+
+    /* the last game with two players over, with player one's controller gone: the ports close up once nothing is held */
+    assert(SDL_DetachVirtualJoystick(first));
+    (void)host_gamepad_merge_enumerate(&merge, out, 8, NULL, NULL, NULL);
+    SDL_Gamepad *pad = SDL_OpenGamepad(second);
+    assert(pad && SDL_SetJoystickVirtualButton(SDL_GetGamepadJoystick(pad), SDL_GAMEPAD_BUTTON_EAST, true));
+    SDL_UpdateGamepads();
+    SDL_SetHint("VISR_LOCAL_PLAYERS", "0");
+    assert(host_gamepad_merge_enumerate(&merge, out, 8, NULL, &primary, NULL) == 2 && primary == 0);
+    assert(SDL_SetJoystickVirtualButton(SDL_GetGamepadJoystick(pad), SDL_GAMEPAD_BUTTON_EAST, false));
+    SDL_UpdateGamepads();
+    assert(host_gamepad_merge_enumerate(&merge, out, 8, NULL, &primary, NULL) == 1 && primary == second);
+    hardware[0] = second;
+    hardware[1] = attach("hardware 1");
+
+    /* without a virtual pad (the Mac), the same seats from port one */
+    static struct host_gamepad_merge mac;
+    assert(host_gamepad_merge_enumerate(&mac, out, 8, NULL, NULL, NULL) == 3);
+    for (int i = 0; i < 3; i++) assert(out[i]);
+}
+
 int main(void) {
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "0");
     if (!SDL_Init(SDL_INIT_GAMEPAD)) {
@@ -88,6 +134,8 @@ int main(void) {
     atomic_store(&hidden, 0);
     assert(host_gamepad_merge_enumerate(&merge, out, 8, skip, &primary, &previous) == 1);
     assert(primary == hardware[1] && previous == hardware[0]);
+
+    drop_and_return();
 
     /* enumerations change the primary while two readers use it: main waits for each thread's first pass, then
        works at least 2,000 times and until each has made two more */

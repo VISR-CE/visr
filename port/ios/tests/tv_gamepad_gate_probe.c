@@ -56,6 +56,11 @@ static SDL_EventFilter pad_watch;
 bool SDL_AddEventWatch(SDL_EventFilter filter, void *context) { (void)context; pad_watch = filter; return true; }
 Uint64 SDL_GetTicksNS(void) { return 1; }
 SDL_GamepadType SDL_GetGamepadType(SDL_Gamepad *pad) { (void)pad; return SDL_GAMEPAD_TYPE_PS5; }
+SDL_GamepadType SDL_GetGamepadTypeForID(SDL_JoystickID id) { (void)id; return SDL_GAMEPAD_TYPE_PS5; }
+/* fake: one player, whose controllers keep no ports */
+bool SDL_GetHintBoolean(const char *name, bool fallback) { (void)name; return fallback; }
+void SDL_LockJoysticks(void) {}
+void SDL_UnlockJoysticks(void) {}
 
 /* tools/ios_test.py extracts these from host_tv.m */
 #include "tv_gamepad_gate.inc"

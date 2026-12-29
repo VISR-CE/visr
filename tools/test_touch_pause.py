@@ -13,14 +13,23 @@ ROOT = Path(__file__).resolve().parents[1]
 
 FAKE_SDL = r'''
 #pragma once
+#include <stdbool.h>
 #include <stdlib.h>
 typedef int SDL_JoystickID;
+typedef int SDL_GamepadButton, SDL_GamepadAxis;
+typedef enum { SDL_GAMEPAD_TYPE_UNKNOWN, SDL_GAMEPAD_TYPE_STANDARD } SDL_GamepadType;
 typedef struct { int id; int axes[6]; unsigned char buttons[32]; } SDL_Gamepad;
 static SDL_JoystickID SDL_GetGamepadID(SDL_Gamepad *pad);
 static SDL_Gamepad *SDL_GetGamepadFromID(SDL_JoystickID id);
 static __attribute__((unused)) SDL_JoystickID *SDL_GetGamepads(int *count) { *count = 0; return NULL; }
 static __attribute__((unused)) SDL_Gamepad *SDL_OpenGamepad(SDL_JoystickID id) { return SDL_GetGamepadFromID(id); }
 static __attribute__((unused)) void SDL_free(void *memory) { free(memory); }
+static __attribute__((unused)) SDL_GamepadType SDL_GetGamepadTypeForID(SDL_JoystickID id) { (void)id; return SDL_GAMEPAD_TYPE_STANDARD; }
+static __attribute__((unused)) void SDL_LockJoysticks(void) {}
+static __attribute__((unused)) void SDL_UnlockJoysticks(void) {}
+static int SDL_GetHintBoolean(const char *name, int fallback);
+static int SDL_GetGamepadButton(SDL_Gamepad *pad, int button);
+static int SDL_GetGamepadAxis(SDL_Gamepad *pad, int axis);
 '''
 
 

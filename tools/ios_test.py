@@ -299,6 +299,9 @@ probe('pad-latch-probe', ['port/ios/tests/pad_latch_probe.c', 'port/ios/host/hos
     flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host',
     *sdl_flags])
 execute([BUILD / 'pad-latch-probe', 'plain'])
+# which controller is which player's (host_gamepad_seats.h), in every order they can drop out and come back
+probe('gamepad-seats-probe', ['port/ios/tests/gamepad_seats_probe.c'],
+    flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host'])
 # player one's merged pad (host_gamepad_merge.h) with real SDL virtual pads: its ports, and its shared
 # state read on other threads while enumerations change it, under the thread sanitizer too
 for sanitizer in ('thread', 'address,undefined'):

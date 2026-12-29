@@ -2,6 +2,7 @@
 #import "host_text.h"
 #include "host_startup.h"
 #include "host_pad_latch.h"
+#include "host_gamepad_merge.h"
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #include <SDL3/SDL.h>
@@ -246,12 +247,11 @@ void host_touch_replay_active(int active) { host_menu_pointer_block(active); }
 void host_ios_touch_pause(void) {}
 /* (no touch controls on the Mac; host_sdl.c forwards VISR_TOUCH_GAMEPLAY on every platform) */
 void host_ios_touch_gameplay_changed(int gameplay) { (void)gameplay; }
+/* (no virtual pad: every controller has a port of its own) */
 int host_ios_gamepads(uint32_t *out, int capacity) {
+    static struct host_gamepad_merge merge;
     if (capacity <= 0 || !out) return 0;
-    int count = 0; SDL_JoystickID *ids = SDL_GetGamepads(&count);
-    int copied = count < capacity ? count : capacity;
-    if (ids && copied > 0) memcpy(out, ids, (size_t)copied * sizeof(*out));
-    SDL_free(ids); return copied;
+    return host_gamepad_merge_enumerate(&merge, out, capacity, NULL, NULL, NULL);
 }
 SDL_Gamepad *host_ios_gamepad_physical(SDL_Gamepad *pad) { return pad; }
 int host_ios_gamepad_type(SDL_Gamepad *pad) { return SDL_GetGamepadType(pad); }

@@ -151,7 +151,7 @@ static void check_works(uint32_t handle, SDL_JoystickID id, struct rumble *felt)
 int main(void)
 {
 	static struct host_gamepad_merge merge;
-	struct rumble stays_felt = { 0 }, returns_felt = { 0 };
+	struct rumble stays_felt = { 0 }, returns_felt = { 0 }, merged_felt = { 0 };
 	SDL_JoystickID stays, returns, ports[4];
 	uint32_t stays_handle;
 	int used;
@@ -162,6 +162,8 @@ int main(void)
 	SDL_SetHint(SDL_HINT_JOYSTICK_MFI, "0");
 	assert(SDL_Init(SDL_INIT_GAMEPAD));
 	poll_events();
+	/* (the pad port one's controller merges with, as the touch pad and the remote are) */
+	merge.virtual_id = attach(&merged_felt);
 	stays = attach(&stays_felt);
 	poll_events();
 	stays_handle = host_sdl_gamepad_from_id(stays);
@@ -173,7 +175,7 @@ int main(void)
 		returns = attach(&returns_felt);
 		poll_events();
 		/* the ports' enumeration opens the first controller itself when the guest has not yet */
-		assert(host_gamepad_merge_enumerate(&merge, ports, 4, NULL, NULL, NULL) >= 1);
+		assert(host_gamepad_merge_enumerate(&merge, ports, 4, NULL, NULL, NULL) == 2);
 		handle = host_sdl_gamepad_from_id(returns);
 		if (round % 64 == 0)
 		{
@@ -198,7 +200,7 @@ int main(void)
 	/* the controller that owns port one goes and comes back: a new handle, the same rumble and buttons */
 	assert(SDL_DetachVirtualJoystick(stays));
 	poll_events();
-	assert(!host_gamepad_merge_enumerate(&merge, ports, 4, NULL, NULL, NULL) && !host_gamepad_merge_primary(&merge));
+	assert(host_gamepad_merge_enumerate(&merge, ports, 4, NULL, NULL, NULL) == 1 && !host_gamepad_merge_primary(&merge));
 	stays = attach(&stays_felt);
 	poll_events();
 	host_gamepad_merge_enumerate(&merge, ports, 4, NULL, NULL, NULL);

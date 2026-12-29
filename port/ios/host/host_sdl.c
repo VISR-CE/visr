@@ -952,7 +952,7 @@ own, so a handle that was kept would never be used again, and the table would ru
 guest's on the connect event, host_gamepad_merge.h's), and nothing uses a gamepad after it disconnects, so all of
 them are closed. A read on another thread that still has the pointer finds nothing: SDL checks each gamepad it is
 given against those it has open. The handle goes last: until SDL has closed the gamepad, a lookup on the game's thread
-would file it again. The players keep their ports, which go by the connected controllers. */
+would file it again. The players keep their ports (host_gamepad_seats.h). */
 static void gamepad_removed(SDL_JoystickID id)
 {
 	SDL_Gamepad *gamepad;

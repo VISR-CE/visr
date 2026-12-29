@@ -7,36 +7,76 @@
    thread starts. */
 #ifndef HALO_HOST_GAMEPAD_MERGE_H
 #define HALO_HOST_GAMEPAD_MERGE_H
+#include "host_gamepad_seats.h"
 #include <SDL3/SDL.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include "host_axis_merge.h"
 
 struct host_gamepad_merge {
-    SDL_JoystickID virtual_id;
+    SDL_JoystickID virtual_id;       /* 0: none (the Mac), every controller has a port of its own */
     _Atomic SDL_JoystickID primary;
+    struct host_gamepad_seats seats; /* under SDL's joystick lock */
 };
 
-/* The ports, virtual pad first, into out; the count. skip (or NULL) leaves a controller out of
-   the ports altogether. *primary_out and *previous (each may be NULL) get the primary this
-   enumeration found and the one before it. */
+/* The guest's word that two or more players share this device: their controllers keep their ports (host_gamepad_seats.h).
+   d3d8_device.c's halo_ui_pointer_update publishes it. */
+#define HOST_LOCAL_PLAYERS_HINT "VISR_LOCAL_PLAYERS"
+
+/* No button of the connected controllers held and no stick or trigger over. SDL's own state, never the latched one
+   (host_pad_latch.h), whose reads use the presses up. */
+static inline bool host_gamepad_merge_at_rest(const struct host_gamepad_seat *pads, int count) {
+    for (int i = 0; i < count; i++) {
+        SDL_Gamepad *pad = SDL_GetGamepadFromID(pads[i].id);
+        if (!pad) continue;
+        for (int button = 0; button < SDL_GAMEPAD_BUTTON_COUNT; button++)
+            if (SDL_GetGamepadButton(pad, (SDL_GamepadButton)button)) return false;
+        for (int axis = 0; axis < SDL_GAMEPAD_AXIS_COUNT; axis++) {
+            int value = SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)axis);
+            if (value > 8000 || value < -8000) return false;
+        }
+    }
+    return true;
+}
+
+/* The ports, virtual pad first, into out; the count. A 0 is the port of a controller that went away while its player
+   plays on (host_gamepad_seats.h). skip (or NULL) leaves a controller out of the ports altogether, and gives it its
+   place back after. *primary_out and *previous (each may be NULL) get the primary this enumeration found and the one
+   before it. SDL's joystick lock covers the list and the seats together, so of two threads' enumerations the later
+   list always wins. */
 static inline int host_gamepad_merge_enumerate(struct host_gamepad_merge *merge, uint32_t *out, int capacity,
     int (*skip)(uint32_t id), SDL_JoystickID *primary_out, SDL_JoystickID *previous) {
-    int count = 0, used = 0;
-    SDL_JoystickID *ids = SDL_GetGamepads(&count);
+    bool hold = SDL_GetHintBoolean(HOST_LOCAL_PLAYERS_HINT, false);
+    struct host_gamepad_seat pads[HOST_GAMEPAD_SEATS];
+    int count = 0, connected = 0, used = 0;
     SDL_JoystickID primary = 0;
+    bool primary_seen = !merge->virtual_id;
+
     if (capacity > 0 && merge->virtual_id) out[used++] = merge->virtual_id;
-    for (int i = 0; ids && i < count; i++) {
-        if (ids[i] == merge->virtual_id || (skip && skip((uint32_t)ids[i]))) continue;
-        if (!primary) {
-            primary = ids[i];
-            if (!SDL_GetGamepadFromID(ids[i])) SDL_OpenGamepad(ids[i]);
-        } else if (used < capacity) out[used++] = ids[i];
+    SDL_LockJoysticks();
+    SDL_JoystickID *ids = SDL_GetGamepads(&count);
+    for (int i = 0; ids && i < count && connected < HOST_GAMEPAD_SEATS; i++) {
+        if (ids[i] == merge->virtual_id) continue;
+        SDL_GamepadType type = SDL_GetGamepadTypeForID(ids[i]);
+        pads[connected++] = (struct host_gamepad_seat){ .id = ids[i], .type = (int)type,
+            .generic = type == SDL_GAMEPAD_TYPE_UNKNOWN || type == SDL_GAMEPAD_TYPE_STANDARD };
+    }
+    SDL_free(ids);
+    host_gamepad_seats_update(&merge->seats, pads, connected, hold,
+        !merge->seats.held || hold || host_gamepad_merge_at_rest(pads, connected));
+    for (int at = 0; at < merge->seats.count; at++) {
+        SDL_JoystickID id = host_gamepad_seats_at(&merge->seats, at);
+        if (id && skip && skip((uint32_t)id)) continue;
+        if (!primary_seen) {
+            primary_seen = true;
+            primary = id;
+            if (id && !SDL_GetGamepadFromID(id)) SDL_OpenGamepad(id);
+        } else if (used < capacity) out[used++] = id;
     }
     SDL_JoystickID before = atomic_exchange(&merge->primary, primary);
+    SDL_UnlockJoysticks();
     if (primary_out) *primary_out = primary;
     if (previous) *previous = before;
-    SDL_free(ids);
     return used;
 }
 

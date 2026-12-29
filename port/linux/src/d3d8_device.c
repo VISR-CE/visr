@@ -4744,6 +4744,7 @@ static void ui_mouse_hold_update(int menus_active)
 
 /* source/interface/progress_bar.c; boolean is an unsigned byte in the guest. */
 extern unsigned char progress_bar_is_active(void);
+extern unsigned char pc_menu_split_players(void);
 
 /* A full-screen movie or a loading bar is up: no touch controls over it. */
 int halo_touch_overlay_covered(void)
@@ -4796,8 +4797,9 @@ int halo_ui_pointer_wait_presses(void)
 
 int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 {
-	static int pause_menu = -1;
+	static int pause_menu = -1, local_players = -1;
 	int paused = menus_active && halo_scene_class() != CONFIG_SCENE_MENU;
+	int sharing = pc_menu_split_players() != 0;
 	struct host_ui_pointer host;
 
 	/* The native sender's audio picker and the touch controls belong to the
@@ -4806,6 +4808,13 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 	{
 		pause_menu = paused;
 		host_sdl_set_hint("VISR_PAUSE_MENU", paused ? "1" : "0");
+	}
+	/* two or more players here: the host keeps each one's port while a controller is away
+	(host_gamepad_seats.h) */
+	if (sharing != local_players)
+	{
+		local_players = sharing;
+		host_sdl_set_hint("VISR_LOCAL_PLAYERS", sharing ? "1" : "0");
 	}
 	if ((menus_active != 0) != menu_up)
 	{
