@@ -276,6 +276,21 @@ last frame fed, and forgotten outside the scope and at every start. */
 skipped, STEREO_CADENCE_SKIP_PERIOD) */
 #define STEREO_CADENCE_UNMEASURED_PERIOD (1.0 / 90.0)
 
+/* the refresh period in the shortest time between two presentations at REPEAT, or 0 when that is no display's: 60 to
+120 Hz, with 2% to spare at both ends, since a display at exactly 120 Hz also measures a little under its period */
+static inline double stereo_cadence_measured_period(double shortest, int repeat)
+{
+	double period = shortest / (double)(repeat + 1);
+
+	return period >= 0.98 / 120.0 && period <= 1.02 / 60.0 ? period : 0.0;
+}
+
+/* the period to time a frame with: MEASURED, or the unmeasured one while that is 0 */
+static inline double stereo_cadence_period(double measured)
+{
+	return measured > 0.0 ? measured : STEREO_CADENCE_UNMEASURED_PERIOD;
+}
+
 struct stereo_cadence_input
 {
 	int mode;                        /* enum halo_stereo_mode in effect */
@@ -310,7 +325,7 @@ static inline int stereo_cadence_step(struct stereo_cadence_state *state, const 
 	struct stereo_cadence_verdict verdicts[2])
 {
 	int measured = in->period > 0.0, closed = 0, warm = -1, index;
-	double period = measured ? in->period : STEREO_CADENCE_UNMEASURED_PERIOD;
+	double period = stereo_cadence_period(in->period);
 	struct stereo_cadence_trigger *triggers[2];
 	long refreshes;
 

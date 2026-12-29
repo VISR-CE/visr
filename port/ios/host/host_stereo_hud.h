@@ -365,7 +365,7 @@ float host_stereo_hud_level_yaw(const float right[3], const float back[3]);
 /* The fade through black when HEAD mode's view changes between the full
 view, the screen (the film, SCREEN gameplay) and the UI's quad (a menu over
 the film, a load): the new view starts black and comes up over
-HOST_STEREO_CUT_SECONDS (6 frames at 90 Hz, 3 at 45), unless a script fade
+HOST_STEREO_CUT_SECONDS (6 frames at 90 a second, 3 at 45, 8 at 120), unless a script fade
 already covers the cut. The pause menu over gameplay keeps the full view and
 doesn't fade. */
 #define HOST_STEREO_CUT_SECONDS (6.0f / 90.0f)

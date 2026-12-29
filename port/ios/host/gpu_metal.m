@@ -12644,23 +12644,6 @@ static const char *stereo_view_name(int view)
 	return view == HOST_STEREO_VIEW_SCREEN ? "the screen" : view == HOST_STEREO_VIEW_UI ? "the UI's quad" : "the full view";
 }
 
-/* the brightness of a frame showing view (enum host_stereo_view): coming up
-from black over HOST_STEREO_CUT_SECONDS after a cut no script fade covers;
-black while requested (stereo's cut over a seat's exit glide) */
-static float stereo_cut_brightness(int view, int covered, int requested)
-{
-	int last = stereo_cut.shown, switched;
-	/* a frame stays up for the repeat count plus one refreshes of the
-	Vision Pro's 90 Hz, so the fade lasts the same time at 45 */
-	float frame_seconds = (float)(host_theater_frame_repeat() + 1) / 90.0f;
-	float brightness = host_stereo_cut_brightness(&stereo_cut, view, covered, requested, frame_seconds,
-		&switched);
-
-	if (switched)
-		platform_log("stereo: from %s to %s through black", stereo_view_name(last), stereo_view_name(view));
-	return brightness;
-}
-
 /* Stereo's frame times, for the benchmarks (avp-benchmark.sh reads the
 "frames shown for" line, as pacing_schedule's): the Compositor paces stereo,
 so its frames are measured by their presentation times, and a frame's CPU
@@ -12699,6 +12682,23 @@ static struct
 	double tick_times[PACING_TIMED_FRAMES], render_times[PACING_TIMED_FRAMES];
 	double pose_leads[PACING_TIMED_FRAMES];
 } stereo_pacing;
+
+/* the brightness of a frame showing view (enum host_stereo_view): coming up
+from black over HOST_STEREO_CUT_SECONDS after a cut no script fade covers;
+black while requested (stereo's cut over a seat's exit glide) */
+static float stereo_cut_brightness(int view, int covered, int requested)
+{
+	int last = stereo_cut.shown, switched;
+	/* a frame stays up for the repeat count plus one refreshes of the display, so the fade lasts the same time at
+	every refresh rate and repeat count */
+	float frame_seconds = (float)((host_theater_frame_repeat() + 1) * stereo_cadence_period(stereo_pacing.period));
+	float brightness = host_stereo_cut_brightness(&stereo_cut, view, covered, requested, frame_seconds,
+		&switched);
+
+	if (switched)
+		platform_log("stereo: from %s to %s through black", stereo_view_name(last), stereo_view_name(view));
+	return brightness;
+}
 
 /* the cadence line's percentiles over the frames that did (ticked 1) or did not (0) run a tick; -1: all frames */
 static void stereo_cadence_percentiles(const double *times, int ticked, double *median, double *high)
@@ -12789,7 +12789,7 @@ static void stereo_pacing_count(int view, id<MTLTexture> picture)
 		host_benchmark_compositor_frame(view, picture ? (int)picture.width : 0, picture ? (int)picture.height : 0);
 		host_benchmark_upscaler(metalfx_requested ? "metalfx" : "bilinear", frame_upscale_paths ?: HOST_UPSCALER_NONE);
 		host_benchmark_frame(interval, cpu > 0.0 ? cpu : -1.0, gpu_measured ? gpu : -1.0,
-			stereo_pacing.period > 0.0 ? stereo_pacing.period : 1.0 / 90.0, reading.simulation, measured.render,
+			stereo_cadence_period(stereo_pacing.period), reading.simulation, measured.render,
 			reading.translation, ticks);
 		host_benchmark_frame_waits(frame_gpu_waited, worker_waited);
 		host_benchmark_frame_probe();
@@ -12845,14 +12845,13 @@ static void stereo_pacing_count(int view, id<MTLTexture> picture)
 	if (++stereo_pacing.frames % 600 == 0 && stereo_pacing.timed)
 	{
 		int repeat = host_theater_frame_repeat();
-		CFTimeInterval period = stereo_pacing.shortest / (double)(repeat + 1);
+		double measured = stereo_cadence_measured_period(stereo_pacing.shortest, repeat);
+		CFTimeInterval period = stereo_cadence_period(measured);
 		unsigned long shown[6] = { 0 };
 		double cpu_median, cpu_high, gpu_median, gpu_high;
 		unsigned long index;
 
-		stereo_pacing.period_measured = period >= 1.0 / 120.0 && period <= 1.0 / 60.0;
-		if (!stereo_pacing.period_measured)
-			period = 1.0 / 90.0;
+		stereo_pacing.period_measured = measured > 0.0;
 		stereo_pacing.period = period;
 		for (index = 0; index < stereo_pacing.timed; index++)
 		{
