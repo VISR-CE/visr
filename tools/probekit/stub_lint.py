@@ -69,7 +69,7 @@ def linted_files() -> list[Path]:
     # (the generator, this detector, and the rule's own tests, whose fixtures are deliberate unmarked copies)
     python = [path for path in TOOLS.rglob('*.py') if path.name not in {'host_stubs.py', 'stub_lint.py',
                                                                          'test_probe_conventions.py'}
-              and '__pycache__' not in path.parts]
+              and '__pycache__' not in path.relative_to(TOOLS).parts]
     probes = [path for path in PROBES.rglob('*') if path.is_file() and path.suffix in C_SUFFIXES
               and path.name not in GENERATED]
     return sorted(python + probes)

@@ -24,7 +24,7 @@ def call_sites(name: str):
     found = []
     for pattern in SOURCES:
         for path in sorted((ROOT / "port/ios").rglob(pattern)):
-            if "tests" in path.parts:
+            if "tests" in path.relative_to(ROOT).parts:
                 continue
             text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), path.read_text(errors="replace"), flags=re.S)
             for number, line in enumerate(text.splitlines(), 1):

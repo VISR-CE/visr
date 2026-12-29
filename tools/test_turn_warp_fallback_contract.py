@@ -73,7 +73,7 @@ class TurnWarpFallbackContract(unittest.TestCase):
         found = {}
         for folder in ('port', 'source'):
             for path in (ROOT / folder).rglob('*'):
-                if path.suffix not in ('.c', '.m') or path.name == 'host_turn_warp.m' or 'tests' in path.parts:
+                if path.suffix not in ('.c', '.m') or path.name == 'host_turn_warp.m' or 'tests' in path.relative_to(ROOT).parts:
                     continue
                 count = len(calls(probe_source.mask(path.read_text(errors='replace'), strings=False),
                                   'host_turn_warp_active'))
@@ -178,7 +178,7 @@ class TurnWarpFallbackContract(unittest.TestCase):
         writes = []
         for folder in ('port/ios', 'port/macos'):
             for path in (ROOT / folder).rglob('*'):
-                if path.suffix not in ('.m', '.mm', '.c', '.h', '.swift') or 'tests' in path.parts:
+                if path.suffix not in ('.m', '.mm', '.c', '.h', '.swift') or 'tests' in path.relative_to(ROOT).parts:
                     continue
                 text = probe_source.mask(path.read_text(errors='replace'), strings=False)
                 writes += re.findall(r'allowsNextDrawableTimeout\s*=(?!=)\s*(\w+)', text)

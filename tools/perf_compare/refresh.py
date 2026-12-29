@@ -139,7 +139,7 @@ def fetch(target, cache):
         else:
             raise ValueError('unsupported release archive')
     apps = list(dest.glob('**/*.app'))
-    apps = [app for app in apps if not any(parent.suffix == '.app' for parent in app.parents)]
+    apps = [app for app in apps if not any(parent.suffix == '.app' for parent in app.relative_to(dest).parents)]
     if len(apps) != 1:
         raise ValueError('release app bundle ambiguous or missing')
     target['app'] = str(apps[0])

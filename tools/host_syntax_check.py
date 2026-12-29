@@ -162,7 +162,9 @@ def definer_entries(compile_commands, validation=True):
     entries = {}
     for entry in json.loads(Path(compile_commands).read_text()):
         path = Path(entry['file']).resolve()  # CMake may name the folder through a symlink
-        if path.suffix not in SYNTAX_SUFFIXES or 'third_party' in path.parts or 'sdl3' in path.parts:
+        if path.suffix not in SYNTAX_SUFFIXES or not path.is_relative_to(ROOT):
+            continue
+        if {'third_party', 'sdl3'} & set(path.relative_to(ROOT).parts):
             continue
         if path.name == 'bridges.c' and not validation:
             continue

@@ -398,7 +398,7 @@ def short_probe_timeouts(text):
 
 def test_the_python_wrappers_share_one_probe_timeout():
     for path in sorted((ROOT / "tools").rglob("*.py")):
-        if path.resolve() == Path(__file__).resolve() or "__pycache__" in path.parts:
+        if path.resolve() == Path(__file__).resolve() or "__pycache__" in path.relative_to(ROOT).parts:
             continue
         found = short_probe_timeouts(path.read_text(encoding="utf-8", errors="replace"))
         assert not found, (f"{path.relative_to(ROOT)}: a probe runs with timeout={found}, "

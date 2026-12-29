@@ -290,7 +290,7 @@ def callers_found() -> set:
     call = re.compile(r"\b(" + "|".join(NOTING) + r")\s*\(")
     for folder in SOURCES:
         for path in sorted(list(folder.rglob("*.c")) + list(folder.rglob("*.m"))):
-            if path.name == "hs.c" or "third_party" in path.parts:
+            if path.name == "hs.c" or "third_party" in path.relative_to(ROOT).parts:
                 continue
             raw = path.read_text(errors="replace")
             if not any(name in raw for name in NOTING):

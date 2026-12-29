@@ -199,6 +199,12 @@ def test_statements_join_lines_and_split_declarations_from_definitions():
     assert all(defined_name(s) is None for _, s, _ in statements("if (host_cond(2)) {\nelse if (x) {\n"))
 
 
+def is_third_party(path):
+    """a file of a bundled library, by its folders inside the repository and not by where the repository is"""
+    path = path.resolve()
+    return path.is_relative_to(ROOT) and "third_party" in path.relative_to(ROOT).parts
+
+
 # ---------- the classes
 
 
@@ -221,7 +227,7 @@ def test_linux_build_includes_only_headers_the_linux_compile_can_find():
                 name = match.group(1)
                 found = next((base / name for base in [path.parent, *dirs] if (base / name).is_file()), None)
                 if found is not None:
-                    if found.suffix == ".h" and "third_party" not in found.parts:
+                    if found.suffix == ".h" and not is_third_party(found):
                         pending.append(found.resolve())
                 elif Path(name).name in elsewhere:
                     bad.append(f"{path.relative_to(ROOT)}:{number}: \"{name}\" is {elsewhere[Path(name).name].relative_to(ROOT)}"
@@ -324,7 +330,7 @@ def reached_headers(source):
             if apple_only or not match:
                 continue
             found = next((base / match.group(1) for base in [path.parent, *dirs] if (base / match.group(1)).is_file()), None)
-            if found is not None and found.suffix == ".h" and "third_party" not in found.parts:
+            if found is not None and found.suffix == ".h" and not is_third_party(found):
                 pending.append(found.resolve())
     return reached
 

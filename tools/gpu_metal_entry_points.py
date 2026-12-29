@@ -94,7 +94,7 @@ def check(object_path):
 def find_object(build, configuration):
     """the newest gpu_metal.o under a build folder built in configuration (Xcode's folder for it: Release, or
     Release-iphoneos and the like), or None; another configuration's object, left from an earlier build, is not it"""
-    objects = sorted((path for path in Path(build).rglob('gpu_metal.o') if configuration in path.parts),
+    objects = sorted((path for path in Path(build).rglob('gpu_metal.o') if configuration in path.relative_to(build).parts),
                      key=lambda path: path.stat().st_mtime)
     return objects[-1] if objects else None
 

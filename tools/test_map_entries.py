@@ -544,7 +544,7 @@ def test_menu_code_names_the_solo_map_only_through_the_deferring_helper():
                ('port/linux/game/benchmark_scenario.c', 'benchmark_scenario_load')}
     callers = set()
     # vendored libraries are not our menu code (and do not all parse)
-    ours = [p for p in sorted((ROOT / 'port').rglob('*.c')) if 'third_party' not in p.parts]
+    ours = [p for p in sorted((ROOT / 'port').rglob('*.c')) if 'third_party' not in p.relative_to(ROOT).parts]
     for path in sorted((ROOT / 'source/interface').glob('*.c')) + ours:
         rel, text = str(path.relative_to(ROOT)), probe_source.read(path)
         for name, *_ in probe_source.definitions(text, rel):

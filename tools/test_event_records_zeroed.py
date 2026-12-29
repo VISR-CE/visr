@@ -142,7 +142,7 @@ def test_every_event_record_on_the_stack_starts_zeroed():
     found = {}
     for folder in SOURCES:
         for path in folder.rglob("*.c"):
-            if "third_party" in path.parts:
+            if "third_party" in path.relative_to(ROOT).parts:
                 continue
             sites = unzeroed_records(path.read_text(errors="replace"))
             if sites:

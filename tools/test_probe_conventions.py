@@ -309,7 +309,7 @@ def source_linted_files():
     files = {}
     for path in sorted(TOOLS.rglob('*.py')):
         name = path.relative_to(TOOLS).as_posix()
-        if '__pycache__' not in path.parts and name not in SOURCE_LINT_SKIPPED:
+        if '__pycache__' not in path.relative_to(TOOLS).parts and name not in SOURCE_LINT_SKIPPED:
             files[name] = path
     return files
 
@@ -365,7 +365,7 @@ def dangling_imports(files):
 
 def test_every_import_from_a_tools_module_names_something_it_defines():
     files = {path.relative_to(TOOLS).as_posix(): path for path in sorted(TOOLS.rglob('*.py'))
-             if '__pycache__' not in path.parts}
+             if '__pycache__' not in path.relative_to(TOOLS).parts}
     assert not dangling_imports(files)
 
 

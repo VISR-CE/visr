@@ -37,7 +37,7 @@ def test_codec_is_plain_gnu89_for_the_guest_build(tmp_path):
 def test_no_input_code_reads_a_moved_setting_from_the_config():
     """Every reader of a moved input setting goes through the profile: no config_*() call names one."""
     sources = [path for folder in ('port', 'source') for pattern in ('*.c', '*.m', '*.h')
-               for path in (ROOT / folder).rglob(pattern) if '/tests/' not in path.as_posix()]
+               for path in (ROOT / folder).rglob(pattern) if 'tests' not in path.relative_to(ROOT).parts]
     assert len(sources) > 100
     for path in sources:
         text = path.read_text(encoding='latin-1')

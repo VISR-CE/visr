@@ -21,7 +21,7 @@ def package(app, output, require_unsigned=False):
     if any(p.suffix.lower() in forbidden or p.is_symlink() for p in files):
         raise ValueError('Refusing to package game data, private keys, or symlinks')
     if require_unsigned:
-        if any(p.suffix == '.mobileprovision' or '_CodeSignature' in p.parts for p in files):
+        if any(p.suffix == '.mobileprovision' or '_CodeSignature' in p.relative_to(app).parts for p in files):
             raise ValueError('Public unsigned packages must not contain signing material')
         signature = subprocess.run(['codesign', '-d', str(app)], capture_output=True, text=True)
         if signature.returncode == 0:

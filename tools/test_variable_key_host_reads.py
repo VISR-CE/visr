@@ -23,7 +23,7 @@ ALLOWED = {("port/ios/host/host_benchmark.m", "display.render_scale"),
 
 def host_sources():
     for path in sorted((ROOT / "port/ios").rglob("*")):
-        if path.suffix in {".m", ".c", ".h", ".mm"} and "tests" not in path.parts and "build" not in path.parts:
+        if path.suffix in {".m", ".c", ".h", ".mm"} and not {"tests", "build"} & set(path.relative_to(ROOT).parts):
             yield path
 
 
@@ -53,7 +53,7 @@ GUEST_ALLOWED = {("port/linux/src/d3d8_device.c", "display.frame_rate"),    # gp
 def guest_sources():
     for base in ("port/linux", "source"):
         for path in sorted((ROOT / base).rglob("*")):
-            if path.suffix in {".c", ".h", ".m"} and "tests" not in path.parts and path.name != "port_config.c":
+            if path.suffix in {".c", ".h", ".m"} and "tests" not in path.relative_to(ROOT).parts and path.name != "port_config.c":
                 yield path
 
 

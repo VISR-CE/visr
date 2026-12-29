@@ -245,7 +245,7 @@ def render_screenshots(label, sets, folder, options, run):
         raise Failure(f"the screenshot job {label} failed (exit {result.returncode})")
     pictures = {}
     for name in sets:
-        found = sorted(p for p in (folder / name).rglob("*") if p.suffix in (".png", ".bmp") and "benchmark" not in p.parts)
+        found = sorted(p for p in (folder / name).rglob("*") if p.suffix in (".png", ".bmp") and "benchmark" not in p.relative_to(folder / name).parts)
         if not found:
             raise Failure(f"the screenshot job {label} wrote no picture for the {name} settings")
         pictures[name] = found[-1]
