@@ -49,7 +49,7 @@ static long main_loss_last_tick,main_respawn_last_tick;
 static long tick;
 static int paused,cinematic,reverts,attempts,spawns,teleports,player_count=2;
 static long global_scenario_index=1;
-static int projectiles,enemies,airborne,vehicle_moving,spawn_failed,teleport_failed,multiplayer;
+static int projectiles,enemies,airborne,vehicle_moving,spawn_failed,teleport_failed,multiplayer,follow_camera;
 static int drawn_count;
 static wchar_t drawn_text[128];
 static boolean waiting_to_start;
@@ -121,6 +121,7 @@ static long game_time_get(void) {return tick;}
 static int game_time_get_paused(void) {return paused;}
 static int cinematic_in_progress(void) {return cinematic;}
 static int game_engine_running(void) {return multiplayer;}
+static boolean network_game_allow_follow_camera(void) {return follow_camera;}
 static struct gamepad_state *input_get_gamepad_state(short i) {
     return i>=0&&i<MAXIMUM_GAMEPADS ? &gamepads[i] : NULL;
 }
@@ -157,7 +158,7 @@ static void reset(int count) {
     global_scenario_index=1;
     drawn_count=0;drawn_text[0]=0;waiting_to_start=FALSE;
     paused=cinematic=reverts=attempts=spawns=teleports=0;
-    projectiles=enemies=airborne=vehicle_moving=spawn_failed=teleport_failed=multiplayer=0;
+    projectiles=enemies=airborne=vehicle_moving=spawn_failed=teleport_failed=multiplayer=follow_camera=0;
     player_count=count;
     for(i=0;i<count;i++) {players[i].unit_index=i?NONE:100;players[i].team_index=0;objects[i].object.bounding_sphere_center.x=100+i;}
     for(i=0;i<MIN(count,MAXIMUM_LOCAL_PLAYERS);i++)
@@ -260,6 +261,12 @@ static void cameras(void) {
     dead_camera_update(&c,&control,&command);assert(c.unit_index==101);
     paused=0;multiplayer=1;c.switch_timer=0;
     dead_camera_update(&c,&control,&command);assert(c.unit_index==100&&c.switch_timer==15);
+    /* a player waiting to respawn follows the others in multiplayer only when the host allows it */
+    reset(2);
+    dead_camera_new(&c,1,NONE);assert(c.switch_timer==3);
+    follow_camera=1;dead_camera_new(&c,1,NONE);assert(c.switch_timer==3);
+    multiplayer=1;dead_camera_new(&c,1,NONE);assert(c.switch_timer==15);
+    follow_camera=0;dead_camera_new(&c,1,NONE);assert(c.switch_timer==FLT_MAX);
 }
 static void setup_coop_death(void) {
     reset(2);
