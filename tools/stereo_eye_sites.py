@@ -86,6 +86,8 @@ SITES = {
     (X + "rasterizer_xbox_water.c", "rasterizer_water_draw"): ("same", "forward"),
     (X + "rasterizer_xbox_screen_effect.c", "rasterizer_screen_effect_set_texture_transforms"): (
         "same", "viewport and window bounds"),
+    (X + "rasterizer_xbox_screen_effect.c", "rasterizer_screen_effect_noise_period"): (
+        "same", "eye 0's time, kept for the frame's later passes"),
     (X + "rasterizer_xbox_screen_effect.c", "_rasterizer_screen_effect"): ("same", "viewport bounds"),
     (X + "rasterizer_xbox_screen_effect.c", "_rasterizer_screen_flash"): ("same", "viewport bounds"),
     (X + "rasterizer_xbox_screen_effect.c", "hdr_quad"): ("same", "viewport bounds"),

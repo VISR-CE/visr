@@ -220,6 +220,25 @@ static real_vector2d vector2d_reciprocal(
 	return reciprocal;
 }
 
+/* port: the 1/30 s period the video noise is drawn for. The native builds draw
+several frames per tick (port/linux/game/render_interpolation.c): the noise
+moves 30 times a second, as the Xbox did once a frame, not every frame. A
+stereo frame draws the effect in each eye's pass and in the zoom's, and the
+clock can cross into the next period between them, so the later passes keep
+the first's. */
+static unsigned long rasterizer_screen_effect_noise_period(
+	void)
+{
+	static unsigned long period;
+
+	if (!halo_stereo_repeat_pass() && halo_stereo_current_layer() != HALO_STEREO_LAYER_ZOOM)
+	{
+		period = (unsigned long)system_milliseconds() / (MILLISECONDS_PER_SECOND / TICKS_PER_SECOND);
+	}
+
+	return period;
+}
+
 static void rasterizer_screen_effect_set_texture_transforms(
 	struct rasterizer_cinematic_screen_effect_parameters const *parameters,
 	short pass,
@@ -450,12 +469,8 @@ static void rasterizer_screen_effect_set_texture_transforms(
 				223,
 				main_get_window_count()<=1);
 
-			/* The native builds draw several frames per tick
-			(port/linux/game/render_interpolation.c): move the noise 30 times
-			a second, as the Xbox did once a frame, not every frame. */
 			{
-				unsigned long noise_seed =
-					(unsigned long)system_milliseconds() / (MILLISECONDS_PER_SECOND / TICKS_PER_SECOND) * 0x9E3779B1UL;
+				unsigned long noise_seed = rasterizer_screen_effect_noise_period() * 0x9E3779B1UL;
 
 				noise_seed ^= noise_seed >> 16;
 				noise_seed *= 0x7FEB352DUL;
