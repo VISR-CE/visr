@@ -65,4 +65,18 @@ static inline struct halo_display_size halo_display_present_size(
     }
     return size;
 }
+
+/* Two-screen play's frame (display.two_screens): the two views stacked, `columns` wide in the 480-line layout
+   (duo_view_frame_columns). `display` is the size at which the wider-pixeled display is not enlarged, and `lines` the
+   frame's where the taller view has view_lines (0: the display's own). 0 when the displays' sizes are not known. */
+static inline int halo_display_two_views(long columns, const double aspect[2], const double pixels_high[2],
+    long view_lines, struct halo_display_size *display, long *lines)
+{
+    if (columns < 240 || !(aspect[0] > 0) || !(aspect[1] > 0) || !(pixels_high[0] >= 1) || !(pixels_high[1] >= 1)) return 0;
+    double wide = fmax(aspect[0] * pixels_high[0], aspect[1] * pixels_high[1]);
+    display->width = (long)floor(wide + 0.5);
+    display->height = (long)floor(wide * 480.0 / columns + 0.5);
+    *lines = view_lines > 0 ? (long)ceil(view_lines * 480.0 * fmin(aspect[0], aspect[1]) / columns) : 0;
+    return 1;
+}
 #endif

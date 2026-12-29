@@ -419,6 +419,7 @@ __attribute__((weak)) void host_turn_warp_wait(void)
 #include "host_controller_age.h"
 #include "host_crash.h"
 #include "host_data_updates.h"
+#include "host_duo_dual_policy.h"
 #include "host_external.h"
 #include "host_external_mode.h"
 #include "host_frame_counter_stats.h"
@@ -827,6 +828,44 @@ __attribute__((weak)) void host_dismiss_window(UIWindow *window)
 #endif
 __attribute__((weak)) int host_display_supports_portrait(void)
 { int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
+__attribute__((weak)) void host_duo_capture_failed(struct host_duo_capture *capture, double now)
+{ }
+__attribute__((weak)) void host_duo_capture_interruption(struct host_duo_capture *capture, int ended)
+{ }
+__attribute__((weak)) enum host_duo_capture_action host_duo_capture_step(struct host_duo_capture *capture, int wanted, int exists, int running, double now)
+{ fprintf(stderr, "host_stubs: probe called host_duo_capture_step without defining it\n"); abort(); }
+__attribute__((weak)) int host_duo_dual_cover_upright(int interface_orientation, int cover_native_top)
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_cover_upright without defining it\n"); abort(); }
+__attribute__((weak)) struct host_duo_dual_decision host_duo_dual_decide(struct host_duo_dual_input input)
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_decide without defining it\n"); abort(); }
+__attribute__((weak)) int host_duo_dual_device(enum host_duo_mode mode, int folds, int simulate)
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_device without defining it\n"); abort(); }
+__attribute__((weak)) struct host_duo_rect host_duo_dual_fit(struct host_duo_rect destination, double source_width, double source_height)
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_fit without defining it\n"); abort(); }
+__attribute__((weak)) int host_duo_dual_innermost(float (*holes)[4], int count)
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_innermost without defining it\n"); abort(); }
+__attribute__((weak)) enum host_duo_mode host_duo_dual_mode(const char *value)
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_mode without defining it\n"); abort(); }
+__attribute__((weak)) struct host_duo_rect host_duo_dual_safe(struct host_duo_rect display, const float insets[4])
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_safe without defining it\n"); abort(); }
+__attribute__((weak)) struct host_duo_dual_input host_duo_dual_simulated(struct host_duo_dual_input input, const char *permission)
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_simulated without defining it\n"); abort(); }
+__attribute__((weak)) int host_duo_dual_simulated_now(const char *value, double shown)
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_simulated_now without defining it\n"); abort(); }
+__attribute__((weak)) int host_duo_dual_strained(int was, int low_power, int thermal)
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_strained without defining it\n"); abort(); }
+__attribute__((weak)) void host_duo_dual_trim(const float crop[4], double width, double height, struct host_duo_rect destination, float out[4])
+{ }
+__attribute__((weak)) int host_duo_dual_viewports_valid(unsigned count, const float rects[8])
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_viewports_valid without defining it\n"); abort(); }
+__attribute__((weak)) int host_duo_notice_step(struct host_duo_notice *notice, int wanted, int kept, int simulate, int shown)
+{ fprintf(stderr, "host_stubs: probe called host_duo_notice_step without defining it\n"); abort(); }
+__attribute__((weak)) int host_duo_pacing_frame(struct host_duo_pacing *pacing, int had_drawable, struct host_duo_pacing_report *out)
+{ fprintf(stderr, "host_stubs: probe called host_duo_pacing_frame without defining it\n"); abort(); }
+__attribute__((weak)) void host_duo_pacing_pair(struct host_duo_pacing *pacing, uint64_t frame, int cover, double presented_time)
+{ }
+__attribute__((weak)) void host_duo_pacing_shown(struct host_duo_pacing *pacing, double presented_time)
+{ }
 __attribute__((weak)) int host_dynamic_resolution_lines(int ceiling_lines)
 { fprintf(stderr, "host_stubs: probe called host_dynamic_resolution_lines without defining it\n"); abort(); }
 __attribute__((weak)) void host_dynamic_resolution_scene(int enabled, int floor_lines)

@@ -361,6 +361,12 @@ probe('posture-layout-probe', ['port/ios/tests/posture_layout_probe.c'],
     flags=['-O2', '-fsanitize=address,undefined', '--include-directory=port/ios/host',
     '--include-directory=port/linux/src', '--include-directory=port/runtime/include'])
 
+# display.two_screens (iPhone Duo two-screen play): the camera-session decision over the posture classifier, the
+# per-display view shapes and the crop checks
+probe('duo-dual-policy-probe', ['port/ios/tests/duo_dual_policy_probe.c', 'port/ios/host/host_duo_dual_policy.c',
+    'port/linux/src/duo_view_bounds.c'],
+    sanitize=True, includes=['port/ios/host', 'port/linux/src'])
+
 probe('panel-probe', ['port/ios/tests/panel_probe.c'],
     flags=['-O2', '-fsanitize=address,undefined', '--include-directory=port/ios/host'])
 
