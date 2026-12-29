@@ -135,11 +135,10 @@ def _evaluators() -> str:
 
 def _table() -> list[tuple[str, bool]]:
     """each script function with whether a map may call it, in the table's order"""
-    text = probe_source.read(HS)
-    functions = text[text.index("struct hs_function_table_storage hs_function_table="):]
-    names = re.findall(r"&(\w+)_definition\b", functions[:functions.index("};")])
-    allowed = text[text.index("hs_function_allowed_in_maps[]="):]
-    entries = re.findall(r"^\t(TRUE|FALSE), /\* ([^\s:]+)", allowed[:allowed.index("};")], re.MULTILINE)
+    functions = probe_source.block(HS, "struct hs_function_table_storage hs_function_table=")
+    names = re.findall(r"&(\w+)_definition\b", functions)
+    allowed = probe_source.block(HS, "static boolean const hs_function_allowed_in_maps[]=")
+    entries = re.findall(r"^\t(TRUE|FALSE), /\* ([^\s:]+)", allowed, re.MULTILINE)
     assert len(names) == len(entries) > 300
     # (a definition's own name is not always its script name: compare where the two are the same)
     listed = {name for _, name in entries}
@@ -153,10 +152,10 @@ def test_the_console_switches_maps_and_a_script_only_names_the_next_mission(tmp_
 
 
 def test_the_probe_sees_a_script_with_the_consoles_powers(tmp_path):
-    evaluators = _evaluators()
-    asked = "hs_runtime_thread_is_console_command(thread_index)"
-    assert evaluators.count(asked) == len(EVALUATORS)
-    result = _run(tmp_path, evaluators.replace(asked, "thread_index >= 0"))
+    evaluators = "\n".join(
+        probe_source.mutated(probe_source.function(HS, name), "hs_runtime_thread_is_console_command(thread_index)",
+                             "thread_index >= 0") for name in EVALUATORS)
+    result = _run(tmp_path, evaluators)
     assert result.returncode == 1, result.stdout + result.stderr
     assert "switch(mission2)" in result.stdout and "lobby(beavercreek)" in result.stdout, result.stdout
 

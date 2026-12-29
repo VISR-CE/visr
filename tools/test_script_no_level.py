@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from probe_timeouts import PROBE_RUN_SECONDS
 from probekit import cc, source as probe_source
 
 RUNTIME = "source/hs/hs_runtime.c"
@@ -245,5 +246,5 @@ def binary():
 @pytest.mark.parametrize("clock", ("menu-less", "level"))
 @pytest.mark.parametrize("script", ("sleep", "sleep_until", "sleep_until-options", "game_time", "nested"))
 def test_script_that_reads_the_clock(binary, script, clock):
-    result = subprocess.run([str(binary), script, clock], capture_output=True, text=True, timeout=30)
+    result = subprocess.run([str(binary), script, clock], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
     assert result.returncode == 0, result.stdout + result.stderr

@@ -37,7 +37,7 @@ static struct { int unit_index; struct { unsigned damage_flags; } object; } thin
 static int game_connection(void) { return connection; }
 static long game_time_get(void) { return 100; }
 static int local_player_get_player_index(int slot) { (void)slot; return NONE; }
-static void config_profile_game_safe_point(int point) { (void)point; }
+void config_profile_game_safe_point(int point);
 static void game_state_note_event(const char *name) { (void)name; }
 static void game_state_call_before_load_procs(void) { before++; }
 static void game_state_call_after_load_procs(void) { after++; }
