@@ -66,11 +66,16 @@ static inline int halo_glyph_mouse_motion_active(float dx, float dy)
 }
 
 /* The distance is summed over the motion reports since another input was last used: a mouse reporting a point at a
-time has moved as far after a few reports as one report of a fast one, while a desk's wobble sums to nothing. */
-struct halo_glyph_motion { float x, y; };
+time has moved as far after a few reports as one report of a fast one, while a desk's wobble sums to nothing. A pause
+ends the movement: two nudges minutes apart are not one movement. */
+#define HALO_GLYPH_MOUSE_MOTION_PAUSE_MS 500
+struct halo_glyph_motion { float x, y; unsigned long long moved_ms; };
 
-static inline int halo_glyph_motion_note(struct halo_glyph_motion *motion, float dx, float dy)
+static inline int halo_glyph_motion_note(struct halo_glyph_motion *motion, float dx, float dy, unsigned long long now_ms)
 {
+	if (dx == 0.0f && dy == 0.0f) return 0;
+	if (now_ms - motion->moved_ms > HALO_GLYPH_MOUSE_MOTION_PAUSE_MS) motion->x = motion->y = 0.0f;
+	motion->moved_ms = now_ms;
 	motion->x += dx;
 	motion->y += dy;
 	if (!halo_glyph_mouse_motion_active(motion->x, motion->y)) return 0;

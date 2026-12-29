@@ -84,9 +84,11 @@ typedef struct { unsigned short wButtons; unsigned char bAnalogButtons[8]; short
 static struct halo_pointer_gate gate;
 static void feed(SDL_Event event) { halo_pointer_gate_classify(&gate, &event); halo_controller_glyph_input_event(&event); }
 static void window(unsigned type) { SDL_Event event; memset(&event, 0, sizeof(event)); event.type = type; feed(event); }
+static Uint64 event_ms = 1000;
 static void motion(float x, float y, float dx, float dy, unsigned which)
 {
 	SDL_Event event; memset(&event, 0, sizeof(event)); event.type = SDL_EVENT_MOUSE_MOTION;
+	event.motion.timestamp = SDL_MS_TO_NS(event_ms);
 	event.motion.x = x; event.motion.y = y; event.motion.xrel = dx; event.motion.yrel = dy; event.motion.which = which;
 	feed(event);
 }
@@ -186,6 +188,12 @@ int main(void)
 	pointer.moved = 0; pointer.left_clicks = 1; halo_controller_glyph_pointer_activity(1, &pointer); expect(MOUSE);
 	pointer.left_clicks = 0;
 	halo_controller_glyph_pointer_activity(0, &pointer); expect(MOUSE);   /* (no menu up) */
+	/* nudges with a long pause between them are not one movement; a slow movement still is */
+	key(SDL_SCANCODE_DOWN, 0, 0);
+	motion(541, 400, 1, 0, 0); expect(KEYS);
+	event_ms += 60000; motion(542, 400, 1, 0, 0); expect(KEYS);
+	event_ms += 60000; motion(543, 400, 1, 0, 0); expect(KEYS);
+	event_ms += 100; motion(544, 400, 1, 0, 0); expect(MOUSE);
 	/* held state counts when it starts: a stick held through a mouse movement does not take the input back */
 	key(SDL_SCANCODE_DOWN, 0, 0);
 	pad.sThumbLX = 20000; glyph_pad_activity(&pad_use, &pad); expect(PAD);
@@ -309,6 +317,9 @@ typedef struct { unsigned short wButtons; unsigned char bAnalogButtons[8]; short
 #include "halo_ui_pointer.h"
 struct host_ui_pointer { int active, moved, left_clicks, right_clicks, wheel_steps; float radius; };
 struct platform_input_state { int focused, mouse_released, mouse_buttons[3]; unsigned char keys[512]; float mouse_dx, mouse_dy, mouse_wheel; };
+/* fake: the time the probe sets per case */
+static unsigned long long polled_ms = 1000;
+static unsigned long long SDL_GetTicks(void) { return polled_ms; }
 ''' + COMMON + r'''
 /* FUNCTIONS */
 
@@ -350,6 +361,12 @@ int main(void)
 	input.mouse_dx = -1; glyph_polled_activity(&input); expect(KEYS);
 	input.mouse_dx = 1; glyph_polled_activity(&input); expect(KEYS);
 	glyph_polled_activity(&input); expect(MOUSE);
+	/* nudges with a long pause between them are not one movement */
+	input.mouse_dx = 0; input.keys[82] = 1; glyph_polled_activity(&input); expect(KEYS);
+	input.keys[82] = 0;
+	input.mouse_dx = 1; glyph_polled_activity(&input); expect(KEYS);
+	input.mouse_dx = 0; polled_ms += 60000; glyph_polled_activity(&input); expect(KEYS);
+	input.mouse_dx = 1; glyph_polled_activity(&input); expect(KEYS);
 	input.mouse_dx = 0;
 	/* a mouse button held does not take the input back from a key pressed after it */
 	input.keys[81] = 1; glyph_polled_activity(&input); expect(KEYS);

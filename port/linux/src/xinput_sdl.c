@@ -1710,7 +1710,8 @@ void halo_controller_glyph_input_event(union SDL_Event const *event)
 		source = HALO_GLYPH_INPUT_MOUSE;
 		/* the host classified this event once (halo_pointer_gate_classify): a position report arrives with zero deltas */
 		active = event->motion.which != SDL_TOUCH_MOUSEID && event->motion.which != SDL_PEN_MOUSEID &&
-			halo_glyph_motion_note(&glyph_mouse_motion, event->motion.xrel, event->motion.yrel);
+			halo_glyph_motion_note(&glyph_mouse_motion, event->motion.xrel, event->motion.yrel,
+				SDL_NS_TO_MS(event->motion.timestamp));
 		break;
 	case SDL_EVENT_MOUSE_BUTTON_DOWN:
 		source = HALO_GLYPH_INPUT_MOUSE;
@@ -1792,7 +1793,7 @@ static void glyph_polled_activity(struct platform_input_state const *input)
 		HALO_GLYPH_KEY_MODIFIER_GUI : 0;
 	if (!input->mouse_released)
 		glyph_input_note(HALO_GLYPH_INPUT_MOUSE, 0,
-			halo_glyph_motion_note(&glyph_mouse_motion, input->mouse_dx, input->mouse_dy) ||
+			halo_glyph_motion_note(&glyph_mouse_motion, input->mouse_dx, input->mouse_dy, SDL_GetTicks()) ||
 			input->mouse_wheel != 0.0f);
 	for (index = 0; index < PLATFORM_MOUSE_BUTTON_COUNT; index++)
 		glyph_input_note(HALO_GLYPH_INPUT_MOUSE, 0,
