@@ -571,8 +571,8 @@ static void render_window(
 
 		structure_render_detail_objects();
 		/* port: soft particle edges (display.soft_particles): the depth of
-		every opaque surface (the water's queue, drawn above, writes none),
-		for the particles among the transparent geometry drawn next */
+		every opaque surface and of the water drawn above (not sky water or
+		water drawn before the fog), for the particles drawn next */
 		halo_soft_particles_prepare(rasterizer_camera->z_near, rasterizer_camera->z_far,
 			rasterizer_frustum->projection_matrix[2][2], rasterizer_frustum->projection_matrix[3][2]);
 		rasterizer_transparent_geometry_draw(FALSE);
