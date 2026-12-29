@@ -147,20 +147,29 @@ def setting_choices(name, settings):
     """a string setting's accepted names as a list ('#' stands for a whole number in quotes, 30 to 1000, as in
     port_profile_keys.h), or None when any text is accepted: the table's own choices, else the profile table's"""
     if settings[name].get('x-choices'):
-        return settings[name]['x-choices'].split('|')
+        return settings[name]['x-choices'].removeprefix(',').split('|')
     key = profile_check.profile_keys().get(name)
     return key[3] if key and key[3] else None
 
 
+def takes_list(name, settings):
+    """whether a string setting's value is a comma-separated list, each part one of its names (a leading comma in the
+    table's choices)"""
+    return settings[name].get('x-choices', '').startswith(',')
+
+
 def with_choices(settings):
-    """settings with each closed string setting's names as a JSON Schema enum (x-choices replaced by it)"""
+    """settings with each closed string setting's names as a JSON Schema enum, or a pattern for a list (x-choices replaced by it)"""
     result = {}
     for name, item in settings.items():
         item = {key: value for key, value in item.items() if key != 'x-choices'}
         names = setting_choices(name, settings)
         if names:
             named = [choice for choice in names if choice != '#']
-            if '#' in names:
+            if takes_list(name, settings):
+                part = '|'.join(re.escape(choice) for choice in named)
+                item['pattern'] = f'^(?:{part})(?:,(?:{part}))*$'
+            elif '#' in names:
                 item['oneOf'] = [{'enum': named}, {'pattern': r'^(?:[3-9][0-9]|[1-9][0-9]{2}|1000)$'}]
             else:
                 item['enum'] = named

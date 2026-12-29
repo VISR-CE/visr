@@ -2958,7 +2958,8 @@
           "x-platforms": [
             "apple",
             "desktop"
-          ]
+          ],
+          "pattern": "^(?:|xbox|playstation|switch|mfi|keyboard|touch|missing|mouse|mouse\\+keyboard)(?:,(?:|xbox|playstation|switch|mfi|keyboard|touch|missing|mouse|mouse\\+keyboard))*$"
         },
         "test_input": {
           "type": "string",

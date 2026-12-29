@@ -1,3 +1,4 @@
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -75,7 +76,7 @@ def test_choices_have_one_source():
     assert own & set(profile_check.profile_keys()) == set(), 'a profile setting takes its choices from port_profile_keys.h'
     for name in own:
         assert settings[name]['type'] == 'string'
-        names = settings[name]['x-choices'].split('|')
+        names = settings_schema.setting_choices(name, settings)
         assert len(names) == len(set(names)) and any(names), name
         assert settings[name]['default'] in names, f'{name}: the default is not one of its choices'
 
@@ -83,6 +84,18 @@ def test_choices_have_one_source():
 def test_schema_carries_the_choices():
     config = settings_schema.config_schema(settings_schema.config_settings())
     assert config['properties']['debug']['properties']['encode_thread']['enum'] == ['', 'off', 'inline', 'thread']
+
+
+def test_list_setting_checks_every_part():
+    glyphs = 'debug.controller_glyph_family='
+    for value in ('""', '"xbox"', '"mouse+keyboard"', '"xbox,playstation"', '",,switch"', '"touch,"'):
+        assert set_check.problems([glyphs + value]) == [], value
+    for value in ('"xbx"', '"xbox360"', '"xbox,ps5"', '"keyboard2,xbox"', '"xbox, switch"', '"XBOX"'):
+        assert 'must be one of' in refusal(glyphs + value), value
+    pattern = settings_schema.config_schema(settings_schema.config_settings())['properties']['debug']['properties'][
+        'controller_glyph_family']['pattern']
+    for value, accepted in (('', 1), ('xbox,,touch', 1), ('mouse+keyboard', 1), ('mousekeyboard', 0), ('xbox,ps5', 0)):
+        assert bool(re.search(pattern, value)) == bool(accepted), value
 
 
 def test_command_line_exit_status():

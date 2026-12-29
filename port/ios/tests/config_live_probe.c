@@ -116,6 +116,29 @@ static void check_profile_shadowed(void)
 	config_workload_set(0, "campaign");
 }
 
+/* a setting whose value is a list by controller: every part is checked, and an empty one is allowed */
+static void check_list_choices(void)
+{
+	static const char *const accepted[] = { "xbox", "xbox,playstation", ",,switch", "xbox,", "mouse+keyboard", "" };
+	static const char *const refused[] = { "xbx", "xbox360", "xbox,ps5", "ps5,xbox", "xbox,playstatio", "xbox, switch", "mouse+" };
+	char note[200];
+	size_t index;
+
+	fresh();
+	launch("");
+	for (index = 0; index < sizeof(accepted) / sizeof(accepted[0]); index++)
+	{
+		assert(live("debug.controller_glyph_family", accepted[index], note, sizeof(note)));
+		assert(!strcmp(config_string("debug.controller_glyph_family"), accepted[index]));
+	}
+	for (index = 0; index < sizeof(refused) / sizeof(refused[0]); index++)
+	{
+		assert(!live("debug.controller_glyph_family", refused[index], note, sizeof(note)));
+		assert(strstr(note, "is not one of") && !strstr(note, "one of ,"));
+		assert(!strcmp(config_string("debug.controller_glyph_family"), ""));
+	}
+}
+
 /* values that are not the setting's type or choices, unknown and launch-only settings: refused, nothing changes */
 static void check_refusals(void)
 {
@@ -164,6 +187,7 @@ int main(void)
 	check_graphics();
 	check_mode_replaced();
 	check_profile_shadowed();
+	check_list_choices();
 	check_refusals();
 	puts("config_live_probe: ok");
 	return 0;

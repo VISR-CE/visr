@@ -26,7 +26,7 @@ debug.controller_replay debug.controller_aim_axes display.ui_redraw_pictures dis
 network.address network.broadcast network.delta_url network.brokers_file network.stun_servers discord.application_id
 debug.external_mode debug.knob_at debug.knob_cycle_start debug.knob_cycle_values debug.benchmark_staging debug.input_record debug.language
 debug.benchmark_suite debug.input_replay debug.network_test debug.network_test_pickup_weapon debug.network_test_weapon
-debug.controller_glyph_family debug.test_input debug.test_keys debug.side_by_side_tangents debug.side_by_side_head_yaw
+debug.test_input debug.test_keys debug.side_by_side_tangents debug.side_by_side_head_yaw
 debug.head_sweep debug.test_text_answer debug.render_capture debug.render_capture_frames
 debug.render_validation_allow debug.shader_list_record debug.menu_open debug.menu_sequence debug.menu_error
 debug.menu_text_seed debug.gpu_skip_vertex_shaders debug.gpu_dump_shaders debug.gpu_shader_replay
@@ -83,7 +83,8 @@ def problem(assignment, settings=None, bare_strings=False):
         key = profile
     else:
         return None
-    why = profile_check.value_problem(name, parsed, key)
+    parts = parsed.split(',') if names and settings_schema.takes_list(name, settings) else [parsed]
+    why = next(filter(None, (profile_check.value_problem(name, part, key) for part in parts)), None)
     return f'{name}: {value} {why}' if why else None
 
 

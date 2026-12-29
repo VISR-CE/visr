@@ -111,7 +111,8 @@ struct config_setting
 	const char *comment;
 	enum config_tier tier;
 	/* a string setting's accepted values as "a|b|#" (an empty name first: empty is accepted; # a whole number in quotes,
-	   30 to 1000), or NULL when any text is: tools/settings_schema.py reads it, and tools/set_check.py refuses the rest
+	   30 to 1000), or NULL when any text is; ",a|b" is a comma-separated list, each part one of them:
+	   tools/settings_schema.py reads it, and tools/set_check.py refuses the rest
 	   before a run launches (the parsers below fall back to a default without a word) */
 	const char *choices;
 };
@@ -1773,7 +1774,8 @@ static const struct config_setting config_settings[] =
 		"be set up and started first (a host's messages to its own client are\n"
 		"damaged too)." },
 	{ "debug.controller_glyph_family", _config_string, "\"\"", "HALO_CONTROLLER_GLYPH_FAMILY", _environment_value, _platform_all,
-		"Development capture override by controller port, comma-separated: xbox, playstation, switch, mfi, keyboard, touch, missing; for the menus' input as a whole (the first part), also mouse (a mouse with no keyboard attached) and mouse+keyboard." },
+		"Development capture override by controller port, comma-separated: xbox, playstation, switch, mfi, keyboard, touch, missing; for the menus' input as a whole (the first part), also mouse (a mouse with no keyboard attached) and mouse+keyboard.",
+		_tier_derived, ",|xbox|playstation|switch|mfi|keyboard|touch|missing|mouse|mouse+keyboard" },
 	{ "debug.test_input", _config_string, "\"\"", "HALO_TEST_INPUT", _environment_value, _platform_all,
 		"\"bot:<seed>\" plays controller 1 with a scripted pattern (automated\n"
 		"network tests); \"look:<seed>\" stands still, only turning and looking\n"
@@ -4434,8 +4436,9 @@ void config_set_live_hook(config_live_hook_function *hook)
 	config_live_hook = hook;
 }
 
-/* whether text is one of choices ("a|b|#": an empty name accepts empty text, # a whole number 30 to 1000) */
-static int config_choice_accepted(const char *choices, const char *text)
+/* whether the length characters at text are one of choices ("a|b|#": an empty name accepts empty text, # a whole number
+30 to 1000) */
+static int config_choice_named(const char *choices, const char *text, size_t text_length)
 {
 	const char *start = choices;
 
@@ -4449,14 +4452,31 @@ static int config_choice_accepted(const char *choices, const char *text)
 			char *rest;
 			long number = strtol(text, &rest, 10);
 
-			if (*text && !*rest && number >= 30 && number <= 1000)
+			if (text_length && rest == text + text_length && number >= 30 && number <= 1000)
 				return 1;
 		}
-		else if (strlen(text) == length && !strncmp(start, text, length))
+		else if (text_length == length && !strncmp(start, text, length))
 			return 1;
 		if (!end)
 			return 0;
 		start = end + 1;
+	}
+}
+
+/* whether text is what choices accept: one of them, or (a leading comma) a comma-separated list of them */
+static int config_choice_accepted(const char *choices, const char *text)
+{
+	size_t length;
+
+	if (*choices != ',')
+		return config_choice_named(choices, text, strlen(text));
+	for (;; text += length + 1)
+	{
+		length = strcspn(text, ",");
+		if (!config_choice_named(choices + 1, text, length))
+			return 0;
+		if (!text[length])
+			return 1;
 	}
 }
 
@@ -4514,7 +4534,8 @@ static int config_parse_live(size_t index, const char *text, struct config_value
 	case _config_string:
 		choices = config_string_choices(index);
 		if (choices && !config_choice_accepted(choices, text))
-			snprintf(why, why_size, "%s is not one of %s", text, choices);
+			snprintf(why, why_size, *choices == ',' ? "%s is not one of %s, or a comma-separated list of them" :
+				"%s is not one of %s", text, choices + (*choices == ','));
 		value->string = (char *)text;
 		break;
 	}
