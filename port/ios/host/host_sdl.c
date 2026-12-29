@@ -29,6 +29,7 @@ so the audio callback is handed to a thread that has one.
 #include "host_frame_pacer.h"
 #include "host_game_thread.h"
 #include "host_controller_age.h"
+#include "host_pad_latch.h"
 #include "host_main_thread.h"
 #include "host_present_stall.h"
 #include "host_startup.h"
@@ -724,6 +725,7 @@ int host_sdl_poll_event(void *event)
 	/* Retire only presses returned by the previous guest input frame. */
 	host_ios_touch_frame();
 #endif
+	host_pad_latch_frame(host_window_up() || host_audio_output_up());
 	SDL_Event host_event;
 	static int test_extra_scene = -1;
 	static unsigned long polls;

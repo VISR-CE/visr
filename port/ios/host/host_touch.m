@@ -8,6 +8,7 @@
 #import "host_orientation.h"
 #include <math.h>
 #include "host_touch_replay.h"
+#include "host_pad_latch.h"
 #include "host_touch_latch.h"
 #include "host_touch_controller.h"
 #include "host_gamepad_merge.h"
@@ -105,6 +106,7 @@ static int touch_menu_button(int button) {
         button==SDL_GAMEPAD_BUTTON_DPAD_RIGHT;
 }
 int host_ios_gamepad_axis(SDL_Gamepad *pad,int axis) {
+    if(!host_gamepad_merge_is_virtual(&merge,pad))return host_pad_axis(pad,axis);
     int value=SDL_GetGamepadAxis(pad,axis);
     if(host_gamepad_merge_is_virtual(&merge,pad) && !host_touch_replay_blocked(&replay_gate) && !touch_menu_up() &&
         axis>=SDL_GAMEPAD_AXIS_LEFT_TRIGGER && axis<=SDL_GAMEPAD_AXIS_RIGHT_TRIGGER &&
@@ -115,15 +117,16 @@ int host_ios_gamepad_axis(SDL_Gamepad *pad,int axis) {
         value=0;
     SDL_Gamepad *physical=host_gamepad_merge_is_virtual(&merge,pad)?primary_pad():NULL;
     if(physical) {
-        int other=SDL_GetGamepadAxis(physical,axis);
+        int other=host_pad_axis(physical,axis);
         if(abs(other)>9000)atomic_store(&glyph_touch_active,0);
         value=(int)host_axis_merge(value,other);
     }
     return value;
 }
 int host_ios_gamepad_button(SDL_Gamepad *pad,int button) {
+    if(!host_gamepad_merge_is_virtual(&merge,pad))return host_pad_button(pad,button);
     SDL_Gamepad *physical=host_gamepad_merge_is_virtual(&merge,pad)?primary_pad():NULL;
-    int physical_down=physical && SDL_GetGamepadButton(physical,button);
+    int physical_down=physical && host_pad_button(physical,button);
     if(physical_down)atomic_store(&glyph_touch_active,0);
     if(button==SDL_GAMEPAD_BUTTON_START && host_gamepad_merge_is_virtual(&merge,pad) && !host_touch_replay_blocked(&replay_gate) &&
         host_touch_latch_read(&pause_latch))
@@ -162,6 +165,7 @@ void host_ios_touch_reset(void) {
     atomic_store(&pause_latch.state,0);
     for(int i=0;i<SDL_GAMEPAD_BUTTON_COUNT;i++)button_state(i,NO);
     for(int i=0;i<SDL_GAMEPAD_AXIS_COUNT;i++)axis_state(i,i>=SDL_GAMEPAD_AXIS_LEFT_TRIGGER?-1:0);
+    host_pad_latch_reset();
 }
 
 void host_touch_replay_active(int active) {

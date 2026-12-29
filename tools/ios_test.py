@@ -294,6 +294,11 @@ for catalyst, native in ((0, 0), (1, 0), (0, 1)):
 probe('controller-age-probe', ['port/ios/tests/controller_age_probe.c', 'port/ios/host/host_controller_age.c'],
     flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host',
     '-Iport/runtime/include', *sdl_headers])
+# a press shorter than a guest input frame, on real SDL virtual pads; `plain` reads SDL directly and has to miss it
+probe('pad-latch-probe', ['port/ios/tests/pad_latch_probe.c', 'port/ios/host/host_pad_latch.c'],
+    flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host',
+    *sdl_flags])
+execute([BUILD / 'pad-latch-probe', 'plain'])
 # player one's merged pad (host_gamepad_merge.h) with real SDL virtual pads: its ports, and its shared
 # state read on other threads while enumerations change it, under the thread sanitizer too
 for sanitizer in ('thread', 'address,undefined'):
@@ -314,7 +319,7 @@ if len(tv_state) != 5:
     'text_input_blocked_now', 'host_tv_text_prompt_tick', 'aim_owned', 'host_ios_gamepads', 'host_ios_gamepad_physical',
     'host_ios_gamepad_type', 'host_ios_gamepad_axis', 'host_ios_gamepad_button')]) + '\n')
 for sanitizer in ('thread', 'address,undefined'):
-    probe('tv-gamepad-gate-probe', ['port/ios/tests/tv_gamepad_gate_probe.c'],
+    probe('tv-gamepad-gate-probe', ['port/ios/tests/tv_gamepad_gate_probe.c', 'port/ios/host/host_pad_latch.c'],
         flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', f'-fsanitize={sanitizer}', '-Iport/ios/host',
         f'-I{BUILD}', *sdl_headers])
 probe('audio-probe', ['port/ios/tests/audio_probe.c'],
@@ -329,7 +334,7 @@ probe('dsound-mixer-probe', ['port/ios/tests/dsound_mixer_probe.c'], std='gnu11'
     includes=['port/include/xdk', 'port/include', 'port/linux/src', *sdl['includes']], libs=sdl['libs'],
     options=['-O1', '-g', '-fms-extensions', '-Wl,-dead_strip', '-idirafter', 'port/linux/include', *sdl['options']])
 # controller handles through hundreds of reconnects, with real SDL virtual pads and the host's event loop
-probe('gamepad-handle-probe', ['port/ios/tests/gamepad_handle_probe.c'], includes=['port/ios/host', 'port/runtime/include', *sdl['includes']],
+probe('gamepad-handle-probe', ['port/ios/tests/gamepad_handle_probe.c', 'port/ios/host/host_pad_latch.c'], includes=['port/ios/host', 'port/runtime/include', *sdl['includes']],
     defines=['HALO_IOS=1'], libs=sdl['libs'], sanitize=True, options=['-O1', '-g', '-Wl,-dead_strip', *sdl['options']])
 # the texture cache's size for the Settings app, counted off the main thread; the probe stands in for UIKit
 (BUILD / 'host_texture_settings.inc').write_text(

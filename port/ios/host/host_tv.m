@@ -13,6 +13,7 @@
 #include <stdatomic.h>
 #include "host_config.h"
 #include "host_gamepad_merge.h"
+#include "host_pad_latch.h"
 #include "host_touch_latch.h"
 #include <stdlib.h>
 
@@ -122,6 +123,7 @@ void host_ios_touch_initialize(void) {
 }
 void host_ios_touch_reset(void) {
     for(int i=0;i<SDL_GAMEPAD_BUTTON_COUNT;i++){atomic_store(&remote_down[i],false);atomic_store(&remote_latched[i].state,0);}
+    host_pad_latch_reset();
 }
 void host_ios_touch_frame(void) {
     for(int i=0;i<SDL_GAMEPAD_BUTTON_COUNT;i++)host_touch_latch_frame(&remote_latched[i]);
@@ -188,19 +190,19 @@ int host_ios_gamepad_type(SDL_Gamepad *pad) {
 }
 int host_ios_gamepad_axis(SDL_Gamepad *pad,int axis) {
     if(text_input_blocked_cached())return 0;
+    if(!host_gamepad_merge_is_virtual(&merge,pad))return host_pad_axis(pad,axis);
     int value=SDL_GetGamepadAxis(pad,axis);
-    SDL_Gamepad *physical=host_gamepad_merge_is_virtual(&merge,pad)?host_gamepad_merge_primary(&merge):NULL;
+    SDL_Gamepad *physical=host_gamepad_merge_primary(&merge);
     if(physical) {
-        int other=SDL_GetGamepadAxis(physical,axis);
-        value=(int)host_axis_merge(value,other);
+        value=(int)host_axis_merge(value,host_pad_axis(physical,axis));
     }
     return value;
 }
 int host_ios_gamepad_button(SDL_Gamepad *pad,int button) {
     if(text_input_blocked_cached())return 0;
-    if(!host_gamepad_merge_is_virtual(&merge,pad))return SDL_GetGamepadButton(pad,button);
+    if(!host_gamepad_merge_is_virtual(&merge,pad))return host_pad_button(pad,button);
     SDL_Gamepad *physical=host_gamepad_merge_primary(&merge);
-    return remote_read(button) || (physical && SDL_GetGamepadButton(physical,button));
+    return remote_read(button) || (physical && host_pad_button(physical,button));
 }
 
 #if TARGET_OS_TV

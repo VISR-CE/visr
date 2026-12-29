@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "host_gamepad_merge.h"
+#include "host_pad_latch.h"
 #include "host_touch_latch.h"
 #include "thread_passes.h"
 
@@ -51,6 +52,9 @@ SDL_Gamepad *SDL_OpenGamepad(SDL_JoystickID id) { return SDL_GetGamepadFromID(id
 SDL_JoystickID SDL_GetGamepadID(SDL_Gamepad *pad) { return pad->id; }
 Sint16 SDL_GetGamepadAxis(SDL_Gamepad *pad, SDL_GamepadAxis axis) { return atomic_load(&pad->axes[axis]); }
 bool SDL_GetGamepadButton(SDL_Gamepad *pad, SDL_GamepadButton button) { return atomic_load(&pad->buttons[button]); }
+static SDL_EventFilter pad_watch;
+bool SDL_AddEventWatch(SDL_EventFilter filter, void *context) { (void)context; pad_watch = filter; return true; }
+Uint64 SDL_GetTicksNS(void) { return 1; }
 SDL_GamepadType SDL_GetGamepadType(SDL_Gamepad *pad) { (void)pad; return SDL_GAMEPAD_TYPE_PS5; }
 
 /* tools/ios_test.py extracts these from host_tv.m */
@@ -139,6 +143,17 @@ int main(void) {
     assert(host_ios_gamepad_button(&remote, SDL_GAMEPAD_BUTTON_WEST));
     assert(host_ios_gamepad_axis(&remote, SDL_GAMEPAD_AXIS_LEFTX) == 20000);
 
+    /* a D-pad tap on it shorter than a frame is one press, like the remote's (host_pad_latch.h) */
+    host_pad_latch_frame(0);
+    SDL_Event tap = {.gbutton = {.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN, .which = 2, .button = SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+        .down = true}};
+    pad_watch(NULL, &tap);
+    host_pad_latch_frame(0);
+    assert(host_ios_gamepad_button(&remote, SDL_GAMEPAD_BUTTON_DPAD_DOWN));
+    assert(host_ios_gamepad_button(&hardware, SDL_GAMEPAD_BUTTON_DPAD_DOWN));
+    host_pad_latch_frame(0);
+    assert(!host_ios_gamepad_button(&remote, SDL_GAMEPAD_BUTTON_DPAD_DOWN));
+
     /* the dialog up: once main has ticked, reads give nothing and remote presses are dropped */
     dialog_up = true;
     host_tv_text_prompt_tick();
@@ -150,6 +165,7 @@ int main(void) {
     key(SDL_SCANCODE_RETURN, false);
 
     /* the dialog gone with a button still held: still blocked, and a tick off main decides nothing */
+    pad_watch(NULL, &tap); /* and one made under the dialog never acts */
     dialog_up = false;
     atomic_store(&hardware_down, true);
     host_tv_text_prompt_tick();
@@ -163,6 +179,7 @@ int main(void) {
     host_tv_text_prompt_tick();
     assert(!text_input_blocked_cached());
     assert(!host_ios_gamepad_button(&remote, SDL_GAMEPAD_BUTTON_SOUTH));
+    assert(!host_ios_gamepad_button(&remote, SDL_GAMEPAD_BUTTON_DPAD_DOWN));
     assert(host_ios_gamepad_button(&remote, SDL_GAMEPAD_BUTTON_WEST));
     atomic_store(&hardware.buttons[SDL_GAMEPAD_BUTTON_WEST], false);
 

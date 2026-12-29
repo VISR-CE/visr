@@ -62,7 +62,7 @@ PORTABLE_HEADERS = {
     'host_external.h', 'host_external_mode.h', 'host_present_stall.h', 'host_frame_counter_stats.h', 'host_frame_timeline.h',
     'host_game_thread.h', 'host_geometry.h', 'host_guest_environment.h', 'host_hinge.h', 'host_join_link.h',
     'host_lan.h', 'host_log_file.h', 'host_log_send.h', 'host_low_power.h', 'host_main_sync_log.h', 'host_natpmp.h',
-    'host_open_website.h', 'host_perf_hooks.h', 'host_perf_metal.h', 'host_perf_reports.h', 'host_posture.h',
+    'host_open_website.h', 'host_pad_latch.h', 'host_perf_hooks.h', 'host_perf_metal.h', 'host_perf_reports.h', 'host_posture.h',
     'host_posture_layout.h', 'host_profile.h', 'host_recording_pack.h', 'host_save_writer.h', 'host_shader_pack.h',
     'host_shader_upload.h', 'host_socket_revival.h', 'host_spatial_gamepad.h', 'host_spatial_pose.h',
     'host_spatial_record.h', 'host_startup.h', 'host_stereo.h', 'host_stereo_head.h', 'host_stereo_hud.h',

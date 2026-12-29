@@ -1,6 +1,7 @@
 /* AppKit adapters for the native host. SDL retains its Cocoa delegate and window. */
 #import "host_text.h"
 #include "host_startup.h"
+#include "host_pad_latch.h"
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #include <SDL3/SDL.h>
@@ -240,7 +241,7 @@ int posix_share_link(const char *link) {
 }
 void host_ios_touch_initialize(void) {}
 void host_ios_touch_attach(SDL_Window *window) { host_macos_window_ready(window); }
-void host_ios_touch_reset(void) {}
+void host_ios_touch_reset(void) { host_pad_latch_reset(); }
 void host_touch_replay_active(int active) { host_menu_pointer_block(active); }
 void host_ios_touch_pause(void) {}
 /* (no touch controls on the Mac; host_sdl.c forwards VISR_TOUCH_GAMEPLAY on every platform) */
@@ -254,8 +255,8 @@ int host_ios_gamepads(uint32_t *out, int capacity) {
 }
 SDL_Gamepad *host_ios_gamepad_physical(SDL_Gamepad *pad) { return pad; }
 int host_ios_gamepad_type(SDL_Gamepad *pad) { return SDL_GetGamepadType(pad); }
-int host_ios_gamepad_axis(SDL_Gamepad *pad, int axis) { return SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)axis); }
-int host_ios_gamepad_button(SDL_Gamepad *pad, int button) { return SDL_GetGamepadButton(pad, (SDL_GamepadButton)button); }
+int host_ios_gamepad_axis(SDL_Gamepad *pad, int axis) { return host_pad_axis(pad, axis); }
+int host_ios_gamepad_button(SDL_Gamepad *pad, int button) { return host_pad_button(pad, button); }
 void host_lifecycle_install(void) {}
 int host_lifecycle_in_background(void) { return 0; }
 int host_lifecycle_held_on_screen(void) { return 0; }
