@@ -3,24 +3,18 @@
    "status" the status as "STATE MESSAGE", "import NAME" sets the status an import of that file does, "say TEXT"
    ends the import with that message, "fail" as a failed one does. */
 #import "../host/host_tv_upload.h"
-#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
-/* fake: the log goes to stderr, since stdout answers the test */
-void host_logf(int priority,const char *format,...) {
-    va_list arguments;(void)priority;
-    va_start(arguments,format);vfprintf(stderr,format,arguments);va_end(arguments);fputc('\n',stderr);
-}
 int main(int argc,char **argv) { @autoreleasepool {
     char line[2048];
     if(argc!=2)return 2;
     host_tv_status_set(import_waiting,0,0,@"Starting…");
     host_tv_upload_start([@(argv[1]) stringByAppendingPathComponent:@"upload.iso"],"0",^{});
-    NSURL *url=nil;
-    while(!(url=[NSURL URLWithString:host_tv_upload_url() ?: @""]).port) {
-        struct host_tv_status status;host_tv_status(&status);
-        if(status.state==import_failed)return 1;
+    /* (the server sets the status last, once it listens: a line answered before that would be overwritten) */
+    struct host_tv_status started;NSURL *url=nil;
+    while(host_tv_status(&started),started.serial<2 || !(url=[NSURL URLWithString:host_tv_upload_url() ?: @""]).port) {
+        if(started.state==import_failed)return 1;
         [NSThread sleepForTimeInterval:0.01];
     }
     printf("%s %d\n",url.host.UTF8String,url.port.intValue);fflush(stdout);

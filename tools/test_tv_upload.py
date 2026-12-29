@@ -30,7 +30,7 @@ def probe(tmp_path_factory):
              apple=True, includes=["port/ios/host", "port/runtime", "port/runtime/include"],
              defines=[f"HOST_TV_UPLOAD_WAIT_SECONDS={WAIT}", f"HOST_TV_UPLOAD_STALL_SECONDS={STALL}"],
              options=["-g", "-fobjc-arc", "-fblocks", "-fsanitize=address,undefined", "-framework", "Foundation",
-                      "-framework", "Network"], cwd=ROOT)
+                      "-framework", "Network"], host_stubs=True, cwd=ROOT)
     return output
 
 
