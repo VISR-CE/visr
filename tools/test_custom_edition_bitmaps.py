@@ -611,7 +611,7 @@ class CustomEditionBitmapTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             unit = Path(temporary) / "probe.c"
             unit.write_text("\n".join([PRELUDE, engine_types(), FAKES, functions, CASES]), encoding="utf-8")
-            program = cc.build([unit], output=Path(temporary) / "probe")
+            program = cc.build([unit], output=Path(temporary) / "probe", sanitize=True)
             return subprocess.run([str(program)], capture_output=True, text=True, check=False)
 
     def test_bitmaps_are_verified_listed_and_reordered(self) -> None:
