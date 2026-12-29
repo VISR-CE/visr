@@ -2185,7 +2185,7 @@ enum { PHONE, TV, PAD, ALPHA = 0, BRAVO = 1, CHIEF = 2 };
 #define ARG_TURN_OFF ((ARG_PLAIN & ~(3u << 22)) | 1u << 22)
 
 static const char *const scenario_names[] = { "reseed", "checkpoint-delete", "stuck-dismiss", "stuck-off-on", "cut-download",
-	"cut-download-reseed", "older-reseed", "older-delete", "other-layout-delete", NULL };
+	"cut-download-reseed", "older-reseed", "older-delete", "other-layout-delete", "full-delete", NULL };
 
 static int make_scenario(struct schedule *out, const char *name)
 {
@@ -2298,6 +2298,22 @@ static int make_scenario(struct schedule *out, const char *name)
 		add_step(out, A_LEAVE, PAD, ARG_PLAIN);
 		add_step(out, A_DELETE, PAD, ALPHA);
 		add_step(out, A_LEAVE, PAD, ARG_THEN_EXIT);
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+	}
+	else if (!strcmp(name, "full-delete"))
+	{
+		/* a profile deleted and played again while the device's storage is full: the engine cannot write down that it
+		   took the deletion, and looks twice more, once in a new launch */
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+		add_step(out, A_LEVEL, PHONE, BRAVO);
+		add_step(out, A_LEAVE, PHONE, ARG_PLAIN);
+		add_step(out, A_DELETE, PHONE, BRAVO);
+		add_step(out, A_LEVEL, PHONE, BRAVO);
+		add_step(out, A_DISK, PHONE, 0);
+		add_step(out, A_LEAVE, PHONE, ARG_PLAIN);
+		add_step(out, A_LEAVE, PHONE, ARG_PLAIN);
+		add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
+		add_step(out, A_DISK, PHONE, 0);
 		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
 	}
 	else if (!strcmp(name, "stuck-dismiss") || !strcmp(name, "stuck-off-on"))

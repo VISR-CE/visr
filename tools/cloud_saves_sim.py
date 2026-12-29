@@ -91,6 +91,9 @@ MUTANTS: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {
     "delete-drops-unheld-saves": (
         "a profile's deletion takes along a saved game this device only saw listed, without setting it aside",
         [("\t\t\tstatus = saved_games_keep_unheld(engine, slot);", "\t\t\tstatus = CLOUD_OK;")], SCENARIOS),
+    "delete-note-read-again": (
+        "a deletion note that could not be written off is read again by the same engine, after the profile was made anew",
+        [("\tif (engine->deletes_taken)\n\t{\n\t\t/* already read", "\tif (0)\n\t{\n\t\t/* already read")], SCENARIOS),
     "older-delete-trusted": (
         "a saved game goes with its profile although an older build deleted it without looking",
         [("\treturn by[0] && (!strcmp(by, knew) || !strcmp(by, made));", "\treturn 1;")], SCENARIOS),

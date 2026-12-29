@@ -736,6 +736,10 @@ struct cloud_engine
 	int base_count;
 	struct { char slot[CLOUD_SLOT_ID_SIZE], hash[CLOUD_HASH_SIZE]; } deletes[CLOUD_MAX_SLOTS];
 	int delete_count;
+	/* The deletion notes taken from the game are in `deletes` and have not reached the state file yet: the taken file
+	   stays until they have. They are read once: a note read again later would be measured against what the device
+	   holds by then, and would delete a profile made after it. */
+	int deletes_taken;
 	struct { char slot[CLOUD_SLOT_ID_SIZE], key[CLOUD_KEY_SIZE]; } keys[CLOUD_MAX_SLOTS];
 	int key_count;
 	/* What a profile's record holds without the save writer's own files (save_writer_owns_file), which earlier
@@ -1495,8 +1499,15 @@ static void state_save(struct cloud_engine *engine)
 		return;
 	}
 	fclose(file);
-	if (rename(temp, engine->state_path) == 0)
-		engine->dirty = 0;
+	if (rename(temp, engine->state_path) != 0)
+		return;
+	engine->dirty = 0;
+	if (engine->deletes_taken)
+	{
+		snprintf(temp, sizeof(temp), "%s.deleted.taken", engine->state_path);
+		unlink(temp);
+		engine->deletes_taken = 0;
+	}
 }
 
 static int split_fields(char *line, char **fields, int capacity)
@@ -3360,7 +3371,14 @@ static void deletes_take(struct cloud_engine *engine)
 
 	snprintf(path, sizeof(path), "%s.deleted", engine->state_path);
 	snprintf(taken, sizeof(taken), "%s.deleted.taken", engine->state_path);
-	/* one left by a pass that ended before the state file was written is read again */
+	if (engine->deletes_taken)
+	{
+		/* already read by this engine: only the state file is still owed */
+		engine->dirty = 1;
+		state_save(engine);
+		return;
+	}
+	/* one left by an app that ended before the state file was written is read again, against the same state file */
 	pthread_mutex_lock(&deletes_file_lock);
 	none = access(taken, F_OK) != 0 && rename(path, taken) != 0;
 	pthread_mutex_unlock(&deletes_file_lock);
@@ -3372,12 +3390,12 @@ static void deletes_take(struct cloud_engine *engine)
 		line[strcspn(line, "\r\n")] = 0;
 		cloud_engine_local_delete(engine, line);
 	}
-	if (file)
-		fclose(file);
+	if (!file)
+		return;
+	fclose(file);
+	engine->deletes_taken = 1;
 	engine->dirty = 1;
 	state_save(engine);
-	if (!engine->dirty)
-		unlink(taken);
 }
 
 void cloud_engine_local_delete(struct cloud_engine *engine, const char *slot)
