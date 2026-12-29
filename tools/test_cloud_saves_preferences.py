@@ -62,23 +62,35 @@ def test_host_requires_opt_in_and_reenable_waits_for_launch(tmp_path):
         "host_cloud_saves_sync_allowed",
         "host_cloud_saves_set_enabled", "host_cloud_saves_status",
     ])
-    # End at the first entitlement lookup. Reaching it represents cloud startup;
+    # End where the bookkeeping begins. Reaching it represents cloud startup;
     # the rest of startup needs an account and is covered by the Apple builds.
     start = probe_source.function_in(host, "host_cloud_saves_start", "host_cloud_saves.m")
-    start = start[:start.index("    int in_profile =")] + "    startup_calls++;\n}"
-    source = PREAMBLE + "static int startup_calls;\n"
+    start = start[:start.index("    /* the bookkeeping")] + "    startup_calls++;\n}"
+    source = PREAMBLE + r'''
+#define HALO_CLOUD_CONTAINER "unused"
+struct cloud_store { int unused; };
+static int startup_calls, container_in_profile = 1, store_opens = 1;
+static int cloud_profile_has_container(NSString *container) { (void)container; return container_in_profile; }
+/* fake: opens or refuses the store as the probe sets per case */
+static int host_cloudkit_store(const char *container, struct cloud_store *store) {
+    (void)container; (void)store; return store_opens;
+}
+static int request_stands(NSString *key) { return [NSUserDefaults.standardUserDefaults boolForKey:key]; }
+static void requests_make(void) {
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"cloud_saves_delete"];
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"cloud_saves_restore"];
+}
+'''.replace("NSUserDefaults", "ProbeDefaults")
     source += (functions + "\n" + start).replace("NSUserDefaults", "ProbeDefaults")
     source += r'''
 int main(void) { @autoreleasepool {
     assert(!host_cloud_saves_enabled());
     /* a request made while iCloud saves are off is not kept for the day they are turned on */
-    [ProbeDefaults.standardUserDefaults setBool:YES forKey:@"cloud_saves_delete"];
-    [ProbeDefaults.standardUserDefaults setBool:YES forKey:@"cloud_saves_restore"];
+    requests_make();
     host_cloud_saves_start("unused", "unused");
     assert(!startup_calls && !host_cloud_saves_enabled());
     if (!getenv("PROBE_SUPPRESS"))
-        assert(![ProbeDefaults.standardUserDefaults boolForKey:@"cloud_saves_delete"] &&
-            ![ProbeDefaults.standardUserDefaults boolForKey:@"cloud_saves_restore"]);
+        assert(!request_stands(@"cloud_saves_delete") && !request_stands(@"cloud_saves_restore"));
     assert(!strcmp(host_cloud_saves_status(), "Off"));
     [ProbeDefaults.standardUserDefaults setBool:YES forKey:@"cloud_saves"];
     assert(!strcmp(host_cloud_saves_status(), "Starts next launch"));
@@ -101,6 +113,18 @@ int main(void) { @autoreleasepool {
     assert(!host_cloud_saves_sync_allowed());
     [ProbeDefaults.standardUserDefaults setBool:YES forKey:@"cloud_saves"];
     assert(!host_cloud_saves_sync_allowed());
+
+    /* a request that outlives the launch it was made for: a build that cannot use iCloud drops one, and does not leave
+       it for a later build that can; a test run touches nothing; a start that goes ahead leaves it to the launch's work */
+    for (int i = 0; i < 4; i++) {
+        static const int profile[] = { -1, 0, 1, 1 }, store[] = { 1, 1, 0, 1 };
+        container_in_profile = profile[i]; store_opens = store[i]; startup_calls = 0;
+        requests_make();
+        host_cloud_saves_start("unused", "unused");
+        int suppressed = getenv("PROBE_SUPPRESS") != NULL, stands = suppressed || i == 3;
+        assert(request_stands(@"cloud_saves_delete") == stands && request_stands(@"cloud_saves_restore") == stands);
+        assert(startup_calls == (!suppressed && i == 3) && host_cloud_saves_enabled());
+    }
 } return 0; }
 '''
     path = tmp_path / "preferences.m"
@@ -121,7 +145,8 @@ int main(void) { @autoreleasepool {
 @needs_foundation
 def test_a_settings_request_stands_until_it_is_carried_out(tmp_path):
     """The Settings page's recovery rows are the player's requests. One that could not reach iCloud is asked again by
-    the next launch, and one that ends with the app is not forgotten halfway."""
+    the next launch, and one that ends with the app is not forgotten halfway. One found by a run that cannot carry it
+    out at all is dropped: the class is a request that outlives the launch it was made for."""
     host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
     functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
         "cloud_publish", "cloud_publish_waiting", "cloud_stop", "host_cloud_saves_enabled",
@@ -195,6 +220,15 @@ int main(void) { @autoreleasepool {
     [defaults setBool:YES forKey:@"cloud_saves"];
     launch(CLOUD_OK);
     assert(!deletes && !restores && passes == 1 && on(@"cloud_saves"));
+
+    /* turned off and on again before the launch's work began: this run does not sync, so the same holds */
+    [defaults setBool:YES forKey:@"cloud_saves_delete"];
+    [defaults setBool:YES forKey:@"cloud_saves_restore"];
+    deletes = restores = passes = 0;
+    atomic_store(&cloud_active, 0); atomic_store(&cloud_launch_done, 0);
+    cloud_launch();
+    assert(!deletes && !restores && !passes && atomic_load(&cloud_launch_done));
+    assert(!on(@"cloud_saves_delete") && !on(@"cloud_saves_restore") && on(@"cloud_saves"));
 } return 0; }
 '''
     path = tmp_path / "requests.m"

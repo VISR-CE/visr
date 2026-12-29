@@ -216,23 +216,26 @@ static void cloud_restore_requested(void) {
         host_logf(HOST_LOG_WARN, "cloud saves: there was no set-aside save to restore, or it could not be read");
 }
 
-/* A Settings request found while iCloud saves are off is dropped, not kept. Kept, it would be carried out at the first
-   launch after they are turned on again, however much later, and "Delete saves from iCloud" would then remove saves
-   made after the player asked. */
+/* A Settings request found by a run that does not sync is dropped, not kept: iCloud saves are off, or this build cannot
+   use iCloud. Kept, it would be carried out at the first launch that does sync, however much later, and "Delete saves
+   from iCloud" would then remove saves made after the player asked. A run that syncs but finds no
+   account keeps it (cloud_delete_requested, cloud_restore_requested): being signed out can be brief, and the player
+   would have to know to ask again. */
 static void cloud_requests_dropped(void) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     for (NSString *key in @[@"cloud_saves_delete", @"cloud_saves_restore"]) {
         if (![defaults boolForKey:key]) continue;
         [defaults setBool:NO forKey:key];
-        host_logf(HOST_LOG_WARN, "cloud saves: off in Settings, so the request %s is dropped", key.UTF8String);
+        host_logf(HOST_LOG_WARN, "cloud saves: this run does not sync, so the request %s is dropped", key.UTF8String);
     }
 }
 
 /* The launch's work on cloud_queue: what the player asked for in Settings, then the pass that may write local saves. */
 static void cloud_launch(void) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    if (!host_cloud_saves_enabled()) cloud_requests_dropped();
-    else if (atomic_load(&cloud_active)) {
+    /* (off and on again since the start leaves this run without sync too) */
+    if (!host_cloud_saves_enabled() || !atomic_load(&cloud_active)) cloud_requests_dropped();
+    else {
         if ([defaults boolForKey:@"cloud_saves_delete"])
             cloud_delete_requested();
         else {
@@ -265,6 +268,7 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
     if (in_profile < 0 && [environment[@"HALO_CLOUD_SAVES"] isEqualToString:@"1"]) in_profile = 1;
 #endif
     if (in_profile <= 0) {
+        cloud_requests_dropped();
         cloud_publish(@"Not available in this build");
         host_logf(HOST_LOG_INFO, "cloud saves: off, this app's signature does not carry the iCloud container %s",
             HALO_CLOUD_CONTAINER);
@@ -272,6 +276,7 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
     }
     struct cloud_store store;
     if (!host_cloudkit_store(HALO_CLOUD_CONTAINER, &store)) {
+        cloud_requests_dropped();
         cloud_publish(@"Not available in this build");
         return;
     }

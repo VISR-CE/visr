@@ -35,7 +35,6 @@ test_browser_text.py
 test_browser_touch_legends.py
 test_build_site.py
 test_cinematic_video_borders.py
-test_cloud_saves_preferences.py
 test_console_config.py
 test_controller_glyphs.py
 test_controller_metadata_queue.py
