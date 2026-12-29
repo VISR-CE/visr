@@ -6,8 +6,10 @@
 
 #define DEGREES ((float)M_PI / 180.0f)
 
-/* past this pitch the level frame's yaw comes from the head's right */
-#define LEVEL_YAW_PITCH_LIMIT (85.0f * DEGREES)
+/* the level frame's yaw goes from the head's forward's to its right's
+between these pitches */
+#define LEVEL_YAW_FORWARD_PITCH (80.0f * DEGREES)
+#define LEVEL_YAW_RIGHT_PITCH (85.0f * DEGREES)
 
 /* The corners: where each HUD group's quad goes (the stereo spec's "The
 HUD in the periphery"), in the corner where CE puts it, moved outward. The
@@ -539,13 +541,18 @@ int host_stereo_hud_layout_aimed(float layout_width, int ui, const float reticle
 float host_stereo_hud_level_yaw(const float right[3], const float back[3])
 {
 	float forward[3] = { -back[0], -back[1], -back[2] };
-	float pitch = asinf(fmaxf(-1.0f, fminf(1.0f, forward[1])));
+	float pitch = fabsf(asinf(fmaxf(-1.0f, fminf(1.0f, forward[1]))));
+	float yaw = atan2f(-forward[0], -forward[2]);
+	float share = (pitch - LEVEL_YAW_FORWARD_PITCH) / (LEVEL_YAW_RIGHT_PITCH - LEVEL_YAW_FORWARD_PITCH);
 
 	/* near straight up or down forward's horizontal part vanishes; the
-	head's right stays level there */
-	if (fabsf(pitch) >= LEVEL_YAW_PITCH_LIMIT)
-		return atan2f(-right[2], right[0]);
-	return atan2f(-forward[0], -forward[2]);
+	head's right stays level there. With a tilted head the two differ by
+	about the roll, so the frame turns from one to the other gradually */
+	if (share <= 0.0f)
+		return yaw;
+	share = fminf(share, 1.0f);
+	share *= share * (3.0f - 2.0f * share);
+	return yaw + share * remainderf(atan2f(-right[2], right[0]) - yaw, 2.0f * (float)M_PI);
 }
 
 float host_stereo_cut_brightness(struct host_stereo_cut *cut, int shown, int covered, int requested,

@@ -357,9 +357,10 @@ fits inside the sharp region */
 void host_stereo_hud_ui(float aspect, float distance, struct host_stereo_hud_quad *quad);
 
 /* The level frame's yaw from the device's axes in the room (ARKit's: x
-right, y up, z back), radians, left positive: its forward's, or past 85
-degrees of pitch its right's (host_stereo_head.c does the same). The frame
-sits at the device's position, turned by that yaw about the room's up */
+right, y up, z back), radians, left positive: its forward's, turning
+gradually to its right's between 80 and 85 degrees of pitch, where forward's
+fails. The frame sits at the device's position, turned by that yaw about the
+room's up */
 float host_stereo_hud_level_yaw(const float right[3], const float back[3]);
 
 /* The fade through black when HEAD mode's view changes between the full

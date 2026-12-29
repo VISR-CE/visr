@@ -1265,46 +1265,67 @@ static void scoped_hidden_clamp_checks(void)
 	check(scoped.distance == 2.0f, "visible scoped reticle keeps its plane marker");
 }
 
+/* the level yaw's difference from the head's own (a), for a head at yaw a
+(left positive), then pitch b, then roll c, radians */
+static float level_yaw_off(float a, float b, float c)
+{
+	float forward[3] = { -sinf(a) * cosf(b), sinf(b), -cosf(a) * cosf(b) };
+	float level_right[3] = { cosf(a), 0.0f, -sinf(a) };
+	float up0[3] = { sinf(a) * sinf(b), cosf(b), cosf(a) * sinf(b) };
+	float right[3], back[3];
+	int k;
+
+	for (k = 0; k < 3; k++)
+	{
+		right[k] = level_right[k] * cosf(c) - up0[k] * sinf(c);
+		back[k] = -forward[k];
+	}
+	return remainderf(host_stereo_hud_level_yaw(right, back) - a, 2.0f * (float)M_PI);
+}
+
 static void level_checks(void)
 {
 	float yaws[] = { 0.0f, 40.0f, -120.0f, 179.0f };
 	float pitches[] = { 0.0f, 30.0f, -60.0f, 89.0f };
 	float rolls[] = { 0.0f, 20.0f };
 	size_t y, p, r;
-	float worst = 0.0f;
+	float worst = 0.0f, last;
+	int side, tenth;
 	char what[120];
 
 	for (y = 0; y < 4; y++)
 		for (p = 0; p < 4; p++)
 			for (r = 0; r < 2; r++)
 			{
-				/* the device's axes in the room for yaw (left positive), then
-				pitch, then roll */
-				float a = yaws[y] * DEGREES, b = pitches[p] * DEGREES, c = rolls[r] * DEGREES;
-				float forward[3] = { -sinf(a) * cosf(b), sinf(b), -cosf(a) * cosf(b) };
-				float level_right[3] = { cosf(a), 0.0f, -sinf(a) };
-				float up0[3] = { sinf(a) * sinf(b), cosf(b), cosf(a) * sinf(b) };
-				float right[3], back[3], difference;
-				int k;
+				float difference = level_yaw_off(yaws[y] * DEGREES, pitches[p] * DEGREES, rolls[r] * DEGREES);
 
-				for (k = 0; k < 3; k++)
-				{
-					right[k] = level_right[k] * cosf(c) - up0[k] * sinf(c);
-					back[k] = -forward[k];
-				}
-				difference = host_stereo_hud_level_yaw(right, back) - a;
-				while (difference > (float)M_PI)
-					difference -= 2.0f * (float)M_PI;
-				while (difference < -(float)M_PI)
-					difference += 2.0f * (float)M_PI;
-				/* past 85 degrees the right's yaw is off by up to the roll's
-				share; below it, exact */
-				if (fabsf(pitches[p]) < 85.0f || rolls[r] == 0.0f)
+				/* from 80 degrees on the yaw goes to the right's, off by up to
+				the roll's share; below that, exact */
+				if (fabsf(pitches[p]) < 80.0f || rolls[r] == 0.0f)
 					worst = fmaxf(worst, fabsf(difference));
 			}
 	snprintf(what, sizeof(what), "the level frame turns with the head's yaw at any pitch and roll (worst %.5f degrees)",
 		worst / DEGREES);
 	check(worst < 1e-3f * DEGREES, what);
+
+	/* a tilted head looking slowly up or down past the pitch where the
+	yaw's source changes: the frame must turn gradually, never step */
+	worst = 0.0f;
+	for (side = -1; side <= 1; side += 2)
+		for (r = 0; r < 2; r++)
+		{
+			last = level_yaw_off(0.0f, side * 60.0f * DEGREES, (r ? 30.0f : -30.0f) * DEGREES);
+			for (tenth = 601; tenth < 895; tenth++)
+			{
+				float off = level_yaw_off(0.0f, side * 0.1f * tenth * DEGREES, (r ? 30.0f : -30.0f) * DEGREES);
+
+				worst = fmaxf(worst, fabsf(off - last));
+				last = off;
+			}
+		}
+	snprintf(what, sizeof(what), "a tilted head's level frame never steps (worst %.2f degrees in 0.1 of pitch)",
+		worst / DEGREES);
+	check(worst < 1.0f * DEGREES, what);
 }
 
 /* the fade through black between the full view, the screen and the UI's
