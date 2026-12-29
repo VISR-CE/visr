@@ -74,7 +74,7 @@ uint32_t halo_pipelines_built(void);
 /* a 16:9 frame at 1152 lines is 2048 wide, so the 2:1 picture is the frame's own pixels */
 #define RENDER_LINES 1152
 #define RENDER_SHADOWS 512
-#define RENDERER_VERSION 15
+#define RENDERER_VERSION 16
 #define AUTO_VERSION 3
 /* the request's settle time, in game ticks (90 = 3 s); the capture itself does not wait in real time
 before it: the clean-frame warm-up below covers streaming */
@@ -244,12 +244,10 @@ static int map_directory(char *directory, size_t size, const char *key)
 static int attempt_matches(const char *directory, const struct map_pictures_request *request);
 static int starts_used_up(const char *directory, const struct map_pictures_request *request);
 
-/* 1 when the map's cached meta.json (parsed by build_request) describes the picture this request would render.
-A current picture whose meta.json holds another stamp (made before stamps, or the file was copied or restored) gets
-the request's stamp written, so the next launch hashes nothing for it. */
+/* 1 when the map's cached meta.json (parsed by build_request) describes the picture this request would render. */
 static int cached_fresh(const char *directory, const struct map_pictures_request *request)
 {
-	char path[1100], text[MAP_PICTURES_META_SIZE];
+	char path[1100];
 	int fresh = 0;
 	FILE *bmp;
 
@@ -261,12 +259,6 @@ static int cached_fresh(const char *directory, const struct map_pictures_request
 			fresh = 1;
 			fclose(bmp);
 		}
-	}
-	if (fresh && request->metadata.map_stamp[0] && strcmp(render.cached_meta.map_stamp, request->metadata.map_stamp) &&
-		map_pictures_meta_write(text, sizeof(text), &request->metadata) > 0)
-	{
-		snprintf(path, sizeof(path), "%smeta.json", directory);
-		file_write(path, text, strlen(text));
 	}
 	return fresh || attempt_matches(directory, request) || starts_used_up(directory, request);
 }
@@ -425,25 +417,78 @@ static int cached_meta(const char *directory, struct map_pictures_metadata *cach
 	return ok;
 }
 
+/* A map file's hash and the stamp it was taken under, kept beside the picture whether or not there is one: a map
+whose picture failed, or is waiting for its next start, has no current meta.json to take the hash from. */
+struct map_identity
+{
+	char stamp[MAP_PICTURES_STAMP_SIZE], hash[65];
+};
+
+static int identity_read(const char *directory, struct map_identity *identity)
+{
+	char path[1200];
+	uint32_t size = 0;
+	uint8_t *data;
+	int stamp_end = 0, hash_at = 0, end = 0;
+
+	memset(identity, 0, sizeof(*identity));
+	snprintf(path, sizeof(path), "%sidentity.txt", directory);
+	if (!(data = file_read(path, &size)))
+		return 0;
+	sscanf((const char *)data, "%*[0-9:]%n %n%*64[0-9a-f]%n", &stamp_end, &hash_at, &end);
+	/* a record cut short is no record */
+	if (end - hash_at == 64 && (uint32_t)end == size && stamp_end < (int)sizeof(identity->stamp))
+	{
+		memcpy(identity->stamp, data, stamp_end);
+		memcpy(identity->hash, data + hash_at, 64);
+	}
+	free(data);
+	return identity->stamp[0] != 0;
+}
+
+static void identity_write(const char *directory, const struct map_identity *identity)
+{
+	char path[1200], text[sizeof(*identity) + 8];
+
+	if (!make_directories(directory))
+		return;
+	snprintf(path, sizeof(path), "%sidentity.txt", directory);
+	snprintf(text, sizeof(text), "%s %s", identity->stamp, identity->hash);
+	file_write(path, text, strlen(text));
+}
+
 /* the request that renders a map's picture as the current framings and renderer would make it: 1 with
 render.key and render.request filled, 0 when the map has no key or hash (framing_revision is for the log).
-The map's hash is the cached picture's while the map file still has the stamp it was taken under. */
+The map's hash is the recorded one while the map file still has the stamp it was taken under. */
 static int build_request(int scenario, char directory[1100], uint32_t *revision)
 {
 	char hash[65], stamp[MAP_PICTURES_STAMP_SIZE];
 	uint32_t framing_hash = 0;
 	struct map_pictures_metadata *cached = &render.cached_meta, *meta = &render.request.metadata;
+	struct map_identity known = {"", ""}, current;
 	int have_cache = 0;
 
 	*revision = 0;
 	directory[0] = 0;
 	if (map_pictures_scenario_key(scenario, render.key, sizeof(render.key)) &&
 		map_directory(directory, 1100, render.key))
+	{
 		have_cache = cached_meta(directory, cached);
+		/* pictures made before the record existed carry the pair in meta.json */
+		if (!identity_read(directory, &known) && have_cache)
+		{
+			snprintf(known.stamp, sizeof(known.stamp), "%s", cached->map_stamp);
+			snprintf(known.hash, sizeof(known.hash), "%s", cached->map_hash);
+		}
+	}
 	render.have_cached_meta = have_cache;
 	if (!map_pictures_scenario_identity(scenario, render.key, sizeof(render.key), hash, stamp,
-		have_cache ? cached->map_stamp : "", have_cache ? cached->map_hash : "", revision, &framing_hash))
+		known.stamp, known.hash, revision, &framing_hash))
 		return 0;
+	snprintf(current.stamp, sizeof(current.stamp), "%s", stamp);
+	snprintf(current.hash, sizeof(current.hash), "%s", hash);
+	if (directory[0] && stamp[0] && (strcmp(current.stamp, known.stamp) || strcmp(current.hash, known.hash)))
+		identity_write(directory, &current);
 	memset(&render.request, 0, sizeof(render.request));
 	snprintf(meta->map_key, sizeof(meta->map_key), "%s", render.key);
 	memcpy(meta->map_hash, hash, sizeof(meta->map_hash));

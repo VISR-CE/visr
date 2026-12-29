@@ -129,6 +129,8 @@ static void reset(int import, int dev, int photo)
 	refresh_ok = refresh_calls = hashes = 0; strcpy(stub_stamp, "100:200"); network = refuse_framing = 0; stub_revision = 7; stub_hash = 4242;
 }
 
+static int stub_frame_fails;
+
 static void run_maps(void)
 {
 	int updates;
@@ -147,7 +149,8 @@ static void run_maps(void)
 		if (render.state == STATE_FRAME_PENDING)
 		{
 			render.wants_frame = 0;
-			render.frame_done = render.frame_ok = 1;
+			render.frame_done = 1;
+			render.frame_ok = !stub_frame_fails;
 		}
 	}
 	assert(render.state == STATE_DONE && !awake && !muted);
@@ -209,6 +212,8 @@ static void seed_cache(int revision, int hash, void (*change)(const char *key, s
 		assert(file_write(path, json, strlen(json)));
 		snprintf(path, sizeof(path), "%spicture.bmp", directory);
 		assert(file_write(path, "bmp", 3));
+		snprintf(path, sizeof(path), "%sidentity.txt", directory);
+		unlink(path);
 		snprintf(path, sizeof(path), "%sattempt.txt", directory);
 		unlink(path);
 	}
@@ -294,6 +299,58 @@ static void unfinished_starts(void)
 	assert(refresh_calls == 1 && render.rendered == 23);
 }
 
+/* One launch. Returns the maps it read whole; *refreshed tells whether it went on to the picture stage. */
+static int maps_read_at_launch(const char *stamp, int hash, int *refreshed)
+{
+	reset(0, 0, 0); refresh_ok = 1; stub_revision = 8; stub_hash = hash; strcpy(stub_stamp, stamp); run_maps();
+	assert(identities == 23);
+	*refreshed = refresh_calls;
+	return hashes;
+}
+
+/* writes text over (or, for NULL, removes) one file of every map's cache */
+static void every_cache_file(const char *name, const char *text)
+{
+	char key[MAP_PICTURES_KEY_SIZE], path[1200], directory[1100];
+	for (int i = 0; i < map_pictures_scenario_count(); i++)
+	{
+		assert(map_pictures_scenario_key(i, key, sizeof(key)));
+		assert(map_directory(directory, sizeof(directory), key));
+		snprintf(path, sizeof(path), "%s%s", directory, name);
+		if (text) assert(file_write(path, text, strlen(text)));
+		else unlink(path);
+	}
+}
+
+/* The class: a map file is read once, whatever became of its picture. A map whose picture failed has no current
+meta.json, and was read whole at every launch. */
+static void maps_without_a_picture(void)
+{
+	int refreshed;
+
+	stub_frame_fails = 1;
+	/* no picture and no meta.json: the stage tries each map once, then the launches after it read nothing */
+	seed_cache(8, 4243, NULL);
+	every_cache_file("meta.json", NULL);
+	assert(maps_read_at_launch("100:200", 4243, &refreshed) == 23 && refreshed);
+	assert(maps_read_at_launch("100:200", 4243, &refreshed) == 0 && !refreshed);
+	/* a replaced map file is read again, once */
+	assert(maps_read_at_launch("101:200", 4243, &refreshed) == 23 && !refreshed);
+	assert(maps_read_at_launch("101:200", 4243, &refreshed) == 0 && !refreshed);
+	/* a damaged record is no record: the file is read, and the record is whole again */
+	every_cache_file("identity.txt", "101:200 aaaa");
+	assert(maps_read_at_launch("101:200", 4243, &refreshed) == 23 && !refreshed);
+	assert(maps_read_at_launch("101:200", 4243, &refreshed) == 0 && !refreshed);
+	every_cache_file("identity.txt", "");
+	assert(maps_read_at_launch("101:200", 4243, &refreshed) == 23 && !refreshed);
+	assert(maps_read_at_launch("101:200", 4243, &refreshed) == 0 && !refreshed);
+	/* an old picture that a new framing made stale, over a replaced file, whose new picture fails */
+	seed_cache(8, 4243, NULL);
+	assert(maps_read_at_launch("101:200", 4244, &refreshed) == 23 && refreshed);
+	assert(maps_read_at_launch("101:200", 4244, &refreshed) == 0 && !refreshed);
+	stub_frame_fails = 0;
+}
+
 static void launch_refresh(void)
 {
 	/* a cache the last run left current: scanned, nothing queued */
@@ -340,6 +397,7 @@ static void launch_refresh(void)
 	reset(0, 0, 0); refresh_ok = 1; stub_revision = 9; stub_hash = 4243; run_maps();
 	assert(refresh_calls == 1 && done_calls == 1 && render.rendered == 23);
 	unfinished_starts();
+	maps_without_a_picture();
 	/* one picture from an older renderer: only that map is rendered again */
 	seed_cache(8, 4243, old_renderer_a30);
 	reset(0, 0, 0); refresh_ok = 1; stub_revision = 8; stub_hash = 4243; run_maps();
