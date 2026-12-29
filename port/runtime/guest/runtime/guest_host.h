@@ -374,6 +374,7 @@ void host_stereo_frame_repeat_set(int repeat);
 /* the map's workload decision (halo_workload_decide) and the return to the menu: the steady-cadence trigger
 (log only) evaluates only a variable (multiplayer) context, and starts again with each map */
 void host_stereo_cadence_workload(int variable);
+void host_stereo_network_game(int in_network_game);
 void host_stereo_ab_change(const char *method, float quality, int shadows);
 
 

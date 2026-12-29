@@ -18,7 +18,8 @@ from probekit import cc, source  # noqa: E402
 
 THEATER = ROOT / 'port/ios/host/host_theater.m'
 FUNCTIONS = ('drawable_present_blank', 'frame_finish', 'host_theater_frame_end', 'host_theater_frame_end_if_owner',
-             'host_theater_frame_end_for_hold', 'host_theater_frame_end_empty', 'host_theater_layer_state', 'layer_pause_tell', 'host_theater_frame_ready')
+             'host_theater_frame_end_for_hold', 'host_theater_frame_end_empty', 'host_theater_layer_state', 'host_theater_network_game',
+             'layer_pause_tell', 'host_theater_frame_ready')
 PRELUDE = r'''
 #import <Metal/Metal.h>
 #include <os/lock.h>
@@ -77,8 +78,8 @@ static cp_layer_renderer_t layer_renderer = &space;
 static cp_layer_renderer_t layer_seen = &space;
 static os_unfair_lock layer_seen_lock = OS_UNFAIR_LOCK_INIT;
 static _Atomic int layer_pause_holds;
-static int network_game, tellings;
-static int menu_in_network_game(void) { return network_game; }
+static _Atomic int in_network_game;
+static int tellings;
 /* fake: counts how often the hold is told */
 static void host_lifecycle_layer_paused(void) { tellings++; }
 /* fake: the player is in the space, not at the window */
@@ -186,7 +187,8 @@ def test_the_probe_notices_a_frame_left_unfinished(build, edit, way, caught):
 HEADSET_OFF = r'''
 int main(int count, char **arguments)
 {
-	network_game = atoi(arguments[1]);
+	int network_game = atoi(arguments[1]);
+	host_theater_network_game(network_game);          /* (as the game says before each frame) */
 	space.state = cp_layer_renderer_state_running;
 	take();
 	if (host_theater_layer_state() != HOST_LIFECYCLE_LAYER_LIVE) return 1;

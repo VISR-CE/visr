@@ -509,8 +509,13 @@ int host_theater_layer_state(void)
 	return atomic_load(&layer_pause_holds) ? HOST_LIFECYCLE_LAYER_PAUSED : HOST_LIFECYCLE_LAYER_NONE;
 }
 
-/* the game (menu_functions.c): 1 in a network game or its lobby, as its host or a player */
-int menu_in_network_game(void);
+/* as the game last said, before its latest frame (host_stereo_network_game) */
+static _Atomic int in_network_game;
+
+void host_theater_network_game(int in_one)
+{
+	atomic_store(&in_network_game, in_one != 0);
+}
 
 /* the game's thread, each frame the open layer doesn't run */
 static void layer_pause_tell(void)
@@ -522,7 +527,7 @@ static void layer_pause_tell(void)
 		now - told < HOST_LIFECYCLE_LAYER_RECHECK_MS / 1000.0)
 		return;
 	told = now;
-	atomic_store(&layer_pause_holds, !menu_in_network_game());
+	atomic_store(&layer_pause_holds, !atomic_load(&in_network_game));
 	host_lifecycle_layer_paused();
 }
 

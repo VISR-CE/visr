@@ -126,6 +126,8 @@ decision at each map load and at the menu (VARIABLE: a multiplayer context), eac
 the refresh period the pacing report measured, 0 before the first), and each pacing report's summary. It never
 changes the repeat count */
 void host_stereo_cadence_workload(int variable);
+/* the game (stereo.c), before each frame: 1 in a network game or its lobby, which plays on with the headset off */
+void host_stereo_network_game(int in_network_game);
 void host_stereo_cadence_frame(int ticked, double interval, double tick, double render, double gpu, double period);
 void host_stereo_cadence_report(void);
 void host_stereo_ab_change(const char *method, float quality, int shadows);

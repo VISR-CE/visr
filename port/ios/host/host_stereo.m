@@ -2924,6 +2924,15 @@ static unsigned long cadence_windows(const struct stereo_cadence_trigger *trigge
 }
 #endif
 
+void host_stereo_network_game(int in_network_game)
+{
+#if TARGET_OS_VISION
+	host_theater_network_game(in_network_game);
+#else
+	(void)in_network_game;
+#endif
+}
+
 void host_stereo_cadence_workload(int variable)
 {
 #if TARGET_OS_VISION

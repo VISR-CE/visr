@@ -102,6 +102,10 @@ void host_stereo_frame(struct halo_stereo_frame *frame);
 /* port/ios/host/host_stereo.m, imported too: 1 while the player has entered
 VR from the window (host_stereo_entry.h), latched for this frame */
 int host_stereo_entered(void);
+/* port/ios/host/host_stereo.m, imported too: whether the headset coming off may hold the game */
+void host_stereo_network_game(int in_network_game);
+/* menu_functions.c: in a network game or its lobby */
+int menu_in_network_game(void);
 #endif
 
 /* the debug side-by-side eyes: fixed frusta and a typical eye separation
@@ -1396,6 +1400,7 @@ static void stereo_frame_begin(unsigned long *presentation_lead, int *repeat)
 		int mode = stereo_frame.mode;
 
 #ifdef HALO_IOS
+		host_stereo_network_game(menu_in_network_game());
 		host_stereo_frame(&stereo_frame);
 #endif
 		/* the frame's presentation, for the blend between ticks */

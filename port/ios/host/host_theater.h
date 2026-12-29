@@ -39,6 +39,8 @@ host_theater_frame_ready says whether the open frame can still be drawn,
 dropping it if the space closed meanwhile. A present draws each drawable
 and calls host_theater_frame_end. */
 int host_theater_frame_begin(int fresh);
+/* the game's thread: whether it is in a network game or its lobby, which the headset coming off never holds */
+void host_theater_network_game(int in_one);
 int host_theater_frame_ready(void);
 size_t host_theater_drawable_count(void);
 /* the open frame's drawable, where the device was (identity when not

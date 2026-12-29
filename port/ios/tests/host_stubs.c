@@ -1638,6 +1638,8 @@ __attribute__((weak)) int host_stereo_mode(void)
 { fprintf(stderr, "host_stubs: probe called host_stereo_mode without defining it\n"); abort(); }
 __attribute__((weak)) int host_stereo_mode_requested(void)
 { fprintf(stderr, "host_stubs: probe called host_stereo_mode_requested without defining it\n"); abort(); }
+__attribute__((weak)) void host_stereo_network_game(int in_network_game)
+{ }
 __attribute__((weak)) int host_stereo_picture_size(int *width, int *height)
 { fprintf(stderr, "host_stubs: probe called host_stereo_picture_size without defining it\n"); abort(); }
 __attribute__((weak)) const char * host_stereo_posture_name(enum host_stereo_posture_kind posture)
@@ -1852,6 +1854,10 @@ __attribute__((weak)) void host_theater_log_c(const char *message)
 { }
 __attribute__((weak)) float host_theater_minimum_near(void)
 { fprintf(stderr, "host_stubs: probe called host_theater_minimum_near without defining it\n"); abort(); }
+#if (defined(__OBJC__) && !defined(__swift__))
+__attribute__((weak)) void host_theater_network_game(int in_one)
+{ }
+#endif
 __attribute__((weak)) void host_theater_open(void)
 { }
 __attribute__((weak)) void host_theater_open_failed(void)
