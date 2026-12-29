@@ -666,6 +666,7 @@ symbols in this file:
 #include "game/game_globals.h"
 #include "game/game_engine.h"
 #include "game/players.h"
+#include "hs/hs.h"
 #include "hs/object_lists.h"
 #include "interface/first_person_weapons.h"
 #include "items/equipment.h"
@@ -5302,6 +5303,10 @@ short vehicle_scripting_find_available_seats(
 		"c:\\halo\\SOURCE\\units\\units.c",
 		6032,
 		(seat_desire_type == NONE) || ((seat_desire_type >= 0) && (seat_desire_type < NUMBER_OF_VEHICLE_SEAT_DESIRE_TYPES)));
+
+	/* port: no seat name is not every seat */
+	if (hs_string_argument_missing(seat_substring_name))
+		return 0;
 
 	match_all_seats = !seat_substring_name || csstrlen(seat_substring_name)==0;
 	available_seat_count = 0;

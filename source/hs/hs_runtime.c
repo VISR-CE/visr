@@ -713,6 +713,10 @@ extern real const _hs_type_real_default;
 extern short const _hs_type_short_integer_default;
 extern long const _hs_type_long_integer_default;
 extern char const *_hs_type_string_default;
+/* port: the empty string a script function gets for a string argument without a
+value, known by its address. Not const: the compiler may give a constant and an
+equal literal one address */
+static char hs_missing_string[1];
 extern short const _hs_type_script_default;
 extern short const _hs_type_trigger_volume_default;
 extern short const _hs_type_cutscene_flag_default;
@@ -3595,7 +3599,26 @@ static long *hs_arguments_evaluate(
 	match_hs_assert("c:\\halo\\SOURCE\\hs\\hs_runtime.c", 0x3d1, thread_index,
 		*expression_index==NONE, "corrupted syntax tree.");
 
+	/* port: an `if` with no `else` gives 0 when it is false, which is not a
+	string; the functions that take one read it. Not _hs_type_string_default:
+	an unset string global holds that, and maps may count on what it matches */
+	{
+		short parameter_index;
+
+		for (parameter_index = 0; parameter_index<formal_parameter_count; parameter_index++)
+		{
+			if (formal_parameters[parameter_index]==_hs_type_string && !values[parameter_index])
+				values[parameter_index] = (long)hs_missing_string;
+		}
+	}
+
 	return values;
+}
+
+boolean hs_string_argument_missing(
+	char const *string)
+{
+	return string==hs_missing_string;
 }
 
 static boolean script_error(

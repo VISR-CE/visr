@@ -525,6 +525,9 @@ static void hs_object_iterate_names_containing(
 		"c:\\halo\\SOURCE\\hs\\hs_library_external.c",
 		0x197,
 		iterator);
+	/* port: no name is not every name */
+	if (hs_string_argument_missing(name_string))
+		return;
 	object_names = &scenario->object_names;
 	for (object_name_index = 0;
 		object_name_index < object_names->count;
@@ -601,7 +604,8 @@ void hs_object_set_permutation(
 	char const *region_name,
 	char const *permutation_name)
 {
-	if (object_index != NONE)
+	/* port: no region is not every region */
+	if (object_index != NONE && !hs_string_argument_missing(region_name))
 	{
 		struct object_datum *object;
 		struct object_definition *object_definition;

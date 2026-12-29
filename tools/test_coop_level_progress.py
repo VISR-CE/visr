@@ -353,7 +353,7 @@ int main(int argc, char **argv)
         play_solo("custom_maps\\arena", 1, 1); scenario_now.type = _scenario_type_multiplayer;
         script_map_name("two"); assert(!main_globals.won_map);
     } else if (!strcmp(name, "script-no-string")) {
-        /* a string that is NULL (an `if` without an `else`): refused as no name is, after another refusal too */
+        /* no name at all: refused as an empty one is, after another refusal too */
         play_solo("custom_maps\\one", 1, 1); script_map_name(NULL);
         assert(!main_globals.won_map && refusals_logged == 1); script_map_name(NULL); assert(refusals_logged == 1);
         script_map_name("absent"); script_map_name(NULL); assert(!main_globals.won_map && refusals_logged == 3);

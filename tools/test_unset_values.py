@@ -18,9 +18,13 @@ from probekit import cc
 from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
+HS_EXTERNAL = ROOT / "source/hs/hs_library_external.c"
 HS_RUNTIME = ROOT / "source/hs/hs_runtime.c"
+PROFILE = ROOT / "source/cseries/profile.c"
 SCENARIO = ROOT / "source/scenario/scenario.c"
 SHADOWS = ROOT / "source/rasterizer/xbox/rasterizer_xbox_shadows.c"
+SOUND_CLASSES = ROOT / "source/sound/sound_classes.c"
+UNITS = ROOT / "source/units/units.c"
 VEHICLES = ROOT / "source/units/vehicles.c"
 
 COMMON = r"""
@@ -130,6 +134,219 @@ def test_script_results_carry_no_stack_bytes():
             "hs_evaluate_equality", "hs_evaluate_inequality", "hs_evaluate_logical")),
     ])
     run(SCRIPT_RESULTS.replace("PRODUCTION", production))
+
+
+# the script functions for which an empty string means everything
+MATCHING_FUNCTIONS = (
+    (HS_EXTERNAL, "hs_object_iterate_names_containing"), (HS_EXTERNAL, "hs_object_set_permutation"),
+    (UNITS, "vehicle_scripting_find_available_seats"),
+    (SOUND_CLASSES, "debug_sound_classes_enable"), (SOUND_CLASSES, "debug_sound_classes_set_distances"),
+    (SOUND_CLASSES, "debug_sound_classes_set_wet"), (SOUND_CLASSES, "sound_class_set_gain"),
+    (PROFILE, "profile_sections_activation"),
+)
+
+MATCHING = r"""
+/* three of everything: "first", "alpha" and "last" */
+#define csstrlen strlen
+#define csstrcmp strcmp
+#define csstrcpy strcpy
+#define _stricmp strcmp
+#define strlwr(string) ((void)(string))
+#define TAG_BLOCK_GET_ELEMENT(block, index, type) (&((type *)(block)->address)[index])
+struct tag_block { long count; void *address; };
+struct scenario_object_name { char name[32]; };
+struct model_region { char name[32]; };
+struct unit_seat { unsigned long flags; char label[32]; };
+struct scenario { struct tag_block object_names; };
+struct model { struct tag_block regions; };
+struct object_datum { long definition_index; };
+struct object_definition { struct { struct { long index; } model; } object; };
+struct unit_datum { long definition_index; };
+struct unit_definition { struct { struct tag_block seats; } unit; };
+struct sound_class { real minimum_distance, maximum_distance, wet_gain; boolean disabled; };
+struct sound_class_datum { real desired_gain; short ticks; };
+struct profile_section { char const *name; boolean active; };
+enum { _unit_seat_driver_bit = 2, _unit_seat_gunner_bit = 3 };
+enum { NUMBER_OF_SOUND_CLASSES = 3 };
+static struct scenario_object_name names[3] = { { "first" }, { "alpha" }, { "last" } };
+static struct unit_seat seats[3] = { { 0, "first" }, { 0, "alpha" }, { 0, "last" } };
+static struct scenario scenario = { { 3, names } };
+static struct model model = { { 3, names } };
+static struct object_datum object;
+static struct object_definition object_definition;
+static struct unit_datum unit;
+static struct unit_definition unit_definition = { { { 3, seats } } };
+static char const *sound_class_names[] = { "first", "alpha", "last" };
+static struct sound_class sound_classes[3];
+static struct sound_class_datum sound_class_data[3];
+static struct profile_section sections[3] = { { "first", 0 }, { "alpha", 0 }, { "last", 0 } };
+static struct { short section_count; struct profile_section *sections[3]; } profile_globals =
+	{ 3, { &sections[0], &sections[1], &sections[2] } };
+static struct scenario *global_scenario_get(void) { return &scenario; }
+static struct model *model_definition_get(long index) { (void)index; return &model; }
+static struct object_datum *object_get(long index) { (void)index; return &object; }
+static struct object_definition *object_definition_get(long index) { (void)index; return &object_definition; }
+static struct unit_datum *unit_get(long index) { (void)index; return &unit; }
+static struct unit_definition *unit_definition_get(long index) { (void)index; return &unit_definition; }
+static boolean unit_seat_filled(long index, short seat) { (void)index; (void)seat; return FALSE; }
+static struct sound_class *sound_class_get(short index) { return &sound_classes[index]; }
+static struct sound_class_datum *sound_class_datum_get(short index) { return &sound_class_data[index]; }
+static boolean string_has_prefix(char const *string, char const *prefix)
+{ return !strncmp(string, prefix, strlen(prefix)); }
+static int permutes, permuted_region;
+static void object_permute_region(long index, char const *permutation, short region, boolean permute)
+{ (void)index; (void)permutation; (void)permute; permutes++; permuted_region = region; }
+static int named;
+static void name_matched(short index) { (void)index; named++; }
+FUNCTIONS
+static void check_matches(char const *name, int count, int region)
+{
+	short seat_indices[3];
+	int disabled = 0, distances = 0, wet = 0, gains = 0, active = 0, index;
+
+	named = 0;
+	hs_object_iterate_names_containing(name, name_matched);
+	CHECK(named == count);
+	permutes = 0;
+	hs_object_set_permutation(0, name, "red");
+	CHECK(permutes == (count != 0) && (!permutes || permuted_region == region));
+	CHECK(vehicle_scripting_find_available_seats(0, name, NONE, seat_indices, 3) == count);
+	memset(sound_classes, 0, sizeof(sound_classes));
+	memset(sound_class_data, 0, sizeof(sound_class_data));
+	for (index = 0; index < 3; index++)
+		sections[index].active = FALSE;
+	debug_sound_classes_enable(name, FALSE);
+	debug_sound_classes_set_distances(name, 1.f, 2.f);
+	debug_sound_classes_set_wet(name, 0.5f);
+	sound_class_set_gain(name, 1.f, 30);
+	profile_sections_activation(name, TRUE);
+	for (index = 0; index < 3; index++)
+	{
+		disabled += sound_classes[index].disabled != 0;
+		distances += sound_classes[index].maximum_distance != 0.f;
+		wet += sound_classes[index].wet_gain != 0.f;
+		gains += sound_class_data[index].ticks != 0;
+		active += sections[index].active != 0;
+	}
+	CHECK(disabled == count);
+	CHECK(distances == count);
+	CHECK(wet == count);
+	CHECK(gains == count);
+	CHECK(active == count);
+}
+"""
+
+SCRIPT_ARGUMENTS = r"""
+/* a script's string is an address in a long */
+#undef long
+struct hs_stack_frame { long expression_index; };
+struct hs_thread_datum { struct hs_stack_frame *stack; };
+struct hs_syntax_node { short type; long data; long next_node_index; };
+#define match_hs_assert(file, line, thread_index, expression, message) CHECK(expression)
+static struct hs_stack_frame frames[2] = { { 0 }, { 3 } };
+static struct hs_thread_datum threads[2] = { { &frames[0] }, { &frames[1] } };
+/* (function <if> <long>), and the if: (if <condition> <then>), with no else */
+static struct hs_syntax_node nodes[] = {
+	{ 0, 1, NONE }, { 0, 0, 2 }, { _hs_type_string, 0, 7 },
+	{ 0, 4, NONE }, { 0, 0, 5 }, { _hs_type_boolean, 0, 6 }, { _hs_type_string, 0, NONE },
+	{ _hs_type_long_integer, 0, NONE },
+};
+char const *_hs_type_string_default = "";
+static char hs_missing_string[1];
+static struct hs_thread_datum *hs_thread_get(long index) { return &threads[index]; }
+static struct hs_syntax_node *hs_syntax_get(long index) { return &nodes[index]; }
+static long cells[2][8];
+static int cell_count[2];
+static void *hs_stack_allocate(long index, long size)
+{
+	long *result = &cells[index][cell_count[index]];
+
+	cell_count[index] += (int)((size + sizeof(long) - 1) / sizeof(long));
+	return result;
+}
+static boolean script_error(long index, char const *reason, char const *expression)
+{ (void)index; (void)reason; (void)expression; CHECK(FALSE); return FALSE; }
+static long returned;
+static boolean has_returned;
+static void hs_return(long index, long value) { (void)index; returned = value; has_returned = TRUE; }
+static boolean condition;
+void hs_evaluate_if(short function_index, long thread_index, boolean initialize);
+static void hs_evaluate(long index, long expression, long *result)
+{
+	(void)index;
+	switch (expression)
+	{
+	case 2:
+		has_returned = FALSE;
+		hs_evaluate_if(_hs_function_if, 1, TRUE);
+		while (!has_returned)
+		{
+			cell_count[1] = 0;
+			hs_evaluate_if(_hs_function_if, 1, FALSE);
+		}
+		cell_count[1] = 0;
+		*result = returned;
+		break;
+	case 5: *result = condition; break;
+	case 6: *result = (long)"named"; break;
+	case 7: *result = 0; break;
+	default: CHECK(FALSE); break;
+	}
+}
+PRODUCTION
+static long *arguments(boolean holds)
+{
+	short const types[] = { _hs_type_string, _hs_type_long_integer };
+	long *values;
+	boolean initialize = TRUE;
+
+	condition = holds;
+	do
+	{
+		cell_count[0] = 0;
+		values = hs_arguments_evaluate(0, 2, types, initialize);
+		initialize = FALSE;
+	}
+	while (!values);
+	return values;
+}
+MATCHING
+int main(void)
+{
+	long *values = arguments(TRUE);
+
+	CHECK(values[0] && !strcmp((char const *)values[0], "named"));
+	CHECK(values[1] == 0);
+	values = arguments(FALSE);
+	CHECK(values[0] && !strcmp((char const *)values[0], ""));
+	/* and no other type's zero is changed */
+	CHECK(values[1] == 0);
+	/* no name matches nothing; an empty one, and an unset string global, still match everything */
+	check_matches((char const *)values[0], 0, 0);
+	check_matches("", 3, NONE);
+	check_matches(_hs_type_string_default, 3, NONE);
+	check_matches("alpha", 1, 1);
+	return failures != 0;
+}
+"""
+
+
+def test_script_string_arguments_are_strings():
+    """an `if` with no `else` has no value when it is false; a function that takes a string reads an empty one, which
+    does not mean everything as a script's own empty string does"""
+    production = "\n".join([
+        probe_source.enumeration(ROOT / "source/hs/hs.h", "_hs_type_boolean"),
+        probe_source.enumeration(ROOT / "source/hs/hs.h", "_hs_function_equal"),
+    ])
+    functions = "\n".join(
+        probe_source.function(HS_RUNTIME, name) for name in (
+            "hs_arguments_evaluate", "hs_string_argument_missing", "hs_evaluate_if"))
+    matching = MATCHING.replace(
+        "FUNCTIONS", "\n".join([
+            probe_source.enumeration(UNITS, "_vehicle_seat_desire_not_driver"),
+            *(probe_source.function(path, name) for path, name in MATCHING_FUNCTIONS),
+        ]))
+    run(production + SCRIPT_ARGUMENTS.replace("PRODUCTION", functions).replace("MATCHING", matching))
 
 
 FOG = r"""

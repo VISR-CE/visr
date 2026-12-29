@@ -1024,7 +1024,7 @@ void main_won_map_to_level(
 	char level_name[NEXT_MISSION_NAME_SIZE];
 	char const *reason;
 
-	/* (a script's string is NULL where an `if` without an `else` was false) */
+	/* (no name is refused as an empty one is) */
 	if (!map_name)
 		map_name = "";
 	/* (a script may call this every tick: what was refused is not looked for

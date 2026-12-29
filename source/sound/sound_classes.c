@@ -111,6 +111,7 @@ symbols in this file:
 #include "errors.h"
 #include "sound_classes.h"
 #include "game_state.h"
+#include "hs/hs.h"
 
 /* ---------- constants */
 
@@ -320,6 +321,10 @@ void debug_sound_classes_enable(
 	short class_index;
 	char const **sound_class_name;
 
+	/* port: no name is not every class */
+	if (hs_string_argument_missing(name))
+		return;
+
 	class_index = 0;
 	sound_class_name = sound_class_names;
 	do
@@ -343,6 +348,10 @@ void debug_sound_classes_set_distances(
 {
 	short class_index;
 	char const **sound_class_name;
+
+	/* port: no name is not every class */
+	if (hs_string_argument_missing(name))
+		return;
 
 	class_index = 0;
 	sound_class_name = sound_class_names;
@@ -414,6 +423,10 @@ void debug_sound_classes_set_wet(
 	short class_index;
 	char const **sound_class_name;
 
+	/* port: no name is not every class */
+	if (hs_string_argument_missing(name))
+		return;
+
 	class_index = 0;
 	sound_class_name = sound_class_names;
 	do
@@ -439,6 +452,10 @@ void sound_class_set_gain(
 {
 	short class_index;
 	char const **sound_class_name;
+
+	/* port: no name is not every class */
+	if (hs_string_argument_missing(name))
+		return;
 
 	class_index = 0;
 	sound_class_name = sound_class_names;

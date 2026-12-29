@@ -275,6 +275,7 @@ symbols in this file:
 #include "render/render.h"
 #include "main/main.h"
 #include "game/players.h"
+#include "hs/hs.h"
 
 #include <xtl.h>
 
@@ -1905,6 +1906,10 @@ static void profile_sections_activation(
 	boolean all = csstrcmp(name, "*")==0;
 	boolean prefix = name[0]=='_';
 	short index;
+
+	/* port: no name is not every section */
+	if (hs_string_argument_missing(name))
+		return;
 
 	for (index = 0; index<profile_globals.section_count; index++)
 	{

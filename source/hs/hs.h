@@ -219,6 +219,11 @@ long *hs_macro_function_evaluate(
 	short function_index,
 	long thread_index,
 	boolean initialize);
+/* port: whether a script function's string argument had no value (an `if` with
+no `else` that was false). It reads as an empty string; a function for which an
+empty string means everything asks this first, and does nothing */
+boolean hs_string_argument_missing(
+	char const *string);
 
 /* ---------- prototypes/HS.C */
 
