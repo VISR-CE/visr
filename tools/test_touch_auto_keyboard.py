@@ -520,7 +520,8 @@ def _text_field_probe(menu_text):
     state = probe_source.region(MENU, "text_field_state")
     grid = probe_source.region(MENU, "text_field_grid_state")
     names = ["text_field_grid_saved", "text_field_grid_canceled", "text_field_start", "text_field_begin",
-             "text_field_begin_masked", "text_field_end", "text_field_insert"]
+             "text_field_begin_masked", "text_field_end", "text_field_insert",
+             "text_field_editing", "ui_widget_port_text_editing", "ui_widget_port_widget_deleted"]
     return r'''
 #include <assert.h>
 #include <stddef.h>
@@ -543,7 +544,8 @@ static const char *fake_env(const char *name) { (void)name; return tv ? "1" : NU
 /* fake: the menus' current input is touch or a keyboard (the real choice is tested in test_menu_input_switch.py) */
 int halo_menu_text_system(void) { return touch || keyboard; }
 ''' + probe_source.function("port/runtime/guest/runtime/guest_sdl.c", "platform_text_system") + r'''
-static int system_opened, grid_launches, grid_active, grid_gone, finished;
+static struct { struct widget_instance *row; } chip_bindings[2];
+static int system_opened, system_shown, grid_launches, grid_active, grid_gone, finished;
 static wchar_t *grid_buffer; static word grid_size; static wchar_t const *grid_caption;
 static void (*grid_saved)(wchar_t const *); static void (*grid_canceled)(void);
 static char done_text[TEXT_FIELD_LENGTH]; static int done_calls;
@@ -552,7 +554,7 @@ static void focus_chain(struct widget_instance *row) { (void)row; }
 static unsigned long system_milliseconds(void) { return 0; }
 static boolean input_get_key(struct key_stroke *key) { (void)key; return FALSE; }
 static void platform_text_field(int on, const char *title, const char *text, int masked)
-{ (void)title; (void)text; (void)masked; if (on) system_opened++; }
+{ (void)title; (void)text; (void)masked; system_shown = on; if (on) system_opened++; }
 static const char *text_field_title(struct widget_instance const *row) { (void)row; return "PASSWORD"; }
 static wchar_t const *text_field_caption(struct widget_instance const *row) { (void)row; return caption; }
 static boolean virtual_keyboard_active(void) { return grid_active; }
@@ -630,6 +632,19 @@ int main(void) {
                 assert(done_calls == 1 && !strcmp(done_text, "xyz"));
             }
         }
+    }
+    /* the field's widget deleted while it is typed in (an invite or the host's start closes the screen): the field
+    goes with it, unsaved, before its address can be another widget's; any other widget's deletion leaves it */
+    for (int system = 0; system < 2; system++) {
+        struct widget_instance other = {"other"};
+        reset(); touch = system; keyboard = tv = 0;
+        text_field_begin(&row, "abc", 8, done);
+        text_field_insert("de");
+        ui_widget_port_widget_deleted(&other); ui_widget_port_widget_deleted(NULL);
+        assert(text_field.row == &row && ui_widget_port_text_editing());
+        ui_widget_port_widget_deleted(&row);
+        assert(!ui_widget_port_text_editing() && !text_field_grid && !grid_active);
+        assert(system_shown == 0 && done_calls == 0 && !strcmp(text_field.text, "abc"));
     }
     /* the menus' input touch or a keyboard, and an Apple TV, keep the system's own entry */
     for (int which = 0; which < 3; which++) {

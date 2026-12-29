@@ -5004,6 +5004,10 @@ void ui_widget_port_widget_deleted(struct widget_instance *widget)
 		if (chip_bindings[index].row == widget)
 			memset(&chip_bindings[index], 0, sizeof(chip_bindings[index]));
 	}
+	/* (a screen closed under a field being typed in, as an invite or the host's start does: a widget later made at the
+	same address must not be taken for the field, nor its text entry stay up over a game) */
+	if (widget && text_field_editing(widget))
+		text_field_end(FALSE);
 }
 
 /* a member's group (-1 for an action) and its place in it, counted over the row's members before it */
