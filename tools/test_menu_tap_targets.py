@@ -128,6 +128,12 @@ def test_touch_legend_labels_have_minimum_tap_bounds(tmp_path):
     subprocess.run([str(binary)], check=True)
 
 
+def test_deleted_widget_keeps_no_caption_shift():
+    # the shift table is keyed by address, and the pool hands a freed address to the next screen
+    delete = probe_source.function(WIDGET, "ui_widget_delete")
+    assert "ui_touch_legend_forget_caption_shift(widget);" in delete
+
+
 SCROLL_ARROWS = ("scroll_up_arrow", "scroll_down_arrow")
 
 

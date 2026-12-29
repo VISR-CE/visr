@@ -2781,6 +2781,10 @@ memory the next screen now uses (ui_widget.c, "pointer") */
 static void ui_mouse_forget_targets(
 	void);
 
+/* port: a caption's noted shift goes with its widget, too */
+static void ui_touch_legend_forget_caption_shift(
+	struct widget_instance *widget);
+
 void ui_widget_delete(
 	struct widget_instance *widget)
 {
@@ -2876,6 +2880,7 @@ void ui_widget_delete(
 	if (widget->previous)
 		widget->previous->next = widget->next;
 	ui_widget_port_widget_deleted(widget); /* port */
+	ui_touch_legend_forget_caption_shift(widget); /* port */
 	if (widget->next)
 		widget->next->previous = widget->previous;
 	if (widget->parent && widget->parent->child == widget)
@@ -7797,6 +7802,26 @@ static void ui_touch_legend_note_caption_shift(
 	ui_touch_legend_caption_shift_count = MAX(ui_touch_legend_caption_shift_count, i + 1);
 }
 
+/* port: a caption no longer in a touch slot (the glyph is drawn again, or the
+widget is deleted and its memory may be the next screen's) keeps no shift */
+static void ui_touch_legend_forget_caption_shift(
+	struct widget_instance *widget)
+{
+	short i;
+
+	for (i = 0; i < ui_touch_legend_caption_shift_count; i++)
+	{
+		if (ui_touch_legend_caption_shift_widgets[i] == widget)
+		{
+			short last = --ui_touch_legend_caption_shift_count;
+
+			ui_touch_legend_caption_shift_widgets[i] = ui_touch_legend_caption_shift_widgets[last];
+			ui_touch_legend_caption_shifts[i] = ui_touch_legend_caption_shifts[last];
+			return;
+		}
+	}
+}
+
 /* the slot (0 = A ... 3 = X) a legend button owns. Any other button of a bar (a fifth action such
 as the lobby's SHARE on the left stick, or the original screens' START, BACK, BLACK and WHITE) takes B's
 slot, the extra slot: a touch bar never draws B, whose BACK, CANCEL or LEAVE is the title's chevron */
@@ -7942,6 +7967,9 @@ static boolean ui_mouse_legend_bounds(
 			bounds->x1 = MAX(bounds->x1, label_bounds.x1);
 			bounds->y0 = MIN(bounds->y0, label_bounds.y0);
 			bounds->y1 = MAX(bounds->y1, label_bounds.y1);
+			/* the glyph is drawn, so its caption goes back beside it */
+			if (button != NONE)
+				ui_touch_legend_forget_caption_shift(label);
 		}
 		return FALSE;
 	}

@@ -175,7 +175,19 @@ int main(void) {
  ui_mouse_note_target(&button,&definitions[0],offset);
  assert(target->bounds.x1-target->bounds.x0>=60);
  assert(target->button_index==1);
- button.disabled=1;ui_mouse_target_count=0;
+ /* Input that draws the glyph again (a controller picked up) puts the caption back beside it. */
+ definitions[1].bounds.x1=100;button.button=0;ui_mouse_legend_bounds(&button,&definitions[0],offset,&hit,&visual,NULL);
+ assert(ui_touch_legend_caption_shift(&caption)!=0);
+ hidden=0;hit=definitions[0].bounds;
+ assert(!ui_mouse_legend_bounds(&button,&definitions[0],offset,&hit,&visual,NULL));
+ assert(ui_touch_legend_caption_shift(&caption)==0);
+ /* A deleted caption takes its shift with it, and leaves the other captions theirs. */
+ struct widget_instance other={0};
+ hidden=1;ui_mouse_legend_bounds(&button,&definitions[0],offset,&hit,&visual,NULL);
+ ui_touch_legend_note_caption_shift(&other,7);
+ ui_touch_legend_forget_caption_shift(&caption);
+ assert(ui_touch_legend_caption_shift(&caption)==0 && ui_touch_legend_caption_shift(&other)==7);
+ button.button=1;button.disabled=1;ui_mouse_target_count=0;
  ui_mouse_note_target(&button,&definitions[0],offset);
  assert(ui_mouse_target_count==0);
  return 0;
