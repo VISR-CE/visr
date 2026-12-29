@@ -264,6 +264,7 @@ static void touch_latency_watch(void) {
 @property(nonatomic) BOOL laptop;
 @property(nonatomic) unsigned postureGeneration;
 @property(nonatomic,strong) UIView *postureBackdrop;
+@property(nonatomic,strong) GCController *leavingController;
 @property(nonatomic,strong) UIButton *posturePause;
 /* the player's own Hide controls choice, and the overlay stepping aside for a hardware controller */
 @property(nonatomic) BOOL manuallyHidden;
@@ -318,7 +319,7 @@ static void touch_latency_watch(void) {
 - (void)controllerDisconnected:(NSNotification *)note {
     /* a disconnecting controller may still be listed while its notification is delivered */
     NSUInteger others=0;for(GCController *c in GCController.controllers)if(c!=note.object)others++;
-    self.controllerHidden=others>0;[self applyVisibility];
+    self.leavingController=note.object;self.controllerHidden=others>0;[self applyVisibility];self.leavingController=nil;
 }
 - (void)applyVisibility {
     [self reset];
@@ -328,6 +329,7 @@ static void touch_latency_watch(void) {
     self.moveStick.hidden=self.lookStick.hidden=hidden||menu;
     for(HaloButton *button in self.buttons)button.hidden=hidden||menu;
     self.toggle.hidden=self.laptop||self.controllerHidden||menu;
+    [self updatePosturePause];
     atomic_store(&controls_showing,!self.laptop&&!self.controllerHidden);
     [self.toggle setTitle:self.manuallyHidden?host_player_text(_text_touch_show_controls):host_player_text(_text_touch_hide_controls) forState:UIControlStateNormal];
     [self updateFovButton];
@@ -380,11 +382,19 @@ static void touch_latency_watch(void) {
 }
 /* Keep the temporary flat-half appearance in one place for screenshot review. */
 - (void)stylePostureBackdrop {
-    self.postureBackdrop.backgroundColor=[UIColor colorWithRed:0x08/255.0 green:0x12/255.0 blue:0x16/255.0 alpha:1];
+    self.postureBackdrop.backgroundColor=UIColor.blackColor;   /* (the panel is OLED: the flat half is off) */
     [self.posturePause setTitle:@"Ⅱ" forState:UIControlStateNormal];
     [self.posturePause setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     self.posturePause.titleLabel.font=[UIFont systemFontOfSize:22];
     self.posturePause.accessibilityLabel=host_player_text(_text_touch_pause_label);
+}
+/* A controller's own Menu button pauses: the flat half's button is for a player without one. */
+- (void)updatePosturePause {
+    BOOL pauses=NO;
+    for(GCController *c in GCController.controllers)
+        if(c!=self.leavingController && c.extendedGamepad)pauses=YES;   /* (an extended gamepad has a Menu button; a remote or a steering wheel's profile may not) */
+    self.posturePause.hidden=!host_touch_posture_pause_shown(self.laptop,pauses,
+        self.posturePause.bounds.size.width,self.posturePause.bounds.size.height);
 }
 - (void)posturePausePressed { host_ios_touch_pause(); }
 - (void)updatePosture {
@@ -407,11 +417,11 @@ static void touch_latency_watch(void) {
         [self addSubview:self.posturePause];
         [self stylePostureBackdrop];
     }
-    self.postureBackdrop.hidden=self.posturePause.hidden=!self.laptop;
+    self.postureBackdrop.hidden=!self.laptop;
     struct host_posture_rect r=layout.backdrop, b=layout.pause_button;
     self.postureBackdrop.frame=CGRectMake(r.x,r.y,r.width,r.height);
     self.posturePause.frame=CGRectMake(b.x,b.y,b.width,b.height);
-    self.posturePause.hidden=!self.laptop || b.width<44 || b.height<44;
+    [self updatePosturePause];
     self.posturePause.enabled=!host_touch_replay_blocked(&replay_gate);
     self.hidden=host_touch_replay_blocked(&replay_gate) && !self.laptop;
     self.userInteractionEnabled=self.laptop || !host_touch_replay_blocked(&replay_gate);

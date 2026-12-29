@@ -44,6 +44,12 @@ static inline struct host_posture_layout host_posture_layout_make(int enabled,
             (top + bottom - 44) / 2, 44, 44};
     return out;
 }
+/* The flat half's pause button: for when no controller with a Menu button of its own is connected, and only where a 44 pt
+   target fits. */
+static inline int host_touch_posture_pause_shown(int laptop, int controller, double width, double height)
+{
+    return laptop && !controller && width >= 44 && height >= 44;
+}
 /* Whether the game's picture goes on the upper half: not while it is on an external display (companion), and the GL
    renderer's is the whole window. */
 static inline int host_posture_picture_folded(const struct host_posture_layout *layout, int companion, int metal)

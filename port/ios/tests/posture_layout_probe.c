@@ -174,6 +174,13 @@ int main(void)
     assert(l.laptop && !l.pause_button.width);
     l = host_posture_layout_make(1, posture, hinge, 669, 0, safe, 3);
     assert(!l.laptop);
+    /* G: with a controller, or no room for a 44 pt target, the flat half is empty */
+    for (int laptop = 0; laptop < 2; laptop++)
+        for (int controller = 0; controller < 2; controller++)
+            for (int size = 0; size <= 88; size += 44) {
+                assert(host_touch_posture_pause_shown(laptop, controller, size, 44) == (laptop && !controller && size >= 44));
+                assert(host_touch_posture_pause_shown(laptop, controller, 44, size) == (laptop && !controller && size >= 44));
+            }
     puts("PASS: posture picture, fold backdrop, flat region, safe pause target, layout cancellation, and menu clicks in every posture");
     return 0;
 }
