@@ -3,6 +3,9 @@
 NSString *host_benchmark_outbox_store(NSString *folder, NSData *report, NSError **error);
 NSArray<NSString *> *host_benchmark_outbox_pending(NSString *folder);
 BOOL host_benchmark_outbox_acknowledge(NSString *path, NSError **error);
+/* A saved file that is not a whole report can never be sent: set aside, it stays on the device but is not pending. */
+BOOL host_benchmark_outbox_sendable(NSData *report);
+BOOL host_benchmark_outbox_set_aside(NSString *path, NSError **error);
 
 /* Copy and verify the old raw suite before an incompatible snapshot can replace it. */
 BOOL host_benchmark_archive_interrupted(NSString *folder, NSError **error);

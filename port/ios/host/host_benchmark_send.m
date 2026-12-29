@@ -250,6 +250,28 @@ static int upload(NSData *saved, NSString *record_name, double seconds, NSString
 }
 
 
+/* sends the saved reports in turn until one fails or the time is up; the paths of those that were sent. A damaged one
+   is set aside, so it does not hold up the ones after it, now or the next time. */
+static NSArray<NSString *> *send_pending(NSArray<NSString *> *pending, double seconds, BOOL (^send)(NSData *data, NSString *name, double left)) {
+    NSMutableArray *sent=[NSMutableArray array];
+    CFAbsoluteTime deadline=CFAbsoluteTimeGetCurrent()+seconds;
+    for(NSString *path in pending) {
+        double left=deadline-CFAbsoluteTimeGetCurrent();
+        if(left<=0)break;
+        NSData *data=[NSData dataWithContentsOfFile:path];
+        if(!data)break;
+        if(!host_benchmark_outbox_sendable(data)) {
+            BOOL noted=host_benchmark_outbox_set_aside(path,nil);
+            host_logf(HOST_LOG_INFO,"benchmark: a saved report is damaged and cannot be sent%s",noted ? "; it is set aside" : "");
+            continue;
+        }
+        if(!send(data,path.lastPathComponent.stringByDeletingPathExtension,left))break;
+        if(!host_benchmark_outbox_acknowledge(path,nil))break;
+        [sent addObject:path];
+    }
+    return sent;
+}
+
 int host_benchmark_send(const char *report_path, const char *summary, char *message, unsigned long size) {
     (void)summary;
     NSString *folder=@"benchmark/outbox";
@@ -265,18 +287,14 @@ int host_benchmark_send(const char *report_path, const char *summary, char *mess
     NSMutableArray *pending=[host_benchmark_outbox_pending(folder) mutableCopy];
     if(current && [pending containsObject:current]) { [pending removeObject:current]; [pending insertObject:current atIndex:0]; }
     if(!current && !pending.count) { if(size)message[0]=0; return 1; }
-    CFAbsoluteTime deadline=CFAbsoluteTimeGetCurrent()+SEND_SECONDS;
     BOOL current_sent=!current || ![pending containsObject:current];
-    for(NSString *path in pending) {
-        double left=deadline-CFAbsoluteTimeGetCurrent();
-        if(left<=0)break;
-        NSData *data=[NSData dataWithContentsOfFile:path];
+    NSArray *sent=send_pending(pending,SEND_SECONDS,^BOOL(NSData *data, NSString *name, double left) {
         NSString *result=nil;
-        if(!data || !upload(data,path.lastPathComponent.stringByDeletingPathExtension,left,&result))break;
-        if(!host_benchmark_outbox_acknowledge(path,&error))break;
-        if([path isEqual:current])current_sent=YES;
-    }
+        return upload(data,name,left,&result);
+    });
+    current_sent|=[sent containsObject:current ?: @""];
     NSUInteger count=host_benchmark_outbox_pending(folder).count;
+    if(!current && !count && !sent.count) { if(size)message[0]=0; return 1; } /* (all of them were damaged) */
     snprintf(message,size,"%s",count ? [[NSString stringWithFormat:@"%lu report%@ saved on this device. Upload will retry automatically.",
         (unsigned long)count,count==1 ? @"" : @"s"] UTF8String] : "Benchmark data uploaded.");
     return current_sent;

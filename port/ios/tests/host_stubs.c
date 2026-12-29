@@ -48,6 +48,10 @@ __attribute__((weak)) BOOL host_benchmark_outbox_acknowledge(NSString *path, NSE
 { fprintf(stderr, "host_stubs: probe called host_benchmark_outbox_acknowledge without defining it\n"); abort(); }
 __attribute__((weak)) NSArray<NSString *> * host_benchmark_outbox_pending(NSString *folder)
 { fprintf(stderr, "host_stubs: probe called host_benchmark_outbox_pending without defining it\n"); abort(); }
+__attribute__((weak)) BOOL host_benchmark_outbox_sendable(NSData *report)
+{ fprintf(stderr, "host_stubs: probe called host_benchmark_outbox_sendable without defining it\n"); abort(); }
+__attribute__((weak)) BOOL host_benchmark_outbox_set_aside(NSString *path, NSError **error)
+{ fprintf(stderr, "host_stubs: probe called host_benchmark_outbox_set_aside without defining it\n"); abort(); }
 __attribute__((weak)) NSString * host_benchmark_outbox_store(NSString *folder, NSData *report, NSError **error)
 { fprintf(stderr, "host_stubs: probe called host_benchmark_outbox_store without defining it\n"); abort(); }
 __attribute__((weak)) void host_benchmark_presentation_begin(enum benchmark_scene_kind kind, size_t capacity)

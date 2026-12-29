@@ -29,21 +29,34 @@ NSArray<NSString *> *host_typed_outbox_pending(NSString *folder, NSString *prefi
     for(NSString *name in [names sortedArrayUsingSelector:@selector(compare:)]) {
         NSString *path=[folder stringByAppendingPathComponent:name];
         if([name hasPrefix:[prefix stringByAppendingString:@"-"]] && [name.pathExtension isEqual:@"json"] &&
-            ![NSFileManager.defaultManager fileExistsAtPath:[path stringByAppendingPathExtension:@"sent"]])
+            ![NSFileManager.defaultManager fileExistsAtPath:[path stringByAppendingPathExtension:@"sent"]] &&
+            ![NSFileManager.defaultManager fileExistsAtPath:[path stringByAppendingPathExtension:@"damaged"]])
             [pending addObject:path];
     }
     return pending;
 }
+static const HostOutboxValidator benchmark_report=^BOOL(NSDictionary *value) {
+    return [value[@"code"] isKindOfClass:NSString.class] && [value[@"runs"] isKindOfClass:NSArray.class];
+};
 NSString *host_benchmark_outbox_store(NSString *folder, NSData *report, NSError **error) {
-    return host_typed_outbox_store(folder,report,@"benchmark",^BOOL(NSDictionary *value) {
-        return [value[@"code"] isKindOfClass:NSString.class] && [value[@"runs"] isKindOfClass:NSArray.class];
-    },error);
+    return host_typed_outbox_store(folder,report,@"benchmark",benchmark_report,error);
+}
+BOOL host_benchmark_outbox_sendable(NSData *report) {
+    id parsed=[NSJSONSerialization JSONObjectWithData:report options:0 error:nil];
+    return [parsed isKindOfClass:NSDictionary.class] && benchmark_report(parsed);
 }
 NSArray<NSString *> *host_benchmark_outbox_pending(NSString *folder) { return host_typed_outbox_pending(folder,@"benchmark"); }
+/* a note beside a report takes it out of the pending ones; the report itself is never changed */
+static BOOL leave_note(NSString *path, NSString *extension, NSString *text, NSError **error) {
+    NSString *note=[path stringByAppendingPathExtension:extension];
+    return [[text dataUsingEncoding:NSUTF8StringEncoding] writeToFile:note options:NSDataWritingAtomic error:error] &&
+        sync_file(note) && sync_file(path.stringByDeletingLastPathComponent);
+}
 BOOL host_benchmark_outbox_acknowledge(NSString *path, NSError **error) {
-    NSString *receipt=[path stringByAppendingPathExtension:@"sent"];
-    NSData *data=[@"CloudKit confirmed this immutable report.\n" dataUsingEncoding:NSUTF8StringEncoding];
-    return [data writeToFile:receipt options:NSDataWritingAtomic error:error] && sync_file(receipt) && sync_file(path.stringByDeletingLastPathComponent);
+    return leave_note(path,@"sent",@"CloudKit confirmed this immutable report.\n",error);
+}
+BOOL host_benchmark_outbox_set_aside(NSString *path, NSError **error) {
+    return leave_note(path,@"damaged",@"This file is not a whole report, so it cannot be sent.\n",error);
 }
 
 static BOOL verify_copy(NSString *source, NSString *destination, NSError **error) {

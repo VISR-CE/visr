@@ -104,10 +104,41 @@ static void verify_free_text(void) {
     NSData *odd=encode(@{ @"runs":@[@{ @"graphics":@"none", @"settings":@[], @"shader_capture":@1 }], @"benchmark_catalog":@"none", @"output":@[] });
     assert([report_to_send(odd) isEqual:odd]);
 }
+/* A saved report that is damaged can never be sent: the ones after it still go, it stays on the device, and the next
+   menu does not try it again. A report that merely failed to go stops the pass and is tried again. */
+static void verify_damaged_report(void) {
+    NSString *folder=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSArray *damaged=@[@"", @"{\"code\":\"CUT\",\"ru", @"[]", @"{\"code\":7,\"runs\":[]}", @"{\"code\":\"X\",\"runs\":3}"];
+    NSMutableArray *kept=[NSMutableArray array];
+    NSData *good=[@"{\"code\":\"GOOD\",\"runs\":[]}" dataUsingEncoding:NSUTF8StringEncoding];
+    NSString *last=host_benchmark_outbox_store(folder,good,nil);
+    assert(last);
+    for(NSUInteger i=0;i<damaged.count;i++) { /* (named to come before the good one) */
+        NSString *path=[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"benchmark-!%lu.json",(unsigned long)i]];
+        assert([path compare:last]==NSOrderedAscending);
+        assert([damaged[i] writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+        [kept addObject:path];
+    }
+    __block NSUInteger tried=0;
+    BOOL (^offline)(NSData *,NSString *,double)=^BOOL(NSData *data,NSString *name,double left) {
+        (void)name; assert(left>0 && [data isEqual:good]); tried++; return NO;
+    };
+    assert(send_pending(host_benchmark_outbox_pending(folder),60,offline).count==0 && tried==1);
+    assert([host_benchmark_outbox_pending(folder) isEqual:@[last]]);
+    NSArray *sent=send_pending(host_benchmark_outbox_pending(folder),60,^BOOL(NSData *data,NSString *name,double left) {
+        (void)data; (void)name; (void)left; return YES;
+    });
+    assert([sent isEqual:@[last]] && host_benchmark_outbox_pending(folder).count==0);
+    for(NSUInteger i=0;i<damaged.count;i++)
+        assert([[NSString stringWithContentsOfFile:kept[i] encoding:NSUTF8StringEncoding error:nil] isEqual:damaged[i]] &&
+            ![NSFileManager.defaultManager fileExistsAtPath:[kept[i] stringByAppendingPathExtension:@"sent"]]);
+    assert([NSFileManager.defaultManager removeItemAtPath:folder error:nil]);
+}
 int main(int argc, char **argv) { @autoreleasepool {
     verify_background_wait();
     verify_display_kinds();
     verify_free_text();
+    verify_damaged_report();
     NSString *trace=[@"A" stringByPaddingToLength:9*1024*1024 withString:@"A" startingAtIndex:0];
     NSDictionary *report=@{ @"code":@"LARGE", @"format":@1, @"suite":@3, @"mode":@"full-unified",
         @"flags":@[@"finished_early"], @"runs":@[@{ @"index":@0, @"scene":@"a10", @"status":@"partial",
