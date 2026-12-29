@@ -270,6 +270,7 @@ real_point2d center_point;
 
 /* ---------- private code */
 
+/* port: the callers' range tests are strict, as these assertions are */
 static void tiny_point2d_set(
 	struct tiny_point2d *tiny_position,
 	real_point2d const *position)
@@ -565,7 +566,7 @@ static void update_motion_sensor(
 						player_center.z = object_position.z;
 
 						if (draw &&
-							distance_squared3d(&player_center, &object_position) <=
+							distance_squared3d(&player_center, &object_position) <
 								hud_globals->defaults.motion_sensor_range *
 									hud_globals->defaults.motion_sensor_range)
 						{
@@ -610,7 +611,7 @@ static void update_motion_sensor(
 					custom_temp.z = camera_position.z;
 					custom_positions[blip_index].x -= camera_position.x;
 					custom_positions[blip_index].y -= camera_position.y;
-					if (distance_squared3d(&camera_position, &custom_temp) <=
+					if (distance_squared3d(&camera_position, &custom_temp) <
 							hud_globals->defaults.motion_sensor_range *
 								hud_globals->defaults.motion_sensor_range)
 					{
