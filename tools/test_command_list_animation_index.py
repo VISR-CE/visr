@@ -75,9 +75,6 @@ def run(**parts):
 
 
 def test_an_animation_index_outside_the_block_does_not_halt():
-    text = probe_source.text(SOURCE, errors="replace")
-    declaration = "struct ai_animation_reference_definition *animation_reference = "
-    assert text.count(declaration) == 1
-    before, after = text.split(declaration)
-    condition = before[before.rindex("if (") + len("if ("):before.rindex(")")]
-    run(CONDITION=condition, LOOKUP=after[:after.index(";")])
+    test, lookup = probe_source.block(SOURCE, "\t\tcase _ai_atom_animate:\n\t\t\tif (command->").split("{", 1)
+    condition = test[test.index("if (") + len("if ("):test.rindex(")")]
+    run(CONDITION=condition, LOOKUP=lookup.split(" = ", 1)[1].split(";", 1)[0])

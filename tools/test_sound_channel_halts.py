@@ -87,9 +87,7 @@ int main(void)
 
 
 def test_more_like_channels_than_the_class_limit_do_not_halt():
-    text = probe_source.text(SOURCE, errors="replace")
-    struct = text[text.index("struct sound_channel_summary\n{"):]
-    struct = struct[:struct.index("};") + 2]
+    struct = probe_source.structure(SOURCE, "sound_channel_summary")
     body = probe_source.function(SOURCE, "sound_channel_summary_build")
     with tempfile.TemporaryDirectory() as tmp:
         src, exe = Path(tmp) / "p.c", Path(tmp) / "p"
