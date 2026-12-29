@@ -3,6 +3,8 @@ an audio route, a join code) is logged inside HOST_LOG_PRIVATE, and the upload t
 import re
 from pathlib import Path
 
+from probekit import source
+
 ROOT = Path(__file__).resolve().parents[1]
 HOST_FOLDERS = ('port/ios/host', 'port/macos')
 CALL = re.compile(r'\b(?:host_logf|bonjour_log)\s*\(')
@@ -48,8 +50,4 @@ def test_an_unmarked_name_is_found():
 
 
 def test_sent_logs_are_redacted():
-    send = (ROOT / 'port/ios/host/host_log_send.m').read_text()
-    body = send[send.index('combined_logs('):]
-    body = body[:body.index('\n}')]
-    assert 'host_log_redact(' in body and 'appendData:data]' not in body
-    assert 'host/host_log_redact.c' in (ROOT / 'port/ios/CMakeLists.txt').read_text()
+    source.assert_reaches('port/ios/host/host_log_send.m', 'combined_logs', 'host_log_redact(')

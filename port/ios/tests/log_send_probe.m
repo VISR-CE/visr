@@ -26,7 +26,7 @@ static void check_redaction(void) {
         @"open [private two\nlines] then": @"open [private] then",
         @"/Users/sam/Library/x.log:12": @"/Users/[name]/Library/x.log:12",
         @"link halo:join?code=ABCD next": @"link [link] next",
-        @"from 192.168.1.20:2302, 10.0.0.7": @"from [address]:2302, [address]",
+        @"from 192.0.2.7:2302, 198.51.100.7": @"from [address]:2302, [address]",
         @"route fe80::1c2b:3d4e:5f60 up": @"route [address] up",
         @"radio a0:b1:c2:d3:e4:f5 up": @"radio [address] up",
         @"resolved sams-ipad.local ok": @"resolved [host] ok",
@@ -90,9 +90,9 @@ int main(void) {
         assert([all containsString:@"last session"] && [all hasSuffix:@"the last line\n"]);
 
         /* names and addresses stay in the file on the device and are not in what is sent */
-        host_log_file_line("bonjour: found " HOST_LOG_PRIVATE_OPEN "Sam's iPad] at 192.168.1.20");
+        host_log_file_line("bonjour: found " HOST_LOG_PRIVATE_OPEN "Sam's iPad] at 192.0.2.7");
         NSString *sent = [[NSString alloc] initWithData:combined_logs() encoding:NSUTF8StringEncoding];
-        assert([read_file(@"ios-runtime.log") containsString:@"Sam's iPad] at 192.168.1.20"]);
+        assert([read_file(@"ios-runtime.log") containsString:@"Sam's iPad] at 192.0.2.7"]);
         assert(![sent containsString:@"Sam"] && [sent hasSuffix:@"bonjour: found [private] at [address]\n"]);
 
         assert([NSString stringWithUTF8String:"SENT. CODE: "].length && new_code().length == 8);

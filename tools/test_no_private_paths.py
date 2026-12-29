@@ -37,6 +37,8 @@ ALLOW_MATCHES = {
     ("port/ios/tests/lan_targets_probe.c", "10.0.0.3"),
     ("port/ios/tests/lan_targets_probe.c", "10.0.0.4"),
     ("port/ios/tests/lan_targets_probe.c", "10.0.0.255"),
+    ("port/ios/tests/log_send_probe.m", "/Users/sam"),
+    ("port/ios/host/host_log_redact.c", "/Volumes/"),
 }
 SELF = "tools/test_no_private_paths.py"
 
