@@ -513,7 +513,7 @@ struct run {
 static int tick(struct run *run, const char *file) {
     if (run->progress && !run->progress(run->context, file, run->done, run->total)) {
         run->cancelled = 1;
-        return fail(run->error, run->error_size, "Import cancelled.");
+        return fail(run->error, run->error_size, "Import canceled.");
     }
     return 1;
 }

@@ -205,7 +205,7 @@ class ImportTests(unittest.TestCase):
     def test_empty_directory(self):
         fixture(self.image);self.patch(41*2048,struct.pack('<H',0xffff));self.extract('ui.map is missing')
     def test_cancel_and_retry(self):
-        fixture(self.image);self.extract('cancelled',cancel=1)
+        fixture(self.image);self.extract('canceled',cancel=1)
         self.assertEqual(self.invoke('ready',self.dest/'maps.partial').returncode,1)
         self.dest=self.root/'retry';self.dest.mkdir();self.extract()
     def test_existing_files_preserved(self):
@@ -263,7 +263,7 @@ class MovieImportTests(ImportTests):
         fixture(self.image,movies=self.MOVIES);self.patch(42*2048+13,b'\0');self.extract()
         self.assertFalse((self.dest/'bink').exists())
     def test_cancelled_movies_publish_nothing(self):
-        fixture(self.image,movies=self.MOVIES);self.extract('cancelled',cancel=3072*len(NAMES)+1)
+        fixture(self.image,movies=self.MOVIES);self.extract('canceled',cancel=3072*len(NAMES)+1)
         self.assertFalse((self.dest/'bink').exists())
 
 

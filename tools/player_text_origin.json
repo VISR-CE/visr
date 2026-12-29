@@ -363,10 +363,10 @@
   "Cancel import"
  ],
  "code.import.canceled": [
-  "Import cancelled."
+  "Import canceled."
  ],
  "code.import.canceling": [
-  "Cancelling import…"
+  "Canceling import…"
  ],
  "code.import.checking": [
   "Checking the disc image…"

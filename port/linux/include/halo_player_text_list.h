@@ -5,7 +5,7 @@
 
 #define PLAYER_TEXT_LIST(X) \
 	X(_text_import_cancel, "code.import.cancel", "Cancel import") \
-	X(_text_import_canceling, "code.import.canceling", "Cancelling import\342\200\246") \
+	X(_text_import_canceling, "code.import.canceling", "Canceling import\342\200\246") \
 	X(_text_import_choose_xiso, "code.import.choose_xiso", "Choose XISO") \
 	X(_text_import_choose_later, "code.import.choose_later", "Choose your Halo XISO whenever you're ready.") \
 	X(_text_import_choose_own, "code.import.choose_own", "Choose your own Halo: Combat Evolved Xbox XISO.\nWe'll import the game and start it for you.") \
@@ -15,7 +15,7 @@
 	X(_text_import_not_replaced, "code.import.not_replaced", "Could not replace incomplete game data. Your existing files were kept.") \
 	X(_text_import_progress, "code.import.progress", "Game import progress") \
 	X(_text_import_title, "code.import.title", "Import Halo") \
-	X(_text_import_canceled, "code.import.canceled", "Import cancelled.") \
+	X(_text_import_canceled, "code.import.canceled", "Import canceled.") \
 	X(_text_import_opening, "code.import.opening", "Opening disc image\342\200\246 If it's in iCloud, it may need to download first.") \
 	X(_text_import_kinds, "code.import.kinds", "Original Xbox PAL or NTSC-US \302\267 .iso or .xiso\nNo game files are included.") \
 	X(_text_import_maps, "code.import.maps", "Preparing maps, {done} of {total}") \
