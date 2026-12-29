@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -68,20 +69,39 @@ WARNING_FLAGS = ("-Wall", "-Werror", "-Wno-unused-function", "-Wno-unused-variab
                  "-Wno-unknown-warning-option", "-Wno-unused-but-set-global")
 
 
+def compiler():
+    return os.environ.get("CC", "clang")
+
+
+@functools.lru_cache(maxsize=None)
+def links_32_bit():
+    """Whether this host has the libraries of a 32-bit program. macOS compiles for the ABI and cannot link for it."""
+    source = Path(_directory.name) / "links-32-bit.c"
+    source.write_text("#include <stdio.h>\nint main(void) { return puts(\"\") < 0; }\n")
+    command = [compiler(), "-m32", str(source), "-o", str(source.with_suffix("")), "-lm"]
+    return subprocess.run(command, capture_output=True).returncode == 0
+
+
 @functools.lru_cache(maxsize=None)
 def build(test, generated):
-    """tests/<test>.c compiled with the generated includes ((name, text), ...) for the game's 32-bit ABI."""
+    """tests/<test>.c compiled with the generated includes ((name, text), ...) for the game's 32-bit ABI.
+
+    A host that cannot link for that ABI still compiles the probe, so a mistake in it or in the code it includes fails
+    there too, and then the test is skipped. CI refuses that skip (tests/conftest.py)."""
     work = Path(_directory.name) / f"{test}-{abs(hash(generated)):x}"
     work.mkdir(parents=True, exist_ok=True)
     for name, text in generated:
         (work / name).write_text(text)
     executable = work / test
-    command = [os.environ.get("CC", "clang"), "-m32", *WARNING_FLAGS, "-std=gnu99", "-O2",
+    links = links_32_bit()
+    command = [compiler(), *([] if links else ["-c"]), "-m32", *WARNING_FLAGS, "-std=gnu99", "-O2",
                "-I", str(HARNESS / "include"), "-I", str(work),
-               str(HARNESS / "tests" / f"{test}.c"), "-o", str(executable), "-lm"]
+               str(HARNESS / "tests" / f"{test}.c"), "-o", str(executable), *(["-lm"] if links else [])]
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode:
         raise RuntimeError(f"{test}.c does not compile:\n{result.stderr}")
+    if not links:
+        raise unittest.SkipTest(f"{test}.c compiles, but this host has no 32-bit libraries to run it with")
     return executable
 
 
