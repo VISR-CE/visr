@@ -20,6 +20,8 @@ BROKEN = {
     "stop": ("\tstream->cursor = 0;\n\tresampler_reset(stream);", "\tstream->cursor = 0;"),
     # a voice's frames land one frame late on the bus
     "bus": ("bus_clock += frames;", "bus_clock += frames + 1;"),
+    # an hour's suspension is mixed at once when the app is back
+    "clock": ("> SILENT_CLOCK_MAXIMUM_LATE_MS)", "< 0)"),
 }
 
 

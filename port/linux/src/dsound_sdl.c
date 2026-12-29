@@ -870,12 +870,15 @@ static void SDLCALL audio_callback(void *userdata, SDL_AudioStream *stream, int 
 	}
 }
 
+/* how far behind the silent clock catches up before it starts again from now */
+#define SILENT_CLOCK_MAXIMUM_LATE_MS 100
+
 /* drains voices in real time while no device drives the mixer; holds
 clock_lock around each mix(), so taking clock_lock proves none is in flight */
 static void *silent_clock_thread(void *parameter)
 {
 	float buffer[480 * OUTPUT_CHANNELS];
-	struct timespec next;
+	struct timespec next, now;
 	unsigned long epoch = (unsigned long)-1;
 
 	(void)parameter;
@@ -899,6 +902,11 @@ static void *silent_clock_thread(void *parameter)
 			next.tv_nsec -= 1000000000L;
 			next.tv_sec++;
 		}
+		/* a little late is caught up. An app that was suspended is an hour
+		late, and those mixes would take every voice's sound at once */
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		if ((now.tv_sec - next.tv_sec) * 1000LL + (now.tv_nsec - next.tv_nsec) / 1000000L > SILENT_CLOCK_MAXIMUM_LATE_MS)
+			next = now;
 		clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
 	}
 	return NULL;

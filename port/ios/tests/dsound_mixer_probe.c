@@ -21,11 +21,14 @@ MIXER_SOURCE names another copy of the mixer: tools/test_dsound_mixer.py builds 
 #include <stdio.h>
 #include <time.h>
 
-/* the clock thread's sleep, which macOS does not have (no case starts that thread) */
+/* the clock thread's time is the probe's own (case_clock) */
 #ifndef TIMER_ABSTIME
 #define TIMER_ABSTIME 1
-#define clock_nanosleep(clock, flags, until, left) ((void)(until), 0)
 #endif
+static void probe_clock_now(struct timespec *now);
+static void probe_clock_sleep_until(const struct timespec *until);
+#define clock_gettime(clock, now) probe_clock_now(now)
+#define clock_nanosleep(clock, flags, until, left) probe_clock_sleep_until(until)
 
 #ifndef MIXER_SOURCE
 #define MIXER_SOURCE "../../linux/src/dsound_sdl.c"
@@ -385,9 +388,66 @@ static void case_bus(void)
 		largest_difference(reference, rendered, steps * 480));
 }
 
+/* the clock that mixes while no device is open, on a time of the probe's: it takes 10 ms of sound every 10 ms. The app
+is suspended for an hour between two of its mixes, as the system does with an app in the background: CLOCK_MONOTONIC
+goes on, and the hour is not to be mixed when the app is back */
+#define CLOCK_TICKS 200
+#define CLOCK_SUSPENDED_TICK 100
+
+static long long clock_now, clock_begun; /* nanoseconds */
+static unsigned long clock_sleeps, clock_late_mixes;
+
+static void probe_clock_now(struct timespec *now)
+{
+	now->tv_sec = (time_t)(clock_now / 1000000000LL);
+	now->tv_nsec = (long)(clock_now % 1000000000LL);
+}
+
+static void probe_clock_sleep_until(const struct timespec *until)
+{
+	long long at = until->tv_sec * 1000000000LL + until->tv_nsec;
+
+	if (at > clock_now)
+		clock_now = at;
+	else
+		clock_late_mixes++;
+	clock_sleeps++;
+	/* 35 ms late now and then, as a busy system makes it: that much is caught up */
+	if (clock_sleeps % 20 == 0)
+		clock_now += 35000000LL;
+	if (clock_sleeps == CLOCK_SUSPENDED_TICK)
+	{
+		long long played = (long long)(clock_sleeps * 480) * 1000000000LL / OUTPUT_RATE;
+
+		CHECK(llabs(clock_now - clock_begun - played) <= 50000000LL, "%lld ms of sound mixed in %lld ms", played / 1000000,
+			(clock_now - clock_begun) / 1000000);
+		clock_late_mixes = 0;
+		clock_now += 3600LL * 1000000000LL;
+	}
+	if (clock_sleeps == CLOCK_TICKS)
+		pthread_exit(NULL);
+}
+
+static void case_clock(void)
+{
+	pthread_t thread;
+	void *result;
+
+	start_over();
+	clock_now = clock_begun = 5000000000LL;
+	clock_sleeps = clock_late_mixes = 0;
+	clock_run = TRUE;
+	CHECK(!pthread_create(&thread, NULL, silent_clock_thread, NULL), "no thread");
+	pthread_join(thread, &result);
+	clock_run = FALSE;
+	/* 4 mixes for each of the 35 ms waits, and no more than 100 ms of the hour */
+	CHECK(clock_late_mixes <= 4 * 5 + 10, "%lu mixes back to back after the suspension", clock_late_mixes);
+}
+
 static const struct { const char *name; void (*run)(void); } cases[] =
 {
 	{ "tail", case_tail }, { "reuse", case_reuse }, { "stop", case_stop }, { "bus", case_bus },
+	{ "clock", case_clock },
 };
 
 int main(int count, char **arguments)
