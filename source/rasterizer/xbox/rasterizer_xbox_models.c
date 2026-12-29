@@ -1996,18 +1996,13 @@ void _rasterizer_model_draw(
 					self_illumination_phase = real_seed_random(&seed);
 				}
 
-				match_assert(
-					"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
-					864,
-					shader_model->model.self_illumination_animation_period!=0.0f);
 
 				self_illumination_animation_fraction =
 					periodic_function_evaluate(
 						shader_model->model.
 							self_illumination_animation_function,
 						global_frame_parameters.game_time_sec/
-							shader_model->model.
-								self_illumination_animation_period +
+							periodic_function_period(shader_model->model.self_illumination_animation_period) +
 							self_illumination_phase);
 				self_illumination_color.red =
 					shader_model->model.

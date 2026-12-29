@@ -46,4 +46,11 @@ void periodic_functions_dispose(
 
 /* ---------- public code */
 
+/* port: the period to divide a time by: a map's, or one when the map has none (zero) */
+__inline real periodic_function_period(
+	real period)
+{
+	return period == 0.0f ? 1.0f : period;
+}
+
 #endif // __PERIODIC_FUNCTIONS_H

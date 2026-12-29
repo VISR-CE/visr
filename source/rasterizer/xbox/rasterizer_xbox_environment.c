@@ -839,34 +839,22 @@ void _rasterizer_environment_lightmap_draw(
 		}
 		else
 		{
-			match_assert(
-				"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
-				448,
-				illumination->primary_animation_period!=0.0f);
-			match_assert(
-				"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
-				449,
-				illumination->secondary_animation_period!=0.0f);
-			match_assert(
-				"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
-				450,
-				illumination->plasma_animation_period!=0.0f);
 
 			primary_value =
 				periodic_function_evaluate(
 					illumination->primary_animation_function,
 					(global_frame_parameters.game_time_sec + illumination->primary_animation_phase) /
-						illumination->primary_animation_period);
+						periodic_function_period(illumination->primary_animation_period));
 			secondary_value =
 				periodic_function_evaluate(
 					illumination->secondary_animation_function,
 					(global_frame_parameters.game_time_sec + illumination->secondary_animation_phase) /
-						illumination->secondary_animation_period);
+						periodic_function_period(illumination->secondary_animation_period));
 			plasma_value =
 				periodic_function_evaluate(
 					illumination->plasma_animation_function,
 					(global_frame_parameters.game_time_sec + illumination->plasma_animation_phase) /
-						illumination->plasma_animation_period);
+						periodic_function_period(illumination->plasma_animation_period));
 
 			scale_vector3d(
 				(real_vector3d const *)&illumination->primary_off_color,
@@ -1217,13 +1205,13 @@ static void diffuse_light_gel_matrix(
 {
 	real yaw = periodic_function_evaluate(
 		light->definition->gel.yaw_function,
-		global_frame_parameters.game_time_sec / light->definition->gel.yaw_period) * (2.0f * _pi);
+		global_frame_parameters.game_time_sec / periodic_function_period(light->definition->gel.yaw_period)) * (2.0f * _pi);
 	real pitch = periodic_function_evaluate(
 		light->definition->gel.pitch_function,
-		global_frame_parameters.game_time_sec / light->definition->gel.pitch_period) * (2.0f * _pi);
+		global_frame_parameters.game_time_sec / periodic_function_period(light->definition->gel.pitch_period)) * (2.0f * _pi);
 	real roll = periodic_function_evaluate(
 		light->definition->gel.roll_function,
-		global_frame_parameters.game_time_sec / light->definition->gel.roll_period) * (2.0f * _pi);
+		global_frame_parameters.game_time_sec / periodic_function_period(light->definition->gel.roll_period)) * (2.0f * _pi);
 	real_matrix4x3 gel_rotation;
 
 	matrix4x3_rotation_from_angles(&gel_rotation, yaw, pitch, roll);
@@ -1435,18 +1423,6 @@ void _rasterizer_environment_diffuse_light_begin(
 		D3DDevice_SetTextureState_Deferred(1, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
 		D3DDevice_SetTextureState_Deferred(1, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
 
-		match_assert(
-			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
-			0x2EC,
-			light->definition->gel.yaw_period>0.0f);
-		match_assert(
-			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
-			0x2ED,
-			light->definition->gel.pitch_period>0.0f);
-		match_assert(
-			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
-			0x2EE,
-			light->definition->gel.roll_period>0.0f);
 
 		{
 			real_matrix3x3 gel_matrix;

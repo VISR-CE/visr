@@ -1169,15 +1169,11 @@ static void lens_flares_draw_for_window(
 										real_argb_color animation_color;
 										real animation_time;
 
-										match_assert(
-											"c:\\halo\\SOURCE\\rasterizer\\rasterizer_lights.c",
-											651,
-											reflection->animation_period!=0.0f);
 
 										animation_time = periodic_function_evaluate(
 											reflection->animation_function,
 											(global_frame_parameters.game_time_sec+reflection->animation_phase)/
-												reflection->animation_period);
+												periodic_function_period(reflection->animation_period));
 
 										rgb_colors_interpolate(
 											&animation_color.rgb,

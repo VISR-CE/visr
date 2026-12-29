@@ -560,6 +560,16 @@ boolean shader_type_is_valid_for_modifier(
 	return result;
 }
 
+/* port: what an object's function scales an animation by: one for no source, and for a source an object does not have
+(a map's number) */
+static real texture_animation_source_value(
+	real const *values,
+	short source)
+{
+	return source > _object_function_reference_none && source < NUMBER_OF_OBJECT_FUNCTION_REFERENCES ?
+		values[source - 1] : 1.0f;
+}
+
 void shader_texture_animation_evaluate(
 	struct shader_texture_animation const *texture_animation,
 	struct render_animation const *render_animation,
@@ -589,21 +599,6 @@ void shader_texture_animation_evaluate(
 		texture_animation);
 	match_assert(
 		"c:\\halo\\SOURCE\\shaders\\shaders.c",
-		276,
-		texture_animation->u_source>=0 &&
-		texture_animation->u_source<NUMBER_OF_OBJECT_FUNCTION_REFERENCES);
-	match_assert(
-		"c:\\halo\\SOURCE\\shaders\\shaders.c",
-		277,
-		texture_animation->v_source>=0 &&
-		texture_animation->v_source<NUMBER_OF_OBJECT_FUNCTION_REFERENCES);
-	match_assert(
-		"c:\\halo\\SOURCE\\shaders\\shaders.c",
-		278,
-		texture_animation->r_source>=0 &&
-		texture_animation->r_source<NUMBER_OF_OBJECT_FUNCTION_REFERENCES);
-	match_assert(
-		"c:\\halo\\SOURCE\\shaders\\shaders.c",
 		279,
 		u_transform_reference);
 	match_assert(
@@ -611,40 +606,16 @@ void shader_texture_animation_evaluate(
 		280,
 		v_transform_reference);
 
-	u_period = texture_animation->u_period == 0.0f ?
-		1.0f : texture_animation->u_period;
-	v_period = texture_animation->v_period == 0.0f ?
-		1.0f : texture_animation->v_period;
-	r_period = texture_animation->r_period == 0.0f ?
-		1.0f : texture_animation->r_period;
+	u_period = periodic_function_period(texture_animation->u_period);
+	v_period = periodic_function_period(texture_animation->v_period);
+	r_period = periodic_function_period(texture_animation->r_period);
 
 	if (render_animation)
 	{
 		values = render_animation->values;
-		if (texture_animation->u_source == 0)
-		{
-			u_input = 1.0f;
-		}
-		else
-		{
-			u_input = values[texture_animation->u_source - 1];
-		}
-		if (texture_animation->v_source == 0)
-		{
-			v_input = 1.0f;
-		}
-		else
-		{
-			v_input = values[texture_animation->v_source - 1];
-		}
-		if (texture_animation->r_source == 0)
-		{
-			r_input = 1.0f;
-		}
-		else
-		{
-			r_input = values[texture_animation->r_source - 1];
-		}
+		u_input = texture_animation_source_value(values, texture_animation->u_source);
+		v_input = texture_animation_source_value(values, texture_animation->v_source);
+		r_input = texture_animation_source_value(values, texture_animation->r_source);
 	}
 	else
 	{
@@ -713,21 +684,12 @@ void shader_environment_texture_animation_evaluate(
 
 	diffuse = &SHADER_GET_ENVIRONMENT(shader)->diffuse;
 
-	match_assert(
-		"c:\\halo\\SOURCE\\shaders\\shaders.c",
-		352,
-		diffuse->u_animation_period!=0.0f);
-	match_assert(
-		"c:\\halo\\SOURCE\\shaders\\shaders.c",
-		353,
-		diffuse->v_animation_period!=0.0f);
-
 	*u_offset = periodic_function_evaluate(
 		diffuse->u_animation_function,
-		time_value / diffuse->u_animation_period) * diffuse->u_animation_scale;
+		time_value / periodic_function_period(diffuse->u_animation_period)) * diffuse->u_animation_scale;
 	*v_offset = periodic_function_evaluate(
 		diffuse->v_animation_function,
-		time_value / diffuse->v_animation_period) * diffuse->v_animation_scale;
+		time_value / periodic_function_period(diffuse->v_animation_period)) * diffuse->v_animation_scale;
 
 	return;
 }

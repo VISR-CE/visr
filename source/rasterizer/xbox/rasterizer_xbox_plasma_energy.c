@@ -31,6 +31,7 @@ symbols in this file:
 #include "real_math.h"
 #include "rasterizer/rasterizer_transparent_geometry.h"
 #include "rasterizer/xbox/rasterizer_xbox_plasma_energy.h"
+#include "math/periodic_functions.h"
 #include "shaders/shader_definitions.h"
 #include <stddef.h>
 
@@ -221,20 +222,12 @@ void rasterizer_plasma_energy_draw(
 				(struct transparent_geometry_group const *)group),
 			FALSE);
 
-		match_assert(
-			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_plasma_energy.c",
-			105,
-			plasma->primary_noise_map_animation_period!=0.0f);
-		match_assert(
-			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_plasma_energy.c",
-			106,
-			plasma->secondary_noise_map_animation_period!=0.0f);
 
 		if (offset < 0.0005f)
 			/* Preserve January's immediate integer zero store without adding a
 			 * third __real@00000000 relocation. */
 			*(long *)&offset = 0;
-		primary_time = global_frame_parameters.game_time_sec / plasma->primary_noise_map_animation_period;
+		primary_time = global_frame_parameters.game_time_sec / periodic_function_period(plasma->primary_noise_map_animation_period);
 		vertex_constants[0][1] = 0.0f;
 		vertex_constants[0][2] = offset;
 		vertex_constants[1][0] = 0.0f;
@@ -252,7 +245,7 @@ void rasterizer_plasma_energy_draw(
 		color_constants[0][2] = 1.0f;
 		color_constants[0][3] = 1.0f;
 
-		secondary_time = global_frame_parameters.game_time_sec / plasma->secondary_noise_map_animation_period;
+		secondary_time = global_frame_parameters.game_time_sec / periodic_function_period(plasma->secondary_noise_map_animation_period);
 		primary_scale = plasma->primary_noise_map_scale;
 		secondary_scale = plasma->secondary_noise_map_scale;
 		vertex_constants[0][0] = primary_scale;

@@ -2382,11 +2382,6 @@ void rasterizer_transparent_geometry_group_draw(
 								real function_value;
 								long component_index;
 
-								match_assert(
-									"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_transparent_geometry.c",
-									1235,
-									stage->constant_color0_animation_period!=0.0f);
-
 								if (group->animation &&
 									TEST_FLAG(stage->flags,
 										_shader_transparent_generic_stage_flag_a_out_controls_color0_animation_bit))
@@ -2395,7 +2390,7 @@ void rasterizer_transparent_geometry_group_draw(
 									function_value = periodic_function_evaluate(
 										stage->constant_color0_animation_function,
 										global_frame_parameters.game_time_sec/
-											stage->constant_color0_animation_period);
+											periodic_function_period(stage->constant_color0_animation_period));
 
 								for (component_index = 0;
 									component_index < NUMBEROF(color_delta.n);
