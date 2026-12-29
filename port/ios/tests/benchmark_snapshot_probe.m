@@ -24,6 +24,7 @@ int main(void) {
         CHECK([missing[@"status"] isEqual:@"missing"]);
         CHECK([host_benchmark_shader_snapshot(@"", @"a10")[@"status"] isEqual:@"disabled"]);
         CHECK([host_benchmark_shader_snapshot(captures, @"../secret")[@"status"] isEqual:@"invalid_map"]);
+        CHECK([host_benchmark_shader_snapshot(captures, @"Somebody's Map")[@"map"] isEqual:@"other"]);
         put(captures, @"a10.txt", @"vs 1 2 3\n");
         NSDictionary *shader_before = host_benchmark_shader_snapshot(captures, @"a10");
         put(captures, @"a10.txt", @"vs 1 2 3\nvs 4 5 6\n");
