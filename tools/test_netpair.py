@@ -3,7 +3,7 @@
 tools/netpair compiles the real netcode functions of both sides and joins them with a simulated link, on every network
 version a game can have. A bug still open there is an expected failure of its cases (`bugs` in driver.c). The same
 cases run with either machine as it was before the fixes, and with either one built from the last release's sources, as a
-mixed game has it.
+mixed game has it. The release's hosted games are also listed on this build's server browser, and the other way around.
 
 The source check below them keeps the client's object-lifetime hook complete: a table that holds an object's ID and is
 not cleared when the object is deleted is taken for the next object made with that ID.
@@ -16,7 +16,7 @@ import tarfile
 
 import pytest
 
-from netpair import build
+from netpair import build, listing
 from probekit import source
 
 LINE = re.compile(r"^(ok|REPRODUCED|BY-DESIGN|UNEXPECTED) +(\S+) +(v\d+) (.*)$", re.M)
@@ -57,17 +57,23 @@ def test_every_case_does_what_is_expected(pair, released):
 
 
 @pytest.fixture(scope="module")
-def release_pair(tmp_path_factory):
-    """The driver, and a machine built from the release's own sources beside one built from these."""
+def release_tree(tmp_path_factory):
+    """The release's own sources."""
     archive = subprocess.run(["git", "-C", str(build.ROOT), "archive", RELEASE, "source", "port", "tools"],
                              capture_output=True)
     if archive.returncode:
         pytest.skip(f"{RELEASE} is not in this clone")
-    directory = tmp_path_factory.mktemp("netpair-release")
-    tree = directory / "tree"
+    tree = tmp_path_factory.mktemp("release") / "tree"
     with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as files:
         files.extractall(tree, filter="data")
-    return (directory, build.build_driver(directory), build.build_peer(directory / "release", tree=tree),
+    return tree
+
+
+@pytest.fixture(scope="module")
+def release_pair(release_tree, tmp_path_factory):
+    """The driver, and a machine built from the release's own sources beside one built from these."""
+    directory = tmp_path_factory.mktemp("netpair-release")
+    return (directory, build.build_driver(directory), build.build_peer(directory / "release", tree=release_tree),
             build.build_peer(directory / "current"))
 
 
@@ -78,6 +84,42 @@ def test_the_release_plays_with_this_build(release_pair, role):
     result = build.run(directory, driver, host, client, ())
     every_case_ran_as_expected(result)
     assert "wire" in result.stdout, "the two builds' message sizes were not compared"
+
+
+# ---------- a game hosted by one build is listed, and can be chosen, on the other
+
+@pytest.fixture(scope="module")
+def listing_programs(release_tree, tmp_path_factory):
+    """{(build, place): program}, for the Internet directory and the LAN."""
+    directory = tmp_path_factory.mktemp("netpair-listing")
+    return {(name, place): make(directory / name / place, tree)
+            for name, tree in (("release", release_tree), ("current", build.ROOT))
+            for place, make in (("directory", listing.build_directory), ("lan", listing.build_advertise))}
+
+
+def shown(programs, place, host, player, *hosted):
+    """What `player` shows of the game `host` announces, as {field: value}."""
+    def run(name, *arguments):
+        return subprocess.run([str(programs[name, place]), *arguments], check=True, capture_output=True,
+                              text=True).stdout
+    line = run(player, "read", run(host, "write", *map(str, hosted)).strip())
+    return {name: int(value) for name, value in re.findall(r"\b(\w+)=(\d+)", line)}
+
+
+# the arguments after the version: whether the game is in progress and, on the LAN, whether Delta's port is open
+@pytest.mark.parametrize("place, states", [("directory", [(0,), (1,)]), ("lan", [(0, 0), (0, 1), (1, 0), (1, 1)])],
+                         ids=["directory", "lan"])
+@pytest.mark.parametrize("host, player", [("release", "current"), ("current", "release")],
+                         ids=["release-hosts", "release-joins"])
+def test_the_release_and_this_build_can_choose_each_others_games(listing_programs, place, states, host, player):
+    for version in (38, 43, 44):   # (the only versions a host announces)
+        for state in states:
+            game = shown(listing_programs, place, host, player, version, *state)
+            assert (game["listed"], game["join"], game["version"], game["kind"]) == (1, 1, version, 0), (version, state,
+                                                                                                          game)
+    # a version neither build has is not offered, so the cases above can fail
+    for state in states:
+        assert shown(listing_programs, place, host, player, 45, *state)["join"] == 0
 
 
 # ---------- every client table that holds an object's ID is cleared by the lifetime hook
