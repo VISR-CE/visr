@@ -35,6 +35,7 @@ HARNESS = r'''
 #include "halo_ui_layout.h"
 #include "halo_menu_screen.h"
 #include "halo_ui_surface.h"
+#define SCREEN_HEIGHT 480
 #include "halo_ui_pointer_map.h"
 #include "halo_host_pointer.h"
 #define CONFIG_SCENE_MENU 1
@@ -91,7 +92,6 @@ static void controller_glyph_blit(struct bitmap_data *bitmap, rectangle2d const 
     assert(blit_count < 2);
     blits[blit_count++] = *bounds;
 }
-#define SCREEN_HEIGHT 480
 __HELPERS__
 __CALL_SITES__
 __POINTER__
@@ -99,9 +99,8 @@ struct viewport { float viewport_scale[1][4], viewport_offset[1][4]; };
 /* where a menu-unit point lands on the screen, 0..width by 0..480, through the draw's coefficients (the menu
 window's while it is drawing) */
 static void drawn(float x, float y, float *out_x, float *out_y) {
-    float menu_top = 0, menu_zoom = 1, menu_anchor[2];
-    ui_surface_anchor(menu_anchor);
-    if (menu_window_drawing) { menu_top = menu_draw_top; menu_zoom = menu_draw_zoom; }
+    float menu_from[2] = {0}, menu_to[2] = {0}, menu_zoom = 1;
+    if (menu_window_drawing) menu_window_draw(menu_from, menu_to, &menu_zoom);
     struct { float viewport_offset[4]; } device = { { width * 0.5f, 240 } };
     struct viewport uniforms = { { { width * 0.5f, -240 } }, { { width * 0.5f, 240 } } };
     struct viewport *converted = &uniforms;
@@ -189,7 +188,7 @@ static void edge_controls(void) {
     assert(x >= side * width - 0.01f && right <= width * (1 - side) + 0.01f);
     assert(y >= insets_now[2] * 480 - 0.01f && bottom <= 480 * (1 - insets_now[3]) + 0.01f);
     /* and no further in than a column's rounding */
-    float zoom = menu_window_drawing ? menu_draw_zoom : 1;
+    float zoom = menu_window_drawing ? menu_drawn.zoom : 1;
     if (ui_widget_safe_left(0) > 0) assert(x < side * width + zoom + 0.01f);
     /* never left of the clip it was asked for */
     assert(ui_widget_safe_left(100) >= 100);
@@ -237,7 +236,7 @@ static void taps(float surface_height, float drawable_stretch, int transposed) {
         drawable_height, worst);
     /* the pointer's point is whole menu units before the window's zoom is undone (halo_ui_pointer_map), so below
        zoom one its rounding grows by a unit */
-    assert(worst <= (fabsf(menu_draw_zoom - 1.0f) > 0.001f ? 2 : 1));
+    assert(worst <= (fabsf(menu_drawn.zoom - 1.0f) > 0.001f ? 2 : 1));
 }
 int main(int argc, char **argv) {
     /* each argument: width x points-height : left,right,top,bottom insets, in the order a session meets them */
@@ -247,7 +246,7 @@ int main(int argc, char **argv) {
         /* ":fixed": the menu window keeps zoom one (debug.menu_min_scale off), so the cutout crosses the design */
         zoom_on = strstr(argv[i], ":fixed") == NULL;
         halo_screen_menu_window(1);
-        printf("%s zoom %.3f\n", argv[i], menu_draw_zoom);
+        printf("%s zoom %.3f\n", argv[i], menu_drawn.zoom);
         if (width >= 640) {
             full_screen_fills();
             edge_controls();
@@ -284,8 +283,7 @@ def probe(tmp_path_factory):
         pytest.skip("A C compiler is required for the menu fill probe")
     device = "port/linux/src/d3d8_device.c"
     widget, keyboard = "source/interface/ui_widget.c", "source/interface/virtual_keyboard.c"
-    helpers = (probe_source.region(device, "ui-surface") + "\n"
-               + probe_source.region(device, "menu-window"))
+    helpers = probe_source.region(device, "ui-surface") + probe_source.region(device, "menu-window")
     pointer = "\n".join([
         probe_source.function(device, "ui_pointer_geometry"),
         probe_source.function(device, "ui_surface_geometry"),

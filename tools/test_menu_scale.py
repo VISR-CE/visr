@@ -46,8 +46,8 @@ def test_widget_viewport_and_pointer_round_trip(tmp_path, apple):
     """Execute the actual drawing coefficients and input inverse together."""
     if not cc.available():
         pytest.skip("A C compiler is required for the menu transform probe")
-    helpers = (probe_source.region("port/linux/src/d3d8_device.c", "ui-surface") + "\n"
-               + probe_source.region("port/linux/src/d3d8_device.c", "menu-window"))
+    helpers = (probe_source.region("port/linux/src/d3d8_device.c", "ui-surface") +
+               probe_source.region("port/linux/src/d3d8_device.c", "menu-window"))
     coefficients = probe_source.region("port/linux/src/d3d8_device.c", "menu-zoom-coefficients")
     harness = r'''
 #define _POSIX_C_SOURCE 200809L
@@ -61,28 +61,33 @@ def test_widget_viewport_and_pointer_round_trip(tmp_path, apple):
 #include "halo_menu_screen.h"
 #include "halo_ui_surface.h"
 #include "halo_host_flags.h"
-#define CONFIG_SCENE_MENU 1
 #define SCREEN_HEIGHT 480
+#define CONFIG_SCENE_MENU 1
 static int enabled = 1, scene = 1, height = 402, width = 1044;
+static float insets_now[4];
 int config_boolean(const char *name) { (void)name; return enabled; } /* fake: the probe switches the scale setting */
 int halo_scene_class(void) { return scene; }
 int halo_screen_ui_portrait(void) { return 0; }
 long halo_screen_width(void) { return width; }
 float halo_screen_pixel_scale(void) { return 3; }
 void platform_video_window_size(int *w, int *h) { *w = width; *h = height; }
-static float insets_now[4];
 void platform_video_safe_insets(float *insets) { memcpy(insets, insets_now, sizeof(insets_now)); }
 int host_sdl_menu_height_points(void) { return height; }
 __HELPERS__
 struct viewport { float viewport_scale[1][4], viewport_offset[1][4]; };
+static void window_top(float *top, float *zoom) {
+    struct menu_window window;
+    menu_window_geometry(&window);
+    *top = window.from[1] - window.to[1] / window.zoom; *zoom = window.zoom;
+}
 static void check(float x, float y) {
-    float menu_top, menu_zoom;
-    menu_window_geometry(&menu_top, &menu_zoom);
+    float menu_from[2] = {0}, menu_to[2] = {0}, menu_zoom = 1;
+    halo_screen_menu_window(1);
+    menu_window_draw(menu_from, menu_to, &menu_zoom);
+    halo_screen_menu_window(0);
     struct { float viewport_offset[4]; } device = { { width * 0.5f, 240 } };
     struct viewport uniforms = { { { width * 0.5f, -240 } }, { { width * 0.5f, 240 } } };
     struct viewport *converted = &uniforms;
-    float menu_anchor[2];
-    ui_surface_anchor(menu_anchor);
     __COEFFICIENTS__
     float screen_x = x + (width - 640) / 2;
     float ndc_x = (screen_x - converted->viewport_offset[0][0]) / converted->viewport_scale[0][0];
@@ -100,17 +105,18 @@ static void check(float x, float y) {
 }
 /* where a menu point is drawn in the frame, through the production coefficients, for a view's rectangle */
 static void drawn(const struct halo_ui_surface *v, float x, float y, float *out_x, float *out_y) {
-    float menu_top, menu_zoom, menu_anchor[2], s = v->rows / 480;
-    menu_window_geometry(&menu_top, &menu_zoom);
-    ui_surface_anchor(menu_anchor);
+    float menu_from[2] = {0}, menu_to[2] = {0}, menu_zoom = 1, s = v->rows / 480;
+    halo_screen_menu_window(1);
+    menu_window_draw(menu_from, menu_to, &menu_zoom);
     struct { float viewport_offset[4]; } device = { { v->x + v->columns / 2, v->y + v->rows / 2 } };
     struct viewport uniforms = { { { v->columns / 2, -v->rows / 2 } }, { { v->x + v->columns / 2, v->y + v->rows / 2 } } };
     struct viewport *converted = &uniforms;
     __COEFFICIENTS__
-    float frame_x = v->x + (x + halo_ui_layout_margin((int)halo_ui_surface_width())) * v->columns / halo_ui_surface_width();
+    float frame_x = v->x + x * v->columns / halo_ui_surface_width() + halo_ui_layout_margin((int)halo_ui_surface_width()) * ui_surface_scale();
     float frame_y = v->y + y * s;
     *out_x = v->x + ((frame_x - converted->viewport_offset[0][0]) / converted->viewport_scale[0][0] + 1) * v->columns / 2;
     *out_y = v->y + (1 - (frame_y - converted->viewport_offset[0][1]) / converted->viewport_scale[0][1]) * v->rows / 2;
+    halo_screen_menu_window(0);
 }
 /* Class: a screen laid out for the whole frame and shown on part of it. On a view's own display every answer, and every
    drawn point, is the one a screen of that display's shape would give, scaled into the view; insets differ on every side. */
@@ -123,25 +129,27 @@ static void check_surfaces(void) {
     for (int content = 0; content < 2; content++) {
         struct halo_ui_surface view = views[i], whole = {views[i].width, {0}, 0, 480, 0, 0, (float)views[i].width, 480};
         struct halo_menu_screen a, b, c, d;
-        float top[2], zoom[2], x[4], y[4], points[][2] = {{0, 33}, {320, 240}, {640, 447}, {17, 0}};
+        float top[2], zoom[2], points[][2] = {{0, 33}, {320, 240}, {640, 447}, {17, 0}};
         scene = !content;
         halo_screen_menu_content(content ? 120 : 480, content ? 370 : 0);
         width = (int)view.width; height = (int)view.height_points;
         memcpy(insets_now, view.insets, sizeof(insets_now));
         halo_ui_surface_set(NULL);
-        menu_window_geometry(&top[0], &zoom[0]);
+        window_top(&top[0], &zoom[0]);
         halo_screen_menu_screen_rect(1, &a); halo_screen_menu_screen_rect(0, &c);
+        float x[4], y[4];
         for (int p = 0; p < 4; p++) drawn(&whole, points[p][0], points[p][1], &x[p], &y[p]);
         /* the frame it is really shown in shares nothing with it */
         width = 1500; height = 111; insets_now[0] = insets_now[1] = insets_now[2] = insets_now[3] = 0.2f;
         halo_ui_surface_set(&view);
-        menu_window_geometry(&top[1], &zoom[1]);
+        window_top(&top[1], &zoom[1]);
         halo_screen_menu_screen_rect(1, &b); halo_screen_menu_screen_rect(0, &d);
         assert(top[0] == top[1] && zoom[0] == zoom[1] && !memcmp(&a, &b, sizeof(a)) && !memcmp(&c, &d, sizeof(c)));
         for (int p = 0; p < 4; p++) {
             float fx, fy;
             drawn(&view, points[p][0], points[p][1], &fx, &fy);
-            assert(fabsf(fx - (view.x + x[p] * view.columns / view.width)) < 0.01f);
+            /* (the view's rectangle is whole pixels: a column of its 480 lines' rounding) */
+            assert(fabsf(fx - (view.x + x[p] * view.columns / view.width)) < 1.01f);
             assert(fabsf(fy - (view.y + y[p] * view.rows / 480)) < 0.01f);
         }
         halo_ui_surface_set(NULL);
@@ -158,7 +166,7 @@ int main(void) {
         height = heights[i];
         check(0, 33); check(320, 240); check(640, 447);
         float top, zoom;
-        menu_window_geometry(&top, &zoom);
+        window_top(&top, &zoom);
         float visible_top, visible_bottom;
         halo_screen_menu_visible_bounds(&visible_top, &visible_bottom);
         assert(fabsf(visible_top - top) < 0.001f);
@@ -175,14 +183,14 @@ int main(void) {
         height = heights[i];
         check(0, 120); check(320, 240); check(640, 370);
         float top, zoom;
-        menu_window_geometry(&top, &zoom);
+        window_top(&top, &zoom);
         assert(zoom >= 1);
     }
     /* A width cap must still contain an off-center pause layout. */
     height = 375; width = 700;
     halo_screen_menu_content(300, 460);
     float limited_top, limited_zoom;
-    menu_window_geometry(&limited_top, &limited_zoom);
+    window_top(&limited_top, &limited_zoom);
     assert(limited_top <= 292 && limited_top + 480 / limited_zoom >= 464);
     check(320, 460);
     width = 1044;
@@ -193,7 +201,7 @@ int main(void) {
         scene = mode == 1 ? 0 : CONFIG_SCENE_MENU;
         width = mode == 2 ? 640 : 1044;
         float top, zoom;
-        menu_window_geometry(&top, &zoom);
+        window_top(&top, &zoom);
         assert(top == 0 && zoom == 1);
         float visible_top, visible_bottom;
         halo_screen_menu_visible_bounds(&visible_top, &visible_bottom);
@@ -205,7 +213,7 @@ int main(void) {
     halo_screen_menu_content(120, 370);
     setenv("HALO_HOST_VISIONOS", "1", 1);
     float top, zoom;
-    menu_window_geometry(&top, &zoom);
+    window_top(&top, &zoom);
     assert(top == 0 && zoom == 1);
     float visible_top, visible_bottom;
     halo_screen_menu_visible_bounds(&visible_top, &visible_bottom);
@@ -338,3 +346,10 @@ int main(void) {
     path.write_text(harness)
     cc.build([path], output=binary, extra_warnings=True, port_stubs=True)
     subprocess.run([str(binary)], check=True)
+
+
+
+def test_a_draws_uniform_inputs_are_counted():
+    """Class: an input of a draw's uniforms added without room for it writes past the array, or leaves the last one
+    out of the comparison that decides whether they changed: every draw checks the count it filled."""
+    probe_source.assert_reaches("port/linux/src/d3d8_device.c", "prepare_draw", "draw_uniform_inputs_counted(")
