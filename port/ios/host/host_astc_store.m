@@ -414,7 +414,7 @@ static BOOL walk_map(NSString *path,NSString *fingerprint,host_astc_progress pro
     }}
     free(policies);if(resource)fclose(resource);fclose(map);
     if(map_work_exceeded(&work)) {
-        host_logf(HOST_LOG_WARN,"Textures of %s: given up after %llu MB of work; the rest are used as they are",path.lastPathComponent.UTF8String,(unsigned long long)(work.done>>20));
+        host_logf(HOST_LOG_WARN,"Textures of " HOST_LOG_PRIVATE ": given up after %llu MB of work; the rest are used as they are",path.lastPathComponent.UTF8String,(unsigned long long)(work.done>>20));
         if(given_up)*given_up=YES;
     }
     if(!source)host_logf(HOST_LOG_INFO,"ASTC: map preparation %s, %.3f seconds, %llu bytes stored",ok?"finished":"paused",NSProcessInfo.processInfo.systemUptime-start,(unsigned long long)stored);
@@ -454,7 +454,7 @@ static BOOL prepare(NSString *path,host_astc_progress progress,void *context) {
     /* A map given up is finished with: its textures stay as they are, and the next launch does not start it again. */
     if(given_up&&!interrupted&&[before isEqual:stamp(path)])ok=YES;
     if(ok)ok=astc_store_mark_complete(fingerprint.UTF8String);
-    host_logf(HOST_LOG_INFO,"ASTC map %s: complete=%d seconds=%.6f read=%.6f encode=%.6f write=%.6f rewritten_blocks=%llu encoded_textures=%llu encoded_texels=%llu excluded=%llu thermal=%ld",path.lastPathComponent.UTF8String,ok,NSProcessInfo.processInfo.systemUptime-began,metrics.read_seconds,metrics.encode_seconds,metrics.write_seconds,(unsigned long long)metrics.direct_blocks,(unsigned long long)metrics.encoded_textures,(unsigned long long)metrics.encoded_texels,(unsigned long long)metrics.excluded,(long)NSProcessInfo.processInfo.thermalState);
+    host_logf(HOST_LOG_INFO,"ASTC map " HOST_LOG_PRIVATE ": complete=%d seconds=%.6f read=%.6f encode=%.6f write=%.6f rewritten_blocks=%llu encoded_textures=%llu encoded_texels=%llu excluded=%llu thermal=%ld",path.lastPathComponent.UTF8String,ok,NSProcessInfo.processInfo.systemUptime-began,metrics.read_seconds,metrics.encode_seconds,metrics.write_seconds,(unsigned long long)metrics.direct_blocks,(unsigned long long)metrics.encoded_textures,(unsigned long long)metrics.encoded_texels,(unsigned long long)metrics.excluded,(long)NSProcessInfo.processInfo.thermalState);
     return ok;
 }
 static void schedule(void);

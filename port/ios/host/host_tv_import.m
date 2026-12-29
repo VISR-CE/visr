@@ -354,14 +354,14 @@ void host_ios_prepare_assets(const char *root) {
     /* Caches is purgeable, so the import runs again if tvOS evicted the maps. That is the intended recovery: the
        game data is the player's own disc image and cannot be fetched, only imported again. */
     if(!xiso_maps_ready(imported.fileSystemRepresentation,reason,sizeof(reason))){
-        host_logf(HOST_LOG_INFO,"maps: game data is missing or incomplete (%s); asking for the disc image again",reason[0]?reason:"no reason given");
+        host_logf(HOST_LOG_INFO,"maps: game data is missing or incomplete (" HOST_LOG_PRIVATE "); asking for the disc image again",reason[0]?reason:"no reason given");
         reason[0]=0;
         host_tv_import(root);
     }
     else if(host_texture_upscale_first_run_phase(root))host_tv_upscale_only(root);
     if(!xiso_maps_ready(imported.fileSystemRepresentation,reason,sizeof(reason)))
-        host_fatal("The imported maps are not usable (%s).",reason);
-    host_logf(HOST_LOG_INFO,"maps: %s",imported.fileSystemRepresentation);
+        host_fatal("The imported maps are not usable (" HOST_LOG_PRIVATE ").",reason);
+    host_logf(HOST_LOG_INFO,"maps: " HOST_LOG_PRIVATE,imported.fileSystemRepresentation);
 }
 
 /* Apple TV keeps its existing network importer; map preparation is currently offered on flat iOS and Mac hosts. */

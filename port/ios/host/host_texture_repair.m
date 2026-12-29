@@ -179,7 +179,7 @@ static BOOL process_map(NSString *path, double deadline, unsigned of) {
         BOOL complete = status == 1 && !w.stopped && !w.write_failed;
         if (complete && stamp) map_done[path] = [NSString stringWithFormat:@"%@:%d", stamp, w.skipped_other ? MAP_LIGHTMAPS : MAP_COMPLETE];
         save_state();
-        host_logf(HOST_LOG_INFO, "Texture repair %s: %u repaired, %u left as they were, %.2f s (%.2f s in the filter)%s%s%s",
+        host_logf(HOST_LOG_INFO, "Texture repair " HOST_LOG_PRIVATE ": %u repaired, %u left as they were, %.2f s (%.2f s in the filter)%s%s%s",
             path.lastPathComponent.UTF8String, w.made, w.unchanged, now() - start, w.seconds,
             w.skipped_other ? ", lightmaps only" : "", w.stopped ? ", stopped" : "", w.write_failed ? ", no room to write" : "");
         return !w.write_failed;

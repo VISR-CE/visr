@@ -48,6 +48,14 @@ static void check_redaction(void) {
     }
 }
 
+static void check_plain_format(void) {
+    char plain[64], small[8];
+    host_log_plain_format("The level " HOST_LOG_PRIVATE " (" HOST_LOG_PRIVATE ".map) is %d%% done.", plain, sizeof(plain));
+    assert(!strcmp(plain, "The level %s (%s.map) is %d%% done."));
+    host_log_plain_format("level " HOST_LOG_PRIVATE, small, sizeof(small)); /* never half a conversion */
+    assert(!strcmp(small, "level "));
+}
+
 static NSString *read_file(NSString *name) {
     return [NSString stringWithContentsOfFile:name encoding:NSUTF8StringEncoding error:nil] ?: @"";
 }
@@ -55,6 +63,7 @@ static NSString *read_file(NSString *name) {
 int main(void) {
     @autoreleasepool {
         check_redaction();
+        check_plain_format();
         NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:
             [NSString stringWithFormat:@"log-send-probe-%d", getpid()]];
         [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];

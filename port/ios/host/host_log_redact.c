@@ -134,3 +134,16 @@ char *host_log_redact(const char *text, size_t length, size_t *out_length) {
     *out_length = (size_t)(to - out);
     return out;
 }
+
+void host_log_plain_format(const char *format, char *plain, size_t size) {
+    size_t length = 0, mark = strlen(HOST_LOG_PRIVATE);
+    while (*format && length + 1 < size) {
+        if (!strncmp(format, HOST_LOG_PRIVATE, mark)) {
+            if (length + 2 >= size) break;
+            plain[length++] = '%';
+            plain[length++] = 's';
+            format += mark;
+        } else plain[length++] = *format++;
+    }
+    if (size) plain[length] = 0;
+}

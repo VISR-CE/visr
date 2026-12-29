@@ -1113,6 +1113,8 @@ __attribute__((weak)) void host_log_file_line(const char *text)
 { }
 __attribute__((weak)) FILE * host_log_file_open(long limit)
 { fprintf(stderr, "host_stubs: probe called host_log_file_open without defining it\n"); abort(); }
+__attribute__((weak)) void host_log_plain_format(const char *format, char *plain, size_t size)
+{ }
 __attribute__((weak)) char * host_log_redact(const char *text, size_t length, size_t *out_length)
 { fprintf(stderr, "host_stubs: probe called host_log_redact without defining it\n"); abort(); }
 __attribute__((weak)) int host_log_send_available(void)

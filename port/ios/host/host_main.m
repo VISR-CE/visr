@@ -133,8 +133,13 @@ void host_render_replay(void) __attribute__((noreturn));
 /* host_memory_pressure.m */
 void host_memory_pressure_start(void);
 void host_fatal(const char *format,...) {
-    va_list ap;va_start(ap,format);char text[1024];vsnprintf(text,sizeof(text),format,ap);va_end(ap);
+    /* a caller marks private text (HOST_LOG_PRIVATE) for the log; the player's message box shows it without the marks */
+    va_list ap,shown;char text[1024],plain[1024];
+    va_start(ap,format);va_copy(shown,ap);
+    vsnprintf(text,sizeof(text),format,ap);va_end(ap);
     host_logf(HOST_LOG_ERROR,"FATAL: %s",text);
+    host_log_plain_format(format,plain,sizeof(plain));
+    vsnprintf(text,sizeof(text),plain,shown);va_end(shown);
     if(!getenv("HALO_RUNNER")) {
         const char *message=text;
         /* The message box is UIKit or AppKit UI, so a fatal on the game thread hops to main. */

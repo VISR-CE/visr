@@ -536,6 +536,39 @@ __attribute__((noinline, noreturn)) void visr_host_error(const struct reason_wor
 
 enum crash_kind { _crash_guest_halt, _crash_guest_abort, _crash_host_error };
 
+/* how much of a line of the game's messages is an assertion's place in the source ("EXCEPTION halt in
+   units.c,#123"), and not text that can quote a name */
+static size_t halt_location(const char *line)
+{
+	size_t length = strcspn(line, "\r\n");
+	const char *in, *number;
+
+	if (strncmp(line, "EXCEPTION", 9))
+		return 0;
+	in = strstr(line, " in ");
+	number = in ? strstr(in, ",#") : NULL;
+	if (!number || number >= line + length)
+		return 0;
+	number += 2;
+	return (size_t)(number - line) + strspn(number, "0123456789");
+}
+
+/* the game's messages, a log line each */
+static void log_messages(const char *messages)
+{
+	const char *line = messages;
+
+	while (line && *line)
+	{
+		size_t length = strcspn(line, "\r\n"), plain = halt_location(line);
+
+		if (length)
+			host_logf(HOST_LOG_ERROR, "%.*s" HOST_LOG_PRIVATE_OPEN "%.*s]", (int)plain, line, (int)(length - plain), line + plain);
+		line += length;
+		line += strspn(line, "\r\n");
+	}
+}
+
 static void crash_now(enum crash_kind kind, const char *message) __attribute__((noreturn));
 static void crash_now(enum crash_kind kind, const char *message)
 {
@@ -543,13 +576,17 @@ static void crash_now(enum crash_kind kind, const char *message)
 	uintptr_t frames[MAXIMUM_FRAMES];
 	char summary[1536];
 	struct text text = { summary, sizeof(summary), 0 };
+	/* a halt's message is the game's own text, which can quote a map's file name or a player's: the assertion's
+	   place in the source stays readable, and the rest is logged as private, last on its line */
+	size_t plain = kind == _crash_guest_halt ? halt_location(message) : strlen(message);
 	int count;
 
 	if (atomic_exchange(&crashing, 1))
 		abort();
 	/* from this frame up: through the bridge into the guest, back out to the host that entered it */
 	count = stack_frames(0, (uintptr_t)__builtin_frame_address(0), frames, MAXIMUM_FRAMES);
-	text_add(&text, message);
+	snprintf(summary, sizeof(summary), "%.*s", (int)plain, message);
+	text.length = strlen(summary);
 	{
 		int index, guest = 0;
 
@@ -562,7 +599,10 @@ static void crash_now(enum crash_kind kind, const char *message)
 			text_add(&text, "]");
 		}
 	}
-	host_logf(HOST_LOG_ERROR, "CRASH: %s", summary);
+	if (message[plain])
+		host_logf(HOST_LOG_ERROR, "CRASH: %s " HOST_LOG_PRIVATE, summary, message + plain);
+	else
+		host_logf(HOST_LOG_ERROR, "CRASH: %s", summary);
 	host_logf(HOST_LOG_ERROR, "CRASH: guest image sha256 %s, arena 0x%016lx", HALO_GUEST_SHA256,
 		(unsigned long)host_arena);
 	log_frames(frames, count);
@@ -661,20 +701,22 @@ int host_guest_halt(const char *messages)
 	halt_reason(messages ? messages : "", reason, sizeof(reason));
 	if (halt_screen_wanted())
 	{
-		host_logf(HOST_LOG_ERROR, "the game halted (debug.halt_screen: its halt screen instead of a crash): %s", reason);
+		host_logf(HOST_LOG_ERROR, "the game halted (debug.halt_screen: its halt screen instead of a crash): " HOST_LOG_PRIVATE, reason);
 		return 0;
 	}
-	host_logf(HOST_LOG_ERROR, "the game halted; its recent messages:\n%s", messages ? messages : "");
+	host_logf(HOST_LOG_ERROR, "the game halted; its recent messages:");
+	log_messages(messages);
 	crash_now(_crash_guest_halt, reason);
 }
 
 void host_map_load_failed(const char *map_name, const char *messages)
 {
-	host_logf(HOST_LOG_ERROR, "the level %s did not load; the game's recent messages:\n%s", map_name ? map_name : "?",
-		messages ? messages : "");
+	host_logf(HOST_LOG_ERROR, "the level " HOST_LOG_PRIVATE " did not load; the game's recent messages:",
+		map_name ? map_name : "?");
+	log_messages(messages);
 	/* the map file's own name ("levels\\a10\\a10" is a10.map) */
 	const char *name = map_name && *map_name ? map_name : "?", *slash = strrchr(name, '\\');
 
-	host_fatal("The level %s could not be loaded. Its map file (%s.map) may be damaged or missing: import the game again.",
+	host_fatal("The level " HOST_LOG_PRIVATE " could not be loaded. Its map file (" HOST_LOG_PRIVATE ".map) may be damaged or missing: import the game again.",
 		slash ? slash + 1 : name, slash ? slash + 1 : name);
 }

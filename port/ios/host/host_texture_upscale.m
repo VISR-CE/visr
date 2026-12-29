@@ -296,11 +296,11 @@ static BOOL build_catalog(void) {
         uint64_t map_size=0;
         errno=0;FILE *map=host_texture_source_open_policy_map(path.fileSystemRepresentation,&map_size,error,sizeof(error));
         /* a map that cannot be read is left out (its level plays original), never the whole catalog */
-        if(!map){int reason=errno;host_logf(HOST_LOG_WARN,"Upscale catalog: %s%s",error,reason==ENOTSUP?"":"; skipping the map");continue;}
+        if(!map){int number=errno;host_logf(HOST_LOG_WARN,"Upscale catalog: " HOST_LOG_PRIVATE "%s",error,number==ENOTSUP?"":"; skipping the map");continue;}
         const unsigned char *mapping=mmap(NULL,(size_t)map_size,PROT_READ,MAP_PRIVATE,fileno(map),0);
         int classified=mapping!=MAP_FAILED?texture_policy_add_map(catalog,mapping,(size_t)map_size,error,sizeof(error)):-1;
         if(mapping!=MAP_FAILED)munmap((void *)mapping,(size_t)map_size);fclose(map);
-        if(classified){host_logf(HOST_LOG_WARN,"Upscale catalog: %s; skipping %s",error,path.lastPathComponent.UTF8String);continue;}
+        if(classified){host_logf(HOST_LOG_WARN,"Upscale catalog: " HOST_LOG_PRIVATE "; skipping " HOST_LOG_PRIVATE,error,path.lastPathComponent.UTF8String);continue;}
         [classified_maps addObject:path];
     }
     if(ok){
@@ -363,7 +363,7 @@ static NSSet<NSString *> *menu_deferred(void) {
 /* a map file's texture keys, from its own classification; nil if it cannot be read */
 static NSData *classify_map_keys(NSString *path,NSString *name,NSData **gate) {
     char error[256]={0};uint64_t size=0;FILE *map=host_texture_source_open_policy_map(path.fileSystemRepresentation,&size,error,sizeof(error));
-    if(!map){host_logf(HOST_LOG_WARN,"Upscale level %s: %s",name.UTF8String,error);return nil;}
+    if(!map){host_logf(HOST_LOG_WARN,"Upscale level " HOST_LOG_PRIVATE ": " HOST_LOG_PRIVATE,name.UTF8String,error);return nil;}
     const unsigned char *mapping=mmap(NULL,(size_t)size,PROT_READ,MAP_PRIVATE,fileno(map),0);
     struct texture_policy_catalog *catalog=texture_policy_catalog_new();struct texture_policy_decision *found=NULL;size_t count=0;
     struct texture_policy_key *unreached=NULL;size_t unreached_count=0;
@@ -1192,7 +1192,7 @@ void host_texture_upscale_game_started(int is_game) {
         uint64_t available=available_memory();
         if(available<STAGE_MEMORY_FLOOR) {
             atomic_fetch_add(&stage_memory_pauses,1);
-            host_logf(HOST_LOG_INFO,"Upscale: map pictures map %s loaded with %llu MB available; paused for memory",loading_name,(unsigned long long)(available>>20));
+            host_logf(HOST_LOG_INFO,"Upscale: map pictures map " HOST_LOG_PRIVATE " loaded with %llu MB available; paused for memory",loading_name,(unsigned long long)(available>>20));
             stop_for_gameplay("low memory during the map pictures");
             return;
         }
@@ -1435,7 +1435,7 @@ int host_texture_upscale_level_poll(unsigned long long *done,unsigned long long 
         double waited=now()-atomic_load(&level_began);
         enum texture_upscale_level_wait state=texture_upscale_level_checking(waited);
         if(state==TEXTURE_UPSCALE_LEVEL_DONE){const char *stage=atomic_load(&work_stage);
-            host_logf(HOST_LOG_WARN,"Upscale level %s: its textures are still not listed after %.0f s (%s); the level loads",name.UTF8String,waited,
+            host_logf(HOST_LOG_WARN,"Upscale level " HOST_LOG_PRIVATE ": its textures are still not listed after %.0f s (%s); the level loads",name.UTF8String,waited,
                 catalog_ready?(stage?stage:"between textures"):(stage?stage:"before the catalog"));}
         return state;
     }
@@ -1460,7 +1460,7 @@ static BOOL level_files_present(NSData *keys) {
             const struct texture_cache_record *r=&manifest[j];
             if(r->hash!=k[i].hash||r->width!=k[i].width||r->height!=k[i].height)continue;
             if(r->bytes){struct stat st;NSString *path=record_path(cache_directory(),r->hash,r->width,r->height);
-                if(stat(path.fileSystemRepresentation,&st)||(uint64_t)st.st_size!=r->bytes){host_logf(HOST_LOG_WARN,"Upscale: %s is listed but missing",path.lastPathComponent.UTF8String);return NO;}}
+                if(stat(path.fileSystemRepresentation,&st)||(uint64_t)st.st_size!=r->bytes){host_logf(HOST_LOG_WARN,"Upscale: %s is listed but missing",key(r->hash,r->width,r->height).UTF8String);return NO;}}
             break;
         }
     }
@@ -1477,11 +1477,11 @@ static int level_ready_without_generator(void) {
     NSString *directory=cache_folder_for(any_root);
     struct texture_cache_record *records=NULL;size_t record_count=0;
     if(texture_cache_manifest_load(directory.fileSystemRepresentation,&records,&record_count)){
-        host_logf(HOST_LOG_WARN,"Upscale level %s: original textures (the cache's manifest cannot be read)",loading_name);return 0;}
+        host_logf(HOST_LOG_WARN,"Upscale level " HOST_LOG_PRIVATE ": original textures (the cache's manifest cannot be read)",loading_name);return 0;}
     if(!record_count){free(records);return 1;}
     struct texture_policy_decision *saved=NULL;size_t saved_count=0;
     if(texture_cache_decisions_load(directory.fileSystemRepresentation,&saved,&saved_count)){
-        free(records);host_logf(HOST_LOG_INFO,"Upscale level %s: original textures (no decisions beside the cache)",loading_name);return 0;}
+        free(records);host_logf(HOST_LOG_INFO,"Upscale level " HOST_LOG_PRIVATE ": original textures (no decisions beside the cache)",loading_name);return 0;}
     NSMutableArray *paths=[NSMutableArray new];NSString *path=nil,*name=host_text(loading_name);
     host_texture_source_scan(any_root.fileSystemRepresentation,map_path_collect,(__bridge void *)paths);
     for(NSString *candidate in paths)if([map_base(candidate) isEqual:name]){path=candidate;break;}
@@ -1501,22 +1501,22 @@ static int level_ready_without_generator(void) {
             if(r->bytes&&(stat(file.fileSystemRepresentation,&st)||(uint64_t)st.st_size!=r->bytes))ready=0;
             break;
         }
-        host_logf(HOST_LOG_INFO,"Upscale level %s (generator off): %s textures (%zu of %zu ready)",loading_name,ready?"upscaled":"original",p.ready,p.textures);
-    } else host_logf(HOST_LOG_INFO,"Upscale level %s (generator off): original textures (its map is not listed)",loading_name);
+        host_logf(HOST_LOG_INFO,"Upscale level " HOST_LOG_PRIVATE " (generator off): %s textures (%zu of %zu ready)",loading_name,ready?"upscaled":"original",p.ready,p.textures);
+    } else host_logf(HOST_LOG_INFO,"Upscale level " HOST_LOG_PRIVATE " (generator off): original textures (its map is not listed)",loading_name);
     free(records);free(saved);
     return ready;
 }
 int host_texture_upscale_level_ready(void) {
     if(!upscale_enabled)return level_ready_without_generator();
     NSString *name=priority_snapshot();
-    if(atomic_exchange(&level_skipped,false)){host_logf(HOST_LOG_INFO,"Upscale level %s: original textures (the wait was skipped)",name.UTF8String);return 0;}
+    if(atomic_exchange(&level_skipped,false)){host_logf(HOST_LOG_INFO,"Upscale level " HOST_LOG_PRIVATE ": original textures (the wait was skipped)",name.UTF8String);return 0;}
     /* (a level that loads before this launch's catalog is built reads its own list from disk, not "not listed yet") */
     if(texture_upscale_level_source(upscale_enabled,catalog_ready)==TEXTURE_UPSCALE_LEVEL_SOURCE_DISK)return level_ready_without_generator();
     NSData *keys=keys_for_map(name);
-    if(!keys){host_logf(HOST_LOG_INFO,"Upscale level %s: original textures (its textures are not listed yet)",name.UTF8String);return 0;}
+    if(!keys){host_logf(HOST_LOG_INFO,"Upscale level " HOST_LOG_PRIVATE ": original textures (its textures are not listed yet)",name.UTF8String);return 0;}
     struct texture_cache_progress p=progress_of(keys);
     BOOL ready=p.ready==p.textures&&level_files_present(keys);
-    host_logf(HOST_LOG_INFO,"Upscale level %s: %s textures (%zu of %zu ready)",name.UTF8String,ready?"upscaled":"original",p.ready,p.textures);
+    host_logf(HOST_LOG_INFO,"Upscale level " HOST_LOG_PRIVATE ": %s textures (%zu of %zu ready)",name.UTF8String,ready?"upscaled":"original",p.ready,p.textures);
     return ready;
 }
 /* the Settings app's line (host_texture_settings.m): empty when the switch is not this module's to explain */
