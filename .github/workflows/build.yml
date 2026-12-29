@@ -49,10 +49,20 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Install the toolchain
+        # before the checkout, which needs git, so tools/ci_install.py is not here yet
+        timeout-minutes: 16
         run: |
           printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf
-          pacman --sync --refresh --sysupgrade --noconfirm --needed git zstd python python-pytest ninja ccache \
-            clang lld gcc glslang lib32-glibc lib32-gcc-libs lib32-sdl3
+          install_packages() {
+            timeout --kill-after=15 420 pacman --sync --refresh --sysupgrade --noconfirm --needed git zstd python \
+              python-pytest ninja ccache clang lld gcc glslang lib32-glibc lib32-gcc-libs lib32-sdl3
+          }
+          install_packages || {
+            echo 'cleaning up and trying once more' >&2
+            rm --recursive --force /var/lib/pacman/db.lck /var/lib/pacman/sync /var/cache/pacman/pkg
+            mkdir --parents /var/cache/pacman/pkg
+            install_packages
+          }
 
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:

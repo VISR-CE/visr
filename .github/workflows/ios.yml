@@ -166,9 +166,10 @@ jobs:
           key: downloads-apple-${{ hashFiles('tools/downloads.json') }}
           restore-keys: downloads-apple-
       - name: Toolchain
+        timeout-minutes: 35
         run: |
           test "$(uname -m)" = arm64
-          brew install cmake ninja llvm lld sdl3 pkgconf
+          python3 tools/ci_install.py brew cmake ninja llvm lld sdl3 pkgconf
           test -d "$DEVELOPER_DIR"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path

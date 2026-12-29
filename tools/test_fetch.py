@@ -37,9 +37,9 @@ DIRECT = {
 }
 # Package managers check what they install and choose their own mirrors. Any workflow may use these.
 PACKAGES = {
-    "apt": (r"\bapt(?:-get)? install\b", "Ubuntu's packages, signed, from the runner's own mirror list"),
+    "apt": (r"\bapt(?:-get)? install\b|\bci_install\.py apt\b", "Ubuntu's packages, signed, from the runner's own mirror list"),
     "pacman": (r"\bpacman --sync\b", "Arch's packages, signed, from the container's mirror list"),
-    "homebrew": (r"\bbrew install\b", "bottles checked against their formula and served by GitHub's registry"),
+    "homebrew": (r"\bbrew install\b|\bci_install\.py brew\b", "bottles checked against their formula and served by GitHub's registry"),
     "uv": (r"\buv run\b", "requirements pinned by version; uv retries, and setup-uv caches them"),
     "go": (r"\bgo run\b", "a pinned module checked against Go's checksum database"),
     "xcode": (r"\bxcodebuild -downloadComponent\b", "Apple's Metal toolchain, which only Apple's tool can install"),
