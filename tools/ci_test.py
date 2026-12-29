@@ -11,7 +11,6 @@ ci_test_weights.json; with no argument everything runs. See docs/ci.md.
 from __future__ import annotations
 
 import argparse
-import ast
 import json
 import os
 from pathlib import Path
@@ -64,34 +63,37 @@ def test_files() -> list[str]:
                   if path.name not in APPLE_PROBES | STANDALONE)
 
 
-# A string constant that names Apple's tools or platform, which is how a test decides to skip itself elsewhere.
-APPLE_ONLY = {"darwin", "Darwin", "ditto", "xcrun"}
-# The jobs of ios.yml that already run a file by name.
-APPLE_RUNNERS = ("tools/ios_test.py", "tools/macos_test.py", ".github/workflows/ios.yml")
-# Tests in the Apple list that need something the Apple job does not have, with the reason.
-APPLE_SKIPS = {
-    "tools.test_profile::test_written_parts_import_in_perfetto": "run by hand: needs the perfetto package",
-    "tools.test_profile::test_normal_build_preprocesses_as_before": "run by hand: HALO_PROFILE_BASE names a base commit",
-    "tools.test_profile::test_new_files_are_empty_in_a_normal_build": "build.yml runs it, after a configured build",
-    "tools.test_profile::test_normal_build_has_no_profiling_symbols": "build.yml runs it, after a configured build",
-}
-
-
-def needs_apple_tools(source: str) -> bool:
-    """Whether a test file may skip a test off macOS: it builds with `apple=`, or names an Apple tool or platform."""
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.keyword) and node.arg == "apple":
-            if not (isinstance(node.value, ast.Constant) and node.value.value is False):
-                return True
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in APPLE_ONLY:
-            return True
-    return False
+# Files with a test that skips itself anywhere but on a Mac, which no other step of the Apple job runs.
+# test_every_test_runs.py fails when a file with such a skip is missing here.
+APPLE_FILES = (
+    "test_app_version.py",
+    "test_benchmark_graphics_state.py",
+    "test_benchmark_host_mp_scenes.py",
+    "test_benchmark_offscreen.py",
+    "test_benchmark_report_fields.py",
+    "test_benchmark_report_metadata.py",
+    "test_benchmark_upscaler.py",
+    "test_c_locale.py",
+    "test_cloud_saves_preferences.py",
+    "test_console_config.py",
+    "test_graphics_modes.py",
+    "test_harness_tmp_clean.py",
+    "test_lifecycle_scene.py",
+    "test_linux_strict.py",
+    "test_menu_build_number.py",
+    "test_menu_delete.py",
+    "test_menu_line_text.py",
+    "test_menu_row_bands.py",
+    "test_release_unsigned.py",
+    "test_settings_profile_prompt.py",
+    "test_sim_experiments.py",
+    "test_traced_shadows.py",
+    "test_tv_upload.py",
+)
 
 
 def apple_files() -> list[str]:
-    """The pytest files the Linux jobs cannot run in full and no other step of the Apple job runs."""
-    named = "\n".join((ROOT / runner).read_text() for runner in APPLE_RUNNERS)
-    return [test for test in test_files() if test not in named and needs_apple_tools((ROOT / test).read_text())]
+    return [f"tools/{name}" for name in APPLE_FILES]
 
 
 def skipped_tests(report: Path) -> dict[str, str]:
@@ -108,10 +110,10 @@ def run_apple(options: list[str], junit: Path | None) -> int:
     with tempfile.TemporaryDirectory() as folder:
         report = junit or Path(folder) / "report.xml"
         run(sys.executable, "-m", "pytest", *options, f"--junitxml={report}", *apple_files())
-        unexpected = {test: reason for test, reason in skipped_tests(report).items() if test not in APPLE_SKIPS}
-    for test, reason in unexpected.items():
+        skipped = skipped_tests(report)
+    for test, reason in skipped.items():
         print(f"{test} was skipped on a Mac, so no job runs it: {reason}", file=sys.stderr)
-    return 1 if unexpected else 0
+    return 1 if skipped else 0
 
 
 def split(tests: list[str], count: int, weights: dict[str, float]) -> list[list[str]]:
