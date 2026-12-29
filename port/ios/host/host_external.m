@@ -10,6 +10,7 @@
 #include "ios_host.h"
 #include "host_turn_warp.h"
 #include "host_external.h"
+#include "host_report_text.h"
 #include "host_main_thread.h"
 #include "host_game_thread.h"
 #include "host_external_mode.h"
@@ -355,6 +356,14 @@ static NSString *port_name(void) {
             [port.portType isEqualToString:AVAudioSessionPortAirPlay]) return port.portName;
     return @"External display";
 }
+/* what the snapshot, and so a report, says in place of port_name: the kind of port, never the name a person gave it */
+static const char *port_kind(void) {
+    for (AVAudioSessionPortDescription *port in AVAudioSession.sharedInstance.currentRoute.outputs) {
+        if ([port.portType isEqualToString:AVAudioSessionPortHDMI]) return host_report_display_kind("HDMI");
+        if ([port.portType isEqualToString:AVAudioSessionPortAirPlay]) return host_report_display_kind("AirPlay");
+    }
+    return host_report_display_kind("other");
+}
 static UISceneConfiguration *external_configuration(void) {
     UISceneConfiguration *config = [UISceneConfiguration configurationWithName:@"VISRExternalDisplay"
         sessionRole:UIWindowSceneSessionRoleExternalDisplayNonInteractive];
@@ -406,7 +415,7 @@ static void begin_modes(void) {
     pthread_mutex_lock(&snapshot_lock);
     snapshot.generation++;
     snapshot.mode_count=candidate_count;
-    snprintf(snapshot.name,sizeof(snapshot.name),"%s",port_name().UTF8String);
+    snprintf(snapshot.name,sizeof(snapshot.name),"%s",port_kind());
     for(int i=0;i<candidate_count;i++) {
         snapshot.modes[i].width=candidates[i].width;snapshot.modes[i].height=candidates[i].height;
     }
@@ -1069,7 +1078,7 @@ static void host_external_poll_main(int between_frames) {
         else audio_route_log();
         if(candidate_screen) {
             pthread_mutex_lock(&snapshot_lock);
-            snprintf(snapshot.name,sizeof(snapshot.name),"%s",port_name().UTF8String);
+            snprintf(snapshot.name,sizeof(snapshot.name),"%s",port_kind());
             pthread_mutex_unlock(&snapshot_lock);
             playing_label.text=[NSString stringWithFormat:@"Playing on %@",port_name()];
         }
@@ -1325,7 +1334,7 @@ static void external_commit_threaded_output(int allow_pause) {
         if(companion && scene_current) {
             pthread_mutex_lock(&snapshot_lock);
             snapshot.mode_count=candidate_count;
-            snprintf(snapshot.name,sizeof(snapshot.name),"%s",port_name().UTF8String);
+            snprintf(snapshot.name,sizeof(snapshot.name),"%s",port_kind());
             for(int i=0;i<candidate_count;i++) {
                 snapshot.modes[i].width=candidates[i].width;snapshot.modes[i].height=candidates[i].height;
             }
@@ -1427,7 +1436,7 @@ void host_external_commit(int allow_pause) {
             snapshot_output(1,output_width,output_height,reason);
             pthread_mutex_lock(&snapshot_lock);
             snapshot.mode_count=candidate_count;
-            snprintf(snapshot.name,sizeof(snapshot.name),"%s",port_name().UTF8String);
+            snprintf(snapshot.name,sizeof(snapshot.name),"%s",port_kind());
             for(int i=0;i<candidate_count;i++) {
                 snapshot.modes[i].width=candidates[i].width;snapshot.modes[i].height=candidates[i].height;
             }

@@ -22,6 +22,7 @@
 #include "ios_host.h"
 #include "guest_image.h"
 #include "host_benchmark.h"
+#include "host_report_text.h"
 #include "../../linux/src/photo_overlay.h"
 #include "host_benchmark_live.h"
 #import <QuartzCore/CAMediaTiming.h>
@@ -265,7 +266,9 @@ static NSDictionary *output_now(void) {
         @"display_use": @(host_external_display_use_name((enum host_external_display_use)displays.use)),
         @"other_screens": @(displays.other_screens), @"mirroring_screens": @(displays.mirroring_screens),
         @"video_route": @(displays.video_route), @"accessory_available": @(displays.accessory_available),
-        @"height": @(output.height), @"refresh_hertz": @(output.refresh_hertz), @"name": @(output.name),
+        @"height": @(output.height), @"refresh_hertz": @(output.refresh_hertz),
+        /* the kind of display, never the name the system gives it (host_report_text.h) */
+        @"name": @(host_report_display_kind(output.external ? output.name : "built-in")),
         @"reason": @(output.reason), @"offered_modes": modes, @"drawable_width": @(drawable_width),
         @"drawable_height": @(drawable_height), @"output_cap_height": @(capped ? capped_height : 0),
         /* (a cap at or above the panel's height is asked for and leaves it as it is: "unchanged") */

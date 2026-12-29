@@ -5,7 +5,7 @@
 struct host_external_snapshot {
     int external, width, height, refresh_hertz;
     unsigned generation;
-    char name[128], reason[32];
+    char name[128], reason[32]; /* name: the kind of display (host_report_text.h), empty for the device's own */
     struct { int width, height; } modes[64];
     int mode_count;
 };

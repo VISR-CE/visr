@@ -50,8 +50,30 @@ static void verify_background_wait(void) {
     });
     dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
 }
+/* a saved report that holds a display's own name leaves without it, at every depth; one that holds none is unchanged */
+static void verify_display_kinds(void) {
+    NSString *own=@"Someone's Living Room TV";
+    NSDictionary *named=@{ @"kind":@"external", @"name":own, @"width":@1920 };
+    NSData *saved=encode(@{ @"code":@"OLD", @"output":named, @"runs":@[],
+        @"variant_reports":@[@{ @"output":named, @"output_reports":@[@{ @"output":named }] }],
+        @"shader_output_intervals":@[@{ @"output":named }] });
+    NSData *sent=report_to_send(saved);
+    assert([sent rangeOfData:[@"Living Room" dataUsingEncoding:NSUTF8StringEncoding] options:0 range:NSMakeRange(0,sent.length)].location==NSNotFound);
+    NSDictionary *whole=[NSJSONSerialization JSONObjectWithData:sent options:0 error:nil];
+    assert([whole[@"output"] isEqual:(@{ @"kind":@"external", @"name":@"other", @"width":@1920 })]);
+    assert([whole[@"variant_reports"][0][@"output_reports"][0][@"output"][@"name"] isEqual:@"other"]);
+    assert(![summary_json(sent) containsString:@"Living Room"]);
+    NSDictionary *old=[NSJSONSerialization JSONObjectWithData:report_to_send(encode(@{ @"output":@{ @"kind":@"builtin", @"name":@"" } })) options:0 error:nil];
+    assert([old[@"output"][@"name"] isEqual:@"built-in"]);
+    for(NSString *kind in @[@"HDMI",@"AirPlay",@"other"]) {
+        NSData *clean=encode(@{ @"output":@{ @"kind":@"external", @"name":kind }, @"runs":@[] });
+        assert([report_to_send(clean) isEqual:clean]);
+    }
+    assert(!report_to_send([@"[1]" dataUsingEncoding:NSUTF8StringEncoding]));
+}
 int main(int argc, char **argv) { @autoreleasepool {
     verify_background_wait();
+    verify_display_kinds();
     NSString *trace=[@"A" stringByPaddingToLength:9*1024*1024 withString:@"A" startingAtIndex:0];
     NSDictionary *report=@{ @"code":@"LARGE", @"format":@1, @"suite":@3, @"mode":@"full-unified",
         @"flags":@[@"finished_early"], @"runs":@[@{ @"index":@0, @"scene":@"a10", @"status":@"partial",
