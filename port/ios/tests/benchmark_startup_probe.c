@@ -108,11 +108,11 @@ void host_benchmark_window(int open, int width, int height, int opened_tick) {
 void host_benchmark_end(const char *status, const char *note) {
     (void)note; run_ends++; snprintf(last_end_status, sizeof(last_end_status), "%s", status);
 }
-/* the suite reports how the replay followed its take once, before the end that writes the run's record */
 static struct benchmark_replay probe_fidelity;
 static int replay_reports, replay_report_after_end;
 static char last_replay_report[BENCHMARK_REPLAY_JSON_SIZE];
 const struct benchmark_replay *input_replay_fidelity(void) { return &probe_fidelity; }
+/* fake: keeps the report and its order: once, before the end that writes the run's record */
 void host_benchmark_replay(const char *json) {
     replay_reports++; replay_report_after_end = run_ends;
     snprintf(last_replay_report, sizeof(last_replay_report), "%s", json);
@@ -292,6 +292,7 @@ int main(void) {
     CHECK(run_ends == 1 && replay_reports == 1 && replay_report_after_end == 0);
     CHECK(strstr(last_replay_report, "\"recorded_build\":\"20261021.004712\"") &&
         strstr(last_replay_report, "\"seed_misses\":1") &&
+        strstr(last_replay_report, "\"worst_route_distance\":null") && strstr(last_replay_report, "\"left_route\":null") &&
         strstr(last_replay_report, "\"first_seed_miss\":{\"segment\":1,\"tick\":42}"));
     /* a run without a recording reports no replay */
     reset(); frame(0); frame(3500); frame(3516); frame(3532);

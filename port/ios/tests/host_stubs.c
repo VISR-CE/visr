@@ -625,8 +625,6 @@ __attribute__((weak)) void host_benchmark_frame_waits(double gpu_wait, double wo
 { }
 __attribute__((weak)) void host_benchmark_graphics(const char *json)
 { }
-__attribute__((weak)) void host_benchmark_replay(const char *json)
-{ }
 __attribute__((weak)) void host_benchmark_install(void)
 { }
 __attribute__((weak)) void host_benchmark_live(struct benchmark_live_snapshot *snapshot)
@@ -668,6 +666,8 @@ __attribute__((weak)) void host_benchmark_presentation_scene(int scene_is_cutsce
 __attribute__((weak)) int host_benchmark_presented(int on)
 { int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
 __attribute__((weak)) void host_benchmark_progress(struct host_benchmark_progress *progress)
+{ }
+__attribute__((weak)) void host_benchmark_replay(const char *json)
 { }
 __attribute__((weak)) void host_benchmark_request_finish(void)
 { }

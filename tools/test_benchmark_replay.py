@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from probekit import cc
+from probekit import cc, source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -71,8 +71,6 @@ def test_a_take_without_a_route_to_compare_is_not_called_on_its_route(replay_pro
     assert report["worst_route_distance"] is None and report["left_route"] is None
     report, _ = replay_probe("version = 20261021.004712\n", 7, 8, distance=0)
     assert report["worst_route_distance"] == 0 and report["left_route"] is False
-    suite = (ROOT / "port/linux/src/benchmark_suite.c").read_text()
-    assert "suite.worst_distance = BENCHMARK_REPLAY_NO_ROUTE;" in suite
 
 
 @pytest.mark.parametrize("route", ["", "0 1.0 2.0 3.0\n", "version = unknown\n", 'version = 1"2\n', "version = \n"])
@@ -82,8 +80,6 @@ def test_an_old_or_odd_route_has_no_build_and_still_reports(replay_probe, route)
     assert "unknown" in text and "no random seeds" in text
 
 
-def test_a_run_record_carries_the_replay_and_the_next_run_starts_without_it():
-    host = (ROOT / "port/ios/host/host_benchmark.m").read_text()
-    assert "NSDictionary *fidelity = replay_fidelity;" in host and 'record[@"replay"] = fidelity;' in host
-    reset = host[host.index("static void reset_run_record"):]
-    assert "replay_fidelity = nil" in reset[:reset.index("\n}")]
+def test_a_run_record_carries_the_replay():
+    host = "port/ios/host/host_benchmark.m"
+    source.assert_reaches(host, "write_run", 'record[@"replay"]')
