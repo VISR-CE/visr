@@ -1320,7 +1320,8 @@ static void pre_evaluator_global(
 					evaluation = 15.0f;
 					if (alignment < 0.0f)
 					{
-						evaluation = 15.0f - alignment * -15.0f;
+						/* port: directly behind, rounding can take the alignment past -1 and this below 0 */
+						evaluation = MAX(0.0f, 15.0f - alignment * -15.0f);
 					}
 					else if (alignment > 0.86602539f)
 					{
