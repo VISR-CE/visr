@@ -5,8 +5,48 @@
 #include <stdarg.h>
 #include <unistd.h>
 #include "../host/host_log_file.c"
+#include "../host/host_log_redact.c"
 #include "../host/host_log_send.m"
 
+
+static NSString *redacted(NSString *text) {
+    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+    size_t length = 0;
+    char *result = host_log_redact(data.bytes, data.length, &length);
+    assert(result);
+    return [[NSString alloc] initWithBytesNoCopy:result length:length encoding:NSUTF8StringEncoding freeWhenDone:YES];
+}
+
+static void check_redaction(void) {
+    char line[256];
+    snprintf(line, sizeof(line), "bonjour: discovering as " HOST_LOG_PRIVATE ", version 44", "Sam's [new] iPad");
+    NSDictionary<NSString *, NSString *> *changed = @{
+        @(line): @"bonjour: discovering as [private], version 44",
+        @"opened with [private cut off": @"opened with [private]",
+        @"open [private two\nlines] then": @"open [private] then",
+        @"/Users/sam/Library/x.log:12": @"/Users/[name]/Library/x.log:12",
+        @"link halo:join?code=ABCD next": @"link [link] next",
+        @"from 192.168.1.20:2302, 10.0.0.7": @"from [address]:2302, [address]",
+        @"route fe80::1c2b:3d4e:5f60 up": @"route [address] up",
+        @"radio a0:b1:c2:d3:e4:f5 up": @"radio [address] up",
+        @"resolved sams-ipad.local ok": @"resolved [host] ok",
+    };
+    [changed enumerateKeysAndObjectsUsingBlock:^(NSString *before, NSString *after, BOOL *stop) {
+        (void)stop;
+        if (![redacted(before) isEqual:after]) {
+            fprintf(stderr, "%s -> %s\n", before.UTF8String, redacted(before).UTF8String);
+            abort();
+        }
+    }];
+    for (NSString *kept in @[@"", @"at 02:41:07 frame 16.67 ms", @"2026-12-28 23:59:59", @"build 20261208.23213",
+        @"version 0.6.25", @"listening on 127.0.0.1 and 0.0.0.0", @"Foo::bar", @"halo-linux: gpu 3.1 ms", @"ratio 4:3",
+        @"/private/var/mobile/x", @"a locale", @"levels\\a10\\a10"]) {
+        if (![redacted(kept) isEqual:kept]) {
+            fprintf(stderr, "%s -> %s\n", kept.UTF8String, redacted(kept).UTF8String);
+            abort();
+        }
+    }
+}
 
 static NSString *read_file(NSString *name) {
     return [NSString stringWithContentsOfFile:name encoding:NSUTF8StringEncoding error:nil] ?: @"";
@@ -14,6 +54,7 @@ static NSString *read_file(NSString *name) {
 
 int main(void) {
     @autoreleasepool {
+        check_redaction();
         NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:
             [NSString stringWithFormat:@"log-send-probe-%d", getpid()]];
         [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
@@ -47,6 +88,13 @@ int main(void) {
         NSRange last = [all rangeOfString:@"===== ios-runtime.log"];
         assert(previous.location == 0 && middle.location > previous.location && last.location > middle.location);
         assert([all containsString:@"last session"] && [all hasSuffix:@"the last line\n"]);
+
+        /* names and addresses stay in the file on the device and are not in what is sent */
+        host_log_file_line("bonjour: found " HOST_LOG_PRIVATE_OPEN "Sam's iPad] at 192.168.1.20");
+        NSString *sent = [[NSString alloc] initWithData:combined_logs() encoding:NSUTF8StringEncoding];
+        assert([read_file(@"ios-runtime.log") containsString:@"Sam's iPad] at 192.168.1.20"]);
+        assert(![sent containsString:@"Sam"] && [sent hasSuffix:@"bonjour: found [private] at [address]\n"]);
+
         assert([NSString stringWithUTF8String:"SENT. CODE: "].length && new_code().length == 8);
         for (int i = 0; i < 50; i++) assert([new_code() rangeOfCharacterFromSet:
             [NSCharacterSet characterSetWithCharactersInString:@"01IOilo"]].location == NSNotFound);

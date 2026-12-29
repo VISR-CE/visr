@@ -6,6 +6,7 @@
 #include <sys/sysctl.h>
 #include <zlib.h>
 #include "host_log_send.h"
+#include "host_log_redact.h"
 #include "host.h"
 #if HALO_PERF_REPORTS
 #import <CloudKit/CloudKit.h>
@@ -61,7 +62,8 @@ static NSData *gzipped(NSData *data) {
     return out;
 }
 
-/* every log file the game keeps, in the order they were written, each under a line naming it */
+/* every log file the game keeps, in the order they were written, each under a line naming it, without the
+   names, codes and addresses in it (host_log_redact.h) */
 static NSData *combined_logs(void) {
     NSMutableData *all = [NSMutableData data];
     for (NSString *name in LOG_FILES) {
@@ -69,7 +71,11 @@ static NSData *combined_logs(void) {
         if (!data.length) continue;
         [all appendData:[[NSString stringWithFormat:@"===== %@ (%lu bytes) =====\n", name,
             (unsigned long)data.length] dataUsingEncoding:NSUTF8StringEncoding]];
-        [all appendData:data];
+        size_t length = 0;
+        char *text = host_log_redact(data.bytes, data.length, &length);
+        if (!text) continue;
+        [all appendBytes:text length:length];
+        free(text);
         if (((const char *)data.bytes)[data.length - 1] != '\n') [all appendBytes:"\n" length:1];
     }
     return all;

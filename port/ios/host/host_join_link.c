@@ -103,7 +103,7 @@ void host_join_link_open(const char *url)
 		return;
 	if (parsed < 0)
 	{
-		host_logf(HOST_LOG_WARN, "join link: ignored a halo: link that is not a join link (%.80s)", url);
+		host_logf(HOST_LOG_WARN, "join link: ignored a halo: link that is not a join link " HOST_LOG_PRIVATE_OPEN "%.80s]", url);
 		refused_waiting = 1;
 		return;
 	}
@@ -119,7 +119,7 @@ void host_join_link_open(const char *url)
 		host_logf(HOST_LOG_ERROR, "join link: cannot write %s for the game", link_path);
 		return;
 	}
-	host_logf(HOST_LOG_INFO, "join link: opened with %s, for the game to take", invite);
+	host_logf(HOST_LOG_INFO, "join link: opened with " HOST_LOG_PRIVATE ", for the game to take", invite);
 	keep_game_log();
 }
 

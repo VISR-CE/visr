@@ -329,7 +329,7 @@ static void external_fit(UIView *root) {
 static NSString *audio_route_text(void) {
     NSMutableArray<NSString *> *ports=[NSMutableArray array];
     for(AVAudioSessionPortDescription *port in AVAudioSession.sharedInstance.currentRoute.outputs)
-        [ports addObject:[NSString stringWithFormat:@"%@:%@:%@",port.portType,port.UID,port.portName]];
+        [ports addObject:[NSString stringWithFormat:@"%@:" HOST_LOG_PRIVATE_OPEN "%@:%@]",port.portType,port.UID,port.portName]];
     return [ports componentsJoinedByString:@", "];
 }
 /* an output that carries a display or a car as well as sound: a route change to or from one reopens the sound
@@ -422,7 +422,7 @@ static void begin_modes(void) {
     pthread_mutex_unlock(&snapshot_lock);
     /* (UIScreenMode carries no refresh rate: the screen's rate is the current mode's, the preferred one's when the
        display connected in it) */
-    host_logf(HOST_LOG_INFO,"external display: connected, \"%s\", %d modes, preferred %.0fx%.0f, current %.0fx%.0f at %ld Hz%s",
+    host_logf(HOST_LOG_INFO,"external display: connected, " HOST_LOG_PRIVATE ", %d modes, preferred %.0fx%.0f, current %.0fx%.0f at %ld Hz%s",
         port_name().UTF8String,candidate_count,candidate_screen.preferredMode.size.width,
         candidate_screen.preferredMode.size.height,candidate_screen.currentMode.size.width,candidate_screen.currentMode.size.height,
         (long)candidate_screen.maximumFramesPerSecond,

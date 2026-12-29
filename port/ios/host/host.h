@@ -23,6 +23,10 @@ int host_display_supports_portrait(void);
 void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
 /* one line (no newline) into ios-runtime.log alone: host_log_file.c, which bounds the file */
 void host_log_file_line(const char *text);
+/* around a name, a join code or a link in host_logf's format ("found " HOST_LOG_PRIVATE): the copy of the log
+that SEND LOG uploads leaves it out (host_log_redact.c) */
+#define HOST_LOG_PRIVATE_OPEN "[private "
+#define HOST_LOG_PRIVATE HOST_LOG_PRIVATE_OPEN "%s]"
 #define HOST_LOG_INFO 4
 #define HOST_LOG_WARN 5
 #define HOST_LOG_ERROR 6

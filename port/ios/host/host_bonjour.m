@@ -197,7 +197,7 @@ static void DNSSD_API address_reply(DNSServiceRef ref, DNSServiceFlags flags, ui
 	host_lan_peer_address(&table, slot, ip);
 	snprintf(name, sizeof(name), "%s", table.peers[slot].name);
 	os_unfair_lock_unlock(&lock);
-	host_logf(HOST_LOG_INFO, "bonjour: %s at %s", name, inet_ntop(AF_INET, &ip, text, sizeof(text)));
+	host_logf(HOST_LOG_INFO, "bonjour: " HOST_LOG_PRIVATE " at %s", name, inet_ntop(AF_INET, &ip, text, sizeof(text)));
 }
 
 /* (only the queue writes the table, so the queue reads it without the lock;
@@ -227,7 +227,7 @@ static void DNSSD_API resolve_reply(DNSServiceRef ref, DNSServiceFlags flags, ui
 	if (!host_lan_txt_matches(txt, txt_length, version, fork))
 	{
 		snprintf(name, sizeof(name), "%s", peer->name);
-		host_logf(HOST_LOG_INFO, "bonjour: skipping %s (another version or fork)", name);
+		host_logf(HOST_LOG_INFO, "bonjour: skipping " HOST_LOG_PRIVATE " (another version or fork)", name);
 		os_unfair_lock_lock(&lock);
 		host_lan_peer_remove(&table, name, peer->interface_index, &gone);
 		os_unfair_lock_unlock(&lock);
@@ -277,7 +277,7 @@ static void DNSSD_API browse_reply(DNSServiceRef ref, DNSServiceFlags flags, uin
 		if (found)
 		{
 			release_peer(&gone);
-			host_logf(HOST_LOG_INFO, "bonjour: %s left", name);
+			host_logf(HOST_LOG_INFO, "bonjour: " HOST_LOG_PRIVATE " left", name);
 		}
 		return;
 	}
@@ -287,11 +287,11 @@ static void DNSSD_API browse_reply(DNSServiceRef ref, DNSServiceFlags flags, uin
 	if (gone.used)
 	{
 		release_peer(&gone);
-		host_logf(HOST_LOG_INFO, "bonjour: %s dropped (the table is full)", gone.name);
+		host_logf(HOST_LOG_INFO, "bonjour: " HOST_LOG_PRIVATE " dropped (the table is full)", gone.name);
 	}
 	if (slot < 0 || table.peers[slot].resolve)
 		return;
-	host_logf(HOST_LOG_INFO, "bonjour: found %s", name);
+	host_logf(HOST_LOG_INFO, "bonjour: found " HOST_LOG_PRIVATE, name);
 	if (DNSServiceResolve(&resolve, 0, interface_index, name, type, domain, resolve_reply, (void *)(intptr_t)slot) !=
 		kDNSServiceErr_NoError)
 		return;
@@ -325,7 +325,7 @@ static void DNSSD_API register_reply(DNSServiceRef ref, DNSServiceFlags flags, D
 	}
 	allowed();
 	registered_as(name);
-	host_logf(HOST_LOG_INFO, "bonjour: registered %s", name);
+	host_logf(HOST_LOG_INFO, "bonjour: registered " HOST_LOG_PRIVATE, name);
 }
 
 static void start(void)
@@ -364,7 +364,7 @@ static void start(void)
 	registered_version = version;
 	registered_fork = fork;
 	running = 1;
-	host_logf(HOST_LOG_INFO, "bonjour: discovering as %s", self_name);
+	host_logf(HOST_LOG_INFO, "bonjour: discovering as " HOST_LOG_PRIVATE, self_name);
 }
 
 /* once a second on the queue, and when the game's wish changes */

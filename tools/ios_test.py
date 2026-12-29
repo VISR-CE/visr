@@ -844,7 +844,7 @@ probe('perf-reports-probe', ['port/ios/tests/perf_reports_probe.m', 'port/ios/ho
 probe('log-file-probe', ['port/ios/tests/log_file_probe.m'],
     flags=['-O1', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fobjc-arc', '-fblocks',
     '-Iport/ios/host', '-framework', 'Foundation'])
-# SEND LOG's file order and look-alike-free codes, without an iCloud entitlement
+# SEND LOG's file order, what it takes out of the logs, and look-alike-free codes, without an iCloud entitlement
 probe('log-send-probe', ['port/ios/tests/log_send_probe.m'],
     flags=['-O1', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fobjc-arc', '-fblocks',
     '-DHALO_PERF_REPORTS=1', '-DHALO_NATIVE_MAC=1', '-DHALO_PERF_CLOUD="iCloud.org.steverice.visr"', '-Iport/ios/host',
