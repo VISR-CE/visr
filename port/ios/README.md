@@ -652,9 +652,11 @@ contract. Benchmark reports disclose the mode from the pinned action header with
 scope `while_replay_owns_simulation`; route notes remain unchanged.
 
 New action headers also carry `throw_turn=ground`: a player's grenade throw turns
-the body with the aim on the ground only. Takes without it were recorded when the
-throw turned the body in the air too, and keep that turn while replay owns
-simulation. Live and network play always use the ground-only rule.
+the body with the aim on the ground only. A take without it is dated by its
+`.route`: the recording build in `version`, else the day in `recorded`. A take
+from before 2026-11-04, or one with neither stamp, was recorded when the throw
+turned the body in the air too and keeps that turn while replay owns simulation.
+Live play, network play, and recording always use the ground-only rule.
 
 ## Simulator
 

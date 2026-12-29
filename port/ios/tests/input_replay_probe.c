@@ -432,6 +432,47 @@ static void environment_files(const char *metadata)
     fclose(file);
 }
 
+/* Which grenade-throw turn a take replays with: its throw_turn token, else the stamp its
+   recording build left in the .route, else (no stamp at all) the rule from before the change.
+   Outside a playing take the answer is always the ground-only rule. */
+static void throw_turn_case(const char *metadata, const char *route, int in_air)
+{
+    environment_files(metadata);
+    unlink("environment.route");
+    if (route) {
+        FILE *file = fopen("environment.route", "w");
+        assert(file);
+        fputs(route, file);
+        fclose(file);
+    }
+    clock_ready = 1;
+    clock_tick = 500;
+    assert(input_replay_begin("./environment.input", 0));
+    input_replay_tick_begin();
+    assert(!input_replay_throw_turn_in_air()); /* the level before the take: live rule */
+    clock_tick = 0;
+    input_replay_tick_begin();
+    assert(input_replay_throw_turn_in_air() == in_air);
+    input_replay_begin(NULL, 0);
+    assert(!input_replay_throw_turn_in_air()); /* live and network play: ground only */
+}
+
+static void check_throw_turn_rule(void)
+{
+    throw_turn_case(" throw_turn=ground", NULL, 0); /* token */
+    throw_turn_case(" throw_turn=ground", "version = 20261021.004712\n", 0); /* the token outranks any stamp */
+    throw_turn_case("", "version = 20261021.004712\nrecorded = 2026-10-21T07:50:00Z\n", 1); /* old build stamp */
+    throw_turn_case("", "version = 20261110.124633\nrecorded = 2026-11-10T20:53:23Z\n", 0); /* new build stamp */
+    throw_turn_case("", "version = 20261103.235959\n", 1); /* the last day before the rule */
+    throw_turn_case("", "version = 20261104.000000\n", 0); /* the day the rule landed */
+    throw_turn_case("", "recorded = 2026-10-03\n", 1); /* hand-made route: date only, old */
+    throw_turn_case("", "version = unknown\nrecorded = 2026-11-10T20:53:23Z\n", 0); /* no build stamp, new date */
+    throw_turn_case("", NULL, 1); /* neither: no route, and the last take's stamp is not kept */
+    throw_turn_case("", "version = 20261110.124633\n", 0);
+    throw_turn_case("", "enemy_multiplier = 2.000\n", 1); /* neither: a route without a stamp, same */
+    unlink("environment.route");
+}
+
 static void check_replayed_environment(void)
 {
     unsigned int action[ACTION_WORDS] = {0};
@@ -790,6 +831,7 @@ int main(int argc, char **argv)
 	assert(test_mkdtemp(folder, sizeof(folder), "visr-replay-probe"));
 	assert(!chdir(folder));
 	if (argc == 2 && !strcmp(argv[1], "--replay-environment")) {
+        check_throw_turn_rule();
         check_replayed_environment();
         check_recorded_environment();
         unlink("environment.input");

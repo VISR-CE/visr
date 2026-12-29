@@ -17,6 +17,32 @@ struct replay_environment {
     int throw_turn_ground;
 };
 
+/* The ground-only throw turn reached builds on 2026-11-04. A take's .route carries the build
+   that recorded it ("version = YYYYMMDD.n") and the day ("recorded = YYYY-MM-DD..."); either
+   gives the day as YYYYMMDD, or 0 when the text does not start with a date. */
+#define REPLAY_THROW_TURN_GROUND_DAY 20261104L
+
+static inline long replay_stamp_day(const char *text)
+{
+    long day = 0;
+    int digits = 0;
+    for (; text && *text && digits < 8; text++) {
+        if (*text >= '0' && *text <= '9') { day = day * 10 + (*text - '0'); digits++; }
+        else if (*text != '-' || (digits != 4 && digits != 6)) return 0;
+    }
+    return digits == 8 ? day : 0;
+}
+
+/* Which rule a playing take uses: its throw_turn token, else its recording build's day, else
+   its recorded day. A take with none of them gets the older turn: every recording made since
+   the rule that could be found carries a stamp, and only older ones lack both. */
+static inline int replay_throw_turn_in_air(int token_ground, long build_day, long recorded_day)
+{
+    long day = build_day ? build_day : recorded_day;
+    if (token_ground) return 0;
+    return !day || day < REPLAY_THROW_TURN_GROUND_DAY;
+}
+
 /* One strict grammar for the guest reader, native validator and report reader.
    Accept a whole header with an optional line ending, without modifying its bytes. */
 static inline int replay_environment_parse(const char *line, struct replay_environment *environment)

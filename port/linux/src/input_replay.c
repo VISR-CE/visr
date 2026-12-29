@@ -206,6 +206,9 @@ static struct
 	/* ticks whose random seeds, as the game had them before the recording's were set, were not the recording's:
 	the tick before drew a different count of random numbers, so the replay had left the take's path there */
 	struct benchmark_replay fidelity;
+	/* the day (YYYYMMDD, 0 = not stated) of the build that recorded the replayed take and the day it was recorded,
+	from its .route: they date a take without a throw_turn token against the ground-only throw turn */
+	long route_build_day, route_recorded_day;
 	/* the seeds as the last tick's hook found them, before the recording's were set */
 	unsigned long found_seeds[2];
 	BOOL preroll, preroll_timeline;
@@ -400,6 +403,7 @@ static void route_load(void)
 
 	coop_enemies_solo_override(-1.0);
 	replay.help_off = FALSE;
+	replay.route_build_day = replay.route_recorded_day = 0;
 	configured = coop_enemies_solo_multiplier();
 	if (length < 6 || strcmp(replay.replay_path + length - 6, ".input"))
 		return;
@@ -428,7 +432,12 @@ static void route_load(void)
 		else if (sscanf(line, "enemy_multiplier = %lf", &recorded) == 1)
 			multiplier = recorded >= 1.0 ? recorded : 1.0;
 		else if (!strncmp(line, "version = ", 10))
+		{
 			benchmark_replay_route_line(&replay.fidelity, line);
+			replay.route_build_day = replay_stamp_day(line + 10);
+		}
+		else if (!strncmp(line, "recorded = ", 11))
+			replay.route_recorded_day = replay_stamp_day(line + 11);
 		else if (!strncmp(line, "scenario_help = off", 19))
 			replay.help_off = TRUE;
 		else if (sscanf(line, "difficulty = %15s", replay.route_difficulty) == 1)
@@ -1351,11 +1360,13 @@ int input_replay_enhanced_animations(int configured)
 }
 
 /* Whether a player's grenade throw turns the body in the air too, as it did before the
-   ground-only rule: only while a take recorded before that rule owns simulation. Live and
-   network play never own a replay environment, so every peer applies the ground-only rule. */
+   ground-only rule: only while a take recorded before that rule owns simulation. New takes
+   say throw_turn=ground; older ones are dated by the stamp in their .route. Live play, network
+   play and recording never own a replay environment, so they always apply the ground-only rule. */
 unsigned char input_replay_throw_turn_in_air(void)
 {
-    return replay.environment_owned && !replay.environment.throw_turn_ground;
+    return replay.environment_owned && replay_throw_turn_in_air(replay.environment.throw_turn_ground,
+        replay.route_build_day, replay.route_recorded_day);
 }
 
 void input_replay_tick_begin(void)
