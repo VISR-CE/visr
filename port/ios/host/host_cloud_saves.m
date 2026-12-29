@@ -216,10 +216,23 @@ static void cloud_restore_requested(void) {
         host_logf(HOST_LOG_WARN, "cloud saves: there was no set-aside save to restore, or it could not be read");
 }
 
+/* A Settings request found while iCloud saves are off is dropped, not kept. Kept, it would be carried out at the first
+   launch after they are turned on again, however much later, and "Delete saves from iCloud" would then remove saves
+   made after the player asked. */
+static void cloud_requests_dropped(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    for (NSString *key in @[@"cloud_saves_delete", @"cloud_saves_restore"]) {
+        if (![defaults boolForKey:key]) continue;
+        [defaults setBool:NO forKey:key];
+        host_logf(HOST_LOG_WARN, "cloud saves: off in Settings, so the request %s is dropped", key.UTF8String);
+    }
+}
+
 /* The launch's work on cloud_queue: what the player asked for in Settings, then the pass that may write local saves. */
 static void cloud_launch(void) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    if (atomic_load(&cloud_active) && host_cloud_saves_enabled()) {
+    if (!host_cloud_saves_enabled()) cloud_requests_dropped();
+    else if (atomic_load(&cloud_active)) {
         if ([defaults boolForKey:@"cloud_saves_delete"])
             cloud_delete_requested();
         else {
@@ -241,6 +254,7 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
         return;
     }
     if (!host_cloud_saves_enabled()) {
+        cloud_requests_dropped();
         cloud_publish(@"Off");
         host_logf(HOST_LOG_INFO, "cloud saves: off in Settings");
         return;

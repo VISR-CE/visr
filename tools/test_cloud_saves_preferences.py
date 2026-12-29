@@ -58,7 +58,7 @@ int host_cloud_saves_enabled(void);
 def test_host_requires_opt_in_and_reenable_waits_for_launch(tmp_path):
     host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
     functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
-        "cloud_publish", "cloud_stop", "host_cloud_saves_enabled",
+        "cloud_publish", "cloud_stop", "host_cloud_saves_enabled", "cloud_requests_dropped",
         "host_cloud_saves_sync_allowed",
         "host_cloud_saves_set_enabled", "host_cloud_saves_status",
     ])
@@ -71,8 +71,14 @@ def test_host_requires_opt_in_and_reenable_waits_for_launch(tmp_path):
     source += r'''
 int main(void) { @autoreleasepool {
     assert(!host_cloud_saves_enabled());
+    /* a request made while iCloud saves are off is not kept for the day they are turned on */
+    [ProbeDefaults.standardUserDefaults setBool:YES forKey:@"cloud_saves_delete"];
+    [ProbeDefaults.standardUserDefaults setBool:YES forKey:@"cloud_saves_restore"];
     host_cloud_saves_start("unused", "unused");
     assert(!startup_calls && !host_cloud_saves_enabled());
+    if (!getenv("PROBE_SUPPRESS"))
+        assert(![ProbeDefaults.standardUserDefaults boolForKey:@"cloud_saves_delete"] &&
+            ![ProbeDefaults.standardUserDefaults boolForKey:@"cloud_saves_restore"]);
     assert(!strcmp(host_cloud_saves_status(), "Off"));
     [ProbeDefaults.standardUserDefaults setBool:YES forKey:@"cloud_saves"];
     assert(!strcmp(host_cloud_saves_status(), "Starts next launch"));
@@ -118,7 +124,8 @@ def test_a_settings_request_stands_until_it_is_carried_out(tmp_path):
     the next launch, and one that ends with the app is not forgotten halfway."""
     host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
     functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
-        "cloud_publish", "cloud_publish_waiting", "cloud_stop", "host_cloud_saves_enabled", "cloud_delete_requested",
+        "cloud_publish", "cloud_publish_waiting", "cloud_stop", "host_cloud_saves_enabled",
+        "cloud_requests_dropped", "cloud_delete_requested",
         "cloud_restore_requested", "cloud_launch"])
     start = probe_source.function_in(host, "host_cloud_saves_start", "host_cloud_saves.m")
     assert probe_source.calls_in_order(start, "cloud_launch()") and "setBool" not in start, "only the launch's work may take a request back"
@@ -178,11 +185,16 @@ int main(void) { @autoreleasepool {
     launch(CLOUD_NOT_FOUND);
     assert(restores == 1 && passes == 1 && !on(@"cloud_saves_restore"));
 
-    /* sync turned off before the launch's work began: the request waits with it */
+    /* sync turned off before the launch's work began: the request is dropped, so that it cannot be carried out on
+       the day sync is turned on again, against saves made after it was asked */
     [defaults setBool:YES forKey:@"cloud_saves_delete"];
+    [defaults setBool:YES forKey:@"cloud_saves_restore"];
     [defaults setBool:NO forKey:@"cloud_saves"];
     launch(CLOUD_OK);
-    assert(!deletes && !passes && on(@"cloud_saves_delete"));
+    assert(!deletes && !restores && !passes && !on(@"cloud_saves_delete") && !on(@"cloud_saves_restore"));
+    [defaults setBool:YES forKey:@"cloud_saves"];
+    launch(CLOUD_OK);
+    assert(!deletes && !restores && passes == 1 && on(@"cloud_saves"));
 } return 0; }
 '''
     path = tmp_path / "requests.m"
