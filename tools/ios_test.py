@@ -1091,9 +1091,9 @@ probe('host-config-toml-probe', ['port/ios/tests/host_config_toml_probe.c', 'por
     '-Iport/third_party/tomlc17'])
 # ... and every setting read by both readers from the same odd, cut off, large and randomly edited files
 probe('config-readers-agree-probe', ['port/ios/tests/config_readers_agree_probe.c', 'port/ios/host/host_config.c',
-    'port/third_party/tomlc17/tomlc17.c'],
-    flags=['-O2', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', '-DHALO_ILP32=1', '-Iport/ios/host',
-    '-Iport/runtime/include', '-Iport/linux/src', '-Iport/third_party/tomlc17', *sdl_flags])
+    'port/third_party/tomlc17/tomlc17.c'], sanitize=True, defines=['HALO_ILP32=1', *sdl['defines']],
+    includes=['port/ios/host', 'port/runtime/include', 'port/linux/src', 'port/third_party/tomlc17', *sdl['includes']],
+    libs=sdl['libs'], options=['-O2', *sdl['options']])
 # cloud saves: the sync rules against a fake cloud shared by several simulated devices (port/runtime/cloud_saves.c)
 # and against the engine the visr-v0.6.25 release has, which keeps syncing with the same data
 RELEASED_CLOUD_SAVES = 'port/ios/tests/released_cloud_saves'

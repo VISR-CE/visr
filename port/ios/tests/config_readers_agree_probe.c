@@ -7,7 +7,6 @@ single forms mean; this one only says that the two agree, so a setting, a form o
 fails here. The same goes for the launch's environment, which wins over the file in both. */
 #include <assert.h>
 #include <fcntl.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,16 +15,10 @@ fails here. The same goes for the launch's environment, which wins over the file
 #include "host_config.h"
 #include "test_tmpdir.h"
 
-/* the app around the two readers: no device profile, no other game, no log */
+/* the app around the two readers is the shared stubs: no device profile, no other game, no log, and a save aborts */
+/* platform.h reads the Xbox SDK's headers; port_config.c needs only its log */
 #define __HALO_LINUX_PLATFORM_H
-void platform_log(const char *format, ...) { (void)format; }
-void host_logf(const char *format, ...) { (void)format; }
-int host_external_active(void) { return 0; }
-int host_device_profile_pending(char *values, unsigned long size, char *tier, unsigned long tier_size)
-{ (void)values; (void)size; (void)tier; (void)tier_size; return 0; }
-void host_device_profile_applied(int a, int b, int c, int d, int e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
-int host_save_replace_file(const char *root, const char *path, const void *data, unsigned int size)
-{ (void)root; (void)path; (void)data; (void)size; assert(!"this probe only reads"); return 0; }
+void platform_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
 #include "port_config.c"
 
