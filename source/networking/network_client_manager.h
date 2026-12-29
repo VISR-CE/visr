@@ -76,6 +76,11 @@ boolean network_game_client_advertised_game_compatible(
 	struct network_game_client *client,
 	struct network_advertised_game const *game,
 	boolean tell);
+/* the guard under the menu paths that start a join (the host's own local join is exempt): FALSE
+(and logged) unless the client is idle and can start one */
+boolean network_game_client_can_initiate_join(
+	void *client,
+	void *game);
 boolean network_game_client_initiate_join_game(
 	struct network_game_client *client,
 	struct network_advertised_game *game,
@@ -159,6 +164,9 @@ boolean network_game_client_request_start_time_change(
 void network_game_client_switch_to_postgame(
 	struct network_game_client *client);
 boolean network_game_client_switch_to_pregame(
+	struct network_game_client *client);
+/* port: closes internet play's tunnel to the host the client's connection names (before it is torn down) */
+void network_game_client_leave_tunnel_host(
 	struct network_game_client *client);
 void network_game_client_reset(
 	struct network_game_client *client,
