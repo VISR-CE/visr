@@ -419,6 +419,7 @@ __attribute__((weak)) void host_turn_warp_wait(void)
 #include "host_controller_age.h"
 #include "host_crash.h"
 #include "host_data_updates.h"
+#include "host_duo_dual.h"
 #include "host_duo_dual_policy.h"
 #include "host_external.h"
 #include "host_external_mode.h"
@@ -834,24 +835,48 @@ __attribute__((weak)) void host_duo_capture_interruption(struct host_duo_capture
 { }
 __attribute__((weak)) enum host_duo_capture_action host_duo_capture_step(struct host_duo_capture *capture, int wanted, int exists, int running, double now)
 { fprintf(stderr, "host_stubs: probe called host_duo_capture_step without defining it\n"); abort(); }
+__attribute__((weak)) bool host_duo_dual_able(void)
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_able without defining it\n"); abort(); }
+__attribute__((weak)) void host_duo_dual_answer(uint32_t yes)
+{ }
+__attribute__((weak)) void host_duo_dual_attach(void *root_view)
+{ }
+__attribute__((weak)) bool host_duo_dual_closed(void)
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_closed without defining it\n"); abort(); }
+__attribute__((weak)) void * host_duo_dual_cover_acquire(unsigned *generation)
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_cover_acquire without defining it\n"); abort(); }
 __attribute__((weak)) int host_duo_dual_cover_upright(int interface_orientation, int cover_native_top)
 { fprintf(stderr, "host_stubs: probe called host_duo_dual_cover_upright without defining it\n"); abort(); }
 __attribute__((weak)) struct host_duo_dual_decision host_duo_dual_decide(struct host_duo_dual_input input)
 { fprintf(stderr, "host_stubs: probe called host_duo_dual_decide without defining it\n"); abort(); }
+__attribute__((weak)) void host_duo_dual_detach(void)
+{ }
 __attribute__((weak)) int host_duo_dual_device(enum host_duo_mode mode, int folds, int simulate)
 { fprintf(stderr, "host_stubs: probe called host_duo_dual_device without defining it\n"); abort(); }
 __attribute__((weak)) struct host_duo_rect host_duo_dual_fit(struct host_duo_rect destination, double source_width, double source_height)
 { fprintf(stderr, "host_stubs: probe called host_duo_dual_fit without defining it\n"); abort(); }
 __attribute__((weak)) int host_duo_dual_innermost(float (*holes)[4], int count)
 { fprintf(stderr, "host_stubs: probe called host_duo_dual_innermost without defining it\n"); abort(); }
+__attribute__((weak)) void host_duo_dual_local_players(uint32_t count)
+{ }
 __attribute__((weak)) enum host_duo_mode host_duo_dual_mode(const char *value)
 { fprintf(stderr, "host_stubs: probe called host_duo_dual_mode without defining it\n"); abort(); }
+__attribute__((weak)) bool host_duo_dual_notice_take(void)
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_notice_take without defining it\n"); abort(); }
+__attribute__((weak)) void host_duo_dual_poll(void)
+{ }
+__attribute__((weak)) void host_duo_dual_presenting(const struct host_duo_dual_snapshot *state, double upright_aspect, const double pixels_high[2], int cover)
+{ }
+__attribute__((weak)) bool host_duo_dual_question(void)
+{ fprintf(stderr, "host_stubs: probe called host_duo_dual_question without defining it\n"); abort(); }
 __attribute__((weak)) struct host_duo_rect host_duo_dual_safe(struct host_duo_rect display, const float insets[4])
 { fprintf(stderr, "host_stubs: probe called host_duo_dual_safe without defining it\n"); abort(); }
 __attribute__((weak)) struct host_duo_dual_input host_duo_dual_simulated(struct host_duo_dual_input input, const char *permission)
 { fprintf(stderr, "host_stubs: probe called host_duo_dual_simulated without defining it\n"); abort(); }
 __attribute__((weak)) int host_duo_dual_simulated_now(const char *value, double shown)
 { fprintf(stderr, "host_stubs: probe called host_duo_dual_simulated_now without defining it\n"); abort(); }
+__attribute__((weak)) void host_duo_dual_snapshot(struct host_duo_dual_snapshot *out)
+{ }
 __attribute__((weak)) int host_duo_dual_strained(int was, int low_power, int thermal)
 { fprintf(stderr, "host_stubs: probe called host_duo_dual_strained without defining it\n"); abort(); }
 __attribute__((weak)) void host_duo_dual_trim(const float crop[4], double width, double height, struct host_duo_rect destination, float out[4])

@@ -107,6 +107,16 @@ host_gpu_anti_alias
 host_gpu_vertical_blank_wait
 host_gpu_companion_size
 host_gpu_companion_set
+host_duo_dual_viewports
+host_duo_dual_local_players
+host_duo_dual_able
+host_duo_dual_question
+host_duo_dual_answer
+host_duo_dual_closed
+host_duo_dual_cover_insets
+host_duo_dual_holes
+host_duo_dual_notice_take
+host_duo_dual_view_displays
 host_gpu_frame_start
 host_gpu_present
 host_gpu_present_stereo

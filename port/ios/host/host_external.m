@@ -20,6 +20,7 @@
 #include "host_panel.h"
 #include "host_topology_model.h"
 #include "host_posture_layout.h"
+#include "host_duo_dual.h"
 #include "host_menu_pointer.h"
 #include "host_output_cap.h"
 #include "host_geometry.h"
@@ -80,6 +81,8 @@ static void posture_picture_commit(void) {
         if(!posture_picture) {
             posture_picture=[[VISRPosturePicture alloc]init];
             posture_picture.userInteractionEnabled=NO;
+            posture_picture.backgroundColor=UIColor.blackColor;
+            root.backgroundColor=phone_window.backgroundColor=UIColor.blackColor;
             posture_picture.hidden=YES;
             [root insertSubview:posture_picture atIndex:0];
         }
@@ -120,6 +123,8 @@ static void posture_picture_commit_threaded(void) {
             if(!posture_picture) {
                 posture_picture=[[VISRPosturePicture alloc]init];
                 posture_picture.userInteractionEnabled=NO;
+                posture_picture.backgroundColor=UIColor.blackColor;
+                root.backgroundColor=phone_window.backgroundColor=UIColor.blackColor;
                 posture_picture.hidden=YES;
                 [root insertSubview:posture_picture atIndex:0];
             }
@@ -577,6 +582,9 @@ void host_external_attach(void *window_pointer,int metal) {
             SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER,NULL);
         host_hinge_attach((__bridge void *)phone_window.rootViewController.view);
         host_posture_attach((__bridge void *)phone_window.rootViewController.view);
+        /* display.two_screens: the cover scene and its camera session (Metal only) */
+        if(metal)host_duo_dual_attach((__bridge void *)phone_window.rootViewController.view);
+        else host_duo_dual_detach();
         phone_layer=host_sdl_metal_layer();
         output_screen=phone_window.windowScene.screen;
         SDL_GetWindowSizeInPixels(window,&output_width,&output_height);
@@ -1071,6 +1079,7 @@ static void host_external_poll_main(int between_frames) {
     (void)between_frames;
 #endif
     host_posture_poll();
+    host_duo_dual_poll();   /* (reads the posture just polled) */
     topology_facts_poll();
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_TV
     host_ios_touch_posture_changed();

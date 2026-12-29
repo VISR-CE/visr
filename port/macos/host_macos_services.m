@@ -11,6 +11,8 @@
 #include "../linux/src/photo_overlay.h"
 #include "ios_host.h"
 #include "host_external.h"
+#include "host_duo_dual.h"
+#include "host_config.h"
 #include "host_topology_model.h"
 #include "host_external_session.h"
 #include "host_benchmark.h"
@@ -281,6 +283,29 @@ void host_external_poll(void) {
 }
 void host_external_commit(int allow_pause) { (void)allow_pause; }
 int host_external_active(void) { return 0; }
+void host_duo_dual_local_players(uint32_t count) { (void)count; }
+/* (debug.duo_dual_simulate shows the question here too, to check the campaign maps' share of the menus; the Mac has no
+second display, so an answer only closes it) */
+static bool duo_simulated(const char *permission) {
+    char value[16];
+
+    host_config_string("debug.duo_dual_simulate", "false", value, sizeof(value));
+    if (strcmp(value, "true") || !permission) return !strcmp(value, "true");
+    host_config_string("debug.duo_dual_simulate_permission", "granted", value, sizeof(value));
+    return !strcmp(value, permission);
+}
+bool host_duo_dual_able(void) { return duo_simulated(NULL); }
+static _Atomic bool duo_answered;
+bool host_duo_dual_question(void) { return !atomic_load(&duo_answered) && duo_simulated("unasked"); }
+void host_duo_dual_answer(uint32_t yes) { (void)yes; atomic_store(&duo_answered, true); }
+bool host_duo_dual_closed(void) { return false; }
+bool host_duo_dual_notice_take(void) { return false; }
+bool host_duo_dual_cover_insets(float *out) { (void)out; return false; }
+int host_duo_dual_holes(float *out) { (void)out; return 0; }
+bool host_duo_dual_view_displays(struct halo_view_display *out) {
+    (void)out;
+    return false;
+}
 int host_external_size(int *width, int *height) { (void)width; (void)height; return 0; }
 int host_external_picture_place(struct host_picture_place *out) { (void)out; return 0; }
 void host_external_safe_insets(float *insets) { insets[0] = insets[1] = insets[2] = insets[3] = 0.0f; }

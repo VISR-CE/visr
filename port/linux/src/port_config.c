@@ -1041,6 +1041,12 @@ static const struct config_setting config_settings[] =
 		"timestep, an input replay or benchmark, debug.exit_after, screenshots)\n"
 		"compiles each at its first draw instead. \"on\" or \"off\" forces either.\n"
 		"Changes apply on relaunch." },
+	{ "display.two_screens", _config_string, "\"off\"", "HALO_TWO_SCREENS", _environment_value, _platform_ios,
+		"Two-screen play on a folding iPhone: in the laptop L posture two local\n"
+		"players have a display each, player 1 the inner display and player 2 the\n"
+		"outer display. \"auto\" also needs Low Power Mode off and no critical heat; \"on\"\n"
+		"plays through both; \"off\" (default) never. The camera runs meanwhile, only to\n"
+		"keep the outer display's scene; no frame is kept.", _tier_player, "auto|on|off" },
 	{ "display.movies", _config_string, "\"auto\"", "HALO_MOVIES", _environment_value, _platform_ios,
 		"The game's intro and credits movies (bink/intro.bik and bink/credits.bik\n"
 		"beside maps/, imported from the disc image with the maps): \"auto\"\n"
@@ -2040,6 +2046,24 @@ static const struct config_setting config_settings[] =
 		"Show the frame number and the game time in a corner of the screen, to\n"
 		"point at a moment; with debug.fixed_timestep the same frame is the same\n"
 		"moment in every run. Not in screenshots." },
+	{ "debug.duo_cover_half", _config_string, "\"bottom\"", "HALO_DUO_COVER_HALF", _environment_value, _platform_ios,
+		"Two-screen play (display.two_screens): which half of the folding iPhone's\n"
+		"inner display, in its native portrait, has the outer display on its back:\n"
+		"\"bottom\" (default) or \"top\".", _tier_derived, "bottom|top" },
+	{ "debug.duo_dual_simulate", _config_boolean, "false", "HALO_DUO_DUAL_SIMULATE", _environment_set_is_true, _platform_ios,
+		"Simulate the two-screen layout (display.two_screens) with a cover inset on the game's\n"
+		"own screen, without camera access." },
+	{ "debug.duo_dual_simulate_closed", _config_string, "\"false\"", "HALO_DUO_DUAL_SIMULATE_CLOSED", _environment_value, _platform_ios,
+		"debug.duo_dual_simulate as a closed Duo: player 1's view fills the game's picture. \"true\" from the start, or\n"
+		"the seconds after the two-screen layout first shows, or \"from-to\" seconds after it. Read live." },
+	{ "debug.duo_dual_simulate_flat", _config_string, "\"false\"", "HALO_DUO_DUAL_SIMULATE_FLAT", _environment_value, _platform_ios,
+		"debug.duo_dual_simulate as a Duo lying flat: the whole inner screen, the ordinary split. \"true\" from the\n"
+		"start, the seconds after the two-screen layout first shows, or \"from-to\" seconds after it. Read live." },
+	{ "debug.duo_dual_simulate_cover", _config_string, "\"678x466\"", "HALO_DUO_DUAL_SIMULATE_COVER", _environment_value, _platform_ios,
+		"debug.duo_dual_simulate's outer display, as WIDTHxHEIGHT in points." },
+	{ "debug.duo_dual_simulate_permission", _config_string, "\"granted\"", "HALO_DUO_DUAL_SIMULATE_PERMISSION", _environment_value, _platform_ios,
+		"debug.duo_dual_simulate's camera permission: \"granted\", \"unasked\" (the question is asked; OK grants it) or\n"
+		"\"refused\" (the notice is shown).", _tier_derived, "|granted|unasked|refused" },
 	{ "debug.terminal_on_screen", _config_boolean, "false", "HALO_TERMINAL_ON_SCREEN", _environment_set_is_true, _platform_ios,
 		"Draw the console's output (what print and commands print) over the\n"
 		"game, as the desktop builds do; false keeps it in the log only." },

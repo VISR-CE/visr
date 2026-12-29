@@ -1312,6 +1312,22 @@
             "off"
           ]
         },
+        "two_screens": {
+          "type": "string",
+          "default": "off",
+          "description": "Two-screen play on a folding iPhone: in the laptop L posture two local players have a display each, player 1 the inner display and player 2 the outer display. \"auto\" also needs Low Power Mode off and no critical heat; \"on\" plays through both; \"off\" (default) never. The camera runs meanwhile, only to keep the outer display's scene; no frame is kept.",
+          "x-environment": "HALO_TWO_SCREENS",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ],
+          "x-tier": "player",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ]
+        },
         "movies": {
           "type": "string",
           "default": "auto",
@@ -3533,6 +3549,76 @@
           "x-environment-style": "set_is_true",
           "x-platforms": [
             "apple"
+          ]
+        },
+        "duo_cover_half": {
+          "type": "string",
+          "default": "bottom",
+          "description": "Two-screen play (display.two_screens): which half of the folding iPhone's inner display, in its native portrait, has the outer display on its back: \"bottom\" (default) or \"top\".",
+          "x-environment": "HALO_DUO_COVER_HALF",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ],
+          "enum": [
+            "bottom",
+            "top"
+          ]
+        },
+        "duo_dual_simulate": {
+          "type": "boolean",
+          "default": false,
+          "description": "Simulate the two-screen layout (display.two_screens) with a cover inset on the game's own screen, without camera access.",
+          "x-environment": "HALO_DUO_DUAL_SIMULATE",
+          "x-environment-style": "set_is_true",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "duo_dual_simulate_closed": {
+          "type": "string",
+          "default": "false",
+          "description": "debug.duo_dual_simulate as a closed Duo: player 1's view fills the game's picture. \"true\" from the start, or the seconds after the two-screen layout first shows, or \"from-to\" seconds after it. Read live.",
+          "x-environment": "HALO_DUO_DUAL_SIMULATE_CLOSED",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "duo_dual_simulate_flat": {
+          "type": "string",
+          "default": "false",
+          "description": "debug.duo_dual_simulate as a Duo lying flat: the whole inner screen, the ordinary split. \"true\" from the start, the seconds after the two-screen layout first shows, or \"from-to\" seconds after it. Read live.",
+          "x-environment": "HALO_DUO_DUAL_SIMULATE_FLAT",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "duo_dual_simulate_cover": {
+          "type": "string",
+          "default": "678x466",
+          "description": "debug.duo_dual_simulate's outer display, as WIDTHxHEIGHT in points.",
+          "x-environment": "HALO_DUO_DUAL_SIMULATE_COVER",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ]
+        },
+        "duo_dual_simulate_permission": {
+          "type": "string",
+          "default": "granted",
+          "description": "debug.duo_dual_simulate's camera permission: \"granted\", \"unasked\" (the question is asked; OK grants it) or \"refused\" (the notice is shown).",
+          "x-environment": "HALO_DUO_DUAL_SIMULATE_PERMISSION",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple"
+          ],
+          "enum": [
+            "",
+            "granted",
+            "unasked",
+            "refused"
           ]
         },
         "terminal_on_screen": {

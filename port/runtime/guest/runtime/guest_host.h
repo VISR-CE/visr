@@ -15,6 +15,8 @@ layouts).
 #ifndef __GUEST_HOST_H
 #define __GUEST_HOST_H
 
+#include <stdbool.h>
+
 #include "gpu.h"
 #include "../../game_perf_graphics.h"
 #include "../../shader_observations.h"
@@ -307,6 +309,18 @@ void host_gpu_anti_alias(uint32_t method, gpu_texture target, const struct gpu_r
 uint32_t host_gpu_vertical_blank_wait(void);
 uint32_t host_gpu_companion_size(uint32_t *width, uint32_t *height);
 void host_gpu_companion_set(gpu_texture target);
+/* Normalized xywh player viewports for the optional Duo presenter. */
+void host_duo_dual_viewports(uint32_t count, const float *rects);
+void host_duo_dual_local_players(uint32_t count);
+bool host_duo_dual_able(void);
+bool host_duo_dual_question(void);
+bool host_duo_dual_closed(void);
+void host_duo_dual_answer(uint32_t yes);
+bool host_duo_dual_notice_take(void);
+struct halo_view_display;
+bool host_duo_dual_cover_insets(float *out);
+int host_duo_dual_holes(float *out);
+bool host_duo_dual_view_displays(struct halo_view_display *out);
 void host_gpu_frame_start(void);
 uint32_t host_gpu_present(gpu_texture back_buffer);
 uint32_t host_gpu_present_stereo(const struct gpu_stereo_present *present);

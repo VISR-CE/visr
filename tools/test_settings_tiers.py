@@ -59,6 +59,8 @@ FILE_ONLY_PLAYER = {
     'network.brokers_file', 'network.stun_servers', 'network.block_mouse_aim_assist',
     'network.follow_camera', 'network.team_changes',
     'discord.application_id',
+    # off by default; the player flow for the second display brings its own switch
+    'display.two_screens',
 }
 
 
