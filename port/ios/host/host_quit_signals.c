@@ -10,25 +10,36 @@ int host_quit_signals_install(dispatch_queue_t queue, host_quit_signal_handler h
 {
 	static const int numbers[] = { SIGTERM, SIGINT, SIGHUP };
 	static dispatch_source_t sources[sizeof(numbers) / sizeof(numbers[0])];
+	dispatch_queue_t watch;
 	int watched = 0;
 
+	/* (a queue of its own: the sources are registered while this function waits, whatever the caller's queue does) */
+	watch = dispatch_queue_create("quit-signals", DISPATCH_QUEUE_SERIAL);
 	for (unsigned i = 0; i < sizeof(numbers) / sizeof(numbers[0]); i++)
 	{
 		int number = numbers[i];
 		dispatch_source_t source;
+		dispatch_semaphore_t registered;
 
 		if (sources[i])
 		{
 			watched++;
 			continue;
 		}
-		source = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, (uintptr_t)number, 0, queue);
+		source = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, (uintptr_t)number, 0, watch);
 		if (!source)
 			continue;
-		/* (ignored as a signal, so the source sees it and the process is not ended before the handler runs) */
-		signal(number, SIG_IGN);
-		dispatch_source_set_event_handler(source, ^{ handler(number); });
+		registered = dispatch_semaphore_create(0);
+		/* Ignored as a signal, so the source sees it and the process is not ended before the handler runs; but only
+		   once the kernel has the source. Ignored earlier, a signal in between would reach nobody and be lost: until
+		   then it ends the process, which has nothing to save yet. */
+		dispatch_source_set_registration_handler(source, ^{
+			signal(number, SIG_IGN);
+			dispatch_semaphore_signal(registered);
+		});
+		dispatch_source_set_event_handler(source, ^{ dispatch_async(queue, ^{ handler(number); }); });
 		dispatch_resume(source);
+		dispatch_semaphore_wait(registered, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC));
 		sources[i] = source;
 		watched++;
 	}
