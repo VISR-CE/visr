@@ -140,6 +140,12 @@ static double stage_began;
 static NSString *key(uint64_t hash, uint32_t width, uint32_t height) {
     return [NSString stringWithFormat:@"%016llx-%ux%u",(unsigned long long)hash,width,height];
 }
+/* an upscaled texture's record in the folder; empty if the path does not fit */
+static NSString *record_path(NSString *directory, uint64_t hash, uint32_t width, uint32_t height) {
+    char path[PATH_MAX];
+    int length=texture_record_file_path(path,sizeof(path),directory.fileSystemRepresentation,hash,width,height,TEXTURE_RECORD_UPSCALED);
+    return length>0&&(size_t)length<sizeof(path)?@(path):@"";
+}
 static double now(void) { return NSProcessInfo.processInfo.systemUptime; }
 /* The current footprint; peak_footprint keeps the process's ledger peak, which includes the app's own launch. */
 static uint64_t footprint(void) {
@@ -404,7 +410,7 @@ static BOOL reconcile_manifest(void) {
             referenced=decisions[j].result!=TEXTURE_POLICY_ORIGINAL;break;
         }
         if(referenced)kept[count++]=manifest[i];
-        else [removed addObject:[cache_directory() stringByAppendingPathComponent:[key(manifest[i].hash,manifest[i].width,manifest[i].height) stringByAppendingString:@".bin"]]];
+        else [removed addObject:record_path(cache_directory(),manifest[i].hash,manifest[i].width,manifest[i].height)];
     }
     if(count==manifest_count){free(kept);return YES;}
     if(texture_cache_manifest_save(cache_directory().fileSystemRepresentation,kept,count)){free(kept);return NO;}
@@ -427,7 +433,7 @@ static struct texture_cache_record *find_record(const struct texture_policy_deci
 }
 static BOOL valid_record(const struct texture_cache_record *r) {
     if(!r->bytes)return r->result==TEXTURE_POLICY_ORIGINAL;
-    NSString *path=[cache_directory() stringByAppendingPathComponent:[key(r->hash,r->width,r->height) stringByAppendingString:@".bin"]];
+    NSString *path=record_path(cache_directory(),r->hash,r->width,r->height);
     NSData *bytes=[NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];struct texture_record_layout layout;
     return bytes&&bytes.length==r->bytes&&!texture_record_check(bytes.bytes,bytes.length,bytes.length,r->hash,r->width,r->height,record_format,&layout)&&layout.recipe_key==r->recipe_key&&!texture_record_check_payload(&layout,(const unsigned char *)bytes.bytes+layout.header_size);
 }
@@ -1450,7 +1456,7 @@ static BOOL level_files_present(NSData *keys) {
         for(size_t i=0;i<n;i++)for(size_t j=0;j<manifest_count;j++){
             const struct texture_cache_record *r=&manifest[j];
             if(r->hash!=k[i].hash||r->width!=k[i].width||r->height!=k[i].height)continue;
-            if(r->bytes){struct stat st;NSString *path=[cache_directory() stringByAppendingPathComponent:[key(r->hash,r->width,r->height) stringByAppendingString:@".bin"]];
+            if(r->bytes){struct stat st;NSString *path=record_path(cache_directory(),r->hash,r->width,r->height);
                 if(stat(path.fileSystemRepresentation,&st)||(uint64_t)st.st_size!=r->bytes){host_logf(HOST_LOG_WARN,"Upscale: %s is listed but missing",path.lastPathComponent.UTF8String);return NO;}}
             break;
         }
@@ -1488,7 +1494,7 @@ static int level_ready_without_generator(void) {
         for(size_t i=0;ready&&i<keys.length/sizeof(*k);i++)for(size_t j=0;j<record_count;j++){
             const struct texture_cache_record *r=&records[j];
             if(r->hash!=k[i].hash||r->width!=k[i].width||r->height!=k[i].height)continue;
-            struct stat st;NSString *file=[directory stringByAppendingPathComponent:[key(r->hash,r->width,r->height) stringByAppendingString:@".bin"]];
+            struct stat st;NSString *file=record_path(directory,r->hash,r->width,r->height);
             if(r->bytes&&(stat(file.fileSystemRepresentation,&st)||(uint64_t)st.st_size!=r->bytes))ready=0;
             break;
         }
