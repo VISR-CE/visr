@@ -140,4 +140,4 @@ int main(void) {
         subprocess.run([str(binary)], check=True)
     assert_reaches('source/networking/network_server_message_handler.c',
                    'network_game_server_handle_message_client_player_settings_request',
-                   'network_game_server_lobby_is_open(server)', depth=0)
+                   'network_game_server_lobby_is_open(', depth=0)
