@@ -4118,7 +4118,8 @@ boolean ui_widget_port_difficulty_next(struct widget_instance *widget, boolean *
 		*widget_deleted = TRUE;
 		return TRUE;
 	}
-	difficulty_next_reset();
+	/* the step stays declared: BACK from Server Setup is this screen again, still the host's. Every way into and out of
+	the flow (the map list's opening and back, LOAD LEVEL, a new campaign) resets it */
 	ui_widget_port_open(widget, SERVER_SETUP_NAME, widget_deleted);
 	return TRUE;
 }

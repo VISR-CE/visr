@@ -2177,6 +2177,12 @@ static boolean switch_from_main_menu_to_single_player(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
+	/* the start the disc's SELECT DIFFICULTY binds (after the difficulty is set): the flow that opened the screen may
+	declare a different next step */
+	if (ui_widget_port_difficulty_next(widget, widget_deleted))
+	{
+		return TRUE;
+	}
 	game_connection_set(0);
 	main_menu_switch_to_single_player();
 	player_ui_remember_player1_profile(0);

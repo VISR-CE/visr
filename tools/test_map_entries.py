@@ -60,6 +60,7 @@ typedef int boolean;
 #define PIN(x,a,b) ((x)<(a)?(a):(x)>(b)?(b):(x))
 #define NUMBER_OF_GAME_DIFFICULTY_LEVELS 4
 #define SOUND_FORWARD 2
+#define SOUND_BACK 3
 #define SOUND_ERROR 3
 #define SERVER_SETUP_NAME "server setup"
 #define NONE (-1)
@@ -111,7 +112,7 @@ static void main_menu_switch_to_single_player(void) { started = 1; }
 static void player_ui_remember_player1_profile(boolean save) { (void)save; }
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter" /* the game's handler signature */
-/* START NEW GAME */
+/* SELECT DIFFICULTY STARTS */
 #pragma clang diagnostic pop
 static struct widget_instance list;
 static boolean choose(int entry, int kind, short chosen)
@@ -150,9 +151,14 @@ int main(void)
             /* the difficulty screen is up over nothing queued: no map change runs under it */
             assert(!map_change_pending && !map_named);
             assert(opened && !strcmp(opened, DIFFICULTY_SCREEN_NAME) && difficulty_next.next == DIFFICULTY_NEXT_SERVER_SETUP);
-            /* the screen's start: co-op set up at its difficulty, Server Setup opened, the step consumed */
+            /* the screen's start: co-op set up at its difficulty, Server Setup opened */
             assert(ui_widget_port_difficulty_next(&list, &deleted) && coop == 2 && !strcmp(opened, SERVER_SETUP_NAME));
-            assert(!ui_widget_port_difficulty_next(&list, &deleted));
+            /* BACK from Server Setup is this screen again, still the host's: its start sets the game up again at the
+            difficulty now chosen, and never starts the campaign alone */
+            opened = NULL; coop = -1;
+            assert(ui_widget_port_difficulty_next(&list, &deleted) && coop == 2 && !strcmp(opened, SERVER_SETUP_NAME));
+            /* leaving the picker ends the host's flow */
+            assert(map_list_back(&list, &deleted) && !ui_widget_port_difficulty_next(&list, &deleted));
         }
     }
     /* the custom campaign entry's: its map is the game's, then the game's own SELECT DIFFICULTY screen (which starts it
@@ -175,12 +181,13 @@ int main(void)
 
         assert(difficulty_next.next == DIFFICULTY_NEXT_START && !ui_widget_port_difficulty_next(&list, &deleted) && coop == -1);
     }
-    /* a co-op start consumes the name: a later disc level is its own */
+    /* a co-op start, then a flow that names a disc level: the level is its own */
     assert(choose(HALO_MAP_TABS_HOST, MAP_KIND_CUSTOM_SINGLEPLAYER, 1));
     {
         boolean deleted = FALSE;
 
         assert(ui_widget_port_difficulty_next(&list, &deleted));
+        ui_widget_port_forget_solo_map();
         assert(!strcmp(ui_widget_port_start_map_name("levels\\a10\\a10"), "levels\\a10\\a10"));
     }
     /* a host's campaign map armed Server Setup, then the menus were torn down under SELECT DIFFICULTY (a join, a lost
@@ -197,8 +204,8 @@ int main(void)
         assert(difficulty_next.next == DIFFICULTY_NEXT_START);
         assert(!ui_widget_port_difficulty_next(&list, &deleted) && coop == -1 && !opened && !deleted);
     }
-    /* every entry x every family and source it offers: choose, then the difficulty screen's START through the game's
-    own start_new_game, starts exactly the chosen map with the chosen connection; a failed co-op setup starts nothing */
+    /* every entry x every family and source it offers: choose, then the difficulty screen's own start (the function
+    the disc's list runs on A and START, after its difficulty is set), starts exactly the chosen map with the chosen connection; a failed co-op setup starts nothing */
     for (entry = HALO_MAP_TABS_HOST; entry <= HALO_MAP_TABS_CUSTOM_CAMPAIGN; entry++)
     {
         int hosted_campaign;
@@ -228,7 +235,7 @@ int main(void)
                     continue;
                 }
                 assert(opened && !strcmp(opened, DIFFICULTY_SCREEN_NAME));
-                assert(start_new_game(&list, NULL, &deleted));
+                assert(SCREEN_START(&list, NULL, &deleted));
                 if (entry == HALO_MAP_TABS_CUSTOM_CAMPAIGN)
                 {
                     /* the solo flow: its custom map, started alone and offline */
@@ -243,7 +250,7 @@ int main(void)
                 assert(choose(entry, kind, 1));
                 coop_ok = 0;
                 deleted = FALSE;
-                assert(start_new_game(&list, NULL, &deleted) && deleted);
+                assert(SCREEN_START(&list, NULL, &deleted) && deleted);
                 coop_ok = 1;
                 assert(dialogs == 1 && went_back == 1 && coop == -1);
                 assert(started == -1 && connection == -1 && !map_named && !map_change_pending);
@@ -257,17 +264,52 @@ int main(void)
 """
 
 
+HANDLERS = ROOT / 'source/interface/ui_widget_event_handler_functions.c'
+DIFFICULTY_LIST = 'ui\\shell\\main_menu\\difficulty_select\\difficulty_select_list'
+
+
+def handler_names():
+    """The game's event handler functions in table order, which is how the disc's screens name them."""
+    import re
+
+    text = HANDLERS.read_text()
+    table = text[text.index('event_handler_function_list =\n'):]
+    return re.findall(r'\w+', re.sub(r'/\*.*?\*/', '', table[table.index('{') + 1:table.index('}')], flags=re.S))
+
+
+def difficulty_screen_starts():
+    """{input: the function the disc's SELECT DIFFICULTY list runs for it that starts the game}: its last one, after
+    the one that stores the difficulty."""
+    import json
+
+    disc = json.loads((ROOT / 'tools/fixtures/disc_menu_layout.json').read_text())
+    names = handler_names()
+    starts = {}
+    for event in ('a', 'start'):
+        run = [names[h['function']] for h in disc[DIFFICULTY_LIST]['handlers'] if h['event'] == event]
+        assert run[0] == 'difficulty_set' and len(run) == 2, (event, run)
+        starts[event] = run[1]
+    return starts
+
+
 def test_the_step_after_a_map_is_the_entrys(tmp_path=None):
     from probekit import cc, source
 
     production = source.region(ROOT / 'port/linux/game/menu_functions.c', 'map choose')
+    production += '\n' + probe_source.function(ROOT / 'port/linux/game/menu_functions.c', 'map_list_back')
     setter = source.region(ROOT / 'port/linux/game/menu_functions.c', 'map set')
     with tempfile.TemporaryDirectory() as scratch:
         directory = Path(tmp_path or scratch)
         probe, binary = directory / 'map_entries.c', directory / 'map_entries'
-        starter = probe_source.function(ROOT / 'source/interface/ui_widget_event_handler_functions.c', 'start_new_game')
+        starter = probe_source.function(HANDLERS, 'start_new_game')
+        starts = difficulty_screen_starts()
+        assert len(set(starts.values())) == 1, starts
+        name = starts['a']
+        if name != 'start_new_game':
+            starter += '\n' + probe_source.function(HANDLERS, name)
+        starter += f'\n#define SCREEN_START {name}\n'
         probe.write_text(HARNESS.replace('/* PRODUCTION SET */', setter).replace('/* PRODUCTION */', production)
-                         .replace('/* START NEW GAME */', starter))
+                         .replace('/* SELECT DIFFICULTY STARTS */', starter))
         cc.build([probe], output=binary, includes=[ROOT / 'port/runtime/include'], extra_warnings=True,
                  sanitize=True, relaxed=['unused-function'])
         subprocess.run([str(binary)], check=True)
@@ -456,7 +498,10 @@ def test_every_campaign_start_reaches_the_games_one_difficulty_screen():
     assert opened.issuperset({'main_menu/difficulty_select/difficulty_select_list_screen'})
     source.assert_reaches(menus, 'map_list_choose', 'DIFFICULTY_SCREEN_NAME', depth=0)
     source.assert_reaches(menus, 'map_list_choose', 'DIFFICULTY_NEXT_SERVER_SETUP', depth=0)
-    source.assert_reaches(handlers, 'start_new_game', 'ui_widget_port_difficulty_next', depth=0)
+    # (every function the disc's screen runs to start, read from its bindings: a hook on a handler no screen binds
+    # passes a probe that calls it and never runs in the game)
+    for name in sorted({'start_new_game', *difficulty_screen_starts().values()}):
+        source.assert_reaches(handlers, name, 'ui_widget_port_difficulty_next', depth=0)
 
 
 def test_the_ad_hoc_difficulty_step_is_gone():
