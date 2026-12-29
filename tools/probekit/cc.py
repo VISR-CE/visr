@@ -170,10 +170,11 @@ PLAYER_TEXT_HEADER = "halo_player_text.h"
 QUOTED_INCLUDE = re.compile(r'^[ \t]*#[ \t]*(?:include|import)[ \t]+"([^"]+)"', re.MULTILINE)
 
 
-def player_text_source(sources, cwd=None) -> list[str]:
+def player_text_source(sources, includes=(), cwd=None) -> list[str]:
     """`[port/linux/src/player_text.c]` when one of `sources` reaches the player text header through quoted includes
     and none of them is that file: any host or guest file may start showing a catalog string, and the probes that
-    build it must not each have to learn of it. An include found on a `-I` path is not followed."""
+    build it must not each have to learn of it. An include is looked for beside its file, then in `includes`."""
+    folders = [Path(cwd or ROOT, folder) for folder in includes]
     seen, waiting = set(), []
     for source in sources:
         path = Path(cwd or ROOT, source)
@@ -188,7 +189,8 @@ def player_text_source(sources, cwd=None) -> list[str]:
         for name in QUOTED_INCLUDE.findall(path.read_text(encoding="utf-8", errors="replace")):
             if name.rsplit("/", 1)[-1] == PLAYER_TEXT_HEADER:
                 return [str(PLAYER_TEXT)]
-            waiting.append(Path(os.path.normpath(path.parent / name)))
+            places = (Path(os.path.normpath(folder / name)) for folder in (path.parent, *folders))
+            waiting += [place for place in places if place.is_file()][:1]
     return []
 
 
@@ -215,7 +217,7 @@ def command(sources, *, output=None, std=None, includes=(), defines=(), libs=(),
     if made["output"] != (output is not None):
         raise ValueError(f"build(product={product!r}) " + ("needs an output" if made["output"] else "takes no output"))
     if made["libraries"] and not cxx:
-        sources += player_text_source(sources)
+        sources += player_text_source(sources, includes)
     if libs and not made["libraries"]:
         raise ValueError(f"build(product={product!r}) links no libraries")
     if sdk and not apple:

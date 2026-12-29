@@ -45,6 +45,7 @@
 #include "benchmark_plan.h"
 #include "../../runtime/graphics_capture.h"
 #include "../../runtime/stock_maps.h"
+#include "host_player_text.h"
 #include <limits.h>
 #include <math.h>
 #include <mach/mach.h>
@@ -1722,7 +1723,7 @@ int host_benchmark_start(const char *mode, int drawable_lines, int base_lines, i
     if (process.thermalState > NSProcessInfoThermalStateNominal) {
         host_logf(HOST_LOG_INFO, "benchmark: the device is warm (thermal state %ld); waiting up to %.0f s for it to cool",
             (long)process.thermalState, COOL_WAIT_SECONDS);
-        if (host_benchmark_notice("The device is warm", "Waiting for it to cool before measuring, for up to five minutes.",
+        if (host_benchmark_notice(player_text(_text_benchmark_warm), player_text(_text_benchmark_warm_detail),
             COOL_WAIT_SECONDS, cooled)) {
             host_logf(HOST_LOG_INFO, "benchmark: stopped from the screen before the first run");
             host_benchmark_request_finish();
@@ -1734,7 +1735,7 @@ int host_benchmark_start(const char *mode, int drawable_lines, int base_lines, i
     if (!output_waiting && screen_hertz != 60.0) flag(@"refresh_not_60");
     if ([suite_output[@"display_use"] isEqual:@"mirrored"]) flag(@"external_display_mirrored");
     if(external_modes.count && !output_waiting && host_external_ready() &&
-        host_benchmark_notice("Display mode selected","Waiting for the display to settle before measuring.",PAUSE_SECONDS,NULL)) {
+        host_benchmark_notice(player_text(_text_benchmark_display_mode),player_text(_text_benchmark_display_mode_detail),PAUSE_SECONDS,NULL)) {
         host_benchmark_request_finish();
     }
     if (only) flag(@"scenes_filtered");
@@ -1760,9 +1761,10 @@ static NSString *scene_title(const struct benchmark_scene *scene) {
     const struct stock_map *stock = stock_map_named(map.UTF8String, strlen(map.UTF8String));
     NSString *name = stock && !(stock->flags & STOCK_MAP_INTERFACE) ? @(stock->display_name) : nil;
     if (scene->kind == BENCHMARK_SCENE_MULTIPLAYER)
-        return [NSString stringWithFormat:@"%@, %d players", name ?: @"Multiplayer", scene->players];
-    if (scene->kind == BENCHMARK_SCENE_MENU) return @"Main menu";
-    return name ?: @"Campaign";
+        return host_player_text_filled(_text_benchmark_scene_players,
+            PLAYER_TEXT_STRING("map", (name ?: host_player_text(_text_benchmark_scene_multiplayer)).UTF8String), PLAYER_TEXT_NUMBER("players", scene->players));
+    if (scene->kind == BENCHMARK_SCENE_MENU) return host_player_text(_text_benchmark_scene_menu);
+    return name ?: host_player_text(_text_benchmark_scene_campaign);
 }
 
 void host_benchmark_progress(struct host_benchmark_progress *progress) {
@@ -1856,7 +1858,7 @@ int host_benchmark_next(char *text, unsigned int size) {
             /* The guest recomputes drawable/profile sizing on its next frame. */
             return 4;
         }
-        if (host_benchmark_notice("Display mode selected", "Waiting for the display to settle before measuring.", PAUSE_SECONDS, NULL)) {
+        if (host_benchmark_notice(player_text(_text_benchmark_display_mode), player_text(_text_benchmark_display_mode_detail), PAUSE_SECONDS, NULL)) {
             host_benchmark_request_finish();
             return host_benchmark_next(text,size);
         }
@@ -2000,23 +2002,27 @@ int host_benchmark_next(char *text, unsigned int size) {
     if (outcome_count) {
         /* the pause between runs, on a still screen that says what comes next; Back there stops the suite, which
            carries on from its journal the next time it is started */
-        char heading[96], detail[160];
         double minutes = -[started timeIntervalSinceNow] / 60.0;
+        NSString *whole_minutes = [NSString stringWithFormat:@"%.0f", minutes];
+        NSString *begun = host_player_text_filled(minutes >= 1.5 || minutes < 0.5 ? _text_benchmark_started_many :
+            _text_benchmark_started_one, PLAYER_TEXT_STRING("minutes", whole_minutes.UTF8String));
+        NSString *heading, *detail;
 
         int total = benchmark_plan_total(&plan, outcomes, outcome_count);
 
         if (total > 0) {
-            snprintf(heading, sizeof(heading), "Next: %s", scene_title(scene).UTF8String);
-            snprintf(detail, sizeof(detail), "%sPart %d of %d%s. Started %.0f minute%s ago.",
-                last_run_throttled ? "The device got hot: cooling for a minute. " : "", run.index + 1, total,
-                run.stage == 'P' ? ", played in real time" : "", minutes, minutes >= 1.5 || minutes < 0.5 ? "s" : "");
+            heading = host_player_text_filled(_text_benchmark_next, PLAYER_TEXT_STRING("scene", scene_title(scene).UTF8String));
+            detail = host_player_text_filled(run.stage == 'P' ? _text_benchmark_part_real_time : _text_benchmark_part,
+                PLAYER_TEXT_NUMBER("part", run.index + 1), PLAYER_TEXT_NUMBER("total", total));
+            if (last_run_throttled)
+                detail = [NSString stringWithFormat:@"%@ %@", host_player_text(_text_benchmark_hot), detail];
         } else {
-            snprintf(heading, sizeof(heading), "Benchmark: run %d is next", run.index + 1);
-            snprintf(detail, sizeof(detail), "%s%s, %ld lines. Started %.0f minute%s ago.",
-                last_run_throttled ? "The device got hot: cooling for a minute. Then " : "", scene->id, run.lines, minutes,
-                minutes >= 1.5 || minutes < 0.5 ? "s" : "");
+            heading = host_player_text_filled(_text_benchmark_run_next, PLAYER_TEXT_NUMBER("run", run.index + 1));
+            detail = host_player_text_filled(last_run_throttled ? _text_benchmark_hot_lines : _text_benchmark_lines,
+                PLAYER_TEXT_STRING("case", scene->id), PLAYER_TEXT_NUMBER("lines", run.lines));
         }
-        if (host_benchmark_notice(heading, detail, last_run_throttled ? PAUSE_AFTER_THROTTLE_SECONDS : PAUSE_SECONDS, NULL)) {
+        detail = [NSString stringWithFormat:@"%@ %@", detail, begun];
+        if (host_benchmark_notice(heading.UTF8String, detail.UTF8String, last_run_throttled ? PAUSE_AFTER_THROTTLE_SECONDS : PAUSE_SECONDS, NULL)) {
             host_logf(HOST_LOG_INFO, "benchmark: stopped from the screen before run %d; the journal keeps what is done", run.index);
             flag(@"stopped");
             host_benchmark_request_finish();

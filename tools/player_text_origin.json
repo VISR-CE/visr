@@ -11,6 +11,207 @@
  "code.audio_output.title": [
   "Audio Output"
  ],
+ "code.benchmark.button_status": [
+  "Benchmark. %@"
+ ],
+ "code.benchmark.case": [
+  "Case %d of %d"
+ ],
+ "code.benchmark.connect": [
+  "Connect this device to your network to get the report."
+ ],
+ "code.benchmark.continue": [
+  "Continue"
+ ],
+ "code.benchmark.continue_title": [
+  "Continue the benchmark?"
+ ],
+ "code.benchmark.display_mode": [
+  "Display mode selected"
+ ],
+ "code.benchmark.display_mode_detail": [
+  "Waiting for the display to settle before measuring."
+ ],
+ "code.benchmark.done": [
+  "Done"
+ ],
+ "code.benchmark.download_back": [
+  "With a phone or computer on this network, scan the code or open the address, then download the report.\\nPress Back when you are done."
+ ],
+ "code.benchmark.download_keep_open": [
+  "With a phone or computer on this network, scan the code or open the address, then download the report.\\nKeep this screen open until the download finishes."
+ ],
+ "code.benchmark.downloading": [
+  "Downloading benchmark data…"
+ ],
+ "code.benchmark.elapsed": [
+  "%s · Elapsed %s"
+ ],
+ "code.benchmark.explanation": [
+  "Benchmarking collects performance data so we can deliver a more optimized experience for your %@."
+ ],
+ "code.benchmark.finish": [
+  "Finish"
+ ],
+ "code.benchmark.finished": [
+  "Benchmark finished · report %@"
+ ],
+ "code.benchmark.finishing": [
+  "Finishing…"
+ ],
+ "code.benchmark.getting_ready": [
+  "Getting ready"
+ ],
+ "code.benchmark.graph": [
+  "Render intervals in milliseconds"
+ ],
+ "code.benchmark.graph_peak": [
+  "Peak %.1f ms · %u renders"
+ ],
+ "code.benchmark.graph_peak_clipped": [
+  "Peak %.1f ms ↑ · %u renders"
+ ],
+ "code.benchmark.graph_title": [
+  "Render interval (ms)"
+ ],
+ "code.benchmark.graph_value": [
+  "%u most recent renders. Peak %.1f milliseconds. %u above the graph range."
+ ],
+ "code.benchmark.graph_waiting": [
+  "Waiting for render timing"
+ ],
+ "code.benchmark.hot": [
+  "The device got hot: cooling for a minute."
+ ],
+ "code.benchmark.hot_lines": [
+  "The device got hot: cooling for a minute. Then %s, %ld lines."
+ ],
+ "code.benchmark.keep_open": [
+  "Benchmark running — please don’t close the app"
+ ],
+ "code.benchmark.kind": [
+  "Benchmark"
+ ],
+ "code.benchmark.lead_in": [
+  "Lead-in"
+ ],
+ "code.benchmark.lines": [
+  "%s, %ld lines."
+ ],
+ "code.benchmark.loading": [
+  "Loading"
+ ],
+ "code.benchmark.measured_window": [
+  "Measured window: %.0f%%"
+ ],
+ "code.benchmark.measuring": [
+  "Measuring"
+ ],
+ "code.benchmark.next": [
+  "Next: %s"
+ ],
+ "code.benchmark.not_here": [
+  "Not here."
+ ],
+ "code.benchmark.not_kept": [
+  "Could not queue this report. Keep this screen open; the original report is retained."
+ ],
+ "code.benchmark.not_now": [
+  "Not now"
+ ],
+ "code.benchmark.not_prepared": [
+  "The report could not be prepared for sending."
+ ],
+ "code.benchmark.not_sent": [
+  "The report could not be sent. It is still on this device."
+ ],
+ "code.benchmark.not_signed_in": [
+  "This device is not signed in to iCloud, so the report cannot be sent this way."
+ ],
+ "code.benchmark.part": [
+  "Part %d of %d."
+ ],
+ "code.benchmark.part_real_time": [
+  "Part %d of %d, played in real time."
+ ],
+ "code.benchmark.play": [
+  "Play"
+ ],
+ "code.benchmark.preparing": [
+  "Preparing cases"
+ ],
+ "code.benchmark.presented_check": [
+  "Presented check"
+ ],
+ "code.benchmark.rates": [
+  "FPS: %@ CPU: %@ms GPU: %@ms"
+ ],
+ "code.benchmark.rates_hint": [
+  "Work averages use up to 60 renders. GPU time is completed busy work per render, not latency. CPU and GPU overlap."
+ ],
+ "code.benchmark.run_next": [
+  "Benchmark: run %d is next"
+ ],
+ "code.benchmark.running": [
+  "Benchmarking"
+ ],
+ "code.benchmark.running_rates": [
+  "Benchmarking…\\n%@"
+ ],
+ "code.benchmark.saved_many": [
+  "%lu reports saved on this device. Upload will retry automatically."
+ ],
+ "code.benchmark.saved_one": [
+  "%lu report saved on this device. Upload will retry automatically."
+ ],
+ "code.benchmark.scene_campaign": [
+  "Campaign"
+ ],
+ "code.benchmark.scene_menu": [
+  "Main menu"
+ ],
+ "code.benchmark.scene_multiplayer": [
+  "Multiplayer"
+ ],
+ "code.benchmark.scene_players": [
+  "%@, %d players"
+ ],
+ "code.benchmark.send_slow": [
+  "Sending took too long. The report is still on this device."
+ ],
+ "code.benchmark.sent": [
+  "Sent. Thank you. The report's code is %@."
+ ],
+ "code.benchmark.settings_cost": [
+  "Settings cost"
+ ],
+ "code.benchmark.show_menu": [
+  "VISR. Show menu"
+ ],
+ "code.benchmark.started_many": [
+  "Started %.0f minutes ago."
+ ],
+ "code.benchmark.started_one": [
+  "Started %.0f minute ago."
+ ],
+ "code.benchmark.stopped_after": [
+  "The %s benchmark stopped after run %d. Carrying on skips nothing that already finished."
+ ],
+ "code.benchmark.stopped_during": [
+  "The %s benchmark stopped during run %d. Carrying on skips nothing that already finished."
+ ],
+ "code.benchmark.unavailable": [
+  "Benchmark data is unavailable"
+ ],
+ "code.benchmark.uploaded": [
+  "Benchmark data uploaded."
+ ],
+ "code.benchmark.warm": [
+  "The device is warm"
+ ],
+ "code.benchmark.warm_detail": [
+  "Waiting for it to cool before measuring, for up to five minutes."
+ ],
  "code.cloud_saves.account_add": [
   "Add them to this account"
  ],

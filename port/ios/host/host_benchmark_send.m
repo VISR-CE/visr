@@ -8,6 +8,7 @@
 #include "host_fixed_date.h"
 #import "host_benchmark_outbox.h"
 #import "host_benchmark_snapshot.h"
+#include "host_player_text.h"
 #include <zlib.h>
 #define RECORD_TYPE @"BenchmarkReport"
 #define SEND_SECONDS 12
@@ -187,7 +188,7 @@ static int upload(NSData *saved, NSString *record_name, double seconds, NSString
     CKRecord *record;
 
     if (![whole isKindOfClass:NSDictionary.class] || ![gzipped(report) writeToURL:file atomically:YES]) {
-        *message = @"The report could not be prepared for sending.";
+        *message = host_player_text(_text_benchmark_not_prepared);
         return 0;
     }
     [container accountStatusWithCompletionHandler:^(CKAccountStatus status, NSError *error) {
@@ -197,7 +198,7 @@ static int upload(NSData *saved, NSString *record_name, double seconds, NSString
     }];
     BOOL account_answered=wait_for(done,until);
     if (!account_answered || account != CKAccountStatusAvailable) {
-        *message = @"This device is not signed in to iCloud, so the report cannot be sent this way.";
+        *message = host_player_text(_text_benchmark_not_signed_in);
         host_logf(HOST_LOG_INFO, "benchmark: not sent: iCloud account status %ld", (long)account);
         return 0;
     }
@@ -233,18 +234,18 @@ static int upload(NSData *saved, NSString *record_name, double seconds, NSString
     [container.publicCloudDatabase addOperation:operation];
     if(!wait_for(done,until)) {
         [operation cancel];
-        *message=@"Sending took too long. The report is still on this device.";
+        *message=host_player_text(_text_benchmark_send_slow);
         host_logf(HOST_LOG_INFO,"benchmark: upload pending after bounded attempt");
         return 0;
     }
     [NSFileManager.defaultManager removeItemAtURL:file error:nil];
     if (failure) {
-        *message = @"The report could not be sent. It is still on this device.";
+        *message = host_player_text(_text_benchmark_not_sent);
         host_logf(HOST_LOG_INFO, "benchmark: not sent: " HOST_LOG_FAILURE,
             HOST_LOG_FAILURE_OF(failure));
         return 0;
     }
-    *message = [NSString stringWithFormat:@"Sent. Thank you. The report's code is %@.", whole[@"code"]];
+    *message = host_player_text_filled(_text_benchmark_sent, PLAYER_TEXT_STRING("code", [whole[@"code"] UTF8String]));
     host_logf(HOST_LOG_INFO, "benchmark: report %s sent as record %s", [whole[@"code"] UTF8String], record.recordID.recordName.UTF8String);
     return 1;
 }
@@ -279,7 +280,7 @@ int host_benchmark_send(const char *report_path, const char *summary, char *mess
     NSError *error=nil;
     NSString *current=report ? host_benchmark_outbox_store(folder,report,&error) : nil;
     if(report_path && !current) {
-        snprintf(message,size,"Could not queue this report. Keep this screen open; the original report is retained.");
+        snprintf(message,size,"%s",player_text(_text_benchmark_not_kept));
         host_logf(HOST_LOG_INFO, "benchmark: outbox could not preserve report: " HOST_LOG_FAILURE,
             HOST_LOG_FAILURE_OF(error));
         return 0;
@@ -295,7 +296,7 @@ int host_benchmark_send(const char *report_path, const char *summary, char *mess
     current_sent|=[sent containsObject:current ?: @""];
     NSUInteger count=host_benchmark_outbox_pending(folder).count;
     if(!current && !count && !sent.count) { if(size)message[0]=0; return 1; } /* (all of them were damaged) */
-    snprintf(message,size,"%s",count ? [[NSString stringWithFormat:@"%lu report%@ saved on this device. Upload will retry automatically.",
-        (unsigned long)count,count==1 ? @"" : @"s"] UTF8String] : "Benchmark data uploaded.");
+    snprintf(message,size,"%s",count ? host_player_text_filled(count==1 ? _text_benchmark_saved_one : _text_benchmark_saved_many,
+        PLAYER_TEXT_NUMBER("count",(long)count)).UTF8String : player_text(_text_benchmark_uploaded));
     return current_sent;
 }

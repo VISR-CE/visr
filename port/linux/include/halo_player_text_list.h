@@ -99,6 +99,73 @@
 	X(_text_audio_output_title, "code.audio_output.title", "Audio Output") \
 	X(_text_audio_output_choose, "code.audio_output.choose", "Choose audio output") \
 	X(_text_audio_output_delay, "code.audio_output.delay", "Wireless audio can be delayed. Use this device's speakers or wired audio for faster response.") \
-	X(_text_audio_output_television, "code.audio_output.television", "Play on a TV: open Control Center, tap Screen Mirroring, and choose your TV. Keep your controller connected to this device.")
+	X(_text_audio_output_television, "code.audio_output.television", "Play on a TV: open Control Center, tap Screen Mirroring, and choose your TV. Keep your controller connected to this device.") \
+	X(_text_benchmark_warm, "code.benchmark.warm", "The device is warm") \
+	X(_text_benchmark_warm_detail, "code.benchmark.warm_detail", "Waiting for it to cool before measuring, for up to five minutes.") \
+	X(_text_benchmark_display_mode, "code.benchmark.display_mode", "Display mode selected") \
+	X(_text_benchmark_display_mode_detail, "code.benchmark.display_mode_detail", "Waiting for the display to settle before measuring.") \
+	X(_text_benchmark_scene_players, "code.benchmark.scene_players", "{map}, {players} players") \
+	X(_text_benchmark_scene_multiplayer, "code.benchmark.scene_multiplayer", "Multiplayer") \
+	X(_text_benchmark_scene_menu, "code.benchmark.scene_menu", "Main menu") \
+	X(_text_benchmark_scene_campaign, "code.benchmark.scene_campaign", "Campaign") \
+	X(_text_benchmark_next, "code.benchmark.next", "Next: {scene}") \
+	X(_text_benchmark_run_next, "code.benchmark.run_next", "Benchmark: run {run} is next") \
+	X(_text_benchmark_hot, "code.benchmark.hot", "The device got hot: cooling for a minute.") \
+	X(_text_benchmark_hot_lines, "code.benchmark.hot_lines", "The device got hot: cooling for a minute. Then {case}, {lines} lines.") \
+	X(_text_benchmark_lines, "code.benchmark.lines", "{case}, {lines} lines.") \
+	X(_text_benchmark_part, "code.benchmark.part", "Part {part} of {total}.") \
+	X(_text_benchmark_part_real_time, "code.benchmark.part_real_time", "Part {part} of {total}, played in real time.") \
+	X(_text_benchmark_started_one, "code.benchmark.started_one", "Started {minutes} minute ago.") \
+	X(_text_benchmark_started_many, "code.benchmark.started_many", "Started {minutes} minutes ago.") \
+	X(_text_benchmark_settings_cost, "code.benchmark.settings_cost", "Settings cost") \
+	X(_text_benchmark_kind, "code.benchmark.kind", "Benchmark") \
+	X(_text_benchmark_presented_check, "code.benchmark.presented_check", "Presented check") \
+	X(_text_benchmark_measuring, "code.benchmark.measuring", "Measuring") \
+	X(_text_benchmark_lead_in, "code.benchmark.lead_in", "Lead-in") \
+	X(_text_benchmark_loading, "code.benchmark.loading", "Loading") \
+	X(_text_benchmark_measured_window, "code.benchmark.measured_window", "Measured window: {percent}%") \
+	X(_text_benchmark_preparing, "code.benchmark.preparing", "Preparing cases") \
+	X(_text_benchmark_case, "code.benchmark.case", "Case {case} of {total}") \
+	X(_text_benchmark_elapsed, "code.benchmark.elapsed", "{phase} \302\267 Elapsed {time}") \
+	X(_text_benchmark_not_here, "code.benchmark.not_here", "Not here.") \
+	X(_text_benchmark_finished, "code.benchmark.finished", "Benchmark finished \302\267 report {code}") \
+	X(_text_benchmark_download_back, "code.benchmark.download_back", "With a phone or computer on this network, scan the code or open the address, then download the report.\nPress Back when you are done.") \
+	X(_text_benchmark_download_keep_open, "code.benchmark.download_keep_open", "With a phone or computer on this network, scan the code or open the address, then download the report.\nKeep this screen open until the download finishes.") \
+	X(_text_benchmark_done, "code.benchmark.done", "Done") \
+	X(_text_benchmark_connect, "code.benchmark.connect", "Connect this device to your network to get the report.") \
+	X(_text_benchmark_graph, "code.benchmark.graph", "Render intervals in milliseconds") \
+	X(_text_benchmark_graph_value, "code.benchmark.graph_value", "{renders} most recent renders. Peak {peak} milliseconds. {clipped} above the graph range.") \
+	X(_text_benchmark_graph_waiting, "code.benchmark.graph_waiting", "Waiting for render timing") \
+	X(_text_benchmark_graph_title, "code.benchmark.graph_title", "Render interval (ms)") \
+	X(_text_benchmark_graph_peak, "code.benchmark.graph_peak", "Peak {peak} ms \302\267 {renders} renders") \
+	X(_text_benchmark_graph_peak_clipped, "code.benchmark.graph_peak_clipped", "Peak {peak} ms \342\206\221 \302\267 {renders} renders") \
+	X(_text_benchmark_running_rates, "code.benchmark.running_rates", "Benchmarking\342\200\246\n{rates}") \
+	X(_text_benchmark_rates_hint, "code.benchmark.rates_hint", "Work averages use up to 60 renders. GPU time is completed busy work per render, not latency. CPU and GPU overlap.") \
+	X(_text_benchmark_finish, "code.benchmark.finish", "Finish") \
+	X(_text_benchmark_rates, "code.benchmark.rates", "FPS: {fps} CPU: {cpu}ms GPU: {gpu}ms") \
+	X(_text_benchmark_finishing, "code.benchmark.finishing", "Finishing\342\200\246") \
+	X(_text_benchmark_running, "code.benchmark.running", "Benchmarking") \
+	X(_text_benchmark_keep_open, "code.benchmark.keep_open", "Benchmark running \342\200\224 please don\342\200\231t close the app") \
+	X(_text_benchmark_getting_ready, "code.benchmark.getting_ready", "Getting ready") \
+	X(_text_benchmark_explanation, "code.benchmark.explanation", "Benchmarking collects performance data so we can deliver a more optimized experience for your {device}.") \
+	X(_text_benchmark_show_menu, "code.benchmark.show_menu", "VISR. Show menu") \
+	X(_text_benchmark_downloading, "code.benchmark.downloading", "Downloading benchmark data\342\200\246") \
+	X(_text_benchmark_unavailable, "code.benchmark.unavailable", "Benchmark data is unavailable") \
+	X(_text_benchmark_button_status, "code.benchmark.button_status", "Benchmark. {status}") \
+	X(_text_benchmark_play, "code.benchmark.play", "Play") \
+	X(_text_benchmark_stopped_during, "code.benchmark.stopped_during", "The {mode} benchmark stopped during run {run}. Carrying on skips nothing that already finished.") \
+	X(_text_benchmark_stopped_after, "code.benchmark.stopped_after", "The {mode} benchmark stopped after run {run}. Carrying on skips nothing that already finished.") \
+	X(_text_benchmark_continue_title, "code.benchmark.continue_title", "Continue the benchmark?") \
+	X(_text_benchmark_continue, "code.benchmark.continue", "Continue") \
+	X(_text_benchmark_not_now, "code.benchmark.not_now", "Not now") \
+	X(_text_benchmark_not_prepared, "code.benchmark.not_prepared", "The report could not be prepared for sending.") \
+	X(_text_benchmark_not_signed_in, "code.benchmark.not_signed_in", "This device is not signed in to iCloud, so the report cannot be sent this way.") \
+	X(_text_benchmark_send_slow, "code.benchmark.send_slow", "Sending took too long. The report is still on this device.") \
+	X(_text_benchmark_not_sent, "code.benchmark.not_sent", "The report could not be sent. It is still on this device.") \
+	X(_text_benchmark_sent, "code.benchmark.sent", "Sent. Thank you. The report's code is {code}.") \
+	X(_text_benchmark_not_kept, "code.benchmark.not_kept", "Could not queue this report. Keep this screen open; the original report is retained.") \
+	X(_text_benchmark_saved_one, "code.benchmark.saved_one", "{count} report saved on this device. Upload will retry automatically.") \
+	X(_text_benchmark_saved_many, "code.benchmark.saved_many", "{count} reports saved on this device. Upload will retry automatically.") \
+	X(_text_benchmark_uploaded, "code.benchmark.uploaded", "Benchmark data uploaded.")
 
 #endif

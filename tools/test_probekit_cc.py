@@ -346,6 +346,9 @@ def test_a_probe_that_shows_catalog_text_links_player_text(tmp_path):
     assert text in cc.command([plain, probe], output='out')
     assert text in cc.command([probe], output='out', includes=['include'])
     assert text not in cc.command([plain], output='out')
+    (tmp_path / 'host').mkdir()
+    (tmp_path / 'host/missing.h').write_text('#include "../shows.m"\n')
+    assert text in cc.command([plain], output='out', includes=[tmp_path / 'host'])
     assert text not in cc.command([probe], output='out', product='object')
     listed = cc.command([probe, 'port/linux/src/player_text.c'], output='out')
     assert sum(part.endswith('player_text.c') for part in listed) == 1

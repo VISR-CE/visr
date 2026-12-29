@@ -16,6 +16,7 @@
 #include "host_main_thread.h"
 #include "host_benchmark.h"
 #include "host_benchmark_live.h"
+#include "host_player_text.h"
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -96,7 +97,7 @@ static void respond(nw_connection_t connection, int status, NSString *type, NSSt
 static void answer(nw_connection_t connection, NSString *head) {
     NSArray<NSString *> *parts = [[head componentsSeparatedByString:@"\r\n"].firstObject componentsSeparatedByString:@" "];
     NSString *path = parts.count >= 2 ? [parts[1] componentsSeparatedByString:@"?"].firstObject : @"";
-    NSData *nothing = [@"Not here." dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *nothing = [host_player_text(_text_benchmark_not_here) dataUsingEncoding:NSUTF8StringEncoding];
 
     if (parts.count < 2 || ![parts[0] isEqualToString:@"GET"]) respond(connection, 405, @"text/plain; charset=utf-8", @"Allow: GET\r\n", nothing);
     else if ([path isEqualToString:@"/"]) respond(connection, 200, @"text/html; charset=utf-8", nil, page_html);
@@ -245,7 +246,7 @@ static NSString *local_address(void) {
         [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-40]]];
 #endif
     [stack addArrangedSubview:[self label:UIFontTextStyleTitle1 color:UIColor.whiteColor
-        text:[NSString stringWithFormat:@"Benchmark finished · report %@", self.code]]];
+        text:host_player_text_filled(_text_benchmark_finished, PLAYER_TEXT_STRING("code", self.code.UTF8String))]];
     [stack addArrangedSubview:[self label:UIFontTextStyleBody color:UIColor.lightGrayColor text:self.summary]];
     self.qr = [UIImageView new];
     self.qr.layer.magnificationFilter = kCAFilterNearest;
@@ -257,16 +258,15 @@ static NSString *local_address(void) {
     self.address = [self label:UIFontTextStyleHeadline color:UIColor.whiteColor text:@""];
     [stack addArrangedSubview:self.address];
     [stack addArrangedSubview:[self label:UIFontTextStyleCallout color:UIColor.lightGrayColor
-        text:@"With a phone or computer on this network, scan the code or open the address, then download the report.\n"
 #if TARGET_OS_TV
-            "Press Back when you are done."
+        text:host_player_text(_text_benchmark_download_back)
 #else
-            "Keep this screen open until the download finishes."
+        text:host_player_text(_text_benchmark_download_keep_open)
 #endif
         ]];
 #if !TARGET_OS_TV
     UIButton *done = [UIButton buttonWithType:UIButtonTypeSystem];
-    [done setTitle:@"Done" forState:UIControlStateNormal];
+    [done setTitle:host_player_text(_text_benchmark_done) forState:UIControlStateNormal];
     [done addTarget:self action:@selector(done:) forControlEvents:UIControlEventPrimaryActionTriggered];
     [done.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [stack addArrangedSubview:done];
@@ -288,7 +288,7 @@ static NSString *local_address(void) {
         self.address.text = url;
         host_logf(HOST_LOG_INFO, "benchmark: the report page is at %s", url.UTF8String);
         self.qr.image = host_qr_image(url, 10, 1);
-    } else if (!url && !self.shownURL) self.address.text = @"Connect this device to your network to get the report.";
+    } else if (!url && !self.shownURL) self.address.text = host_player_text(_text_benchmark_connect);
 }
 /* Back or Menu on a remote, B on a controller, Escape on a keyboard */
 - (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
@@ -336,7 +336,7 @@ static NSString *local_address(void) {
     stop.textAlignment = NSTextAlignmentCenter;
     for (UILabel *label in @[ title, text, stop ]) [stack addArrangedSubview:label];
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    [button setTitle:@"Finish" forState:UIControlStateNormal];
+    [button setTitle:host_player_text(_text_benchmark_finish) forState:UIControlStateNormal];
     [button addTarget:self action:@selector(stop:) forControlEvents:UIControlEventPrimaryActionTriggered];
     [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [stack addArrangedSubview:button];
@@ -471,6 +471,15 @@ void host_benchmark_page(const char *report_path, const char *summary, const cha
 @end
 /* Raw render/submission intervals, never callback arrival or physical pacing.
    UIKit reads and draws at four Hz; the render thread only fills a C ring. */
+/* the three rates in one line; "—" stands for a rate that is not known yet */
+static NSString *rates_text(NSString *fps,NSString *cpu,NSString *gpu) {
+    return host_player_text_filled(_text_benchmark_rates,PLAYER_TEXT_STRING("fps",fps.UTF8String),
+        PLAYER_TEXT_STRING("cpu",cpu.UTF8String),PLAYER_TEXT_STRING("gpu",gpu.UTF8String));
+}
+static NSString *running_rates_text(NSString *rates) {
+    return host_player_text_filled(_text_benchmark_running_rates,PLAYER_TEXT_STRING("rates",rates.UTF8String));
+}
+
 @interface HaloBenchmarkGraphView : UIView {
     struct benchmark_live_snapshot _snapshot;
 }
@@ -482,13 +491,16 @@ void host_benchmark_page(const char *report_path, const char *summary, const cha
         self.backgroundColor=UIColor.clearColor;
         self.userInteractionEnabled=NO;
         self.isAccessibilityElement=YES;
-        self.accessibilityLabel=@"Render intervals in milliseconds";
+        self.accessibilityLabel=host_player_text(_text_benchmark_graph);
     }
     return self;
 }
 - (void)updateSnapshot:(const struct benchmark_live_snapshot *)snapshot {
     _snapshot=*snapshot;
-    self.accessibilityValue=snapshot->count ? [NSString stringWithFormat:@"%u most recent renders. Peak %.1f milliseconds. %u above the graph range.",snapshot->count,snapshot->peak_ms,snapshot->clipped] : @"Waiting for render timing";
+    NSString *peak_ms=[NSString stringWithFormat:@"%.1f",snapshot->peak_ms];
+    self.accessibilityValue=snapshot->count ? host_player_text_filled(_text_benchmark_graph_value,
+        PLAYER_TEXT_NUMBER("renders",snapshot->count),PLAYER_TEXT_STRING("peak",peak_ms.UTF8String),
+        PLAYER_TEXT_NUMBER("clipped",snapshot->clipped)) : host_player_text(_text_benchmark_graph_waiting);
     [self setNeedsDisplay];
 }
 - (void)drawRect:(CGRect)rect {
@@ -502,7 +514,7 @@ void host_benchmark_page(const char *report_path, const char *summary, const cha
 #endif
     if(self.bounds.size.height>200)fontSize+=3; /* the iPad's tall graph */
     NSDictionary *text=@{NSFontAttributeName:[UIFont monospacedDigitSystemFontOfSize:fontSize weight:UIFontWeightRegular],NSForegroundColorAttributeName:UIColor.lightGrayColor};
-    [@"Render interval (ms)" drawAtPoint:CGPointMake(0,0) withAttributes:text];
+    [host_player_text(_text_benchmark_graph_title) drawAtPoint:CGPointMake(0,0) withAttributes:text];
     CGRect plot=CGRectMake(1,fontSize+4,MAX(1,self.bounds.size.width-33-MAX(0,fontSize-10)*2),MAX(1,self.bounds.size.height-2*fontSize-8));
     CGContextSetStrokeColorWithColor(context,[UIColor.whiteColor colorWithAlphaComponent:0.25].CGColor);
     CGContextSetLineWidth(context,0.5);
@@ -537,7 +549,9 @@ void host_benchmark_page(const char *report_path, const char *summary, const cha
         CGContextAddLineToPoint(context,x+2,plot.origin.y+4); CGContextClosePath(context);
     }
     CGContextFillPath(context);
-    NSString *peak=_snapshot.count ? [NSString stringWithFormat:@"Peak %.1f ms%@ · %u renders",_snapshot.peak_ms,_snapshot.clipped ? @" ↑" : @"",_snapshot.count] : @"Waiting for render timing";
+    NSString *peak_ms=[NSString stringWithFormat:@"%.1f",_snapshot.peak_ms];
+    NSString *peak=_snapshot.count ? host_player_text_filled(_snapshot.clipped ? _text_benchmark_graph_peak_clipped : _text_benchmark_graph_peak,
+        PLAYER_TEXT_STRING("peak",peak_ms.UTF8String),PLAYER_TEXT_NUMBER("renders",_snapshot.count)) : host_player_text(_text_benchmark_graph_waiting);
     [peak drawAtPoint:CGPointMake(0,self.bounds.size.height-fontSize-2) withAttributes:text];
 }
 @end
@@ -570,10 +584,10 @@ void host_benchmark_page(const char *report_path, const char *summary, const cha
     CGFloat width=360, font=12, graphHeight=100;
 #endif
     self.status.font=[UIFont monospacedDigitSystemFontOfSize:font weight:UIFontWeightMedium];
-    self.status.text=@"Benchmarking…\nFPS: — CPU: —ms GPU: —ms";
-    self.status.accessibilityHint=@"Work averages use up to 60 renders. GPU time is completed busy work per render, not latency. CPU and GPU overlap.";
+    self.status.text=running_rates_text(rates_text(@"—",@"—",@"—"));
+    self.status.accessibilityHint=host_player_text(_text_benchmark_rates_hint);
     UIButton *finish=[UIButton buttonWithType:UIButtonTypeSystem];
-    [finish setTitle:@"Finish" forState:UIControlStateNormal];
+    [finish setTitle:host_player_text(_text_benchmark_finish) forState:UIControlStateNormal];
     [finish.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
     [finish.widthAnchor constraintGreaterThanOrEqualToConstant:60].active=YES;
     [finish addTarget:self action:@selector(finish:) forControlEvents:UIControlEventPrimaryActionTriggered];
@@ -602,14 +616,14 @@ void host_benchmark_page(const char *report_path, const char *summary, const cha
         NSString *fps=snapshot.count ? [NSString stringWithFormat:@"%.0f",snapshot.fps] : @"—";
         NSString *cpu=snapshot.cpu_available ? [NSString stringWithFormat:@"%.1f",snapshot.cpu_ms] : @"—";
         NSString *gpu=snapshot.gpu_available ? [NSString stringWithFormat:@"%.1f",snapshot.gpu_ms] : @"—";
-        NSString *perf=[NSString stringWithFormat:@"FPS: %@ CPU: %@ms GPU: %@ms",fps,cpu,gpu];
+        NSString *perf=rates_text(fps,cpu,gpu);
         if(!controller.progressScreen.hidden) {
             controller.progressPerf.text=perf;
             [controller.progressGraph updateSnapshot:&snapshot];
             return;
         }
-        controller.status.text=host_benchmark_finish_requested() ? @"Finishing…" :
-            [NSString stringWithFormat:@"Benchmarking…\n%@",perf];
+        controller.status.text=host_benchmark_finish_requested() ? host_player_text(_text_benchmark_finishing) :
+            running_rates_text(perf);
         controller.graph.hidden=host_benchmark_finish_requested();
         [controller.graph updateSnapshot:&snapshot];
     }];
@@ -623,7 +637,7 @@ void host_benchmark_page(const char *report_path, const char *summary, const cha
     stack.axis=UILayoutConstraintAxisVertical; stack.alignment=UIStackViewAlignmentCenter; stack.spacing=18;
     stack.translatesAutoresizingMaskIntoConstraints=NO;
     UILabel *heading=[UILabel new];
-    heading.text=@"Benchmarking";
+    heading.text=host_player_text(_text_benchmark_running);
     heading.font=[UIFont preferredFontForTextStyle:UIFontTextStyleTitle2];
     heading.textColor=UIColor.lightGrayColor;
     self.progressTitle=[UILabel new];
@@ -643,7 +657,7 @@ void host_benchmark_page(const char *report_path, const char *summary, const cha
     self.progressPerf.textColor=UIColor.whiteColor;
     self.progressPerf.textAlignment=NSTextAlignmentCenter;
     self.progressPerf.adjustsFontSizeToFitWidth=YES;
-    self.progressPerf.text=@"FPS: — CPU: —ms GPU: —ms";
+    self.progressPerf.text=rates_text(@"—",@"—",@"—");
     self.progressGraph=[HaloBenchmarkGraphView new];
     self.progressGraph.translatesAutoresizingMaskIntoConstraints=NO;
 #if TARGET_OS_TV
@@ -656,13 +670,13 @@ void host_benchmark_page(const char *report_path, const char *summary, const cha
     self.progressGraphRegularHeight=graphHeight;
     self.progressStack=stack;
     UILabel *note=[UILabel new];
-    note.text=@"Benchmark running — please don’t close the app";
+    note.text=host_player_text(_text_benchmark_keep_open);
     note.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     note.textColor=UIColor.grayColor;
     note.textAlignment=NSTextAlignmentCenter;
     note.numberOfLines=0;
     self.progressFinish=[UIButton buttonWithType:UIButtonTypeSystem];
-    [self.progressFinish setTitle:@"Finish" forState:UIControlStateNormal];
+    [self.progressFinish setTitle:host_player_text(_text_benchmark_finish) forState:UIControlStateNormal];
     self.progressFinish.titleLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
     [self.progressFinish.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
     [self.progressFinish addTarget:self action:@selector(finish:) forControlEvents:UIControlEventPrimaryActionTriggered];
@@ -717,10 +731,10 @@ void host_benchmark_page(const char *report_path, const char *summary, const cha
     if(!offscreen)return;
     char level[192], detail[512];
     host_benchmark_progress_level(&progress,level,sizeof(level));
-    self.progressTitle.text=level[0] ? @(level) : @"Getting ready";
+    self.progressTitle.text=level[0] ? @(level) : host_player_text(_text_benchmark_getting_ready);
     /* the bar conveys the measured window, so its percentage is left out */
     host_benchmark_progress_text(&progress,detail,sizeof(detail),1,0);
-    self.progressDetail.text=host_benchmark_finish_requested() ? @"Finishing…" : @(detail);
+    self.progressDetail.text=host_benchmark_finish_requested() ? host_player_text(_text_benchmark_finishing) : @(detail);
     self.progressBar.hidden=progress.phase!=HOST_BENCHMARK_MEASURING || progress.measured_fraction<0;
     [self.progressBar setProgress:(float)progress.fraction animated:NO];
     self.progressFinish.enabled=!host_benchmark_finish_requested();

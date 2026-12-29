@@ -13,6 +13,7 @@
 #include "host_external.h"
 #include "benchmark_plan.h"
 #import "host_data_updates.h"
+#include "host_player_text.h"
 
 #if !__has_feature(objc_arc)
 #error The benchmark menu requires Objective-C ARC.
@@ -78,8 +79,7 @@ static NSString *benchmark_menu_detail(void) {
 #else
     name = @(host_startup_get()->device_model);
 #endif
-    return [NSString stringWithFormat:NSLocalizedString(@"Benchmarking collects performance data so we can deliver a more optimized experience for your %@.",
-        @"Launch menu benchmark explanation; %@ is the device family name"), name];
+    return host_player_text_filled(_text_benchmark_explanation, PLAYER_TEXT_STRING("device", name.UTF8String));
 }
 
 static UIColor *brandColor(unsigned rgb) {
@@ -343,7 +343,7 @@ static UIFont *menuFont(UIFontTextStyle style, UITraitCollection *traits, CGFloa
     preferredHeight.active = YES;
     if (self.splashVisible) {
         self.splashShield = [UIControl new];
-        self.splashShield.accessibilityLabel = @"VISR. Show menu";
+        self.splashShield.accessibilityLabel = host_player_text(_text_benchmark_show_menu);
         self.splashShield.isAccessibilityElement = YES;
         self.splashShield.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         self.splashShield.frame = self.view.bounds;
@@ -457,10 +457,10 @@ static UIFont *menuFont(UIFontTextStyle style, UITraitCollection *traits, CGFloa
     self.disabledBenchmarkTitle.hidden = ready;
 #endif
     NSString *progress = state[@"progress"];
-    NSString *status = ready ? @"" : loading ? (progress.length ? progress : @"Downloading benchmark data…") :
-        reason.length ? reason : @"Benchmark data is unavailable";
+    NSString *status = ready ? @"" : loading ? (progress.length ? progress : host_player_text(_text_benchmark_downloading)) :
+        reason.length ? reason : host_player_text(_text_benchmark_unavailable);
     self.benchmarkStatus.text = status;
-    self.benchmarkButton.accessibilityLabel = ready ? @"Benchmark" : [@"Benchmark. " stringByAppendingString:status];
+    self.benchmarkButton.accessibilityLabel = ready ? host_player_text(_text_benchmark_kind) : host_player_text_filled(_text_benchmark_button_status, PLAYER_TEXT_STRING("status", status.UTF8String));
     self.benchmarkButton.accessibilityTraits = UIAccessibilityTraitButton | (ready ? 0 : UIAccessibilityTraitNotEnabled);
     if (!ready && loading) [self.benchmarkSpinner startAnimating];
     else [self.benchmarkSpinner stopAnimating];
@@ -557,7 +557,7 @@ const char *host_benchmark_menu(void) {
         /* Menu setup is memory-only; validation and downloads run on workers. */
         host_data_updates_menu_start();
         NSString *detail = benchmark_menu_detail();
-        if (ask(@"VISR", detail, @[ @"Play", @"Benchmark" ], YES) == 0) {
+        if (ask(@"VISR", detail, @[ host_player_text(_text_benchmark_play), host_player_text(_text_benchmark_kind) ], YES) == 0) {
             host_data_updates_menu_finish();
             return NULL;
         }
@@ -567,9 +567,9 @@ const char *host_benchmark_menu(void) {
         struct benchmark_journal journal;
         benchmark_journal_load("benchmark/journal.txt", &journal);
         if (journal.valid && !journal.finished && journal.count > 0) {
-            NSString *detail = [NSString stringWithFormat:@"The %s benchmark stopped %@ run %d. Carrying on skips nothing "
-                "that already finished.", benchmark_mode_name(journal.mode), journal.cut_off ? @"during" : @"after", journal.count];
-            if (ask(@"Continue the benchmark?", detail, @[ @"Continue", @"Not now" ], NO) != 0) continue;
+            NSString *detail = host_player_text_filled(journal.cut_off ? _text_benchmark_stopped_during : _text_benchmark_stopped_after,
+                PLAYER_TEXT_STRING("mode", benchmark_mode_name(journal.mode)), PLAYER_TEXT_NUMBER("run", journal.count));
+            if (ask(host_player_text(_text_benchmark_continue_title), detail, @[ host_player_text(_text_benchmark_continue), host_player_text(_text_benchmark_not_now) ], NO) != 0) continue;
             host_data_updates_menu_finish();
             host_logf(HOST_LOG_INFO, "benchmark menu: carrying on the %s suite", benchmark_mode_name(journal.mode));
             return benchmark_mode_name(journal.mode);

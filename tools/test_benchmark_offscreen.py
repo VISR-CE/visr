@@ -158,7 +158,7 @@ def test_progress_for_all_offscreen_suites():
     assert "host_benchmark_progress_visible(&progress)" in ui
     assert "scheduledTimerWithTimeInterval:0.25" in ui
     assert "scroll.contentLayoutGuide" in ui and "screen.safeAreaLayoutGuide" in ui
-    assert "Benchmark running — please don’t close the app" in ui
+    assert "host_player_text(_text_benchmark_keep_open)" in ui
 
 
 def test_progress_phase_bridge():
