@@ -16,6 +16,7 @@ from the one in use.
 #include "game/game.h"
 #include "game/players.h"
 #include "main/main.h"
+#include "networking/network_game_globals.h"
 #include "rasterizer/rasterizer.h"
 #include <xtl.h>
 #include "rasterizer/xbox/rasterizer_xbox.h"
@@ -26,7 +27,6 @@ from the one in use.
 #endif
 
 boolean main_port_main_menu_loaded(void);   /* (main.c) */
-boolean network_game_is_shared(void);
 boolean game_time_get_paused(void);
 short players_port_local_player_count(void);
 

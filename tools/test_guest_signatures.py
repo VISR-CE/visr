@@ -153,6 +153,23 @@ def test_a_function_the_guest_does_not_define_is_held_to_its_other_declarations(
     assert len(found.failures) == 1 and "tif.c calls lseek(i32, i32, i32)" in found.failures[0]
 
 
+def test_a_prototype_whose_function_nothing_defines_fails():
+    """`ui_surface.c` declared `network_game_is_shared` and called it, and no file had the function: every unit compiled,
+    and only the app's link said so"""
+    def unit(source, text):
+        return guest_signatures.parse_ir(guest_signatures.Unit(source), text)
+    used = ("network_game_is_shared", "host_log", "clock_gettime", "setjmp", "SDL_ReadIO", "defined")
+    units = [
+        unit("port/linux/game/ui_surface.c", "".join(f"declare i32 @{name}(i32)\n" for name in used)),
+        unit("source/game/x.c", "define i32 @defined(i32 %0) {\n"),
+        unit("build/third_party/musl-1.2.5/src/time/x.c",
+             "@__guest_alias_clock_gettime = internal constant ptr @__clock_gettime, align 4\ndeclare i32 @setjmp(i32)\n"),
+    ]
+    undefined = guest_signatures.compare(units, "clang").undefined
+    failures = guest_signatures.missing(units, undefined, {"host_log"})
+    assert len(failures) == 1 and failures[0].startswith("port/linux/game/ui_surface.c uses network_game_is_shared,")
+
+
 def test_the_ledger_only_shrinks():
     ledger = Counter({("prototype", "a.c", "f"): 1, ("incompatible-pointer-types", "b.c", "-"): 3})
     assert guest_signatures.compare_ledger(ledger, ledger) == ([], [])

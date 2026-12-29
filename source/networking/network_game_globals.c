@@ -307,6 +307,31 @@ boolean network_game_is_active(
 	return bss_004566dc.client != NULL || bss_004566dc.server != NULL;
 }
 
+/* port: whether the game is shared with other machines: somebody on another machine is in it, or joining or loading
+it (a game's host is one, for everybody but its host), or it is hosted here for others to join (system link or
+internet), whether or not anybody has come yet: its connection to its own players goes on only while its time does.
+FALSE for a local game and for split screen multiplayer */
+boolean network_game_is_shared(
+	void)
+{
+	struct network_game *game;
+	long index;
+
+	if (!network_game_is_active())
+		return FALSE;
+	if (!bss_004566dc.server || bss_004566dc.accept_remote_connections)
+		return TRUE;
+	game = network_game_server_get_game(bss_004566dc.server);
+	if (game->machine_count > 1)
+		return TRUE;
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		if (network_player_is_valid(&game->players[index]) && !network_game_player_is_local(&game->players[index]))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 void network_game_set_number_of_games_played(
 	long number_of_games_played)
 {

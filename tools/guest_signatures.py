@@ -50,6 +50,8 @@ DROPPED = {"-c", "-S", "-w", "-MD", "-MMD", "-MP"}
 WARNING = re.compile(r"^(\S.*?):\d+:\d+: warning: .*\[-W([\w-]+)\]$", re.MULTILINE)
 TYPE_NAME = re.compile(r'^!(\d+) = !\{i64 0, !"(_ZTSF[^"]*)"\}', re.MULTILINE)
 TYPE_REFERENCE = re.compile(r"!type !(\d+)")
+ALIAS = re.compile(r"^@__guest_alias_(\w+) = ", re.M)    # weak_alias and strong_alias, as the guest's musl writes them
+MUSL = "third_party/musl"
 FUNCTION = re.compile(r'^(?:define|declare)\b(.*?)@"?([\w.$]+)"?\((.*)$')
 CALL = re.compile(r'\bcall (.*?)@"?([\w.$]+)"?\((.*)$')
 EXTENSIONS = ("zeroext", "signext")
@@ -151,6 +153,7 @@ class Unit:
     source: str
     definitions: dict[str, tuple[Signature, bool]] = field(default_factory=dict)    # and whether it is weak
     declarations: dict[str, Signature] = field(default_factory=dict)
+    aliases: set[str] = field(default_factory=set)    # the names it gives its functions with weak_alias or strong_alias
     calls: list[tuple[str, str, tuple[str, ...]]] = field(default_factory=list)    # through name(): name, result, arguments
     warnings: Counter = field(default_factory=Counter)
     error: str = ""
@@ -158,6 +161,7 @@ class Unit:
 
 def parse_ir(unit: Unit, text: str) -> Unit:
     type_names = dict(TYPE_NAME.findall(text))
+    unit.aliases = set(ALIAS.findall(text))
     calls = []
     for line in text.splitlines():
         if line.startswith(("define", "declare")):
@@ -307,12 +311,33 @@ def compare_ledger(found: Counter, ledger: Counter) -> tuple[list[str], list[str
     return grown, shrunk
 
 
+def host_names(root: Path) -> set[str]:
+    """What the guest imports from the host: the lists tools/ios_guest_build.py makes the import table from"""
+    lists = [*sorted((root / "port/runtime").glob("host_imports*.list")), root / "build/ios/guest/gen/posix_imports.list"]
+    return {line.strip() for path in lists for line in path.read_text().splitlines() if not line.startswith("#")} - {""}
+
+
+def missing(units: list[Unit], undefined: set[str], host: set[str]) -> list[str]:
+    """The functions the game's or the port's C uses and nothing defines: a prototype without its function compiles, and
+    only the app's link refuses it. A name musl's C uses too is musl's (its assembler has it), and SDL's are in the
+    halves of files the host shares with the guest, which the link drops"""
+    known = host.union(*(unit.aliases for unit in units), *(unit.declarations for unit in units if MUSL in unit.source))
+    users: dict[str, str] = {}
+    for unit in units:
+        for name in unit.declarations:
+            users.setdefault(name, unit.source)
+    return [f"{users[name]} uses {name}, which nothing defines: add its function, or drop the prototype"
+            for name in sorted(undefined - known) if not name.startswith("SDL_")]
+
+
 def sweep(root: Path, jobs: int) -> tuple[Findings, list[str]]:
     """the findings over the whole guest, and the sources that did not compile"""
     commands = guest_commands(root)
     with ThreadPoolExecutor(jobs) as pool:
         units = list(pool.map(lambda item: compile_unit(item[0], item[1], root), commands))
-    return compare(units, commands[0][1][0]), [f"{unit.source}: {unit.error}" for unit in units if unit.error]
+    findings = compare(units, commands[0][1][0])
+    findings.failures += missing(units, findings.undefined, host_names(root))
+    return findings, [f"{unit.source}: {unit.error}" for unit in units if unit.error]
 
 
 def main() -> None:

@@ -23,6 +23,8 @@ struct network_player;
 
 boolean network_game_is_active(
 	void);
+boolean network_game_is_shared(
+	void);
 void network_game_set_number_of_games_played(
 	long number_of_games_played);
 void network_game_set_random_seed(
