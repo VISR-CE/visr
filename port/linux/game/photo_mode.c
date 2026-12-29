@@ -200,32 +200,37 @@ static long leaf_at_point(const float point[3], void *context)
 	return scenario_leaf_index_from_point(&p);
 }
 
-static int inside_bsp(const struct photo_shot *shot, int leaf_test, long *render_leaf)
+/* 1 when the shot stands in the loaded BSP. A refusal is one log line: why, then outcome (what the caller does). */
+static int inside_bsp(const struct photo_shot *shot, int leaf_test, long *render_leaf, const char *outcome)
 {
 	long leaf;
 	struct structure_bsp *bsp;
 	real_point3d point;
 	int i;
-	if (shot->bsp != global_structure_bsp_index_get() || !(bsp = global_structure_bsp_get())) return 0;
+	if (shot->bsp != global_structure_bsp_index_get() || !(bsp = global_structure_bsp_get()))
+	{
+		error(_error_silent, "photo mode: BSP %d is not loaded; %s", shot->bsp, outcome);
+		return 0;
+	}
 	for (i=0;i<3;i++) if (shot->position[i] < bsp->world_bounds.n[i*2] || shot->position[i] > bsp->world_bounds.n[i*2+1])
 	{
-		error(_error_silent, "photo mode: position %c=%.3f outside BSP %d bounds [%.3f, %.3f] by %.3f", "xyz"[i], shot->position[i], shot->bsp,
+		error(_error_silent, "photo mode: position %c=%.3f outside BSP %d bounds [%.3f, %.3f] by %.3f; %s", "xyz"[i], shot->position[i], shot->bsp,
 			bsp->world_bounds.n[i*2], bsp->world_bounds.n[i*2+1],
-			shot->position[i] < bsp->world_bounds.n[i*2] ? bsp->world_bounds.n[i*2] - shot->position[i] : shot->position[i] - bsp->world_bounds.n[i*2+1]);
+			shot->position[i] < bsp->world_bounds.n[i*2] ? bsp->world_bounds.n[i*2] - shot->position[i] : shot->position[i] - bsp->world_bounds.n[i*2+1], outcome);
 		return 0;
 	}
 	memcpy(&point,shot->position,sizeof(shot->position));
 	leaf = scenario_leaf_index_from_point(&point);
 	if (leaf == NONE && leaf_test)
 	{
-		error(_error_silent, "photo mode: position (%.3f, %.3f, %.3f) is in no leaf of BSP %d (outside the level geometry)",
-			shot->position[0], shot->position[1], shot->position[2], shot->bsp);
+		error(_error_silent, "photo mode: position (%.3f, %.3f, %.3f) is in no leaf of BSP %d (outside the level geometry); %s",
+			shot->position[0], shot->position[1], shot->position[2], shot->bsp, outcome);
 		return 0;
 	}
 	if (leaf == NONE && (leaf = photo_framing_view_leaf(shot->position,shot->forward,leaf_at_point,NULL)) < 0)
 	{
-		error(_error_silent, "photo mode: position (%.3f, %.3f, %.3f) is in no leaf of BSP %d and no leaf lies within %.2f units along the view",
-			shot->position[0], shot->position[1], shot->position[2], shot->bsp, PHOTO_VIEW_LEAF_REACH);
+		error(_error_silent, "photo mode: position (%.3f, %.3f, %.3f) is in no leaf of BSP %d and no leaf lies within %.2f units along the view; %s",
+			shot->position[0], shot->position[1], shot->position[2], shot->bsp, PHOTO_VIEW_LEAF_REACH, outcome);
 		return 0;
 	}
 	if (render_leaf) *render_leaf = leaf;
@@ -238,7 +243,7 @@ static int framing_inside(const struct photo_shot *shot, int leaf_test, void *co
 	int previous_bsp = *(const int *)context;
 	if (shot->bsp < 0 || shot->bsp >= global_scenario->structure_bsp_references.count || shot->bsp > 32767) return 0;
 	if (shot->bsp != global_structure_bsp_index_get() && !scenario_switch_structure_bsp((short)shot->bsp)) return 0;
-	if (inside_bsp(shot,leaf_test,NULL)) return 1;
+	if (inside_bsp(shot,leaf_test,NULL,"framing refused")) return 1;
 	if (previous_bsp != global_structure_bsp_index_get()) scenario_switch_structure_bsp((short)previous_bsp);
 	return 0;
 }
@@ -612,9 +617,8 @@ static int file_action(int action, struct flying_camera *camera)
 	{
 		char stamp[32];
 		time_t now = time(NULL);
-		if (!inside_bsp(&shot,1,NULL))
+		if (!inside_bsp(&shot,1,NULL,"save refused"))
 		{
-			error(_error_silent, "photo mode: camera is outside the map; save refused");
 			show_notice(PHOTO_NOTICE_OUTSIDE_MAP); return 0;
 		}
 		scene_record(&shot);
@@ -657,10 +661,10 @@ static int file_action(int action, struct flying_camera *camera)
 		}
 		if (shot.bsp != global_structure_bsp_index_get() && !scenario_switch_structure_bsp((short)shot.bsp))
 		{ error(_error_silent, "photo mode: BSP switch failed; load refused"); return 0; }
-		if (!inside_bsp(&shot,source == PHOTO_FRAMING_NONE ? 1 : photo_framing_leaf_test(source,&shot),&render_leaf))
+		if (!inside_bsp(&shot,source == PHOTO_FRAMING_NONE ? 1 : photo_framing_leaf_test(source,&shot),&render_leaf,"load refused"))
 		{
 			if (previous_bsp != global_structure_bsp_index_get()) scenario_switch_structure_bsp((short)previous_bsp);
-			error(_error_silent, "photo mode: position outside BSP bounds; load refused"); return 0;
+			return 0;
 		}
 		if (previous_bsp != shot.bsp)
 		{
@@ -942,10 +946,13 @@ static int auto_camera(struct flying_camera *camera)
 	for (i = 0; i < n; i++)
 	{
 		float f;
+		char skipped[160];
 		memcpy(shot.position, candidates[i].position, sizeof(shot.position));
-		if (!inside_bsp(&shot,1,NULL) || !auto_normalize(candidates[i].forward))
+		snprintf(skipped, sizeof(skipped), "%s auto candidate %d (%s) skipped", map, i, candidates[i].what);
+		if (!inside_bsp(&shot,1,NULL,skipped)) continue;
+		if (!auto_normalize(candidates[i].forward))
 		{
-			error(_error_silent, "photo capture: %s auto candidate %d (%s) outside BSP %d; skipped", map, i, candidates[i].what, bsp);
+			error(_error_silent, "photo capture: no view direction; %s", skipped);
 			continue;
 		}
 		f = auto_near_fraction(&candidates[i]);
