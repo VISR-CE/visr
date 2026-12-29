@@ -2244,6 +2244,17 @@
             "desktop"
           ]
         },
+        "savings_counters": {
+          "type": "boolean",
+          "default": false,
+          "description": "Counts, without changing anything drawn, what four render savings would remove, and logs the last 60 frames' counts: decal draws today and if each layer's multiply and double multiply decals were sorted by texture; object shadows whose receiving surfaces come out empty; shadow maps generated from casters that did not change since the frame before; and constant snapshots copied when only the vertex registers or only the draw uniforms changed, with the registers the vertex programs can read. Read again every 60 frames. For measuring.",
+          "x-environment": "HALO_SAVINGS_COUNTERS",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
         "decal_dense_check": {
           "type": "boolean",
           "default": false,

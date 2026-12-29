@@ -1013,6 +1013,10 @@ void structure_render_diffuse_light(
 	return;
 }
 
+/* port: debug.savings_counters (d3d8_device.c) */
+extern int halo_savings_counters_on;
+void halo_savings_shadow_applied(long surfaces, int drawn);
+
 void structure_render_shadow(
 	real_point3d const *bounding_sphere_center,
 	real bounding_sphere_radius,
@@ -1042,6 +1046,11 @@ void structure_render_shadow(
 		surface_indices,
 		surface_count,
 		NULL);
+
+	/* port: debug.savings_counters (port/linux/src/savings_counters.h): a shadow whose walk found no receiving
+	surface had its map drawn and blurred for nothing. Counts only */
+	if (halo_savings_counters_on)
+		halo_savings_shadow_applied(surface_count, dynamic_triangles_index != NONE);
 
 	if (dynamic_triangles_index != NONE)
 	{

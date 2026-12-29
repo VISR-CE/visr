@@ -314,6 +314,12 @@ static short decal_batch_count = 0;
 
 void halo_draw_quad_ranges(const UINT *first_vertex, const UINT *quad_count, const BYTE (*colors)[4], UINT count,
 	INT color_reg);
+/* port: debug.savings_counters (port/linux/src/savings_counters.h, d3d8_device.c): what sorting a layer's multiply
+and double multiply decals by texture would save. Counts only */
+extern int halo_savings_counters_on;
+void halo_savings_decal(unsigned long bitmap_group, int bitmap, int blend, int sortable);
+void halo_savings_decal_cluster_end(void);
+void halo_savings_decal_layer_end(void);
 int config_boolean(const char *name);
 
 static boolean decal_batching_enabled(
@@ -862,6 +868,14 @@ void _rasterizer_decals_draw(
 				rasterizer_frame_statistics.decal_texture_change_count++;
 		}
 
+		/* port: debug.savings_counters */
+		if (halo_savings_counters_on)
+		{
+			halo_savings_decal((unsigned long)shader->map.index, (char)decal->bitmap_index, framebuffer_blend_function,
+				framebuffer_blend_function == _shader_framebuffer_blend_function_multiply ||
+				framebuffer_blend_function == _shader_framebuffer_blend_function_double_multiply);
+		}
+
 		vertex_data_offset = (unsigned long)lruv_block_get_address(local_vertex_cache, decal_index);
 		color = decal->color;
 		intensity = (decal->intensity * (color >> 24) + 127) >> 8;
@@ -910,6 +924,9 @@ void _rasterizer_decals_draw(
 
 		decal_index = decal->next_decal_index;
 	}
+	/* port: debug.savings_counters */
+	if (halo_savings_counters_on)
+		halo_savings_decal_cluster_end();
 
 	return;
 }
@@ -918,6 +935,9 @@ void _rasterizer_decals_end(
 	void)
 {
 	decal_batch_flush(); /* port: (decal batching) the layer's last run */
+	/* port: debug.savings_counters */
+	if (halo_savings_counters_on)
+		halo_savings_decal_layer_end();
 	if (local_layer == _decal_layer_alpha_tested)
 		rasterizer_set_stencil_mode(RASTERIZER_STENCIL_MODE_REJECT);
 

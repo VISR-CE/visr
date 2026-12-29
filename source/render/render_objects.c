@@ -1690,6 +1690,60 @@ static void render_object_light_casters(
 	rasterizer_environment_shadow_casters_end();
 }
 
+/* port: debug.savings_counters (port/linux/src/savings_counters.h, d3d8_device.c): whether a shadow map about to be
+generated has the inputs the frame before generated it from: the shadow's matrix and radius, and for the caster and
+everything it carries (the objects render_object_list draws) the node matrices as drawn and the region permutations.
+Counts only. The model's level of detail is left out, so the count is the most a kept map could save */
+extern int halo_savings_counters_on;
+void halo_savings_caster_begin(void);
+void halo_savings_caster_add(const void *data, unsigned long size);
+void halo_savings_caster_end(long absolute_index, long frame);
+
+enum { SAVINGS_CASTER_DEPTH = 8 };
+
+static void savings_caster_list(
+	long object_index,
+	short depth)
+{
+	while (object_index != NONE)
+	{
+		struct object_datum *object = object_get(object_index);
+		long words[2];
+
+		words[0] = object_index;
+		words[1] = object->object.node_matrices.size;
+		halo_savings_caster_add(words, sizeof(words));
+		if (object->object.node_matrices.size > 0)
+		{
+			halo_savings_caster_add(
+				object_get_node_matrices(object_index),
+				(unsigned long)object->object.node_matrices.size);
+		}
+		halo_savings_caster_add(
+			object->object.region_permutations,
+			sizeof(object->object.region_permutations) & ~3UL);
+		if (object->object.first_child_object_index != NONE && depth < SAVINGS_CASTER_DEPTH)
+		{
+			savings_caster_list(object->object.first_child_object_index, depth + 1);
+		}
+		object_index = object->object.next_object_index;
+	}
+
+	return;
+}
+
+static void savings_caster_note_inputs(
+	struct object_render_data const *data)
+{
+	halo_savings_caster_begin();
+	halo_savings_caster_add(&data->shadow_matrix, sizeof(data->shadow_matrix));
+	halo_savings_caster_add(&data->shadow_bounding_radius, sizeof(data->shadow_bounding_radius));
+	savings_caster_list(data->object_index, 0);
+	halo_savings_caster_end(DATUM_INDEX_TO_ABSOLUTE_INDEX(data->object_index), render.frame_index);
+
+	return;
+}
+
 static void render_object(
 	struct object_render_data *data)
 {
@@ -1753,7 +1807,12 @@ static void render_object(
 					short handle = rasterizer_environment_shadow_handle();
 
 					if (!rasterizer_environment_shadow_reused())
+					{
+						/* port: debug.savings_counters */
+						if (halo_savings_counters_on)
+							savings_caster_note_inputs(data);
 						render_object_list(data, NULL, data->object_index);
+					}
 					if (handle != NONE && deferred_shadow_apply_count < MAXIMUM_DEFERRED_SHADOWS)
 					{
 						struct deferred_shadow_apply *apply = &deferred_shadow_applies[deferred_shadow_apply_count++];

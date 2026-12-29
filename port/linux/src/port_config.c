@@ -851,6 +851,15 @@ static const struct config_setting config_settings[] =
 		"order without stepping past every body and weapon in a crowded cluster.\n"
 		"On by default; false walks every object. Read again each tick, so it can\n"
 		"be flipped while the game runs." },
+	{ "debug.savings_counters", _config_boolean, "false", "HALO_SAVINGS_COUNTERS", _environment_value, _platform_all,
+		"Counts, without changing anything drawn, what four render savings would\n"
+		"remove, and logs the last 60 frames' counts: decal draws today and if each\n"
+		"layer's multiply and double multiply decals were sorted by texture; object\n"
+		"shadows whose receiving surfaces come out empty; shadow maps generated\n"
+		"from casters that did not change since the frame before; and constant\n"
+		"snapshots copied when only the vertex registers or only the draw uniforms\n"
+		"changed, with the registers the vertex programs can read. Read again\n"
+		"every 60 frames. For measuring." },
 	{ "debug.decal_dense_check", _config_boolean, "false", "HALO_DECAL_DENSE_CHECK", _environment_value, _platform_all,
 		"Checks every vertex and color a batched decal draw uploads\n"
 		"(display.decal_dense_upload) against the game's own and logs how many\n"

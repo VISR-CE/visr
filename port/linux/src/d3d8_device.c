@@ -32,6 +32,7 @@ Conventions carried over from the Xbox:
 #include "../game/hdr_api.h" /* the HDR light sources calls the game makes, defined here */
 #include "../game/draw_layers.h" /* the draw layers the game tags, defined here */
 #include "quad_ranges.h"
+#include "savings_counters.h"
 #include "vertical_blank_clock.h"
 #include "frame_hold.h"
 #include "screenshot_schedule.h"
@@ -1068,6 +1069,8 @@ struct vertex_shader_object
 	the shader lists (shader_list_warm) */
 	struct vertex_shader_object *next_object;
 	uint64_t program_hash;
+	/* debug.savings_counters: the registers the program can read, plus one (0: not found yet) */
+	unsigned long savings_registers;
 };
 
 static struct vertex_shader_object *vertex_shader_objects;
@@ -8347,9 +8350,163 @@ static void companion_record_submission(const struct gpu_draw *draw)
 	}
 }
 
+/* ---------- debug.savings_counters (savings_counters.h): counts only, logged every 60 frames by D3DDevice_Present.
+halo_savings_counters_on is read there too, so a call site pays one load and an untaken branch while it is off */
+
+int halo_savings_counters_on = 0;
+
+enum { SAVINGS_CASTERS = 4096 };
+
+static struct
+{
+	struct savings_decal_run decal_cluster, decal_layer;
+	unsigned long decal_layers;
+	unsigned long shadow_applies, shadow_no_surfaces, shadow_not_drawn;
+	unsigned long shadow_maps, shadow_maps_unchanged;
+	uint64_t caster_hash;
+	struct savings_caster casters[SAVINGS_CASTERS];
+	int casters_ready;
+	struct savings_snapshot snapshot;
+	unsigned long snapshots[NUMBER_OF_SAVINGS_SNAPSHOTS];
+	unsigned long register_copies, registers_needed, registers_highest, indexed_copies;
+} savings;
+
+/* the next decal of a cluster's layer (rasterizer_xbox_decals.c), in draw order */
+void halo_savings_decal(unsigned long bitmap_group, int bitmap, int blend, int sortable)
+{
+	uint32_t texture = ((uint32_t)bitmap_group << 8) ^ ((uint32_t)bitmap & 0xff);
+
+	savings_decal_note(&savings.decal_cluster, texture, blend, sortable);
+	savings_decal_note(&savings.decal_layer, texture, blend, sortable);
+}
+
+void halo_savings_decal_cluster_end(void)
+{
+	savings_decal_end(&savings.decal_cluster);
+}
+
+void halo_savings_decal_layer_end(void)
+{
+	savings_decal_end(&savings.decal_cluster);
+	savings_decal_end(&savings.decal_layer);
+	savings.decal_layers++;
+}
+
+/* an object shadow was applied (structure_render_shadow): the receiving surfaces its walk found, and whether any
+of them made triangles to draw */
+void halo_savings_shadow_applied(long surfaces, int drawn)
+{
+	savings.shadow_applies++;
+	if (surfaces <= 0)
+		savings.shadow_no_surfaces++;
+	else if (!drawn)
+		savings.shadow_not_drawn++;
+}
+
+/* an object shadow's map is about to be generated (render_object, render_objects.c): its inputs, piece by piece,
+then the caster's index and the frame */
+void halo_savings_caster_begin(void)
+{
+	savings.caster_hash = SAVINGS_HASH_START;
+}
+
+void halo_savings_caster_add(const void *data, unsigned long size)
+{
+	savings.caster_hash = savings_hash_words(savings.caster_hash, data, size);
+}
+
+void halo_savings_caster_end(long absolute_index, long frame)
+{
+	if (!savings.casters_ready)
+	{
+		unsigned long index;
+
+		for (index = 0; index < SAVINGS_CASTERS; index++)
+			savings.casters[index].frame = SAVINGS_CASTER_NEVER;
+		savings.casters_ready = 1;
+	}
+	if (absolute_index < 0 || absolute_index >= SAVINGS_CASTERS)
+		return;
+	switch (savings_caster_note(&savings.casters[absolute_index], frame, savings.caster_hash))
+	{
+	case 1:
+		savings.shadow_maps_unchanged++;
+		savings.shadow_maps++;
+		break;
+	case 0:
+		savings.shadow_maps++;
+		break;
+	default:
+		break;
+	}
+}
+
+/* a draw is submitted: the copy bind_constants makes for it (the same test, from the same serials) */
+static void savings_draw_note(void)
+{
+	struct vertex_shader_object *program = current_program();
+	int kind = savings_snapshot_note(&savings.snapshot, device.frame, constant_store.serial, draw_uniforms.serial);
+	unsigned long registers;
+
+	savings.snapshots[kind]++;
+	if (kind == SAVINGS_SNAPSHOT_NONE || !program || !program->instructions)
+		return;
+	if (!program->savings_registers)
+	{
+		_Static_assert(sizeof(DWORD) == sizeof(uint32_t), "a program's instructions are 32-bit words");
+		program->savings_registers = 1 + savings_program_registers((const uint32_t *)program->instructions,
+			program->instruction_count, XGPU_VERTEX_CONSTANT_COUNT);
+	}
+	registers = program->savings_registers - 1;
+	savings.register_copies++;
+	savings.registers_needed += registers;
+	if (registers > savings.registers_highest)
+		savings.registers_highest = registers;
+	if (registers == XGPU_VERTEX_CONSTANT_COUNT)
+		savings.indexed_copies++;
+}
+
+/* once every 60 frames: the setting is read again, and the last 60 frames' counts are logged while it is on */
+static void savings_report(void)
+{
+	int on = config_boolean("debug.savings_counters") != 0;
+
+	if (halo_savings_counters_on && on)
+	{
+		const struct savings_decal_run *layer = &savings.decal_layer;
+		unsigned long copies = savings.snapshots[SAVINGS_SNAPSHOT_FIRST] + savings.snapshots[SAVINGS_SNAPSHOT_CONSTANTS] +
+			savings.snapshots[SAVINGS_SNAPSHOT_UNIFORMS] + savings.snapshots[SAVINGS_SNAPSHOT_BOTH];
+
+		platform_log("savings decals: the last 60 frames: %lu decals in %lu layers, %lu draws; sorted by texture %lu "
+			"draws within a cluster, %lu across the layer", layer->decals, savings.decal_layers, layer->draws_today,
+			savings.decal_cluster.draws_sorted, layer->draws_sorted);
+		platform_log("savings shadows: the last 60 frames: %lu applied, %lu found no surface, %lu more drew none; "
+			"%lu maps generated, %lu from unchanged casters", savings.shadow_applies, savings.shadow_no_surfaces,
+			savings.shadow_not_drawn, savings.shadow_maps, savings.shadow_maps_unchanged);
+		platform_log("savings constants: the last 60 frames: %lu draws shared a snapshot, %lu copies (%lu first of a "
+			"frame, %lu registers only, %lu uniforms only, %lu both); registers a copy needs: %lu on average, %lu at "
+			"most, %lu copies for programs that index them", savings.snapshots[SAVINGS_SNAPSHOT_NONE], copies,
+			savings.snapshots[SAVINGS_SNAPSHOT_FIRST], savings.snapshots[SAVINGS_SNAPSHOT_CONSTANTS],
+			savings.snapshots[SAVINGS_SNAPSHOT_UNIFORMS], savings.snapshots[SAVINGS_SNAPSHOT_BOTH],
+			savings.register_copies ? savings.registers_needed / savings.register_copies : 0,
+			savings.registers_highest, savings.indexed_copies);
+	}
+	/* (a new period, and the open lists forgotten: a setting changed mid-layer starts clean) */
+	memset(&savings.decal_cluster, 0, sizeof(savings.decal_cluster));
+	memset(&savings.decal_layer, 0, sizeof(savings.decal_layer));
+	savings.decal_layers = 0;
+	savings.shadow_applies = savings.shadow_no_surfaces = savings.shadow_not_drawn = 0;
+	savings.shadow_maps = savings.shadow_maps_unchanged = 0;
+	memset(savings.snapshots, 0, sizeof(savings.snapshots));
+	savings.register_copies = savings.registers_needed = savings.registers_highest = savings.indexed_copies = 0;
+	halo_savings_counters_on = on;
+}
+
 static void submit_draw(const struct gpu_draw *draw, BOOL immediate)
 {
 	VALIDATION_SUBMIT();
+	if (halo_savings_counters_on)
+		savings_draw_note();
 	if (!gpu_draw(draw, &constant_store, &draw_uniforms))
 	{
 		stats.skipped_link++;
@@ -10993,6 +11150,9 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 				models_culled);
 		}
 	}
+	/* debug.savings_counters */
+	if (device.frame % 60 == 0)
+		savings_report();
 	platform_pump_events();
 	/* (the next controller read starts a frame: halo_frame_start) */
 	frame_start_due = TRUE;
