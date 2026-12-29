@@ -432,6 +432,13 @@ static void environment_files(const char *metadata)
     fclose(file);
 }
 
+static void check_throw_turn(const char *when, int expected)
+{
+    if (input_replay_throw_turn_in_air() != expected)
+        fprintf(stderr, "throw turn in air expected=%d actual=%d: %s\n", expected, !expected, when);
+    assert(input_replay_throw_turn_in_air() == expected);
+}
+
 /* Which grenade-throw turn a take replays with: its throw_turn token, else the stamp its
    recording build left in the .route, else (no stamp at all) the rule from before the change.
    Outside a playing take the answer is always the ground-only rule. */
@@ -449,12 +456,12 @@ static void throw_turn_case(const char *metadata, const char *route, int in_air)
     clock_tick = 500;
     assert(input_replay_begin("./environment.input", 0));
     input_replay_tick_begin();
-    assert(!input_replay_throw_turn_in_air()); /* the level before the take: live rule */
+    check_throw_turn("the level before the take", 0); /* the live rule */
     clock_tick = 0;
     input_replay_tick_begin();
-    assert(input_replay_throw_turn_in_air() == in_air);
+    check_throw_turn(route ? route : metadata, in_air);
     input_replay_begin(NULL, 0);
-    assert(!input_replay_throw_turn_in_air()); /* live and network play: ground only */
+    check_throw_turn("live and network play", 0); /* ground only */
 }
 
 static void check_throw_turn_rule(void)
@@ -490,7 +497,7 @@ static void check_replayed_environment(void)
     clock_tick = 0;
     input_replay_tick_begin(); /* before AI and before the first action hook */
     check_environment_mode(0);
-    assert(input_replay_throw_turn_in_air()); /* a take without throw_turn=ground */
+    check_throw_turn("a take without throw_turn=ground", 1);
     input_replay_tick_action(action);
     input_replay_tick_end();
     check_environment_mode(0);
