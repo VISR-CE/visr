@@ -1262,8 +1262,6 @@ static void SDLCALL audio_callback(void *userdata, SDL_AudioStream *stream, int 
 in the background (host_lifecycle.m) */
 static SDL_AudioStream *audio_streams[4];
 static struct audio_binding *audio_bindings[4];
-/* a reopen failed: host_sdl_audio_stalled says so, so the caller tries again */
-static int audio_retry;
 
 /* Keep the guest's source format stable. SDL converts it to the new route's
    device rate; changing the source rate would change the game's pitch.
@@ -1276,7 +1274,7 @@ static int audio_retry;
    a physical device closed and opened again gets a new queue on the current
    route at its current rate and channel count.
 
-   audio_life_lock guards audio_streams, audio_bindings and audio_retry, and keeps the streams and bindings in
+   audio_life_lock guards audio_streams and audio_bindings, and keeps the streams and bindings in
    them alive: the game thread opens and closes them, main pauses, resumes, checks and reopens them. The order is
    audio_life_lock, then SDL's own device and stream locks, then a binding's lock, then the guest mixer's;
    handle_lock is taken alone or inside audio_life_lock and holds nothing else. So nothing the audio callback or
@@ -1300,7 +1298,6 @@ static void audio_route_changed_locked(void)
         count++;
     }
     if(!count)return;
-    audio_retry=0;
     /* the guest's calls find no stream until the replacement is in place (a put is dropped, as into a paused stream) */
     pthread_mutex_lock(&handle_lock);
     for(size_t i=0;i<SDL_arraysize(audio_streams);i++)
@@ -1318,7 +1315,6 @@ static void audio_route_changed_locked(void)
             /* (the slot stays bound to its handle with no stream: host_sdl_audio_stalled asks for another try) */
             host_logf(HOST_LOG_ERROR,"audio route: cannot reopen stream: %s",SDL_GetError());
             binding->playing_when_lost=!paused[i];
-            audio_retry=1;
             continue;
         }
         pthread_mutex_lock(&handle_lock);
@@ -1342,14 +1338,21 @@ void host_sdl_audio_route_changed(void)
     pthread_mutex_unlock(&audio_life_lock);
 }
 
-/* 1 while any sound stream is open. With sound off nothing is open and the audio session belongs to
+/* A slot is open from the guest's open to its close. One whose last reopen failed has a binding and no stream, and
+   still counts: its sound comes back with the next reopen. audio_life_lock is held. */
+static int audio_any_open_locked(void)
+{
+    for(size_t i=0;i<SDL_arraysize(audio_bindings);i++)
+        if(audio_bindings[i])return 1;
+    return 0;
+}
+
+/* 1 while the guest has any sound stream open. With sound off nothing is open and the audio session belongs to
    other apps, so nothing here may make it active (host_external.m's audio_reopen asks first). */
 int host_sdl_audio_any_open(void)
 {
-    int any=0;
     pthread_mutex_lock(&audio_life_lock);
-    for(size_t i=0;i<SDL_arraysize(audio_streams);i++)
-        if(audio_streams[i])any=1;
+    int any=audio_any_open_locked();
     pthread_mutex_unlock(&audio_life_lock);
     return any;
 }
@@ -1386,14 +1389,14 @@ int host_sdl_audio_stalled(Uint64 now)
     pthread_mutex_lock(&audio_life_lock);
     for(size_t i=0;i<SDL_arraysize(audio_streams);i++) {
         struct audio_binding *binding=audio_bindings[i];
-        if(!binding || !binding->callback || !atomic_load(&binding->audio_open))continue;
-        /* (a reopen that failed) */
-        if(!audio_streams[i])continue;
+        if(!binding)continue;
+        /* (a reopen that failed: another try, unless the app or the guest paused it since) */
+        if(!audio_streams[i]){stalled|=binding->playing_when_lost;continue;}
+        if(!binding->callback || !atomic_load(&binding->audio_open))continue;
         if(SDL_AudioStreamDevicePaused(audio_streams[i]))continue;
         Uint64 last=atomic_load(&binding->last_callback_ns);
         if(last && now>last && now-last>1500*SDL_NS_PER_MS)stalled=1;
     }
-    stalled|=audio_retry;
     pthread_mutex_unlock(&audio_life_lock);
     return stalled;
 }
@@ -1427,6 +1430,9 @@ void host_sdl_audio_pause(int paused)
 				SDL_ResumeAudioStreamDevice(audio_streams[index]);
 			}
 		}
+		/* (a slot whose last reopen failed: its next one leaves it paused or playing as asked here) */
+		else if (audio_bindings[index])
+			audio_bindings[index]->playing_when_lost = !paused;
 	pthread_mutex_unlock(&audio_life_lock);
 }
 
@@ -1480,8 +1486,9 @@ uint32_t host_sdl_open_audio_stream(uint32_t device, const void *spec, uint32_t 
 	{
 		size_t index;
 
+		/* (a slot with a binding and no stream waits for its next reopen) */
 		for (index = 0; index < SDL_arraysize(audio_streams); index++)
-			if (!audio_streams[index])
+			if (!audio_bindings[index])
 			{
 				audio_streams[index] = stream;
                 audio_bindings[index]=binding;
@@ -1536,7 +1543,10 @@ int host_sdl_resume_audio_stream_device(uint32_t stream)
 	/* (a stream paused for a while is not stalled the moment it resumes: host_sdl_audio_stalled) */
 	for (index = 0; index < SDL_arraysize(audio_bindings); index++)
 		if (audio_bindings[index] && audio_bindings[index]->handle == stream)
+		{
 			atomic_store(&audio_bindings[index]->last_callback_ns, SDL_GetTicksNS());
+			audio_bindings[index]->playing_when_lost = true;
+		}
 	resumed = object ? SDL_ResumeAudioStreamDevice(object) : 0;
 	pthread_mutex_unlock(&audio_life_lock);
 	return resumed;
@@ -1598,15 +1608,8 @@ static void audio_destroy_locked(uint32_t stream)
 	pthread_mutex_destroy(&binding->lock);
 	SDL_free(binding);
 	/* the last device gone: the session goes back to other apps, which are told they may resume */
-	/* audio_life_lock is held here and guards audio_streams; host_sdl_audio_any_open would take it again */
-	{
-		int any = 0;
-		for (index = 0; index < SDL_arraysize(audio_streams); index++)
-			if (audio_streams[index])
-				any = 1;
-		if (!any)
-			host_audio_session_release();
-	}
+	if (!audio_any_open_locked())
+		host_audio_session_release();
 }
 
 /* ---------- the clipboard (internet play's invite links) */

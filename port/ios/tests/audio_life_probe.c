@@ -11,7 +11,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <SDL3/SDL.h>
+
+/* the device's opens, some of which a test makes fail (the route is still changing) */
+static atomic_int failing_opens;
+static SDL_AudioStream *open_or_fail(SDL_AudioDeviceID device, const SDL_AudioSpec *spec,
+	SDL_AudioStreamCallback callback, void *userdata)
+{
+	if (atomic_load(&failing_opens) > 0)
+	{
+		atomic_fetch_sub(&failing_opens, 1);
+		SDL_SetError("the test's failure");
+		return NULL;
+	}
+	return SDL_OpenAudioDeviceStream(device, spec, callback, userdata);
+}
+#define SDL_OpenAudioDeviceStream open_or_fail
 #include "../host/host_sdl.c"
+#undef SDL_OpenAudioDeviceStream
 
 static pthread_mutex_t mixer_lock = PTHREAD_MUTEX_INITIALIZER;
 static atomic_ulong mixes;
@@ -53,8 +70,9 @@ void host_logf(int priority, const char *format, ...) { (void)priority; (void)fo
 int host_thread_interactive(void) { return 0; }
 /* fake: there is no audio session here */
 void host_audio_session_apply(void) {}
-/* fake: there is no audio session here */
-void host_audio_session_release(void) {}
+static atomic_int releases;
+/* fake: counts, there is no audio session here */
+void host_audio_session_release(void) { atomic_fetch_add(&releases, 1); }
 /* fake: there is no audio session here */
 void host_audio_session_describe(char *text, size_t size) { if (size) text[0] = 0; }
 
@@ -86,6 +104,72 @@ static void *game_thread(void *context)
 	return NULL;
 }
 
+static uint32_t playing_stream(void)
+{
+	const SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, 48000 };
+	uint32_t handle = host_sdl_open_audio_stream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, 1, 0);
+
+	assert(handle && host_sdl_resume_audio_stream_device(handle));
+	return handle;
+}
+
+static void expect(int right, const char *what)
+{
+	if (right) return;
+	fprintf(stderr, "FAILED: %s\n", what);
+	exit(1);
+}
+
+static int mixes_come(void)
+{
+	unsigned long before = atomic_load(&mixes);
+
+	return TEST_WAIT_UNTIL(atomic_load(&mixes) != before);
+}
+
+/* A reopen the system refuses: the game still has its sound device, so whoever opens it again has to be told so.
+   The class: a device the game holds counts as open until the game closes it, whatever the system did to it. */
+static void test_failed_reopen(void)
+{
+	uint32_t handle = playing_stream(), other;
+	int released;
+
+	expect(mixes_come(), "the stream plays");
+	atomic_store(&failing_opens, 1);
+	host_sdl_audio_route_changed();
+	expect(host_sdl_audio_any_open(), "a device whose reopen failed still counts as open");
+	expect(host_sdl_audio_stalled(SDL_GetTicksNS()), "a failed reopen asks for another try");
+	/* the app leaves and comes back meanwhile */
+	host_sdl_audio_pause(1);
+	expect(!host_sdl_audio_stalled(SDL_GetTicksNS()), "a paused device does not ask for a reopen");
+	host_sdl_audio_pause(0);
+	expect(host_sdl_audio_stalled(SDL_GetTicksNS()), "a resumed one asks again");
+	host_sdl_audio_route_changed();
+	expect(mixes_come(), "the second reopen plays");
+	expect(!host_sdl_audio_stalled(SDL_GetTicksNS()), "and asks for nothing more");
+	/* reopened while the app is away: silent until it is back */
+	atomic_store(&failing_opens, 1);
+	host_sdl_audio_route_changed();
+	host_sdl_audio_pause(1);
+	host_sdl_audio_route_changed();
+	expect(audio_streams[0] && SDL_AudioStreamDevicePaused(audio_streams[0]), "a device paused after its reopen failed comes back paused");
+	host_sdl_audio_pause(0);
+	expect(mixes_come(), "and plays once resumed");
+	/* one device closes while the other waits for its next try */
+	other = playing_stream();
+	atomic_store(&failing_opens, 1);
+	host_sdl_audio_route_changed();
+	released = atomic_load(&releases);
+	host_sdl_destroy_audio_stream(other);
+	/* and a new one opens meanwhile: it must not take the waiting one's place */
+	other = playing_stream();
+	host_sdl_destroy_audio_stream(other);
+	expect(atomic_load(&releases) == released, "the session stays with the game while a device waits to reopen");
+	host_sdl_destroy_audio_stream(handle);
+	expect(atomic_load(&releases) == released + 1, "and is released with the last device");
+	expect(!host_sdl_audio_any_open() && !host_sdl_audio_stalled(SDL_GetTicksNS()), "a closed device asks for nothing");
+}
+
 int main(void)
 {
 	pthread_t game;
@@ -93,6 +177,7 @@ int main(void)
 	alarm(TEST_WAIT_WATCHDOG_SECONDS);
 	SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
 	assert(SDL_Init(SDL_INIT_AUDIO));
+	test_failed_reopen();
 	assert(!pthread_create(&game, NULL, game_thread, &passes.passes[0]));
 	thread_passes_start(&passes, 1);
 	for (int step = 0; thread_passes_continue(&passes, step, 60); step++)
