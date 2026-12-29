@@ -1277,20 +1277,18 @@ static void sound_channel_summary_build(
 					channel->type_flags) &&
 				sound->definition_index == other_sound->definition_index)
 			{
-				match_assert(
-					"c:\\halo\\SOURCE\\sound\\sound_manager.c",
-					0x6B5,
-					summary->like_definition_count<summary->maximum_instance_count);
-				summary->like_definition_channels[
-					summary->like_definition_count++] = channel_index;
+				/* a sound that skips this summary (speech with a source) can hold more like channels than the
+				class allows; the callers take any count at or past the limit, so the rest are not listed */
+				if (summary->like_definition_count<NUMBEROF(summary->like_definition_channels))
+				{
+					summary->like_definition_channels[
+						summary->like_definition_count++] = channel_index;
+				}
 
 				if (sound->source_identifier != NONE &&
-					sound->source_identifier == other_sound->source_identifier)
+					sound->source_identifier == other_sound->source_identifier &&
+					summary->like_source_count<NUMBEROF(summary->like_source_channels))
 				{
-					match_assert(
-						"c:\\halo\\SOURCE\\sound\\sound_manager.c",
-						0x6BB,
-						summary->like_source_count<summary->maximum_source_instance_count);
 					summary->like_source_channels[
 						summary->like_source_count++] = channel_index;
 				}
