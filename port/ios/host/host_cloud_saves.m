@@ -264,9 +264,11 @@ static void cloud_requests_note_account(void) {
 static void cloud_delete_requested(enum cloud_request_turn turn) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     if (turn == CLOUD_REQUEST_RUN && cloud_engine_delete_cloud(cloud_engine) == CLOUD_OK) {
-        [defaults setBool:NO forKey:@"cloud_saves"];
+        /* A run that does not sync has the setting on only when the player turned it on since: that choice stands, for
+           the next launch. */
+        if (atomic_load(&cloud_active)) [defaults setBool:NO forKey:@"cloud_saves"];
         cloud_request_over(@"cloud_saves_delete", NULL);
-        cloud_publish(host_player_text(_text_cloud_saves_off));
+        cloud_publish(host_player_text(_text_cloud_saves_next_launch));   /* "Off" when the setting is off */
     } else {
         cloud_publish_waiting();
         host_logf(HOST_LOG_WARN, "cloud saves: could not delete the saves from iCloud now; the next launch tries again");
