@@ -234,8 +234,8 @@ def region_of(tree, path, name):
     if tree == ROOT:
         return source.region_in(text, name, path)
     lines = {line for line in source.region_in(source.read(ROOT / path), name, path).split("\n")
-             if re.match(r"\S.{11}", line) and line != "static struct"}
-    found = [declaration for declaration in re.split(r"\n\n(?=[^\s{}])", text)
+             if re.match(r"\S.{13}", line)}   # (longer than `static struct`, which many share)
+    found = [declaration for declaration in re.split(r"\n\n(?=[\w/#])", text)
              if lines.intersection(declaration.split("\n"))]
     if not found:
         raise LookupError(f"{path} has nothing of the region {name!r}")
