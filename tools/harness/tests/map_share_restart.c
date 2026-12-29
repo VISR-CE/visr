@@ -412,6 +412,7 @@ int main(int argc, char **argv)
 		state_frame(connection, 8, 1);
 		CHECK(connection->remote_piece_count[0] == 8, "the state's pieces were not counted");
 		file->piece_count = 3072;
+		file->sendable = _sendable_yes;
 		free(file->have);
 		free(file->asked);
 		file->have = calloc(3072 / 8, 1);
@@ -423,6 +424,50 @@ int main(int argc, char **argv)
 			CHECK(piece >= 0 && piece < 8, "a piece beyond the other end's bitmap was chosen: %ld", piece);
 		}
 		CHECK(fake_slack_intact(connection->remote_pieces[0]), "the bitmap was written beyond");
+		return 0;
+	}
+	/* the pieces a file is judged by are chosen before any other: its header's,
+	then its tags', and once it is judged the choice is spread again */
+	CASE("choose-judging")
+	{
+		struct download_file *file = &map_share_globals.download.files[0];
+		struct connection *connection;
+		static byte judging[1] = { 0x61 };
+		long beyond = 0;
+		int attempt;
+
+		download_setup(8);
+		connection = connection_setup();
+		state_frame(connection, 8, 1);
+		/* (another connection has only those, so the others are rarer) */
+		map_share_globals.connections[1] = *connection;
+		map_share_globals.connections[1].remote_pieces[0] = judging;
+		file->sendable = _sendable_unknown;
+		for (attempt = 0; attempt < 200; attempt++)
+			CHECK(piece_choose(connection, 0, FALSE) == 0, "the header's piece was not chosen first");
+		file->have[0] |= 1;
+		file->tags_located = TRUE;
+		file->first_tag_piece = 5;
+		file->last_tag_piece = 6;
+		for (attempt = 0; attempt < 200; attempt++)
+		{
+			long piece = piece_choose(connection, 0, FALSE);
+
+			CHECK(piece == 5 || piece == 6, "a piece that is not the tags' was chosen: %ld", piece);
+		}
+		file->asked[5] = 1;
+		CHECK(piece_choose(connection, 0, FALSE) == 6, "a piece already asked for was chosen");
+		file->asked[6] = 1;
+		CHECK(piece_choose(connection, 0, FALSE) != NONE, "nothing was chosen while the tags are on their way");
+		file->asked[5] = file->asked[6] = 0;
+		file->sendable = _sendable_yes;
+		for (attempt = 0; attempt < 200; attempt++)
+		{
+			long piece = piece_choose(connection, 0, FALSE);
+
+			beyond += piece != 5 && piece != 6;
+		}
+		CHECK(beyond > 0, "the tags' pieces are still preferred once the file is judged");
 		return 0;
 	}
 	/* a piece refused beyond the connection's bitmap clears nothing beyond it */

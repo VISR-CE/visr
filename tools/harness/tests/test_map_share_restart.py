@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from harness import CHECK_FAILED, build, constant, enum_with, function, mutated, read, run, structure  # noqa: E402
 
-CASES = ["restart-forgets", "have-of-another-size", "choose-within", "refuse-within", "finish-playable",
+CASES = ["restart-forgets", "have-of-another-size", "choose-within", "choose-judging", "refuse-within", "finish-playable",
          "finish-unplayable", "finish-refused", "finish-disk-full", "finish-over-another",
          "finish-in-use", "finish-resource-map-arrived"]
 
@@ -27,6 +27,9 @@ NEGATIVE_CONTROLS = {
                            "choose-within"),
     "state-not-counted": (("\t\t\t\tconnection->remote_piece_count[index] = piece_count;\n", ""), "frame_state",
                           "choose-within"),
+    "judging-not-first": ((" || (judges && !best_judges))", ")"), "piece_choose", "choose-judging"),
+    "judging-passed-over": (("(best_judges && !judges) ||", ""), "piece_choose", "choose-judging"),
+    "judging-once-judged": (("file->sendable == _sendable_unknown && ", ""), "piece_judges_file", "choose-judging"),
     "cleared-beyond-bitmap": (("else if (remote_piece_had(connection, body[0], piece))",
                                "else if (connection->remote_pieces[body[0]])"), "frame_refuse", "refuse-within"),
     "unplayable-left": (("\t\tdownload_unfinish();\n\t\tdownload_fail(\"The map was downloaded",
@@ -50,7 +53,7 @@ NEGATIVE_CONTROLS = {
 
 FUNCTIONS = ("get_long", "remote_piece_had", "remote_pieces_forget", "download_file_close", "request_remove",
              "download_end", "download_unfinish", "download_place_held", "download_place_free", "download_finish",
-             "piece_choose", "frame_state", "frame_have", "frame_refuse")
+             "piece_judges_file", "piece_choose", "frame_state", "frame_have", "frame_refuse")
 
 
 def generated(fault=None, faulty_function=None):
@@ -63,7 +66,7 @@ def generated(fault=None, faulty_function=None):
         read("port/linux/include/halo_port_limits.h"), "HALO_PORT_MAXIMUM_NETWORK_MACHINES")
     config += enum_with(header, "MAP_SHARE_HASH_BYTES") + "\n"
     for member in ("OFFER_TIMEOUT", "_have_none", "_download_none", "_file_awaiting_hashes",
-                   "_connection_connecting"):
+                   "_sendable_unknown", "_connection_connecting"):
         config += enum_with(source, member) + "\n"
     for name in ("distributed_map_share_request", "download_file", "source", "download", "request", "serving",
                  "connection", "host_machine", "map_share_globals"):

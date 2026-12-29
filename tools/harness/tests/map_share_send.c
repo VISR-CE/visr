@@ -1008,6 +1008,10 @@ static void case_relay_unknown(void)
 	download_file_make(0, _map_share_file_map, "later.map", piece);
 	connection->download_file[0] = 0;
 	CHECK(!piece_sendable(connection, 0, 0), "a file whose tags are not had yet is passed on");
+	/* (asked again, its header is not read again) */
+	fseek(map_share_globals.download.files[0].stream, 5, SEEK_SET);
+	CHECK(!piece_sendable(connection, 0, 0), "a file whose tags are not had yet is passed on when asked again");
+	CHECK(ftell(map_share_globals.download.files[0].stream) == 5, "a file waiting for its tags is read again");
 	{
 		static byte tags[MAP_SHARE_PIECE_BYTES];
 

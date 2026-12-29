@@ -371,6 +371,11 @@ struct download_file
 	FILE *stream;
 	/* _sendable_* */
 	short sendable;
+	/* the pieces of the tags it is judged by, once its header was read (piece
+	0 alone for a file judged by its header) */
+	boolean tags_located;
+	long first_tag_piece;
+	long last_tag_piece;
 	/* put in custom_maps by this download (download_finish) */
 	boolean placed;
 };
@@ -845,22 +850,32 @@ static boolean download_file_sendable(
 	byte header[CACHE_FILE_HEADER_BYTES];
 	byte content[MAP_SHARE_POLICY_CONTENT_BYTES];
 	unsigned long bytes = MIN((unsigned long)sizeof(header), file->size);
-	long first_tag_piece;
-	long last_tag_piece;
 
-	/* (a header that names no tag data to read is judged at once: a
-	multiplayer map's, whose tags are not read, or one refused as no Custom
-	Edition cache's) */
+	/* (the header is not read again until the pieces it named are had) */
 	if (file->sendable == _sendable_unknown && file->have && (file->have[0] & 1) && file->stream &&
-		file->piece_hashes && fseek(file->stream, 0, SEEK_SET) == 0 &&
-		fread(header, 1, bytes, file->stream) == bytes &&
-		(!map_share_tag_data_pieces(header, (long)bytes, file->size, &first_tag_piece, &last_tag_piece) ||
-		download_file_has_pieces(file, first_tag_piece, last_tag_piece)) &&
-		map_share_content_read(file->stream, file->size, file->piece_hashes, file->piece_count, content))
+		file->piece_hashes &&
+		(!file->tags_located || download_file_has_pieces(file, file->first_tag_piece, file->last_tag_piece)) &&
+		fseek(file->stream, 0, SEEK_SET) == 0 && fread(header, 1, bytes, file->stream) == bytes)
 	{
-		file->sendable = map_share_policy_may_send(map_share_file_judge(file->final_path, file->kind, file->size,
-			header, (long)bytes, content, map_share_campaign_read(file->stream, file->size))) ?
-			_sendable_yes : _sendable_no;
+		/* (a header that names no tag data to read is judged at once: a
+		multiplayer map's, whose tags are not read, or one refused as no
+		Custom Edition cache's) */
+		if (!file->tags_located)
+		{
+			if (!map_share_tag_data_pieces(header, (long)bytes, file->size, &file->first_tag_piece,
+				&file->last_tag_piece))
+			{
+				file->first_tag_piece = file->last_tag_piece = 0;
+			}
+			file->tags_located = TRUE;
+		}
+		if (download_file_has_pieces(file, file->first_tag_piece, file->last_tag_piece) &&
+			map_share_content_read(file->stream, file->size, file->piece_hashes, file->piece_count, content))
+		{
+			file->sendable = map_share_policy_may_send(map_share_file_judge(file->final_path, file->kind,
+				file->size, header, (long)bytes, content, map_share_campaign_read(file->stream, file->size))) ?
+				_sendable_yes : _sendable_no;
+		}
 	}
 	return file->sendable == _sendable_yes;
 }
@@ -2204,10 +2219,21 @@ static void download_finish(
 		current_files_update(TRUE);
 }
 
+/* whether a file not judged yet waits for this piece to be judged: its header's,
+then its tags' (download_file_sendable) */
+static boolean piece_judges_file(
+	struct download_file const *file,
+	long piece)
+{
+	return file->sendable == _sendable_unknown && (!piece ||
+		(file->tags_located && piece >= file->first_tag_piece && piece <= file->last_tag_piece));
+}
+
 /* the rarest piece of a file the connection has that this machine needs
 and has not asked anyone for (any it has not asked this connection for,
 once every piece has been asked for: the last few from whoever is
-quickest), or NONE */
+quickest), or NONE. Those the file is judged by come first: nothing of it is
+passed on until they are had. */
 static long piece_choose(
 	struct connection *connection,
 	short connection_file,
@@ -2217,6 +2243,7 @@ static long piece_choose(
 	struct download_file *file = &globals->download.files[connection->download_file[connection_file]];
 	long best = NONE;
 	short best_count = 0x7FFF;
+	boolean best_judges = FALSE;
 	long start;
 	long step;
 
@@ -2228,10 +2255,12 @@ static long piece_choose(
 	for (step = 0; step < file->piece_count; step++)
 	{
 		long piece = (start + step) % file->piece_count;
+		boolean judges = piece_judges_file(file, piece);
 		short count = 0;
 		short index;
 
-		if ((file->have[piece >> 3] & (1 << (piece & 7))) || (!again && file->asked[piece]) ||
+		if ((best_judges && !judges) || (file->have[piece >> 3] & (1 << (piece & 7))) ||
+			(!again && file->asked[piece]) ||
 			(again && file->asked[piece] >= 2))
 		{
 			continue;
@@ -2265,10 +2294,11 @@ static long piece_choose(
 			if (other_file < other->file_count && remote_piece_had(other, other_file, piece))
 				count++;
 		}
-		if (count < best_count)
+		if (count < best_count || (judges && !best_judges))
 		{
 			best = piece;
 			best_count = count;
+			best_judges = judges;
 		}
 	}
 	return best;
