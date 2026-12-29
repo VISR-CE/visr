@@ -727,6 +727,7 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 	byte block[SAVED_GAME_FILE_BLOCK_SIZE];
 	byte old_block[SAVED_GAME_FILE_BLOCK_SIZE];
 	struct file_reference file;
+	boolean saved = FALSE; /* port */
 
 	match_assert(
 		"c:\\halo\\SOURCE\\saved games\\playlist_profile.c",
@@ -740,7 +741,6 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 	if (saved_game_files_take_mutex())
 	{
 		long playlist_profile_index = request->playlist_profile_index;
-		boolean failed = FALSE;
 		struct game_variant *variant = &request->variant;
 
 		/* port: the file is replaced whole (saved_game_file_write_block), so it is not opened; a write that
@@ -769,15 +769,15 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 				saved_game_file_close(&file, playlist_profile_index);
 			}
 
-			if (!saved_game_file_write_block(playlist_profile_index, block))
+			saved = saved_game_file_write_block(playlist_profile_index, block);
+			if (!saved)
 			{
 				error(
 					_error_silent,
 					"failed to write playlist profile to file");
-				failed = TRUE;
 			}
 
-			if (!failed &&
+			if (saved &&
 				!synchronize_metadata_display_name_with_profile_name(
 					playlist_profile_index,
 					(wchar_t *)variant))
@@ -801,6 +801,9 @@ static unsigned long __stdcall playlist_profile_write_thread_proc(
 	error(
 		_error_silent,
 		"end playlist profile write");
+	/* port: the menu shows the new values already, so whatever stopped the write is told to the player */
+	if (!saved)
+		saved_game_persist_note_failure();
 	saved_game_persist_write_pending(FALSE); /* port */
 
 	return 0;
@@ -841,6 +844,7 @@ static void playlist_profile_write(
 		&playlist_profile_globals.thread_input,
 		&playlist_profile_globals.thread))
 	{
+		saved_game_persist_note_failure();
 		saved_game_persist_write_pending(FALSE);
 	}
 

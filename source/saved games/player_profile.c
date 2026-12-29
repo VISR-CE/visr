@@ -860,6 +860,7 @@ static unsigned long __stdcall player_profile_write_thread_proc(
 	struct player_profile_file_block block = {0};
 	byte old_block[SAVED_GAME_FILE_BLOCK_SIZE], new_block[SAVED_GAME_FILE_BLOCK_SIZE];
 	struct file_reference file;
+	boolean saved = FALSE; /* port */
 
 	match_vassert("c:\\halo\\SOURCE\\saved games\\player_profile.c", 0x2D7, input, "input");
 
@@ -868,7 +869,6 @@ static unsigned long __stdcall player_profile_write_thread_proc(
 	if (saved_game_files_take_mutex())
 	{
 		long player_profile_index = request->player_profile_index;
-		boolean failed = FALSE;
 		struct player_profile *profile = &request->profile;
 
 		if (saved_game_file_open(&file, player_profile_index))
@@ -877,7 +877,7 @@ static unsigned long __stdcall player_profile_write_thread_proc(
 			write of the extension alone keeps the record and its checksum byte for byte */
 			boolean have_old = file_set_position(&file, 0) &&
 				file_read(&file, SAVED_GAME_FILE_BLOCK_SIZE, old_block);
-			boolean write = TRUE;
+			boolean write;
 			boolean closed;
 
 			if (player_profile_input_request.write_base)
@@ -897,13 +897,13 @@ static unsigned long __stdcall player_profile_write_thread_proc(
 			deleted it. */
 			closed = saved_game_file_close(&file, player_profile_index);
 
-			if (write && !saved_game_file_write_block(player_profile_index, new_block))
+			saved = write && saved_game_file_write_block(player_profile_index, new_block);
+			if (!saved)
 			{
 				error(_error_silent, "failed to write player profile to file");
-				failed = TRUE;
 			}
 
-			if (closed && !failed &&
+			if (closed && saved &&
 				player_profile_input_request.write_base &&
 				!synchronize_metadata_display_name_with_profile_name(player_profile_index, profile->player_name))
 			{
@@ -925,6 +925,9 @@ static unsigned long __stdcall player_profile_write_thread_proc(
 	}
 
 	error(_error_silent, "end player profile write");
+	/* port: the menu shows the new value already, so whatever stopped the write is told to the player */
+	if (!saved)
+		saved_game_persist_note_failure();
 	saved_game_persist_write_pending(FALSE); /* port */
 
 	return 0;
@@ -1024,6 +1027,7 @@ static void player_profile_write(
 		&player_profile_globals.write_request,
 		&player_profile_globals.thread))
 	{
+		saved_game_persist_note_failure();
 		saved_game_persist_write_pending(FALSE);
 	}
 

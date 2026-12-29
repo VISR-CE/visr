@@ -1092,6 +1092,14 @@ int main(int argc, char **argv)
 		enumerate_memory_units();
 		result = entry_count;
 	}
+	else if (!strcmp(run, "profile_no_mutex") || !strcmp(run, "gametype_no_mutex"))
+	{
+		mutex_refused = 1;
+		if (!strcmp(run, "profile_no_mutex"))
+			write_profile(L"old");
+		else
+			write_gametype(L"oldtype");
+	}
 	/* the write's thread cannot be made */
 	else if (!strcmp(run, "profile_no_thread") || !strcmp(run, "gametype_no_thread"))
 	{
@@ -1103,6 +1111,7 @@ int main(int argc, char **argv)
 	}
 	else
 		assert(!"a run this probe has");
-	printf("steps=%d deletes=%d result=%ld pending=%d unguarded=%d\n", steps, deletes, result, pending, steps_without_mutex);
+	printf("steps=%d deletes=%d result=%ld pending=%d unguarded=%d told=%d\n", steps, deletes, result, pending,
+		steps_without_mutex, save_failed);
 	return 0;
 }

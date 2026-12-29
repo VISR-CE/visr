@@ -260,6 +260,24 @@ def test_a_write_whose_thread_cannot_be_made_is_not_left_pending(probe, tmp_path
     assert result["pending"] == "0" and result["steps"] == "0" and state(probe, folder, path, kind) == old
 
 
+@pytest.mark.parametrize("cause", ["no_mutex", "no_thread", "no_file", "fail:1"])
+@pytest.mark.parametrize("name", ["profile", "gametype"])
+def test_a_write_that_does_not_happen_is_told_to_the_player(probe, tmp_path, name, cause):
+    """The menu shows the new setting before its write runs, so whatever stops the write has to be told
+    (saved_game_persist_update shows it): not only a file the disk refuses, also a write that never starts."""
+    path, _, kind = RUNS[name]
+    folder = fresh(probe, tmp_path / "told")
+    assert fields(run(probe, fresh(probe, tmp_path / "clean"), name))["told"] == "0"
+    if cause == "no_file":
+        (folder / path).unlink()
+        (folder / path).mkdir()
+    old = None if cause == "no_file" else state(probe, folder, path, kind)
+    result = fields(run(probe, folder, *([name, cause] if ":" in cause else
+                                         [name if cause == "no_file" else f"{name}_{cause}"])))
+    assert result["told"] == "1" and result["pending"] == "0"
+    assert old is None or state(probe, folder, path, kind) == old
+
+
 @pytest.mark.parametrize("name", ["new_profile", "new_gametype"])
 def test_a_file_that_cannot_be_made_is_not_listed_and_leaves_no_folder(probe, tmp_path, name):
     path, _, kind = RUNS[name]
