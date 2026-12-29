@@ -58,3 +58,29 @@ def test_a_report_s_runs_are_read_and_runs_without_a_recording_are_left_out(tmp_
         {"index": 1, "recording": "c40-bench", "status": "ok", "note": note(STRAIGHT)}]}))
     found = benchmark_routes.by_recording([report])
     assert list(found) == ["c40-bench"] and found["c40-bench"][0][2] == STRAIGHT
+
+
+def test_a_replay_that_missed_its_seeds_is_named_with_the_build_it_was_recorded_on(tmp_path, capsys):
+    path = run_file(tmp_path, "a", "b30", [(0, 1, 2, 3), (300, 2, 2, 3)])
+    path = path or next(tmp_path.rglob("*.json"))
+    report = json.loads(path.read_text())
+    assert benchmark_routes.main(["compare", str(path)]) in (0, None)
+    assert "recorded on" not in capsys.readouterr().out  # a report from before runs carried it still loads
+
+    runs = report.get("runs", [report]) if isinstance(report, dict) else report
+    runs[0]["replay"] = {"recorded_build": "20261021.004712", "seed_checks": 900, "seed_misses": 12,
+                         "first_seed_miss": {"segment": 1, "tick": 42}, "worst_route_distance": 0.4,
+                         "left_route": False}
+    path.write_text(json.dumps(report))
+    assert benchmark_routes.main(["compare", str(path)]) in (0, None)
+    out = capsys.readouterr().out
+    assert "recorded on build 20261021.004712: LEFT THE TAKE: 12 of 900" in out and "segment 1, tick 42" in out
+
+
+def test_a_replay_without_drift_or_build_is_not_reported_as_drift():
+    verdict = benchmark_routes.replay_verdict
+    assert verdict({}) is None
+    assert verdict({"replay": {"recorded_build": None, "seed_checks": 0, "seed_misses": 0}}) == (
+        "recorded on build unknown: no random seeds to check")
+    assert "LEFT" not in verdict({"replay": {"recorded_build": "1.2", "seed_checks": 5, "seed_misses": 0}})
+    assert "LEFT THE ROUTE" in verdict({"replay": {"seed_checks": 5, "left_route": True, "worst_route_distance": 3}})

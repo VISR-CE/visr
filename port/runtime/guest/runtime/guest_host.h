@@ -150,6 +150,8 @@ void host_benchmark_phase(int phase);
 void host_benchmark_window(int open, int width, int height, int opened_tick);
 /* Bounded resolved graphics JSON, published only during an open measured window. */
 void host_benchmark_graphics(const char *json);
+/* how closely the run's replay followed its take (benchmark_replay.h), as JSON; before host_benchmark_end */
+void host_benchmark_replay(const char *json);
 /* the run is over: a status by name (benchmark_plan.h) and a note for the report */
 void host_benchmark_end(const char *status, const char *note);
 /* A fatal guest assertion seals the active run and writes a failed partial report immediately. */

@@ -625,6 +625,8 @@ __attribute__((weak)) void host_benchmark_frame_waits(double gpu_wait, double wo
 { }
 __attribute__((weak)) void host_benchmark_graphics(const char *json)
 { }
+__attribute__((weak)) void host_benchmark_replay(const char *json)
+{ }
 __attribute__((weak)) void host_benchmark_install(void)
 { }
 __attribute__((weak)) void host_benchmark_live(struct benchmark_live_snapshot *snapshot)

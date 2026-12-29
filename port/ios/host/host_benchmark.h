@@ -42,6 +42,8 @@ void host_benchmark_upscaler(const char *requested, unsigned effective_paths);
 void host_benchmark_compositor_frame(int view, int width, int height);
 /* Bounded typed configuration from the guest resolver during an open measurement window. */
 void host_benchmark_graphics(const char *json);
+/* how closely the run's replay followed its take (port/runtime/benchmark_replay.h), before host_benchmark_end */
+void host_benchmark_replay(const char *json);
 
 /* the Metal backend, at each present: seconds since the last one, the frame's CPU and GPU seconds (negative:
    unknown), the display's refresh period (0: unknown), and the parts of the CPU time spent running the

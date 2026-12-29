@@ -413,6 +413,8 @@ static NSDictionary *upscaler_metadata(void)
 }
 
 static NSDictionary *graphics_first, *graphics_last;
+/* how closely the run's replay followed its take; nil when the run played none */
+static NSDictionary *replay_fidelity;
 static BOOL graphics_changed;
 static NSUInteger graphics_snapshots, graphics_invalid;
 /* probe-region: graphics-validator */
@@ -970,6 +972,15 @@ static void record_run_context(NSMutableDictionary *record, const struct benchma
     }
 }
 
+void host_benchmark_replay(const char *json) {
+    if (!atomic_load(&running) || !json) return;
+    NSDictionary *fidelity = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:strlen(json)]
+        options:0 error:NULL];
+    os_unfair_lock_lock(&lock);
+    replay_fidelity = [fidelity isKindOfClass:NSDictionary.class] ? fidelity : nil;
+    os_unfair_lock_unlock(&lock);
+}
+
 /* A skipped case must not inherit the previous case's window, graphics or shader evidence. */
 static void reset_run_record(void) {
     run_workload_variable = run_workload_seen = 0;
@@ -983,6 +994,7 @@ static void reset_run_record(void) {
     upscaler_requests = upscaler_paths = 0;
     memset(upscaler_frames, 0, sizeof(upscaler_frames));
     graphics_first = graphics_last = nil;
+    replay_fidelity = nil;
     graphics_changed = NO;
     graphics_snapshots = graphics_invalid = 0;
     os_unfair_lock_unlock(&lock);
@@ -1055,6 +1067,10 @@ static BOOL write_run(const struct benchmark_run *finished, enum benchmark_statu
     record_run_context(record, scene, status);
     NSDictionary *upscaler = upscaler_metadata();
     record[@"upscaler"] = upscaler;
+    os_unfair_lock_lock(&lock);
+    NSDictionary *fidelity = replay_fidelity;
+    os_unfair_lock_unlock(&lock);
+    if (fidelity) record[@"replay"] = fidelity;
     /* dynamic resolution: render_size is the ceiling; here the lines the window's frames rendered at */
     if (dynamic_line_count) {
         NSMutableArray *levels = [NSMutableArray array];

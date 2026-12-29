@@ -98,6 +98,32 @@ def compare_routes(a, b):
     return compared, worst, parted
 
 
+def replay_verdict(run):
+    """how a run's replay followed its take ("replay", port/runtime/benchmark_replay.h); None for a report written
+    before runs carried it. A replay can stay within the route's tolerance after its random seeds have parted."""
+    replay = run.get("replay")
+    if not isinstance(replay, dict):
+        return None
+    recorded = f"recorded on build {replay.get('recorded_build') or 'unknown'}"
+    misses, checks = replay.get("seed_misses", 0), replay.get("seed_checks", 0)
+    if misses:
+        first = replay.get("first_seed_miss") or {}
+        return (f"{recorded}: LEFT THE TAKE: {misses} of {checks} random seeds differed, first at segment "
+                f"{first.get('segment')}, tick {first.get('tick')}; worst route distance "
+                f"{replay.get('worst_route_distance', 0):.2f}")
+    if replay.get("left_route"):
+        return f"{recorded}: LEFT THE ROUTE: worst distance {replay.get('worst_route_distance', 0):.2f}"
+    return f"{recorded}: " + (f"all {checks} random seeds matched" if checks else "no random seeds to check")
+
+
+def print_replay_verdicts(paths):
+    for path in paths:
+        for label, run in load_runs(path):
+            verdict = replay_verdict(run) if run.get("recording") else None
+            if verdict:
+                print(f"{run['recording']} ({label}) {verdict}")
+
+
 def by_recording(paths):
     """recording name -> [(label, status, points)] for runs that replayed a recording and logged a route"""
     found = {}
@@ -120,6 +146,7 @@ def main(arguments=None):
             sub.add_argument("--minimum", type=int, default=3, help="replays that must agree (default 3)")
     args = parser.parse_args(arguments)
     failed = False
+    print_replay_verdicts(args.inputs)
     for recording, replays in sorted(by_recording(args.inputs).items()):
         first_label, _, first = replays[0]
         print(f"{recording}: {len(replays)} replays, {len(first)} points in the first ({first_label}), "

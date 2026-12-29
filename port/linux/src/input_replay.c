@@ -205,7 +205,7 @@ static struct
 	BOOL help_off;
 	/* ticks whose random seeds, as the game had them before the recording's were set, were not the recording's:
 	the tick before drew a different count of random numbers, so the replay had left the take's path there */
-	long global_misses;
+	struct benchmark_replay fidelity;
 	/* the seeds as the last tick's hook found them, before the recording's were set */
 	unsigned long found_seeds[2];
 	BOOL preroll, preroll_timeline;
@@ -427,6 +427,8 @@ static void route_load(void)
 			first_tick = tick;
 		else if (sscanf(line, "enemy_multiplier = %lf", &recorded) == 1)
 			multiplier = recorded >= 1.0 ? recorded : 1.0;
+		else if (!strncmp(line, "version = ", 10))
+			benchmark_replay_route_line(&replay.fidelity, line);
 		else if (!strncmp(line, "scenario_help = off", 19))
 			replay.help_off = TRUE;
 		else if (sscanf(line, "difficulty = %15s", replay.route_difficulty) == 1)
@@ -958,6 +960,12 @@ int input_replay_ended(void)
 	return !*replay.replay_path || replay.replay_finished;
 }
 
+/* how closely the replay begun last has followed its take; cleared when another begins */
+const struct benchmark_replay *input_replay_fidelity(void)
+{
+	return &replay.fidelity;
+}
+
 /* how many times the game time has gone back during this replay, and the recorded length in ticks */
 long input_replay_segment(void)
 {
@@ -1051,9 +1059,13 @@ cut off by the game's exit and a replay that reached its last action report
 the same moment) */
 static void log_ended(void)
 {
+	char fidelity[256];
+
 	if (replay.ended_logged)
 		return;
 	replay.ended_logged = TRUE;
+	benchmark_replay_text(&replay.fidelity, fidelity, sizeof(fidelity));
+	platform_log("debug.input_replay: %s: %s", replay.replay_name, fidelity);
 	if (replay.unit_known)
 		platform_log("debug.input_replay: ended at tick %ld, unit at (%.4f %.4f %.4f) facing yaw %.2f aim yaw %.2f",
 			replay.unit_tick, replay.unit_position[0], replay.unit_position[1], replay.unit_position[2],
@@ -1258,7 +1270,7 @@ static void route_log(long tick, const char *took)
 		input_replay_fight_state(&body, &shield, &actors, &dead);
 		platform_log("debug.input_replay: route segment %ld tick %ld at %.2f,%.2f,%.2f (%s; body %.2f shield %.2f "
 			"actors %ld dead %ld; seed misses %ld; found %08lx %08lx)", replay.segment, tick,
-			position[0], position[1], position[2], took, body, shield, actors, dead, replay.global_misses,
+			position[0], position[1], position[2], took, body, shield, actors, dead, replay.fidelity.seed_misses,
 			replay.found_seeds[0], replay.found_seeds[1]);
 	}
 	else
@@ -1604,7 +1616,7 @@ void input_replay_tick_action(void *action)
 
 					/* (the global sequence is the simulation's own: a miss there is a replay off the take's path; the local
 					one is drawn from by what is only drawn, so a miss there alone does not leave the path) */
-					if (seeds[0] != recorded[0] && !replay.global_misses++)
+					if (benchmark_replay_seed(&replay.fidelity, replay.segment, tick, seeds[0], recorded[0]))
 						platform_log("debug.input_replay: segment %ld, tick %ld: the game's global seed %08lx is not the "
 							"recording's %08lx: the replay left the take's path in the tick before", replay.segment, tick,
 							seeds[0], recorded[0]);
@@ -1769,16 +1781,18 @@ static void benchmark_report(long width, long height)
 	for (index = 0; index < 2; index++)
 	{
 		FILE *out = index ? file : NULL;
-		char text[1024];
+		char text[1024], fidelity[256];
 
+		benchmark_replay_text(&replay.fidelity, fidelity, sizeof(fidelity));
 		snprintf(text, sizeof(text),
 			"benchmark %s: %ld frames in %.2f s, %.1f frames a second; render %ldx%ld\n"
 			"frame ms: average %.2f, median %.2f, 95th %.2f, 99th %.2f, worst %.2f\n"
-			"frames over 90 Hz %ld, 60 Hz %ld, 45 Hz %ld, 30 Hz %ld (of %ld)\n",
+			"frames over 90 Hz %ld, 60 Hz %ld, 45 Hz %ld, 30 Hz %ld (of %ld)\n"
+			"replay: %s\n",
 			replay.replay_name, replay.frame_count, total / 1000.0, 1000.0 * (double)replay.frame_count / total,
 			width, height, total / (double)replay.frame_count, sorted[replay.frame_count / 2],
 			sorted[replay.frame_count * 95 / 100], sorted[replay.frame_count * 99 / 100], sorted[replay.frame_count - 1],
-			over[0], over[1], over[2], over[3], replay.frame_count);
+			over[0], over[1], over[2], over[3], replay.frame_count, fidelity);
 		if (out)
 			fputs(text, out);
 		else

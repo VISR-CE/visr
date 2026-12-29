@@ -44,6 +44,7 @@ int host_benchmark_next(char *text, unsigned int size);
 void host_benchmark_phase(int phase);
 void host_benchmark_window(int open, int width, int height, int opened_tick);
 void host_benchmark_graphics(const char *json);
+void host_benchmark_replay(const char *json);
 int host_external_active(void);
 void host_benchmark_end(const char *status, const char *note);
 void host_benchmark_fault(const char *note);
@@ -590,6 +591,14 @@ static void finish(const char *status, const char *note)
 	suite_presented(0);
 	if (graphics_window_open) benchmark_graphics_window(0,0,0);
 	platform_log("benchmark suite: %s ends: %s%s%s", suite.scene, status, *note ? ", " : "", note);
+	/* (before the end: the host writes the run's record there, and the next replay clears these counts) */
+	if (*suite.recording)
+	{
+		char json[BENCHMARK_REPLAY_JSON_SIZE];
+
+		if (benchmark_replay_json(input_replay_fidelity(), suite.worst_distance, suite.diverged, json, sizeof(json)))
+			host_benchmark_replay(json);
+	}
 	host_benchmark_end(status, note);
 	/* One capture of the first frame after the timer stopped (debug.benchmark_window_shot); off unless set.
 	The guest owns the renderer, so the request is made here, not by the host. */
