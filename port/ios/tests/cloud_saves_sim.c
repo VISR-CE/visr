@@ -35,6 +35,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
+#include <pthread.h>
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -288,6 +289,9 @@ static struct { int fd, device; } held_fds[32];
 static int held_fd_count;
 static struct { DIR *dir; int device; } held_dirs[32];
 static int held_dir_count;
+/* locks an app holds: an ended app's process is gone, and its locks with it */
+static struct { pthread_mutex_t *mutex; int device; } held_locks[8];
+static int held_lock_count;
 
 static void op_tick(void)
 {
@@ -455,6 +459,32 @@ static void fd_hold(int fd)
 	assert(held_fd_count < 32);
 	held_fds[held_fd_count].fd = fd;
 	held_fds[held_fd_count++].device = held_device();
+}
+
+int sim_mutex_lock(pthread_mutex_t *mutex)
+{
+	int status = pthread_mutex_lock(mutex);
+
+	if (status == 0)
+	{
+		assert(held_lock_count < 8);
+		held_locks[held_lock_count].mutex = mutex;
+		held_locks[held_lock_count++].device = held_device();
+	}
+	return status;
+}
+
+int sim_mutex_unlock(pthread_mutex_t *mutex)
+{
+	int i;
+
+	for (i = 0; i < held_lock_count; i++)
+		if (held_locks[i].mutex == mutex)
+		{
+			held_locks[i] = held_locks[--held_lock_count];
+			break;
+		}
+	return pthread_mutex_unlock(mutex);
 }
 
 static void fd_release(int fd)
@@ -1327,6 +1357,12 @@ static void app_dies(struct device *device)
 		{
 			close(held_fds[i].fd);
 			held_fds[i] = held_fds[--held_fd_count];
+		}
+	for (i = held_lock_count - 1; i >= 0; i--)
+		if (held_locks[i].device == device->index)
+		{
+			pthread_mutex_unlock(held_locks[i].mutex);
+			held_locks[i] = held_locks[--held_lock_count];
 		}
 	for (i = held_dir_count - 1; i >= 0; i--)
 		if (held_dirs[i].device == device->index)

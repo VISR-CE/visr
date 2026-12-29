@@ -1,12 +1,13 @@
 /* Force-included (-include) ahead of port/runtime/cloud_saves.c when it is built for the simulator
    (cloud_saves_sim.c). The engine's source is not changed: its calls that change a file, hold a
-   handle or hold memory go through the simulator, which counts them (an app can be ended before
+   handle, a lock or memory go through the simulator, which counts them (an app can be ended before
    any of them), gives the files the simulated device's clock, and takes back what an ended app held. */
 #ifndef SIM_SHIM_H
 #define SIM_SHIM_H
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +32,8 @@ void *sim_calloc(size_t count, size_t size);
 void *sim_realloc(void *pointer, size_t size);
 void sim_free(void *pointer);
 char *sim_strdup(const char *text);
+int sim_mutex_lock(pthread_mutex_t *mutex);
+int sim_mutex_unlock(pthread_mutex_t *mutex);
 
 #define unlink(...) sim_unlink(__VA_ARGS__)
 #define rmdir(...) sim_rmdir(__VA_ARGS__)
@@ -49,5 +52,7 @@ char *sim_strdup(const char *text);
 #define realloc(...) sim_realloc(__VA_ARGS__)
 #define free(...) sim_free(__VA_ARGS__)
 #define strdup(...) sim_strdup(__VA_ARGS__)
+#define pthread_mutex_lock(...) sim_mutex_lock(__VA_ARGS__)
+#define pthread_mutex_unlock(...) sim_mutex_unlock(__VA_ARGS__)
 
 #endif
