@@ -22,6 +22,7 @@ PREAMBLE = r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "port/ios/host/host_player_text.h"
 #define HOST_LOG_INFO 0
 #define host_logf(...) ((void)0)
 static _Atomic int cloud_active;
@@ -135,8 +136,8 @@ int main(void) { @autoreleasepool {
     path = tmp_path / "preferences.m"
     path.write_text(source)
     binary = tmp_path / "preferences"
-    cc.build([path], output=binary, apple=True, options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"],
-             host_stubs=True)
+    cc.build([path], output=binary, apple=True, includes=["."],
+             options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"], host_stubs=True)
     # Even this environment value must not opt the player in.
     environment = {key: value for key, value in os.environ.items()
                    if key not in {"HALO_RUNNER", "HALO_BENCHMARK_SUITE", "HALO_CLOUD_SAVES", "PROBE_SUPPRESS"}}
