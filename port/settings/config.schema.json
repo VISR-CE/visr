@@ -2249,6 +2249,17 @@
             "desktop"
           ]
         },
+        "ai_path_record": {
+          "type": "boolean",
+          "default": false,
+          "description": "Every path an actor asks for is copied into the records behind the AI path displays, about 200 KB of writes a path. Off, that happens only while ai_render_paths or ai_render_paths_failed is on, so a path shows from the next request after the display is turned on. The paths are the same.",
+          "x-environment": "HALO_AI_PATH_RECORD",
+          "x-environment-style": "value",
+          "x-platforms": [
+            "apple",
+            "desktop"
+          ]
+        },
         "collision_candidates": {
           "type": "boolean",
           "default": true,

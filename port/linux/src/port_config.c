@@ -845,6 +845,11 @@ static const struct config_setting config_settings[] =
 		"quads) in the same state are made as one draw, in the same order: the same\n"
 		"pictures with fewer draws. Read again each tick, so it can be flipped\n"
 		"while the game runs." },
+	{ "debug.ai_path_record", _config_boolean, "false", "HALO_AI_PATH_RECORD", _environment_value, _platform_all,
+		"Every path an actor asks for is copied into the records behind the AI path\n"
+		"displays, about 200 KB of writes a path. Off, that happens only while\n"
+		"ai_render_paths or ai_render_paths_failed is on, so a path shows from the\n"
+		"next request after the display is turned on. The paths are the same." },
 	{ "debug.collision_candidates", _config_boolean, "true", "HALO_COLLISION_CANDIDATES", _environment_value, _platform_all,
 		"Each cluster keeps a second list of its vehicles, scenery and other objects\n"
 		"that are not bipeds, items or projectiles, and a collision ray that tests\n"
