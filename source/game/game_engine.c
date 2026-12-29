@@ -861,6 +861,7 @@ void game_engine_post_rasterize_post_game(
 /* port: the scores' buttons on touch (source/interface/ui_widget.c) */
 boolean ui_widget_port_postgame_legend(long font_index, real alpha, boolean pick_game);
 boolean ui_widget_port_postgame_pressed(short button);
+boolean ui_widget_port_postgame_takes_buttons(boolean any_down);
 
 static boolean internal_rasterize_score(
 	long player_index,
@@ -4798,6 +4799,11 @@ void game_engine_update_non_deterministic(
 			game_engine_globals.postgame_progress += delta_seconds;
 			if (game_engine_globals.postgame_progress > 1.0f)
 				game_engine_globals.postgame_progress = 1.0f;
+
+			/* port: not the press that closed a menu over the scores */
+			if (!ui_widget_port_postgame_takes_buttons(test_any_gamepad_button(0) || test_any_gamepad_button(1) ||
+				test_any_gamepad_button(12) || test_any_gamepad_button(13)))
+				break;
 
 			/* port: or a tap on the scores' PICK GAME and QUIT buttons (ui_widget.c) */
 			if (test_any_gamepad_button(0) || test_any_gamepad_button(12) || ui_widget_port_postgame_pressed(0))

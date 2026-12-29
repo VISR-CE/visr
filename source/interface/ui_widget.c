@@ -8532,6 +8532,28 @@ boolean ui_widget_port_postgame_pressed(
 	return TRUE;
 }
 
+/* port: whether the scores after a game may act on the pads' buttons. A menu over them (a dialog, the pause menu, the
+keyboard) takes the buttons, and the press that closed it is still down when the scores read the pads next, so they
+wait until every button is up again. input_hold.h is not this latch: it gives a button that was down before the screen
+back to the player's controls, and here that button would leave the scores. */
+static boolean ui_postgame_buttons_covered = FALSE;
+
+static void ui_widget_port_postgame_note_cover(
+	void)
+{
+	if (ui_widgets_active() || virtual_keyboard_active())
+		ui_postgame_buttons_covered = TRUE;
+}
+
+boolean ui_widget_port_postgame_takes_buttons(
+	boolean any_down)
+{
+	if (!any_down)
+		ui_postgame_buttons_covered = FALSE;
+	ui_widget_port_postgame_note_cover();
+	return !ui_postgame_buttons_covered;
+}
+
 /* port: whether this screen's back action goes to another menu screen, the only case the touch BACK chevron (and the
 edge swipe) is for. The menus' data says where a screen's back goes when it is not another screen (halo_menu_meta.h's
 back, the <back> element): the game in progress (the top of the pause menu), or nowhere (the title, a dialog, which
@@ -12790,6 +12812,8 @@ void process_ui_widgets(
 		644,
 		widget_globals.initialized);
 	widget_globals.current_system_milliseconds = system_milliseconds();
+	/* port: (before this frame's presses can close the menu) */
+	ui_widget_port_postgame_note_cover();
 	/* port: save ui.map pictures outside texture resolution, before a later game map needs them. */
 	if (we_are_at_the_main_menu)
 	{
