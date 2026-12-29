@@ -90,7 +90,7 @@ def probe(tmp_path_factory):
     source.write_text("\n".join([*parts, MAIN]))
     assert probe_source.available(), "a C compiler is required for the set-aside test"
     return probe_source.build([source], folder / "probe", includes=[ROOT / "port/runtime"], relaxed=[
-        "unused-function", "unused-parameter", "unused-variable", "unused-value", "sign-compare"])
+        "unused-function", "unused-parameter", "unused-variable", "unused-value", "sign-compare"], compiler="clang")
 
 
 def image(layout=LAYOUT, level=b"a30", difficulty=2, players=1, damaged=False):
