@@ -61,6 +61,7 @@ static struct
 	long version;
 	enum cloud_status fail[OP_COUNT];
 	int fail_count[OP_COUNT];
+	int fail_after[OP_COUNT];
 	int lose_reply;                    /* the next save is done but answers "retry" */
 	int full;                          /* no room for a new record or for files; a mark on a record still goes */
 	const char *unreadable;            /* records whose name begins so cannot be fetched now */
@@ -85,6 +86,11 @@ static int cloud_fails(int op, enum cloud_status *status)
 {
 	if (cloud.fail_count[op] <= 0)
 		return 0;
+	if (cloud.fail_after[op] > 0)
+	{
+		cloud.fail_after[op]--;
+		return 0;
+	}
 	cloud.fail_count[op]--;
 	*status = cloud.fail[op];
 	return 1;
@@ -94,6 +100,14 @@ static void fail_next(int op, enum cloud_status status, int count)
 {
 	cloud.fail[op] = status;
 	cloud.fail_count[op] = count;
+	cloud.fail_after[op] = 0;
+}
+
+/* The same, once the next `after` calls have worked. */
+static void fail_later(int op, enum cloud_status status, int count, int after)
+{
+	fail_next(op, status, count);
+	cloud.fail_after[op] = after;
 }
 
 static struct fake_record *cloud_find(const char *name)
@@ -1754,6 +1768,18 @@ static void test_use_the_other_one(void)
 	fail_next(OP_FETCH, CLOUD_RETRY, 5);
 	CHECK(cloud_engine_restore_copy(a.engine, "slot-" SLOT) != CLOUD_OK && file_variation(&a, SLOT, "blam.sav") == 1);
 	fail_next(OP_FETCH, CLOUD_OK, 0);
+	/* one whose upload fails is done on this device, and says so: asked for again it would swap the save back. The next
+	   pass sends it */
+	device_restart(&a);
+	fail_later(OP_SAVE, CLOUD_RETRY, 5, 1); /* the version it replaces is set aside first */
+	CHECK_RESTORE(a.engine, "slot-" SLOT, CLOUD_OK);
+	CHECK(file_variation(&a, SLOT, "blam.sav") == 2 && cloud_engine_state(a.engine) == CLOUD_STATE_PENDING);
+	fail_next(OP_SAVE, CLOUD_OK, 0);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && file_variation(&a, SLOT, "blam.sav") == 2);
+	CHECK(launch(&b) == CLOUD_STATE_IDLE && file_variation(&b, SLOT, "blam.sav") == 2);
+	device_restart(&a);
+	CHECK_RESTORE(a.engine, "slot-" SLOT, CLOUD_OK);
+	CHECK(file_variation(&a, SLOT, "blam.sav") == 1);
 	/* nor once the game has started */
 	a.game_started = 1;
 	CHECK(cloud_engine_restore_copy(a.engine, "slot-" SLOT) != CLOUD_OK && file_variation(&a, SLOT, "blam.sav") == 1);

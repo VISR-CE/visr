@@ -98,8 +98,8 @@ MUTANTS: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {
         "an app that ended in a download takes the files for progress made here (and a restored copy is removed, as it "
         "once was: the copy alone would save the version sent over)",
         [("\treceiving_settle(engine, unit->name, unit->local ? unit->hash : \"\");\n", ""),
-         ("\t\t\tstatus = unit_upload(engine, &unit, tag);\n", "\t\t\tstatus = unit_upload(engine, &unit, tag);\n"
-          "\t\t\tif (status == CLOUD_OK)\n\t\t\t\tengine->store.remove(engine->store.context, chosen.name);\n")], SCENARIOS),
+         ("\t\t\tsent = unit_upload(engine, &unit, tag);\n", "\t\t\tsent = unit_upload(engine, &unit, tag);\n"
+          "\t\t\tif (sent == CLOUD_OK)\n\t\t\t\tengine->store.remove(engine->store.context, chosen.name);\n")], SCENARIOS),
 }
 
 

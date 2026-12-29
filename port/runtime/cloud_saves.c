@@ -3360,7 +3360,7 @@ enum cloud_status cloud_engine_restore_copy(struct cloud_engine *engine, const c
 	struct local_slot local;
 	struct unit unit;
 	enum cloud_state state;
-	enum cloud_status status = CLOUD_NOT_FOUND;
+	enum cloud_status status = CLOUD_NOT_FOUND, sent = CLOUD_OK;
 	long long best = -1;
 	int i, found = 0, saved_game;
 
@@ -3453,14 +3453,15 @@ enum cloud_status cloud_engine_restore_copy(struct cloud_engine *engine, const c
 			char tag[CLOUD_TAG_SIZE] = "";
 
 			/* until the bytes are up they are this device's own change on what the cloud holds, and the next pass sends
-			   them if this one cannot */
+			   them if this one cannot: the restore is done either way, and a caller told otherwise would ask again and
+			   swap the save back */
 			base_drop(engine, unit.name);
 			if (current)
 			{
 				copy_text(tag, sizeof(tag), current->tag);
 				base_set(engine, unit.name, content_of(engine, current), tag);
 			}
-			status = unit_upload(engine, &unit, tag);
+			sent = unit_upload(engine, &unit, tag);
 		}
 		else
 		{
@@ -3479,7 +3480,7 @@ enum cloud_status cloud_engine_restore_copy(struct cloud_engine *engine, const c
 		engine_log(engine, "restored %s", chosen.name);
 	else
 		engine_log(engine, "could not restore %s now", chosen.name);
-	pass_end(engine, status == CLOUD_OK ? CLOUD_STATE_IDLE : CLOUD_STATE_PENDING);
+	pass_end(engine, status == CLOUD_OK && sent == CLOUD_OK ? CLOUD_STATE_IDLE : CLOUD_STATE_PENDING);
 	return status;
 }
 
