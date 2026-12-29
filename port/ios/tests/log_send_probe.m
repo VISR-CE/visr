@@ -69,17 +69,17 @@ int main(void) {
         int descriptor = fileno(log);
         assert([read_file(@"ios-runtime.previous.log") isEqual:@"last session\n"]);
         assert(access("ios-runtime.rotated.log", F_OK) != 0);
-        assert([read_file(@"ios-runtime.log") length] == 0);
+        assert([read_file(@"ios-runtime.log") isEqual:@HOST_LOG_MARKER]);
 
-        /* an empty log does not replace the previous one at the next start */
+        /* past the limit the log goes on in a new file, which starts with the marker too */
         host_log_file_line("first");
         for (int i = 0; i < 40; i++) host_log_file_line("a line of the current session, number x");
         host_log_file_line("the last line");
         assert(fileno(log) == descriptor);
         NSString *rotated = read_file(@"ios-runtime.rotated.log"), *current = read_file(@"ios-runtime.log");
-        assert(rotated.length > 0 && rotated.length <= 340); /* (the last of several rotations) */
-        assert([current hasPrefix:@"(log continued"] && [current hasSuffix:@"the last line\n"]);
-        assert(current.length <= 340);
+        assert(rotated.length > 0 && rotated.length <= 300 && [rotated hasPrefix:@HOST_LOG_MARKER]); /* (the last of several rotations) */
+        assert([current hasPrefix:@HOST_LOG_MARKER "(log continued"] && [current hasSuffix:@"the last line\n"]);
+        assert(current.length <= 300);
 
         /* the files go in the order they were written, each under its name */
         NSString *all = [[NSString alloc] initWithData:combined_logs() encoding:NSUTF8StringEncoding];
@@ -87,7 +87,21 @@ int main(void) {
         NSRange middle = [all rangeOfString:@"===== ios-runtime.rotated.log"];
         NSRange last = [all rangeOfString:@"===== ios-runtime.log"];
         assert(previous.location == 0 && middle.location > previous.location && last.location > middle.location);
-        assert([all containsString:@"last session"] && [all hasSuffix:@"the last line\n"]);
+        assert(![all containsString:@"last session"] && [all hasSuffix:@"the last line\n"]);
+
+        /* a log without the marker as its first bytes is from a build that did not mark names: only a line about
+           it goes. A name can hold the marker, and a file can be cut inside it. */
+        for (NSString *old in @[@"audio route: Sam's AirPods\n", @"audio route: Sam's AirPods\n" HOST_LOG_MARKER "Sam\n",
+                                @" " HOST_LOG_MARKER "Sam\n", @"(log format 2: private", @"(log format 2: Sam\n"]) {
+            [old writeToFile:@"ios-runtime.previous.log" atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            NSString *left = [[NSString alloc] initWithData:combined_logs() encoding:NSUTF8StringEncoding];
+            NSString *start = [NSString stringWithFormat:@"===== ios-runtime.previous.log (%lu bytes) =====\n"
+                "(left out: written by an older version)\n===== ios-runtime.rotated.log", (unsigned long)old.length];
+            assert([left hasPrefix:start] && ![left containsString:@"Sam"]);
+        }
+        [@HOST_LOG_MARKER "kept" writeToFile:@"ios-runtime.previous.log" atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        NSString *kept = [[NSString alloc] initWithData:combined_logs() encoding:NSUTF8StringEncoding];
+        assert([kept containsString:@"=====\n" HOST_LOG_MARKER "kept\n===== ios-runtime.rotated.log"]);
 
         /* names and addresses stay in the file on the device and are not in what is sent */
         host_log_file_line("bonjour: found " HOST_LOG_PRIVATE_OPEN "Sam's iPad] at 192.0.2.7");
@@ -103,6 +117,12 @@ int main(void) {
         char text[96];
         host_log_send_status(text, sizeof(text));
         assert(text[0] == 0 && host_log_send_available());
+
+        /* a session that logged nothing does not replace the previous log at the next start */
+        fclose(host_log_file_open(300));
+        NSString *before = read_file(@"ios-runtime.previous.log");
+        assert([before hasSuffix:@"192.0.2.7\n"]);
+        assert(host_log_file_open(300) && [read_file(@"ios-runtime.previous.log") isEqual:before]);
         [NSFileManager.defaultManager removeItemAtPath:folder error:nil];
     }
     puts("ok");

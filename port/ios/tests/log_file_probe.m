@@ -26,17 +26,17 @@ int main(void) {
         int descriptor = fileno(log);
         assert([read_file(@"ios-runtime.previous.log") isEqual:@"last session\n"]);
         assert(access("ios-runtime.rotated.log", F_OK) != 0);
-        assert([read_file(@"ios-runtime.log") length] == 0);
+        assert([read_file(@"ios-runtime.log") isEqual:@HOST_LOG_MARKER]);
 
-        /* an empty log does not replace the previous one at the next start */
+        /* past the limit the log goes on in a new file, which starts with the marker too */
         host_log_file_line("first");
         for (int i = 0; i < 40; i++) host_log_file_line("a line of the current session, number x");
         host_log_file_line("the last line");
         assert(fileno(log) == descriptor);
         NSString *rotated = read_file(@"ios-runtime.rotated.log"), *current = read_file(@"ios-runtime.log");
-        assert(rotated.length > 0 && rotated.length <= 340); /* (the last of several rotations) */
-        assert([current hasPrefix:@"(log continued"] && [current hasSuffix:@"the last line\n"]);
-        assert(current.length <= 340);
+        assert(rotated.length > 0 && rotated.length <= 300 && [rotated hasPrefix:@HOST_LOG_MARKER]); /* (the last of several rotations) */
+        assert([current hasPrefix:@HOST_LOG_MARKER "(log continued"] && [current hasSuffix:@"the last line\n"]);
+        assert(current.length <= 300);
 
         [NSFileManager.defaultManager removeItemAtPath:folder error:nil];
     }

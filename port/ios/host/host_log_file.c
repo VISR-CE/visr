@@ -9,16 +9,26 @@
 static FILE *log_file;
 static long log_limit, log_bytes;
 
+/* every new file: the marker first, so nothing logged can come before it */
+static void start_file(void)
+{
+	log_bytes = (long)strlen(HOST_LOG_MARKER);
+	fputs(HOST_LOG_MARKER, log_file);
+	fflush(log_file);
+}
+
 FILE *host_log_file_open(long limit)
 {
 	struct stat previous;
 
-	if (stat("ios-runtime.log", &previous) == 0 && previous.st_size > 0)
+	if (stat("ios-runtime.log", &previous) == 0 && previous.st_size > 0 &&
+		previous.st_size != (off_t)strlen(HOST_LOG_MARKER))
 		rename("ios-runtime.log", "ios-runtime.previous.log");
 	unlink("ios-runtime.rotated.log");
 	log_limit = limit;
-	log_bytes = 0;
 	log_file = fopen("ios-runtime.log", "w");
+	if (log_file)
+		start_file();
 	return log_file;
 }
 
@@ -41,7 +51,8 @@ void host_log_file_line(const char *text)
 		{
 			dup2(fresh, fileno(log_file));
 			close(fresh);
-			log_bytes = fprintf(log_file, "(log continued; the earlier part is ios-runtime.rotated.log)\n");
+			start_file();
+			log_bytes += fprintf(log_file, "(log continued; the earlier part is ios-runtime.rotated.log)\n");
 		}
 	}
 	fprintf(log_file, "%s\n", text);

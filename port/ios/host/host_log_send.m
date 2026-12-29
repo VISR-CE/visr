@@ -6,6 +6,7 @@
 #include <sys/sysctl.h>
 #include <zlib.h>
 #include "host_log_send.h"
+#include "host_log_file.h"
 #include "host_log_redact.h"
 #include "host.h"
 #if HALO_PERF_REPORTS
@@ -63,7 +64,13 @@ static NSData *gzipped(NSData *data) {
 }
 
 /* every log file the game keeps, in the order they were written, each under a line naming it, without the
-   names, codes and addresses in it (host_log_redact.h) */
+   names, codes and addresses in it (host_log_redact.h). A file from a build before the marks (HOST_LOG_MARKER)
+   cannot be cleaned of them: a line says it was left out. */
+static bool has_marker(NSData *log) {
+    size_t length = strlen(HOST_LOG_MARKER);
+    return log.length >= length && memcmp(log.bytes, HOST_LOG_MARKER, length) == 0;
+}
+
 static NSData *combined_logs(void) {
     NSMutableData *all = [NSMutableData data];
     for (NSString *name in LOG_FILES) {
@@ -71,6 +78,10 @@ static NSData *combined_logs(void) {
         if (!data.length) continue;
         [all appendData:[[NSString stringWithFormat:@"===== %@ (%lu bytes) =====\n", name,
             (unsigned long)data.length] dataUsingEncoding:NSUTF8StringEncoding]];
+        if (!has_marker(data)) {
+            [all appendData:[@"(left out: written by an older version)\n" dataUsingEncoding:NSUTF8StringEncoding]];
+            continue;
+        }
         size_t length = 0;
         char *text = host_log_redact(data.bytes, data.length, &length);
         if (!text) continue;
