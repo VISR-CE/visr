@@ -96,8 +96,43 @@ static void menu_clicks_in_every_posture(void)
     clicks_on_picture(&inset, (float)width, (float)height);
 }
 
+/* A press belongs to the picture it was made on. The picture moves within the window (a phone is folded or opened, or
+   its fold moves) while a finger or a button is down, or before a click was read: nothing on the new picture is
+   clicked. A new size of the whole window, or a new resolution, moves nothing. */
+static void presses_across_a_moved_picture(void)
+{
+    static const struct host_picture_place upper = {0, 0, 669, 475, 2007, 1425}, moved = {0, 0, 669, 465, 2007, 1395},
+        sharper = {0, 0, 669, 475, 1338, 950}, inset = {40, 30, 669, 475, 2007, 1425};
+    static const struct { const struct host_picture_place *from, *to; float width; int kept; } changes[] = {
+        {NULL, &upper, 669, 0}, {&upper, NULL, 669, 0}, {&upper, &moved, 669, 0}, {&upper, &inset, 669, 0},
+        {&upper, &upper, 669, 1}, {&upper, &sharper, 669, 1}, {NULL, NULL, 669, 1}, {NULL, NULL, 700, 1},
+    };
+    for (unsigned i = 0; i < sizeof changes / sizeof *changes; ++i)
+        for (int source = 0; source < SOURCES; ++source) {
+            struct host_menu_pointer m;
+            struct host_ui_pointer out;
+            memset(&m, 0, sizeof m);
+            host_menu_pointer_set_menus(&m, 1);
+            host_menu_pointer_set_window(&m, 669, 960, 2007, 2880, changes[i].from);
+            if (source == FINGER) host_menu_pointer_touch_begin(&m, 1, 300, 200);
+            else if (source == MOUSE) host_menu_pointer_device_button(&m, 1, 300, 200);
+            else click(&m, SCRIPT, 300, 200);
+            host_menu_pointer_set_window(&m, changes[i].width, 960, 2007, 2880, changes[i].to);
+            if (source == FINGER) host_menu_pointer_touch_end(&m, 1);
+            else if (source == MOUSE) host_menu_pointer_device_button(&m, 0, 300, 200);
+            host_menu_pointer_read(&m, &out);
+            assert(out.left_clicks == changes[i].kept && !out.held);
+            /* the next press is an ordinary one */
+            host_menu_pointer_set_window(&m, changes[i].width, 960, 2007, 2880, changes[i].to);
+            click(&m, source, 310, 210);
+            host_menu_pointer_read(&m, &out);
+            assert(out.left_clicks == 1);
+        }
+}
+
 int main(void)
 {
+    presses_across_a_moved_picture();
     menu_clicks_in_every_posture();
     struct host_posture_snapshot posture = {HOST_POSTURE_LAPTOP_L, 7, {0, 0, 669, 475}};
     struct host_hinge_snapshot hinge = {.division_active = 1, .division_y = 475,

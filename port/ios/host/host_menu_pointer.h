@@ -124,17 +124,21 @@ static inline void host_menu_pointer_set_geometry(struct host_menu_pointer *m, f
     host_pointer_geometry_publish(&m->geometry, &g);
 }
 /* the one way a source with window points (a finger, a mouse, a script) says where the menus are: the window and its
-   drawable, or the part of it the picture is on */
+   drawable, or the part of it the picture is on. When the picture is somewhere else than the last source found it (a
+   phone was folded or opened), a press or click made on the old picture would land on the new one's items: it is
+   dropped. Every source calls this before it reports, so that is settled before the next event */
 static inline void host_menu_pointer_set_window(struct host_menu_pointer *m, float window_width, float window_height,
                                                 float drawable_width, float drawable_height,
                                                 const struct host_picture_place *part) {
-    if (part) {
-        struct host_pointer_geometry g = {part->width, part->height, part->drawable_width, part->drawable_height,
-                                          part->left, part->top, 1};
-        host_pointer_geometry_publish(&m->geometry, &g);
-    } else {
-        host_menu_pointer_set_geometry(m, window_width, window_height, drawable_width, drawable_height);
-    }
+    struct host_pointer_geometry was = host_pointer_geometry_snapshot(&m->geometry);
+    struct host_pointer_geometry g = {window_width, window_height, drawable_width, drawable_height, 0, 0, 0};
+    if (part)
+        g = (struct host_pointer_geometry){part->width, part->height, part->drawable_width, part->drawable_height,
+                                           part->left, part->top, 1};
+    if (was.part != g.part || (g.part && (was.left != g.left || was.top != g.top ||
+            was.surface_width != g.surface_width || was.surface_height != g.surface_height)))
+        host_menu_pointer_clear(m);
+    host_pointer_geometry_publish(&m->geometry, &g);
 }
 /* a window point as the surface's own; 0 when it is not the menus' */
 static inline int host_menu_pointer_place(struct host_menu_pointer *m, float *x, float *y) {
