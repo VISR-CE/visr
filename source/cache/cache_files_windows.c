@@ -1176,14 +1176,24 @@ static void CALLBACK cache_file_read_io_completion_routine(
 {
 	struct cache_file_request *finished_request = (struct cache_file_request *)overlapped;
 
-	match_assert(
+	/* port: a disk error, or a read past the end of a map cut short, ended the
+	game here. It only fails the read, below; a texture's or sound's memory has
+	nothing in it past what was read */
+	match_warn(
 		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 		1387,
 		error_code==ERROR_SUCCESS);
-	match_assert(
+	match_warn(
 		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 		1388,
 		bytes_transferred==finished_request->size);
+	if (bytes_transferred < (unsigned long)finished_request->size)
+	{
+		memset(
+			(byte *)finished_request->buffer + bytes_transferred,
+			0,
+			(unsigned long)finished_request->size - bytes_transferred);
+	}
 	match_assert(
 		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 		1389,
