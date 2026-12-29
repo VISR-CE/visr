@@ -217,14 +217,11 @@ def test_the_menu_acts_on_the_item_it_names():
     body = source.mask(source.body(UI_WIDGET, "ui_widgets_process_mouse"), strings=False)
     hold = source.block_in(body, "else if (pointer.down && pointer.radius > 0 && ui_mouse_menu_drawn)", "the hold branch")
     hold = hold[hold.index("{"):]
-    text = source.mask(UI_WIDGET.read_text(encoding="latin-1"), strings=False)
     pieces = [
         source.macro(UI_WIDGET, "UI_HOLD_OPEN_MS"),
         source.macro(UI_WIDGET, "UI_HOLD_GROW_START_MS"),
-        source.enumeration(UI_WIDGET, "_ui_hold_waiting") + ";",
-        source.function(UI_WIDGET, "ui_hold_outcome"),
-        # the hold's and the menu's own state, as the file declares it
-        *re.findall(r"^static [^\n()]*\bui_(?:hold|popup)_\w+(?: = [^;\n]*)?;", text, re.MULTILINE),
+        # the held item's state, where the finger went down, and the hold's outcomes
+        source.span(UI_WIDGET, "UI_HOLD_SHRINK_MS", "ui_hold_outcome"),
     ]
     harness = r'''
 #include <assert.h>
@@ -237,6 +234,14 @@ typedef struct { short y0, x0, y1, x1; } rectangle2d;
 struct widget_instance { int row; };
 enum { _ui_mouse_target_item, _ui_mouse_target_value, _ui_mouse_target_list_slot };
 struct ui_mouse_target { int kind; rectangle2d bounds; struct widget_instance *widget; };
+static boolean ui_hold_active, ui_hold_light_done, ui_hold_focused, ui_hold_grows, ui_hold_shrinking;
+static long ui_hold_focus_frames;
+static unsigned long ui_hold_shrink_ms;
+static real ui_hold_shrink_from;
+static rectangle2d ui_popup_anchor;
+static boolean ui_popup_anchor_is_item, ui_popup_prev_down;
+static short ui_popup_highlight;
+static struct widget_instance *ui_popup_widget;
 __PIECES__
 struct pointer_state { boolean down; float radius; short x, y; };
 static struct widget_instance rows[2] = { { 0 }, { 1 } }, *focused;
