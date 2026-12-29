@@ -84,6 +84,7 @@ static void compare(const char *label, struct metal_gate_facts facts)
 	metal_gate_adopt_facts(&facts);
 
 	/* gpu_metal.m */
+	EXPECT("multisampling (depth and stencil resolves)", apple[5] || mac, metal_pass(METAL_PASS_MSAA));
 	EXPECT("msaa_stencil_export", apple[5] || mac, metal_pass(METAL_PASS_MSAA_STENCIL_FILL));
 	EXPECT("pipeline archive", apple[3] || mac, metal_feature(METAL_FEATURE_BINARY_ARCHIVES));
 	EXPECT("ssao_supported", apple[6] || mac, metal_pass(METAL_PASS_AMBIENT_OCCLUSION));

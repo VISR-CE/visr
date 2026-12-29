@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 import unittest
 
-from probekit import cc
+from probekit import cc, source as source_files
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 HEADER = ROOT / "port/ios/host/metal_gate.h"
@@ -146,6 +146,20 @@ class MetalGateTests(unittest.TestCase):
             with self.subTest(pass_=name):
                 self.assertEqual(name in read, enforced,
                                  "set the row's enforced flag to match whether metal_pass() reads it")
+
+    def test_every_pass_is_enforced(self):
+        # an unread row only logs that the GPU cannot run the pass, and the pass runs there anyway (MSAA's depth and
+        # stencil resolves did, on the families before Apple5)
+        self.assertEqual([row[0] for row in macro_rows("METAL_PASSES") if row[5] != "1"], [])
+
+    def test_the_most_samples_wait_for_the_msaa_pass(self):
+        # the front end multisamples whenever max_samples is 2 or more, so nothing may raise it before the gate answers
+        source = without_comments(source_files.text("port/ios/host/gpu_metal.m"))
+        raises = [found.start() for found in re.finditer(r"max_samples = (?!1;)", source)]
+        self.assertEqual(len(raises), 1)
+        before = source[:raises[0]]
+        loop = before[before.rindex("for ("):]
+        self.assertRegex(loop, r"^for \(samples = metal_pass\(METAL_PASS_MSAA\) \? 8 : 1; samples >= 2;")
 
     def test_capability_checks_go_through_the_gate(self):
         # the device's own answers are asked in one file; everything else reads the gate

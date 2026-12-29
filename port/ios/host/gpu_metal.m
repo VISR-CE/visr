@@ -13377,12 +13377,13 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 		which is all the front end asks for, though Apple10 and later take 32768 */
 		capabilities->max_texture_size = MIN(metal_limit(METAL_LIMIT_TEXTURE_2D_SIZE), 16384);
 		/* multisampling's most samples a pixel, which every target format
-		takes (display.anti_aliasing) */
+		takes (display.anti_aliasing); 1 where the GPU cannot resolve depth
+		and stencil, whatever counts its textures take */
 		{
 			uint32_t samples;
 
 			capabilities->max_samples = 1;
-			for (samples = 8; samples >= 2; samples /= 2)
+			for (samples = metal_pass(METAL_PASS_MSAA) ? 8 : 1; samples >= 2; samples /= 2)
 			{
 				if ([device supportsTextureSampleCount:samples])
 				{

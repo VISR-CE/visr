@@ -83,8 +83,8 @@ table and today's checks and no fleet device has run it there. Lowering any floo
 #define METAL_FLOOR_VERIFIED 1
 
 /* (name, features it needs, quirks that block it, floor family, floor state, enforced, label, without it).
-"enforced" is 0 for a row the backend does not read yet: its answer is logged and changes nothing (MSAA until the
-resolve calls read it).
+"enforced" is 0 for a row the backend does not read yet: its answer is logged and changes nothing (no row today, and
+tools/test_metal_gate.py wants none).
 Soft particles: the A8 (Apple TV HD) faults its GPU on the pass's compute dispatch whatever the kernel reads
 (known-bugs, Nov 21, 2026), and the A10X iPad Pro (Apple3) had failed command buffers in 11 of 24 latency-lane arms
 with the pass on and none in 24 arms with it off (Nov 22), so the floor is Apple4. No fleet device of Apple4 (A11) has
@@ -98,7 +98,7 @@ they keep the shadow maps. No fleet device of Apple9 or later has run it; the M3
 	X(AMBIENT_OCCLUSION, METAL_NEEDS(SIMD_PERMUTES) | METAL_NEEDS(STENCIL_TEXTURE_VIEWS), 0, 6, \
 		METAL_FLOOR_DOCUMENTED, 1, "ambient occlusion", "no ambient occlusion") \
 	X(MSAA, METAL_NEEDS(MSAA_DEPTH_RESOLVE) | METAL_NEEDS(MSAA_STORE_AND_RESOLVE) | METAL_NEEDS(MSAA_STENCIL_RESOLVE), \
-		0, 5, METAL_FLOOR_DOCUMENTED, 0, "multisampling", "one sample a pixel") \
+		0, 5, METAL_FLOOR_DOCUMENTED, 1, "multisampling", "one sample a pixel") \
 	X(MSAA_STENCIL_FILL, METAL_NEEDS(STENCIL_FEEDBACK), 0, 5, METAL_FLOOR_DOCUMENTED, 1, \
 		"multisampled stencil fill", "stencil is not refilled by a shader") \
 	X(METALFX_SPATIAL, METAL_NEEDS(METALFX_SPATIAL), 0, 3, METAL_FLOOR_DOCUMENTED, 1, \
