@@ -49,6 +49,7 @@ extern unsigned short player_input_profile_binding(short local_player_index, sho
 #include "halo_keyboard.h"
 #include "input_hold.h"
 #include "halo_controller_glyphs.h"
+#include "halo_host_flags.h"
 #include "halo_ui_pointer.h"
 #ifdef HALO_IOS
 #include "halo_host_pointer.h"
@@ -776,12 +777,9 @@ static void keyboard_gamepad(const struct platform_input_state *input, XINPUT_GA
 		pad->sThumbLY = (SHORT)(y * 32767 * length);
 	}
 
-	if (k[SDL_SCANCODE_UP]) pad->wButtons |= XINPUT_GAMEPAD_DPAD_UP;
-	if (k[SDL_SCANCODE_DOWN]) pad->wButtons |= XINPUT_GAMEPAD_DPAD_DOWN;
-	if (k[SDL_SCANCODE_LEFT]) pad->wButtons |= XINPUT_GAMEPAD_DPAD_LEFT;
-	if (k[SDL_SCANCODE_RIGHT]) pad->wButtons |= XINPUT_GAMEPAD_DPAD_RIGHT;
-	if (k[SDL_SCANCODE_F1]) pad->wButtons |= XINPUT_GAMEPAD_BACK;
-	if (k[HALO_GLYPH_MENU_WILDCARD_SCANCODE]) pad->wButtons |= XINPUT_GAMEPAD_LEFT_THUMB;
+#define MENU_DIGITAL(physical, mask, scancode, label) if (k[scancode]) pad->wButtons |= mask;
+	HALO_GLYPH_MENU_DIGITAL_BINDINGS(MENU_DIGITAL)
+#undef MENU_DIGITAL
 
 	/* (escape backs out: the pause menu's B resumes the
 	game, the main menu's asks to quit; Start would choose, as A does) */
@@ -1978,7 +1976,7 @@ int halo_controller_glyph_request(short player, short semantic, short physical, 
 	else if (semantic == 30 || semantic == 31)
 		snprintf(label, size, "%s", semantic == 30 ? "WASD" : "Mouse");
 	else
-		snprintf(label, size, "%s", halo_glyph_menu_key(physical));
+		snprintf(label, size, "%s", halo_glyph_menu_key(physical, halo_host_flag("HALO_HOST_MAC")));
 	return *label ? HALO_GLYPH_KEYCAP : HALO_GLYPH_ORIGINAL;
 #else
 	(void)player; (void)semantic; (void)physical; (void)label; (void)size;

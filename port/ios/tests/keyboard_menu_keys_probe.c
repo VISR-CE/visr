@@ -24,6 +24,7 @@ typedef short SHORT;
 typedef struct {unsigned short wButtons;unsigned char bAnalogButtons[8];short sThumbLX,sThumbLY,sThumbRX,sThumbRY;} XINPUT_GAMEPAD;
 #include "sdl_platform.h"
 #include "halo_controller_glyphs.h"
+#define PROBE_DIGITAL(physical, mask, scancode, label) {physical, mask, scancode, label},
 #define PROBE_ROW(button, scancode, label) {button, scancode, label},
 static int glyph_x_destructive;
 static BOOL text_typing, text_typing_enter_armed, text_typing_submit;
@@ -85,7 +86,7 @@ int main(void)
 		{
 			int other;
 
-			assert(!strcmp(halo_glyph_menu_key(shown[row].button), shown[row].label));
+			assert(!strcmp(halo_glyph_menu_key(shown[row].button, 0), shown[row].label));
 			press(&input, shown[row].scancode); memset(&pad, 0, sizeof(pad));
 			keyboard_gamepad(&input, &pad);
 			for (other = 0; other < 4; other++)
@@ -96,6 +97,25 @@ int main(void)
 		press(&input, SDL_SCANCODE_TAB); memset(&pad, 0, sizeof(pad));
 		keyboard_gamepad(&input, &pad);
 		assert(pad.bAnalogButtons[XINPUT_GAMEPAD_Y] == 0xff);
+	}
+	/* the digital buttons too, and no keycap below the sticks' own names a key outside the two tables: Start's is A's */
+	{
+		static const struct { int physical, mask, scancode; char const *label; } shown[] =
+			{ HALO_GLYPH_MENU_DIGITAL_BINDINGS(PROBE_DIGITAL) };
+		int row, physical;
+		unsigned int named = 0x100f;
+
+		for (row = 0; row < (int)(sizeof(shown) / sizeof(*shown)); row++)
+		{
+			assert(!strcmp(halo_glyph_menu_key(shown[row].physical, 0), shown[row].label));
+			press(&input, shown[row].scancode); memset(&pad, 0, sizeof(pad));
+			keyboard_gamepad(&input, &pad);
+			assert(pad.wButtons == shown[row].mask);
+			named |= 1u << shown[row].physical;
+		}
+		for (physical = 0; physical < 16; physical++)
+			assert((*halo_glyph_menu_key(physical, 0) != 0) == ((named >> physical) & 1));
+		assert(!strcmp(halo_glyph_menu_key(12, 0), halo_glyph_menu_key(XINPUT_GAMEPAD_A, 0)));
 	}
 	/* the legend's label names that key */
 	assert(!strcmp(HALO_GLYPH_MENU_SECONDARY_LABEL, "Backspace"));

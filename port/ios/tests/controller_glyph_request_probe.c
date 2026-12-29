@@ -11,6 +11,7 @@ typedef char CHAR;
 #include "halo_host_pointer.h"
 typedef struct {unsigned short wButtons;unsigned char bAnalogButtons[8];short sThumbLX,sThumbLY,sThumbRX,sThumbRY;} XINPUT_GAMEPAD;
 #include "halo_controller_glyphs.h"
+#include "halo_host_flags.h"
 #include "halo_pointer_gate.h"
 #include "host_menu_pointer.h"
 #include "halo_keyboard.h"
@@ -136,6 +137,10 @@ int main(void) {
  assert(halo_controller_glyph_request(0,12,12,label,sizeof(label))==3 && !strcmp(label,"P"));
  halo_controller_glyph_pointer_activity(1,NULL);
  assert(halo_controller_glyph_request(0,13,13,label,sizeof(label))==3 && !strcmp(label,"F1"));
+ /* the Mac app does not read F1: the original art, never a key that does nothing */
+ setenv("HALO_HOST_MAC","1",1);
+ assert(halo_controller_glyph_request(0,13,13,label,sizeof(label))==HALO_GLYPH_ORIGINAL);
+ unsetenv("HALO_HOST_MAC");
  assert(halo_controller_glyph_request(0,28,5,label,sizeof(label))==3 && !strcmp(label,"Mouse Left"));
  /* a software keyboard's keys stay touch input; a hardware key is the keyboard; a modifier alone and a Command
     chord are the system's (the Command of Command-Tab) */
@@ -198,7 +203,7 @@ int main(void) {
  halo_controller_glyph_input_event(&event);
  for(int face=0;face<4;face++) {
   assert(halo_controller_glyph_request(0,-1,face,label,sizeof(label))==3);
-  assert(!strcmp(label,halo_glyph_menu_key(face)));
+  assert(!strcmp(label,halo_glyph_menu_key(face,0)));
  }
  /* a destructive secondary action's keyboard legend names Backspace, the Mac "delete" key */
  glyph_x_destructive=1;

@@ -16,27 +16,36 @@ Backspace; forward delete stays an alias. The legend names the first. */
 #define HALO_GLYPH_MENU_SECONDARY_KEYS(X) X(SDL_SCANCODE_BACKSPACE) X(SDL_SCANCODE_DELETE)
 #define HALO_GLYPH_MENU_SECONDARY_LABEL "Backspace"
 
-/* The left stick click is the wildcard fifth action; its menu key is R. */
-#define HALO_GLYPH_MENU_WILDCARD_SCANCODE SDL_SCANCODE_R
+/* The digital buttons' menu keys: the glyph's number, the XInput button it presses, the key, the keycap. The left
+stick click is the wildcard fifth action. */
+#define HALO_GLYPH_MENU_DIGITAL_BINDINGS(X) \
+	X(8, XINPUT_GAMEPAD_DPAD_UP, SDL_SCANCODE_UP, "Up") \
+	X(9, XINPUT_GAMEPAD_DPAD_DOWN, SDL_SCANCODE_DOWN, "Down") \
+	X(10, XINPUT_GAMEPAD_DPAD_LEFT, SDL_SCANCODE_LEFT, "Left") \
+	X(11, XINPUT_GAMEPAD_DPAD_RIGHT, SDL_SCANCODE_RIGHT, "Right") \
+	X(13, XINPUT_GAMEPAD_BACK, SDL_SCANCODE_F1, "F1") \
+	X(14, XINPUT_GAMEPAD_LEFT_THUMB, SDL_SCANCODE_R, "R")
 
-static inline const char *halo_glyph_menu_key(int physical)
+/* The keycap of a menu button; an empty one keeps the original button art. mac: the Mac app, where F1
+never reaches the game (port/macos/host_macos_shortcuts.h), so no keycap may name it. */
+static inline const char *halo_glyph_menu_key(int physical, int mac)
 {
 #define MENU_LABEL(button, scancode, label) case button: return label;
+#define MENU_DIGITAL_LABEL(physical, button, scancode, label) case physical: return label;
+	if (mac && physical == 13)
+		return "";
 	switch (physical)
 	{
 		HALO_GLYPH_MENU_BINDINGS(MENU_LABEL)
-		case 8: return "Up";
-		case 9: return "Down";
-		case 10: return "Left";
-		case 11: return "Right";
-		case 12: return "Escape";
-		case 13: return "F1";
-		case 14: return "R";
+		HALO_GLYPH_MENU_DIGITAL_BINDINGS(MENU_DIGITAL_LABEL)
+		/* Start chooses, as A does, and the keyboard has only A's key for it (Escape is B) */
+		case 12: return "Enter";
 		case 16: return "WASD";
 		case 17: return "Mouse";
 		default: return "";
 	}
 #undef MENU_LABEL
+#undef MENU_DIGITAL_LABEL
 }
 
 enum { HALO_GLYPH_INPUT_TOUCH = -2, HALO_GLYPH_INPUT_CONTROLLER = 0, HALO_GLYPH_INPUT_KEYBOARD = 1,

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../port/macos/host_macos_shortcuts.h"
+#include "../port/linux/include/halo_controller_glyphs.h"
 
 static SDL_KeyboardEvent key(SDL_Scancode scancode, SDL_Keymod mod, int down, int repeat)
 {
@@ -23,6 +24,12 @@ int main(void)
 	SDL_KeyboardEvent event;
 	const SDL_Keymod ctrl_cmd = SDL_KMOD_LCTRL | SDL_KMOD_LGUI;
 
+	/* a menu keycap on the Mac names a key exactly when the app reads it */
+#define CHECK_KEY(button, scancode, label) \
+	assert((*halo_glyph_menu_key(button, 1) != 0) == !host_macos_key_removed(scancode));
+#define CHECK_DIGITAL_KEY(physical, button, scancode, label) CHECK_KEY(physical, scancode, label)
+	HALO_GLYPH_MENU_BINDINGS(CHECK_KEY)
+	HALO_GLYPH_MENU_DIGITAL_BINDINGS(CHECK_DIGITAL_KEY)
 	memset(&state, 0, sizeof(state));
 	assert(host_macos_shortcut_for(SDL_SCANCODE_F, ctrl_cmd) == HOST_MACOS_SHORTCUT_FULL_SCREEN);
 	assert(host_macos_shortcut_for(SDL_SCANCODE_M, SDL_KMOD_RCTRL | SDL_KMOD_RGUI) == HOST_MACOS_SHORTCUT_MOUSE);

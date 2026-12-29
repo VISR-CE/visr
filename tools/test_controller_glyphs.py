@@ -264,6 +264,9 @@ def test_a_legend_key_the_keyboard_does_not_press_fails_the_probe(tmp_path):
     unwired = lambda text: text.replace(
         'pad->bAnalogButtons[menu_scancodes[button].button] |= analog(k[menu_scancodes[button].scancode]);', ';')
     assert run_keyboard_menu_keys_probe(tmp_path, unwired) != 0
+    # and so must dropping the digital buttons' own table
+    unwired = lambda text: text.replace('HALO_GLYPH_MENU_DIGITAL_BINDINGS(MENU_DIGITAL)', ';')
+    assert run_keyboard_menu_keys_probe(tmp_path, unwired) != 0
 
 
 if __name__ == '__main__':
