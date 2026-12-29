@@ -122,6 +122,8 @@ static int ui_widget_port_join(struct widget_instance *w, struct advertised_game
 static int ui_widget_port_open(struct widget_instance *w, char const *name, boolean *deleted) { (void)w; *deleted=1; if (!strcmp(name, JOIN_BIG_NAME)) { warnings++; lobby_browser_end(); } else if (!strcmp(name, PASSWORD_NAME)) passwords++; else if (!strcmp(name, CODE_NAME)) codes++; else if (!strcmp(name, PREVIEW_NAME)) previews++; else if (!strcmp(name, FILTERS_NAME)) { filter_opens++; lobby_browser_end(); } else assert(0); return 1; }
 static void ui_widget_port_go_back(struct widget_instance *w) { boolean deleted=0; backs++; browser_initialize(w,NULL,&deleted); }
 static short player_spawn_count;
+/* fake: what Back from Direct Link puts back (test_invite_return.py's) */
+static void invite_return_save(void) { }
 static void player_ui_reset_single_player_local_player_controllers(void) { }
 static int tag_loaded(unsigned long group, char const *name) { (void)group; (void)name; return 7; }
 static struct widget_instance *ui_widget_port_active_screen(short p) { (void)p; return xbox_look ? &xbox_screen : &join_button; }
@@ -265,7 +267,7 @@ int main(void)
     }
     for (int again=0; again<2; again++)
     {
-        /* (again: the browser came back from Direct Link, whose mode stays) */
+        /* (again: FILTERS over a browser in another mode, which only its own flag names) */
         reset(again ? _multiplayer_mode_direct_link : _multiplayer_mode_server_browser);
         assert(browser_filters_open(&row,&deleted) && !stops);
         invite_jump(&join_button);

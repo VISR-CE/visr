@@ -3086,9 +3086,49 @@ static short multiplayer_mode_named(char const *name)
 		strstr(name, "join_direct") ? _multiplayer_mode_direct_link : _multiplayer_mode_server_browser;
 }
 
+/* probe-region: invite_return */
+/* what an invite changed when Direct Link opened over another screen (invite_jump): Back from Direct Link goes
+back to that screen, whose flow (co-op's setup, a game being hosted, the list of games) goes on as it was */
+static struct
+{
+	boolean active;
+	short mode;
+	short player_spawn_count;
+	short controllers[MAXIMUM_LOCAL_PLAYERS];
+} invite_return;
+
+/* (Back; before the screen under Direct Link opens again, whose own events have the last word) */
+static void invite_return_restore(void)
+{
+	short player;
+
+	if (!invite_return.active)
+		return;
+	invite_return.active = FALSE;
+	multiplayer.mode = invite_return.mode;
+	player_spawn_count = invite_return.player_spawn_count;
+	player_ui_reset_single_player_local_player_controllers();
+	for (player = 0; player < MAXIMUM_LOCAL_PLAYERS; player++)
+	{
+		if (invite_return.controllers[player] != NONE)
+			player_ui_set_single_player_local_player_controller(player, invite_return.controllers[player]);
+	}
+}
+
+/* the main menu, which every flow left or played out comes back to (main_menu_initialize): the interrupted one is over.
+Not when Direct Link joins: its lobby's Back is Direct Link again */
+void menu_invite_return_forget(void)
+{
+	invite_return.active = FALSE;
+}
+
+/* probe-region-end: invite_return */
+
 /* a mode chosen, by an item's name or by an action that says it outright */
 static void multiplayer_mode_apply(short mode)
 {
+	/* (a new flow) */
+	menu_invite_return_forget();
 	multiplayer.mode = mode;
 	multiplayer.invite_pending = FALSE;
 #ifdef HALO_IOS
@@ -7607,6 +7647,7 @@ static boolean code_screen_back(struct widget_instance *widget, boolean *widget_
 		text_field_end(FALSE);
 	code_screen.text[0] = 0;
 	code_screen.sent = FALSE;
+	invite_return_restore();
 	ui_widget_port_go_back(widget);
 	*widget_deleted = TRUE;
 	return TRUE;
@@ -10251,12 +10292,31 @@ static boolean invite_waits(void)
 	return !main_port_main_menu_loaded() || menu_in_network_game();
 }
 
+/* the interrupted screen's flow kept for Back (an invite over a screen that is itself over an invite's Direct Link
+keeps the first one's) */
+static void invite_return_save(void)
+{
+	short player;
+
+	if (invite_return.active)
+		return;
+	invite_return.active = TRUE;
+	invite_return.mode = multiplayer.mode;
+	invite_return.player_spawn_count = player_spawn_count;
+	for (player = 0; player < MAXIMUM_LOCAL_PLAYERS; player++)
+		invite_return.controllers[player] = player_ui_get_single_player_local_player_controller(player);
+}
+
 /* Direct Link's screen from the menus' current screen */
 static void invite_jump(struct widget_instance *screen)
 {
 	boolean deleted = FALSE;
+	/* (already there: the screen's update takes the invite) */
+	boolean open = screen->definition_tag_index != tag_loaded('DeLa', CODE_NAME);
 
 	multiplayer.invite_jump = FALSE;
+	if (open)
+		invite_return_save();
 	/* (from Join Game's Server Browser, whose browsing "gamespy screen
 	dispose" would otherwise end only when the screen goes; from its
 	FILTERS too, which keep the browsing for a return that is not next) */
@@ -10270,8 +10330,7 @@ static void invite_jump(struct widget_instance *screen)
 	player, as co-op's setup may have left two) */
 	player_spawn_count = 1;
 	player_ui_reset_single_player_local_player_controllers();
-	/* (already there: the screen's update takes the invite) */
-	if (screen->definition_tag_index != tag_loaded('DeLa', CODE_NAME))
+	if (open)
 		ui_widget_port_open(screen, CODE_NAME, &deleted);
 }
 

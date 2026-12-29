@@ -2367,6 +2367,12 @@ static boolean main_menu_initialize(
 	player_spawn_count = 1;
 	/* port: as multiplayer_type_menu_initialize */
 	player_ui_reset_single_player_local_player_controllers();
+	/* port: no flow under Direct Link to go back to (menu_functions.c) */
+	{
+		extern void menu_invite_return_forget(void);
+
+		menu_invite_return_forget();
+	}
 	player_ui_end_editing_profile();
 	if (!ui_main_menu_music_active())
 		ui_start_main_menu_music();
