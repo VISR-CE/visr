@@ -208,22 +208,55 @@ def test_the_host_refuses_an_archive_the_system_would_end_the_app_for(probe, tmp
     assert DOCUMENTED_LIMIT < limits["system_limit"] <= limits["system_stored"] == 1_024_000
 
 
-def test_a_purge_while_suspended_never_replaces_the_stored_archive(probe, tmp_path):
-    """Bug class: a backup pass after the system purged the folder overwrites the only copy with an empty one."""
+@pytest.mark.parametrize("written_since", [
+    {},
+    {"save/z/lastprof.txt": b"x"},
+    # a setting the player changed, or a profile iCloud brought, before the next pass
+    {"config.toml": b"[display]\nmenus = \"since\"\n"},
+    {"config.toml": b"[display]\nmenus = \"since\"\n", f"{UDATA}/0009/blam.sav": b"n" * 4096,
+     f"{UDATA}/0009/SaveMeta.xbx": b"new"},
+])
+def test_a_purge_while_suspended_never_costs_a_stored_file(probe, tmp_path, written_since):
+    """Bug class: a backup pass after the system purged the folder overwrites the only copy with what the running app
+    has written there since."""
     root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
     files = player_files(root)
+    before = snapshot(root, files)
     assert run(probe, root, "save", store, 393216)[0]["stored"] == 1
+    shutil.rmtree(root)
+    for relative, data in written_since.items():
+        write(root, relative, data, 1_765_500_000_000_000_000)
+    for _ in range(2):
+        assert run(probe, root, "save", store, 393216)[0]["status"] == 0
+    expected = {**{relative: held[0] for relative, held in before.items()}, **written_since}
+    # in the folder at once, and again from the archive after another purge
+    for _ in range(2):
+        assert {relative: (root / relative).read_bytes() for relative in expected} == expected
+        shutil.rmtree(root)
+        assert run(probe, root, "restore", store)[0]["files"] == len(expected)
+
+
+def test_coming_back_to_the_app_runs_a_pass_before_the_game_writes_again():
+    text = (SOURCE_ROOT / HOST).read_text()
+    start = probe_source.body_in(text, "host_defaults_backup_start")
+    observer = start[start.index("UIApplicationWillEnterForegroundNotification"):]
+    assert "backup_pass()" in observer[:observer.index("}];")]
+
+
+def test_a_purge_whose_files_cannot_go_back_keeps_the_archive(probe, tmp_path):
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    player_files(root)
+    run(probe, root, "save", store, 393216)
     good = store.read_bytes()
     shutil.rmtree(root)
+    write(root, "config.toml", b"[display]\n", 1_765_500_000_000_000_000)
+    (root / "save").mkdir()
+    (root / "save").chmod(0o500)
     saved, _ = run(probe, root, "save", store, 393216)
-    assert saved["status"] == 0 and saved["stored"] == 0 and saved["kept"] == 1
-    assert store.read_bytes() == good
-    # a few stray files with no config.toml are still a purge
-    write(root, "save/z/lastprof.txt", b"x", 1_765_000_000_000_000_000)
-    saved, _ = run(probe, root, "save", store, 393216)
+    (root / "save").chmod(0o700)
     assert saved["stored"] == 0 and saved["kept"] == 1 and store.read_bytes() == good
-    restored, _ = run(probe, root, "restore", store)
-    assert restored["status"] == 0 and (root / "config.toml").read_bytes() == files["config.toml"]
+    assert run(probe, root, "save", store, 393216)[0]["kept"] == 0
+    assert (root / UDATA / "0001" / "blam.sav").exists()
 
 
 def test_a_player_deleting_a_profile_still_updates_the_archive(probe, tmp_path):
@@ -320,15 +353,23 @@ def test_a_store_with_room_for_a_few_files_keeps_the_archive_of_all(probe, tmp_p
     assert run(probe, root, "save", store, 393216, others)[0]["status"] == -1 and store.read_bytes() == good
 
 
-def test_a_purge_with_no_room_keeps_the_stored_archive(probe, tmp_path):
+def test_a_purge_with_no_room_stores_what_an_unpurged_folder_would(probe, tmp_path):
     root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
-    player_files(root)
+    files = player_files(root)
+    before = snapshot(root, files)
     run(probe, root, "save", store, 393216)
     good = store.read_bytes()
     others = run(probe, root, "limit")[0]["system_stored"] - len(good)
-    shutil.rmtree(root)
-    write(root, f"{UDATA}/0009/blam.sav", b"n" * 512, 1_765_000_900_000_000_000)
-    assert run(probe, root, "save", store, 393216, others)[0]["kept"] == 1 and store.read_bytes() == good
+    archives = []
+    for purged in (False, True):
+        store.write_bytes(good)
+        if purged:
+            shutil.rmtree(root)
+        write(root, f"{UDATA}/0009/blam.sav", b"n" * 512, 1_765_000_900_000_000_000)
+        assert run(probe, root, "save", store, 393216, others)[0]["status"] == 0
+        assert snapshot(root, files) == before
+        archives.append(store.read_bytes())
+    assert archives[0] == archives[1] and len(archives[0]) <= len(good)
 
 
 def test_removing_a_folder_brings_the_backup_up_to_date_at_once():

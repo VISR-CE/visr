@@ -17,6 +17,7 @@
 #define ARCHIVE_MAGIC_SIZE 8
 #define ENTRY_FIXED_SIZE (2 + 8 + 4 + 4)
 #define RESTORING_SUFFIX ".restoring"
+#define MARK_FILE "save/.defaults-backup"
 #define PATH_SIZE 1024
 #define UNIT_FILES 2
 #define UDATA "save/u/UDATA"
@@ -249,11 +250,42 @@ size_t defaults_backup_room(size_t others, size_t stored) {
 	return room < stored && others + stored <= DEFAULTS_BACKUP_SYSTEM_STORED ? stored : room;
 }
 
+static int make_parents(char *path);
+
+/* Whether the folder still is the one the archive goes with: the mark is written once the archive's files are in the
+   folder and nothing else writes it, so a folder without it was emptied, whatever the running app put in it since. */
+static int marked(const char *data_root) {
+	char path[PATH_SIZE];
+	struct stat st;
+	return full_path(path, sizeof(path), data_root, MARK_FILE) && stat(path, &st) == 0;
+}
+
+static int mark(const char *data_root) {
+	char path[PATH_SIZE];
+	if (!full_path(path, sizeof(path), data_root, MARK_FILE) || make_parents(path) != 0)
+		return 0;
+	int file = open(path, O_WRONLY | O_CREAT, 0644);
+	return file >= 0 && close(file) == 0;
+}
+
 int defaults_backup_save(const char *data_root, const defaults_backup_store *store, size_t limit,
                          defaults_backup_summary *summary) {
 	defaults_backup_summary result = {0};
 	buffer out = {0};
 	int count = 0, status = 0;
+	/* The system emptied the folder while the app was suspended, or this build never marked it: the archive may be the
+	   only copy, so its files go back before a new one is made of what is there. */
+	if (!marked(data_root)) {
+		defaults_backup_summary restored = {0};
+		if (defaults_backup_restore(data_root, store, &restored) != 0 && restored.failed) {
+			result.kept_previous = 1;
+			logf_store(store, "backup: %d files could not be put back, keeping the stored archive", restored.failed);
+			if (summary)
+				*summary = result;
+			return 0;
+		}
+	}
+	int was_marked = mark(data_root);
 	unit *units = collect_units(data_root, &count);
 	size_t count_at;
 	if (!units)
@@ -291,13 +323,14 @@ int defaults_backup_save(const char *data_root, const defaults_backup_store *sto
 	/* (asked after the files were read, so a purge that ran meanwhile counts as one) */
 	struct stat settings;
 	char settings_path[PATH_SIZE];
-	int purged = !new_has_settings && !(full_path(settings_path, sizeof(settings_path), data_root, SETTINGS_FILES[0]) &&
-	                                    stat(settings_path, &settings) == 0);
+	int purged = (was_marked && !marked(data_root)) ||
+	             (!new_has_settings && !(full_path(settings_path, sizeof(settings_path), data_root, SETTINGS_FILES[0]) &&
+	                                     stat(settings_path, &settings) == 0));
 	if (has && stored_files > 0 && purged) {
-		/* config.toml is gone: the system purged the folder while the app was suspended, not the player. Keep the
-		   archive that can bring the files back. */
+		/* config.toml or the mark is gone: the system purged the folder, not the player. Keep the archive that can bring
+		   the files back. */
 		result.kept_previous = 1;
-		logf_store(store, "backup: the data folder lost its settings (%d files now, %d stored), keeping the stored archive",
+		logf_store(store, "backup: the data folder was emptied (%d files now, %d stored), keeping the stored archive",
 		           result.files, stored_files);
 	} else if (room < stored_size && result.units_left_out) {
 		/* what is stored holds more of the player's files than would fit beside the app's other defaults */
