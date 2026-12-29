@@ -205,3 +205,87 @@ int main(void) {
         probe.write_text(program)
         cc.build([probe], output=binary, relaxed=["unused-function"], options=["-O1"])
         subprocess.run([str(binary)], check=True)
+
+
+def test_the_menu_acts_on_the_item_it_names():
+    """The bug class: a hold and its action read two positions. A held finger slides within the host's slop, which is
+    enough to cross onto the next row; the menu then named the pressed item while DELETE went to the one the finger had
+    reached. The real hold branch of ui_widgets_process_mouse runs frame by frame over two rows: whatever way the
+    finger slides, the item with the focus is the one the menu opens for, and a new press starts from its own place."""
+    if not cc.available():
+        raise SkipTest("no C compiler")
+    body = source.mask(source.body(UI_WIDGET, "ui_widgets_process_mouse"), strings=False)
+    hold = source.block_in(body, "else if (pointer.down && pointer.radius > 0 && ui_mouse_menu_drawn)", "the hold branch")
+    hold = hold[hold.index("{"):]
+    text = source.mask(UI_WIDGET.read_text(encoding="latin-1"), strings=False)
+    pieces = [
+        source.macro(UI_WIDGET, "UI_HOLD_OPEN_MS"),
+        source.macro(UI_WIDGET, "UI_HOLD_GROW_START_MS"),
+        source.enumeration(UI_WIDGET, "_ui_hold_waiting") + ";",
+        source.function(UI_WIDGET, "ui_hold_outcome"),
+        # the hold's and the menu's own state, as the file declares it
+        *re.findall(r"^static [^\n()]*\bui_(?:hold|popup)_\w+(?: = [^;\n]*)?;", text, re.MULTILINE),
+    ]
+    harness = r'''
+#include <assert.h>
+#include <stddef.h>
+typedef int boolean;
+typedef float real;
+#define TRUE 1
+#define FALSE 0
+typedef struct { short y0, x0, y1, x1; } rectangle2d;
+struct widget_instance { int row; };
+enum { _ui_mouse_target_item, _ui_mouse_target_value, _ui_mouse_target_list_slot };
+struct ui_mouse_target { int kind; rectangle2d bounds; struct widget_instance *widget; };
+__PIECES__
+struct pointer_state { boolean down; float radius; short x, y; };
+static struct widget_instance rows[2] = { { 0 }, { 1 } }, *focused;
+static struct ui_mouse_target targets[2];
+static boolean ui_mouse_menu_drawn = TRUE, ui_mouse_hover_pending, ui_touch_x_seen = TRUE;
+static unsigned long clock_ms;
+static unsigned long system_milliseconds(void) { return clock_ms; }
+static void halo_ui_pointer_feedback(int kind) { (void)kind; }
+static struct ui_mouse_target *ui_mouse_target_at(short x, short y) { (void)x; return y < 36 ? targets : targets + 1; }
+static void ui_mouse_give_focus(struct widget_instance *widget) { focused = widget; }
+static boolean ui_mouse_focus_slot_target(struct ui_mouse_target *target, short x) {
+    assert(x == 100);   /* a slot's side is picked by where the finger went down too */
+    focused = target->widget;
+    return TRUE;
+}
+static void frame(struct pointer_state pointer) {
+    struct ui_mouse_target *target;
+    if (pointer.down && pointer.radius > 0 && ui_mouse_menu_drawn)
+    __HOLD__
+}
+/* a finger down on one row that slides to `to_y` at `slide_ms` and stays until the menu opens */
+static void hold(short from_y, short to_y, unsigned long slide_ms) {
+    unsigned long start = clock_ms += 1000;
+    ui_popup_open = ui_hold_active = FALSE;
+    ui_popup_widget = focused = NULL;
+    for (; clock_ms <= start + UI_HOLD_OPEN_MS + 50 && !ui_popup_open; clock_ms += 16) {
+        boolean slid = clock_ms - start >= slide_ms;
+        frame((struct pointer_state){ TRUE, 8, slid ? 120 : 100, slid ? to_y : from_y });
+    }
+    assert(ui_popup_open && ui_popup_widget == &rows[from_y >= 36] && focused == ui_popup_widget);
+}
+int main(void) {
+    static int const kinds[] = { _ui_mouse_target_item, _ui_mouse_target_value, _ui_mouse_target_list_slot };
+    for (int kind = 0; kind < 3; kind++) {
+        for (int i = 0; i < 2; i++) targets[i] = (struct ui_mouse_target){ kinds[kind], { 0 }, &rows[i] };
+        for (unsigned long slide = 16; slide < UI_HOLD_OPEN_MS; slide += 16) {
+            hold(30, 40, slide);
+            hold(40, 30, slide);
+        }
+        hold(30, 30, UI_HOLD_OPEN_MS * 2);   /* a finger that never slides */
+    }
+    return 0;
+}
+'''
+    program = harness.replace("__PIECES__", "\n".join(pieces)).replace("__HOLD__", hold)
+    with tempfile.TemporaryDirectory() as directory:
+        probe = Path(directory) / "probe.c"
+        binary = Path(directory) / "probe"
+        probe.write_text(program)
+        cc.build([probe], output=binary, relaxed=["unused-function", "unused-variable", "unused-but-set-variable"],
+            options=["-O1"])
+        subprocess.run([str(binary)], check=True)

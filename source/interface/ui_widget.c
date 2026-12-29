@@ -7436,6 +7436,10 @@ static unsigned long ui_hold_start_ms = 0;
 /* how long the finger was last seen down on the held item */
 static unsigned long ui_hold_down_ms = 0;
 static rectangle2d ui_hold_bounds;
+/* where the finger went down. A held finger may slide a little and still hold (the host's slop), onto the next row
+as well, so the focus and the menu's action go to the item here, the one the menu names, as a tap's click does */
+static short ui_hold_x = 0;
+static short ui_hold_y = 0;
 /* the held item, and where its card art was last drawn (before growing) */
 static struct widget_instance *ui_hold_widget = NULL;
 static rectangle2d ui_hold_drawn;
@@ -10212,6 +10216,8 @@ static void ui_widgets_process_mouse(
 					ui_hold_shrinking = FALSE;
 					ui_hold_start_ms = now;
 					ui_hold_down_ms = 0;
+					ui_hold_x = pointer.x;
+					ui_hold_y = pointer.y;
 					ui_hold_bounds = target->bounds;
 					ui_hold_widget = target->widget;
 					ui_hold_drawn_valid = FALSE;
@@ -10227,9 +10233,9 @@ static void ui_widgets_process_mouse(
 				legend stays up; an item without one neither grows nor opens a menu */
 				if (!ui_hold_focused && elapsed >= UI_HOLD_GROW_START_MS)
 				{
-					target = ui_mouse_target_at(pointer.x, pointer.y);
+					target = ui_mouse_target_at(ui_hold_x, ui_hold_y);
 					if (target && target->kind == _ui_mouse_target_list_slot)
-						ui_mouse_focus_slot_target(target, pointer.x);
+						ui_mouse_focus_slot_target(target, ui_hold_x);
 					else if (target)
 						ui_mouse_give_focus(target->widget);
 					ui_hold_focused = TRUE;
@@ -10245,9 +10251,9 @@ static void ui_widgets_process_mouse(
 				}
 				if (ui_hold_outcome(TRUE, ui_hold_grows, elapsed) == _ui_hold_open_menu)
 				{
-					target = ui_mouse_target_at(pointer.x, pointer.y);
+					target = ui_mouse_target_at(ui_hold_x, ui_hold_y);
 					if (target && target->kind == _ui_mouse_target_list_slot)
-						ui_mouse_focus_slot_target(target, pointer.x);
+						ui_mouse_focus_slot_target(target, ui_hold_x);
 					else if (target)
 						ui_mouse_give_focus(target->widget);
 					halo_ui_pointer_feedback(4);
