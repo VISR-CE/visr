@@ -957,6 +957,27 @@ static void check_variable_only(void)
 	config_workload_set(0, "campaign");
 }
 
+/* the other setting of the variable workload alone, read as scene_class.c reads it: the encode thread starts for a
+variable map and stops for the next campaign map, and a profile cannot start it for both */
+static void check_variable_only_encode_thread(void)
+{
+	char text[8];
+
+	fresh();
+	launch(TV_MODEL "display.encode_thread\tthread\tmodel Apple TV HD\tvariable\n");
+	assert(!strstr(logged, "display.encode_thread outside the variable workload"));
+	assert(!config_scene_string("display.encode_thread", CONFIG_SCENE_GAMEPLAY, text, sizeof(text)) && !strcmp(text, "off"));
+	config_workload_set(1, "multiplayer map");
+	assert(config_scene_string("display.encode_thread", CONFIG_SCENE_GAMEPLAY, text, sizeof(text)) && !strcmp(text, "thread"));
+	assert(!strcmp(config_string("display.encode_thread"), "off"));
+	config_workload_set(0, "campaign");
+	assert(!config_scene_string("display.encode_thread", CONFIG_SCENE_GAMEPLAY, text, sizeof(text)) && !strcmp(text, "off"));
+	fresh();
+	launch(TV_MODEL "display.encode_thread\tthread\tmodel Apple TV HD\n");
+	assert(strstr(logged, "the device profile sets display.encode_thread outside the variable workload, which it cannot; ignored"));
+	assert(!config_scene_string("display.encode_thread", CONFIG_SCENE_GAMEPLAY, text, sizeof(text)) && !strcmp(text, "off"));
+}
+
 /* display.scene_precision, a profile key for both workloads (port_profile_keys.h): the renderer reads the gameplay value
 in force (config_scene_integer, d3d8_device.c scene_precision_wanted), so the profile's own 16 holds in the predictable
 workload, its variable 8 while a map is variable, and Hardcore keeps 8 in both (a chosen value winning in every
@@ -1428,6 +1449,7 @@ int main(void)
 	check_external();
 	check_workload();
 	check_variable_only();
+	check_variable_only_encode_thread();
 	check_scene_precision_workloads();
 	check_workload_frame_rate();
 	check_effect_resolution_migration();
