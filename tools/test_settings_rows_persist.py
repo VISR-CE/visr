@@ -165,6 +165,7 @@ static short single_controller = NONE, profile_controller = NONE;
 static short player_ui_get_single_player_local_player_controller(short local_player) { return single_controller; }
 static int at_main_menu;
 static boolean main_menu_is_active(void) { return (boolean)at_main_menu; }
+static void *global_network_game_client_get(void) { return &lobby_players; }
 static long player_ui_get_active_player_profile_index(short local_player) { return player_profiles[local_player]; }
 static boolean campaign_profile(short controller, struct player_profile *profile)
 {
@@ -266,7 +267,8 @@ int main(void)
 def opened_probe(tmp_path, name='opened'):
     if not cc.available():
         pytest.skip('A C compiler is required for the settings screen probe')
-    functions = '\n'.join((source.function(MENU, 'pc_menu_split_players'),
+    functions = '\n'.join((source.function(MENU, 'lobby_joining_controller'),
+                           source.function(MENU, 'pc_menu_split_players'),
                            source.function(MENU, 'settings_player_profile'),
                            source.function(MENU, 'pc_menu_profile_edit_begin'),
                            *(source.function(TAGS, f) for f in ('menu_screen_is_settings', 'menu_settings_screen_opened'))))
