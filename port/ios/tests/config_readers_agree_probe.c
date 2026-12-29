@@ -4,7 +4,7 @@ the value the game gives it, or is missing from both. One difference is meant: t
 as it is (host_config_string gives mode = 3 as "3"), where the game reports it and keeps the default. Checked over a
 list of odd files and over seeded random edits of a file that sets every setting. host_config_toml_probe.c says what
 single forms mean; this one only says that the two agree, so a setting, a form or a repair added to one reader alone
-fails here. */
+fails here. The same goes for the launch's environment, which wins over the file in both. */
 #include <assert.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -31,7 +31,7 @@ int host_save_replace_file(const char *root, const char *path, const void *data,
 
 enum { VALUE_MAX = 8192, FUZZ_FILES = 600 };
 
-static long files, parsed, values, other_types, disagreements;
+static long files, parsed, values, other_types, launched, disagreements;
 
 static void write_file(const char *text, size_t size)
 {
@@ -43,6 +43,18 @@ static void write_file(const char *text, size_t size)
 	assert(utimensat(AT_FDCWD, "config.toml", times, 0) == 0);
 }
 
+/* a value the game holds, as text */
+static void value_text(const struct config_setting *setting, const struct config_value *value, char *text)
+{
+	switch (setting->type)
+	{
+	case _config_boolean: snprintf(text, VALUE_MAX, "%d", value->boolean != 0); break;
+	case _config_integer: snprintf(text, VALUE_MAX, "%ld", (long)value->integer); break;
+	case _config_real: snprintf(text, VALUE_MAX, "%.9g", (float)value->real); break;
+	default: snprintf(text, VALUE_MAX, "%s", value->string); break;
+	}
+}
+
 /* the setting as the game reads it; 0 when the file does not give it one */
 static int game_value(const struct config_setting *setting, toml_result_t *tree, char *text)
 {
@@ -50,13 +62,7 @@ static int game_value(const struct config_setting *setting, toml_result_t *tree,
 
 	if (!tree->ok || !config_set_from_file(&value, setting, tree->toptab))
 		return 0;
-	switch (setting->type)
-	{
-	case _config_boolean: snprintf(text, VALUE_MAX, "%d", value.boolean != 0); break;
-	case _config_integer: snprintf(text, VALUE_MAX, "%ld", (long)value.integer); break;
-	case _config_real: snprintf(text, VALUE_MAX, "%.9g", (float)value.real); break;
-	default: snprintf(text, VALUE_MAX, "%s", value.string); break;
-	}
+	value_text(setting, &value, text);
 	free(value.string);
 	return 1;
 }
@@ -133,6 +139,85 @@ static void compare(const char *label, const char *text, size_t size)
 	toml_free(tree);
 	free(folded);
 	free(read);
+}
+
+/* the setting with the launch's environment over a file: the variable the game names, and what it takes for not set */
+static void compare_launch(int which, toml_result_t *tree)
+{
+	const struct config_setting *setting = &config_settings[which];
+	const char *variable = getenv(setting->environment);
+	char game[VALUE_MAX] = "", host[VALUE_MAX] = "";
+	int in_game, in_host;
+
+	config_values[which] = (struct config_value){ 0 };
+	config_states[which].source = _source_default;
+	config_set_from_environment(which);
+	in_game = config_states[which].source == _source_environment;
+	if (in_game)
+	{
+		value_text(setting, &config_values[which], game);
+		launched++;
+	}
+	else
+		in_game = game_value(setting, tree, game);
+	in_host = host_value(setting, host);
+	if (in_game == in_host && (!in_game || !strcmp(game, host)))
+		return;
+	if (disagreements++ < 40)
+		fprintf(stderr, "%s='%s': %s: the game has %s%.80s, the host %s%.80s\n", setting->environment, variable ? variable : "",
+			setting->name, in_game ? "" : "nothing", game, in_host ? "" : "nothing", in_host ? host : "");
+}
+
+/* the graphics mode sets other settings for the host before the game has applied it (host_graphics_mode_value) */
+static int launch_compared(int which)
+{
+	return config_settings[which].environment && strcmp(config_settings[which].name, "display.graphics");
+}
+
+/* every setting's variable over a file that gives every setting: each alone, with a value and with the two that a
+variable which only counts when set takes for not set, then all at once with a value of its own each, so a variable
+the host spells differently or takes for another setting's shows */
+static void compare_launches(const char *base, size_t size)
+{
+	static const char *const alone[] = { "false", "34", "0.75", "other text" };
+	char *folded = NULL, text[64];
+	toml_result_t tree;
+	int which;
+
+	write_file(base, size);
+	config_text_read(base, &tree, &folded, NULL);
+	assert(tree.ok);
+	for (which = 0; which < NUMBER_OF_CONFIG_SETTINGS; which++)
+	{
+		const struct config_setting *setting = &config_settings[which];
+		const char *texts[] = { setting->environment_style != _environment_value ? "1" :
+			alone[setting->type == _config_boolean ? 0 : setting->type == _config_integer ? 1 :
+				setting->type == _config_real ? 2 : 3], "0", "" };
+		size_t index;
+
+		if (!launch_compared(which))
+			continue;
+		for (index = 0; index < sizeof(texts) / sizeof(texts[0]); index++)
+		{
+			assert(setenv(setting->environment, texts[index], 1) == 0);
+			compare_launch(which, &tree);
+		}
+		unsetenv(setting->environment);
+	}
+	for (which = 0; which < NUMBER_OF_CONFIG_SETTINGS; which++)
+	{
+		if (!launch_compared(which))
+			continue;
+		snprintf(text, sizeof(text), "%d", 1000 + which);
+		assert(setenv(config_settings[which].environment,
+			config_settings[which].type == _config_boolean ? "false" : text, 1) == 0);
+	}
+	for (which = 0; which < NUMBER_OF_CONFIG_SETTINGS; which++)
+		if (launch_compared(which))
+			compare_launch(which, &tree);
+	toml_free(tree);
+	free(folded);
+	assert(launched > 3 * (NUMBER_OF_CONFIG_SETTINGS - 80));
 }
 
 /* display.mode is a string, display.vsync a boolean, display.render_scale a real, display.screen_width an integer */
@@ -296,9 +381,11 @@ int main(void)
 	printf("config readers: %ld of %d random edits parse\n", parsed - before, FUZZ_FILES);
 	assert(parsed - before > FUZZ_FILES / 8 && parsed - before < FUZZ_FILES);
 
+	compare_launches(base, size);
+
 	free(large);
 	free(base);
-	printf("config readers: %ld files (%ld parse), %ld values, %ld of another type, %ld disagreements\n", files, parsed, values,
-		other_types, disagreements);
+	printf("config readers: %ld files (%ld parse), %ld values, %ld of another type, %ld from the environment, %ld disagreements\n",
+		files, parsed, values, other_types, launched, disagreements);
 	return disagreements != 0;
 }

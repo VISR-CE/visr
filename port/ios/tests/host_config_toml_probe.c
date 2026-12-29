@@ -375,12 +375,12 @@ int main(void)
 		host_config_string("test.long_path", "", small, sizeof(small));
 		assert(cut_warnings == 1);
 		snprintf(file, sizeof(file), "\"%s\"", path);
-		setenv("HALO_LAUNCH_PATH", file, 1);
-		host_config_string("test.launch_path", "", whole, sizeof(whole));
+		setenv("HALO_SCREENSHOT_DIR", file, 1);
+		host_config_string("debug.screenshot_directory", "", whole, sizeof(whole));
 		assert(!strcmp(whole, path) && cut_warnings == 1);
-		host_config_string("test.launch_path", "", small, sizeof(small));
-		assert(!strncmp(small, path, sizeof(small) - 1) && cut_warnings == 2 && strstr(cut_warning, "test.launch_path"));
-		unsetenv("HALO_LAUNCH_PATH");
+		host_config_string("debug.screenshot_directory", "", small, sizeof(small));
+		assert(!strncmp(small, path, sizeof(small) - 1) && cut_warnings == 2 && strstr(cut_warning, "debug.screenshot_directory"));
+		unsetenv("HALO_SCREENSHOT_DIR");
 		unlink("config.toml");
 	}
 	printf("host config toml probe ok\n");

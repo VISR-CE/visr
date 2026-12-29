@@ -8,7 +8,6 @@ Settings app's switch sets (host_texture_settings.m), keeping every other line. 
 #include "host.h"
 #include "../../linux/src/port_graphics_modes.h"
 
-#include <ctype.h>
 #include <strings.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -19,28 +18,28 @@ Settings app's switch sets (host_texture_settings.m), keeping every other line. 
 
 #include "tomlc17.h"
 #include "../../linux/src/port_config_text.h"
+#include "../../settings/setting_environment.h"
+
+static int setting_environment_compare(const void *name, const void *row)
+{
+	return strcmp(name, ((const struct setting_environment *)row)->name);
+}
 
 /* the launch's environment (any launch, not only a benchmark suite's), which wins over the file as it does in the
-game: HALO_ and the key in capitals, bar the two settings the game names otherwise */
+game: the variable the game's own table names, and for one that counts only when it is set, NULL where the game
+takes it for not set (config_environment_set) */
 static const char *launch_value(const char *name)
 {
-	const char *dot = strchr(name, '.');
-	char variable[96];
-	size_t index;
+	const struct setting_environment *setting = bsearch(name, setting_environments,
+		sizeof(setting_environments) / sizeof(setting_environments[0]), sizeof(setting_environments[0]),
+		setting_environment_compare);
+	const char *text = setting ? getenv(setting->variable) : NULL;
 
-	if (!dot)
+	if (!text || setting->style == _setting_environment_value)
+		return text;
+	if (!text[0] || config_text_is_false(text))
 		return NULL;
-	if (!strcmp(name, "display.mode"))
-		return getenv("HALO_DISPLAY_MODE");
-	if (!strcmp(name, "network.lan_broadcast"))
-		return getenv("HALO_NET_LAN_BROADCAST");
-	if (strlen(dot + 1) + 6 > sizeof(variable))
-		return NULL;
-	memcpy(variable, "HALO_", 5);
-	for (index = 0; dot[1 + index]; index++)
-		variable[5 + index] = (char)toupper((unsigned char)dot[1 + index]);
-	variable[5 + index] = 0;
-	return getenv(variable);
+	return setting->style == _setting_environment_set_is_false ? "false" : text;
 }
 
 /* config.toml, parsed as the game parses it (tomlc17, after the same folding of repeated tables and keys:

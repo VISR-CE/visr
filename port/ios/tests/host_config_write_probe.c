@@ -86,10 +86,10 @@ int main(void)
 		unsetenv("HALO_BENCHMARK_SUITE");
 		/* any launch's setting variable wins over the file for the host's readers too, not only a suite's (bug class:
 		a launch variable the game honors while the host still reads config.toml) */
-		setenv("HALO_VSYNC", "false", 1);
+		setenv("HALO_NO_VSYNC", "1", 1);
 		host_config_string("display.vsync", "true", text, sizeof(text));
 		assert(!strcmp(text, "false"));
-		unsetenv("HALO_VSYNC");
+		unsetenv("HALO_NO_VSYNC");
 		host_config_string("display.vsync", "false", text, sizeof(text));
 		assert(!strcmp(text, "true"));
 		/* a mode a newer build has: Enhanced */
