@@ -42,7 +42,9 @@ typedef struct {real yaw,pitch;} real_euler_angles2d;
 #define _object_mask_unit 2
 enum {_gamepad_analog_button_a=0};
 #define match_assert(...) ((void)0)
-static struct {short loss_timer,respawn_timer;boolean lost_map,respawn,saving_map,reset_map,revert_map;long switch_to_structure_bsp_index;} main_globals;
+static struct {short loss_timer,respawn_timer;boolean lost_map,respawn,saving_map,reset_map,revert_map,main_menu_scenario_loaded;long switch_to_structure_bsp_index;} main_globals;
+#define _error_silent 0
+#define error(...) ((void)0)
 static long main_loss_last_tick,main_respawn_last_tick;
 static long tick;
 static int paused,cinematic,reverts,attempts,spawns,teleports,player_count=2;

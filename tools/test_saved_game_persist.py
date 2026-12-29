@@ -165,7 +165,8 @@ typedef int boolean;
 #define match_assert(file, line, condition) assert(condition)
 #define match_vassert(file, line, condition, message) (failures += !(condition))
 #define csprintf(buffer, format, code) ((void)(code), "")
-static int failures;
+#define error(...) (refused++)
+static int failures, refused;
 __attribute__((unused)) static char temporary[8];
 __attribute__((unused)) static boolean recover_saved_games_hack;
 static struct {
@@ -217,12 +218,12 @@ int main(void) {
     assert(game_state_read_from_file() && loads == 1 && accepted[0] == 2 && accepted[63] == 2 && failures == 1);
     /* (the game state itself is replaced by game_state_image_accept, never by the load) */
     assert(state[0] == 3);
-    /* an image the check declines is not taken */
+    /* an image the check declines is not taken: a line in the log, never an assertion */
     accepts = 0;
-    assert(!game_state_read_from_file() && failures == 2);
+    assert(!game_state_read_from_file() && failures == 1 && refused == 1);
     /* a revert with no checkpoint kept is declined quietly (the caller starts the map over), not an assertion */
     has_kept = 0;
-    assert(!game_state_read_from_file() && failures == 2);
+    assert(!game_state_read_from_file() && failures == 1 && refused == 1);
     game_state_close_file();
     assert(!xbox_game_state_globals.file_open);
     game_state_create_or_open_file();
@@ -273,9 +274,12 @@ int main(void) {
     memset(state, 2, sizeof(state));
     assert(game_state_write_to_file() && xbox_game_state_globals.file_valid_for_read);
     memset(state, 3, sizeof(state));
-    assert(game_state_read_from_file() && accepted[0] == 2);
+    assert(game_state_read_from_file() && accepted[0] == 2 && !refused);
+    /* a file the check declines is not taken: a line in the log, never an assertion */
+    accepts = 0;
+    assert(!game_state_read_from_file() && refused == 1);
     game_state_close_file();
-    assert(!strcmp(calls, "oseswsrc") && failures == 0);
+    assert(!strcmp(calls, "oseswsrsrc") && failures == 0);
     return 0;
 }
 """)

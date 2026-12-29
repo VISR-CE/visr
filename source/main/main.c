@@ -1094,6 +1094,13 @@ void main_start_time(
 void main_reset_map(
 	void)
 {
+	/* port: a reset makes the players of a local game again; a network game's machines would be left in a map that
+	started over on this one alone, and a film's players come from its file (create_local_players) */
+	if (!main_globals.main_menu_scenario_loaded && game_connection() != _game_connection_local)
+	{
+		error(_error_silent, "the map is not reset: this is not a local game (connection %d)", game_connection());
+		return;
+	}
 	main_globals.switch_to_structure_bsp_index = NONE;
 	main_globals.saving_map = FALSE;
 	main_globals.reset_map = TRUE;
@@ -2283,8 +2290,8 @@ void main_pregame_render(
 
 /* port: a network co-op host reverts to its last saved state with its
 clock kept going forward, and the clients follow through the co-op syncs
-(network_coop.c). FALSE without a saved state, which would reset the map
-on the host alone. */
+(network_coop.c). FALSE without a saved state, or with one that could not
+be read (game_state_revert then leaves the game as it was). */
 static boolean main_coop_host_revert(
 	void)
 {
@@ -2298,7 +2305,7 @@ static boolean main_coop_host_revert(
 	game_state_revert();
 	network_coop_reverted(now);
 	ui_widgets_disable_pause_game(30);
-	return TRUE;
+	return game_state_port_saved_game_valid();
 }
 
 static boolean main_coop_host(

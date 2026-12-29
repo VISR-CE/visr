@@ -365,11 +365,8 @@ boolean game_state_read_from_file(
 	}
 	else
 	{
-		match_vassert(
-			"c:\\halo\\SOURCE\\saved games\\game_state_xbox.c",
-			156,
-			FALSE,
-			csprintf(temporary, "couldn't read saved game file (#%d)", GetLastError()));
+		/* port: was an assertion; the caller starts the map over, or a network co-op host plays on */
+		error(_error_silent, "couldn't read saved game file (#%d)", GetLastError());
 	}
 	free(image);
 
