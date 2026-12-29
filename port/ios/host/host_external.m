@@ -1244,11 +1244,6 @@ static void host_external_poll_main(int between_frames) {
    frame_slots or calls renderer code while the worker waits for it. A scene
    change during the drain leaves a new pending transaction for the next frame. */
 static void external_commit_threaded_output(int allow_pause) {
-    /* (asked every frame: the commit waits for the encode queue, so it is made only when a cap is pending) */
-    if(!host_gpu_output_cap_settled())host_gpu_output_cap_commit();
-#if TARGET_OS_MACCATALYST
-    host_main_sync(^{ test_output_frame++; });
-#endif
     __block CAMetalLayer *destination=nil;
     __block UIScreen *screen=nil;
     __block UIScreen *previous=nil;
@@ -1357,7 +1352,34 @@ void host_external_output_resize(void *target,int width,int height) {
     (void)target;(void)width;(void)height;
 #endif
 }
+/* 1 when the threaded commits below have something to do: the conditions each of them reads on main. */
+static int external_commit_due_main(void) {
+#if TARGET_OS_IOS && !TARGET_OS_MACCATALYST
+    if(session_state.pending || (companion_on && external_fit_pending && !session_state.negotiating))return 1;
+#endif
+#if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_TV
+    struct host_posture_layout next;
+    host_posture_layout_snapshot(&next);
+    if(posture_output || host_posture_picture_folded(&next,companion_on,metal_enabled))return 1;
+#endif
+    return metal_enabled && !companion_on && phone_window && output_screen!=phone_window.windowScene.screen;
+}
+/* Every frame asks, and a steady frame does not wait for main: the question is queued there, one at a time, and a
+   later frame's commit waits only when the answer was yes. The first frame's always does. */
+static int external_commit_due(void) {
+    static atomic_int due=1,queued;
+    if(atomic_exchange(&due,0))return 1;
+    if(!atomic_exchange(&queued,1))
+        host_main_async(^{ atomic_store(&queued,0);if(external_commit_due_main())atomic_store(&due,1); });
+    return 0;
+}
 static void external_commit_threaded(int allow_pause) {
+    /* (asked every frame: the commit waits for the encode queue, so it is made only when a cap is pending) */
+    if(!host_gpu_output_cap_settled())host_gpu_output_cap_commit();
+#if TARGET_OS_MACCATALYST
+    host_main_sync(^{ test_output_frame++; });
+#endif
+    if(!external_commit_due())return;
     external_commit_threaded_output(allow_pause);
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_TV
     posture_picture_commit_threaded();

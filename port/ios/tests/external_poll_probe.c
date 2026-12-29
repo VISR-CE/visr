@@ -1,6 +1,6 @@
 /* The once-a-poll main-thread work (host_external_poll) runs just before the controller read, so a busy main thread
 must not hold the game thread there. Compiles the real host_external_poll and drives it off main: only the first poll
-and a poll that was asked to wait may block; the rest are queued, never two at once. */
+and a poll that was asked to wait may block; the rest are queued, never two at once. The frame's output commit follows the same rule (external_commit_due). */
 #include "test_wait.h"
 #include "host_main_thread.h"
 #include <CoreFoundation/CoreFoundation.h>
@@ -18,6 +18,12 @@ static void host_external_poll_main(int between_frames) {
     if (between_frames) { atomic_fetch_add(&waited_polls, 1); atomic_store(&report_due, 0); }
     else if (atomic_load(&report_due)) atomic_store(&poll_waits, 1);
 }
+static atomic_int commit_work, commit_checks;
+static int external_commit_due_main(void) {
+    assert(host_on_main_thread());
+    atomic_fetch_add(&commit_checks, 1);
+    return atomic_load(&commit_work);
+}
 #include "external_poll_under_test.inc"
 
 static void drain_main(void) { host_main_sync(^{}); }
@@ -28,6 +34,35 @@ static unsigned waits(void) {
 }
 static dispatch_semaphore_t main_held, release_main;
 
+static void hold_main(void) {
+    host_main_async(^{
+        dispatch_semaphore_signal(main_held);
+        assert(!dispatch_semaphore_wait(release_main, TEST_WAIT_SEMAPHORE_TIMEOUT));
+    });
+    assert(!dispatch_semaphore_wait(main_held, TEST_WAIT_SEMAPHORE_TIMEOUT));
+}
+/* the frame's output commit asks main whether it has work, and only a yes makes a later frame commit */
+static void commit_checks_run(void) {
+    (void)waits();
+    assert(external_commit_due());
+    hold_main();
+    for (int i = 0; i < 100; i++) assert(!external_commit_due());
+    assert(waits() == 0 && atomic_load(&commit_checks) == 0);
+    dispatch_semaphore_signal(release_main);
+    drain_main();
+    assert(atomic_load(&commit_checks) == 1);
+    atomic_store(&commit_work, 1);
+    assert(!external_commit_due());
+    drain_main();
+    assert(external_commit_due());
+    atomic_store(&commit_work, 0);
+    assert(!external_commit_due());
+    drain_main();
+    assert(!external_commit_due());
+    drain_main();
+    (void)waits();
+}
+
 static void *game_thread(void *context) {
     (void)context;
     /* the first poll has run when it returns: the frame after it reads what it published */
@@ -35,11 +70,7 @@ static void *game_thread(void *context) {
     assert(atomic_load(&waited_polls) == 1 && waits() == 1);
 
     /* main is held: polls return without waiting, and only one is queued */
-    host_main_async(^{
-        dispatch_semaphore_signal(main_held);
-        assert(!dispatch_semaphore_wait(release_main, TEST_WAIT_SEMAPHORE_TIMEOUT));
-    });
-    assert(!dispatch_semaphore_wait(main_held, TEST_WAIT_SEMAPHORE_TIMEOUT));
+    hold_main();
     for (int i = 0; i < 100; i++) host_external_poll();
     assert(waits() == 0);
     assert(atomic_load(&polls) == 1);
@@ -64,6 +95,7 @@ static void *game_thread(void *context) {
     assert(waits() == 0);
     drain_main();
     assert(atomic_load(&waited_polls) == 2);
+    commit_checks_run();
     host_main_async(^{ CFRunLoopStop(CFRunLoopGetMain()); });
     return NULL;
 }

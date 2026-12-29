@@ -182,7 +182,8 @@ probe('main-thread-probe', ['port/ios/tests/main_thread_probe.c', 'port/ios/host
     '-Iport/ios/host', '-framework', 'CoreFoundation'])
 # The once-a-poll main-thread work never holds the controller read while main is busy.
 (BUILD / 'external_poll_under_test.inc').write_text(
-    probe_source.inline('port/ios/host/host_external.m', 'host_external_poll', which='host_game_thread_enabled'))
+    probe_source.inline('port/ios/host/host_external.m', 'host_external_poll', which='host_game_thread_enabled') +
+    probe_source.inline('port/ios/host/host_external.m', 'external_commit_due'))
 probe('external-poll-probe', ['port/ios/tests/external_poll_probe.c', 'port/ios/host/host_main_thread.c'],
     flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-fblocks', '-fsanitize=thread',
     '-Iport/ios/host', f'-I{BUILD}', '-framework', 'CoreFoundation'])
