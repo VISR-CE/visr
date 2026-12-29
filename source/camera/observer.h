@@ -123,4 +123,14 @@ void observer_set_camera(
 
 /* ---------- public code */
 
+/* port: a field of view a map supplies, as one every camera command allows. A command outside a right angle ends the
+game; a map that gives none, or nonsense, gets the usual 70 degrees */
+__inline real camera_map_field_of_view(
+	real field_of_view)
+{
+	if (!(field_of_view >= 0.001f))
+		return DEGREES_TO_RADIANS(70.f);
+	return field_of_view <= _pi / 2.f ? field_of_view : _pi / 2.f;
+}
+
 #endif // __OBSERVER_H

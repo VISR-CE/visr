@@ -24,6 +24,7 @@ from test_camera_carrier import run_camera
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = [ROOT / "source", ROOT / "port/linux", ROOT / "port/ios"]
 SCRIPTING = ROOT / "source/camera/camera_scripting.c"
+OBSERVER = ROOT / "source/camera/observer.h"
 DIRECTOR = ROOT / "source/camera/director.c"
 EVENTS = ROOT / "port/linux/include/motion_verdict_event.h"
 
@@ -328,6 +329,10 @@ SETTERS_PROGRAM = r"""
 #define TRUE 1
 #define FALSE 0
 #define TICKS_PER_SECOND 30
+#define __inline static inline
+#define _pi 3.14159265358979323846f
+#define DEGREES_TO_RADIANS(angle) ((angle) * _pi / 180.f)
+#define PIN(n, floor, ceiling) ((n) < (floor) ? (floor) : (n) > (ceiling) ? (ceiling) : (n))
 typedef float real;
 typedef unsigned char boolean;
 typedef unsigned char byte;
@@ -439,13 +444,14 @@ int main(void)
 	return failures != 0;
 }
 """
-SETTERS = ["camera_transition_seconds", "camera_script_shot", "scripted_camera_enable", "scripted_camera_set_first_person",
+SETTERS = ["camera_transition_seconds", "camera_script_coordinate", "camera_script_shot", "scripted_camera_enable", "scripted_camera_set_first_person",
            "scripted_camera_set_dead", "scripted_camera_set", "scripted_camera_set_camera_point_relative"]
 
 
 def run_setters(tmp_path, mutate=None):
     scripting, director = probe_source.read(SCRIPTING), probe_source.read(DIRECTOR)
-    functions = ("\n".join(probe_source.function_in(scripting, name) for name in SETTERS) + "\n" +
+    functions = (probe_source.function(OBSERVER, "camera_map_field_of_view") + "\n" +
+                 "\n".join(probe_source.function_in(scripting, name) for name in SETTERS) + "\n" +
                  probe_source.function_in(director, "director_set_camera") + "\n" +
                  probe_source.function_in(director, "director_initialize_for_saved_game"))
     if mutate:
