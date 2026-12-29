@@ -2653,6 +2653,37 @@ static enum cloud_status saved_games_mark(struct cloud_engine *engine, const cha
 	return result;
 }
 
+/* whether this device had the saved game's version itself: the one it was in step with, or the one it sent */
+static int saved_game_held(struct cloud_engine *engine, const struct cloud_record *record)
+{
+	int base = base_index(engine, record->name);
+
+	return base >= 0 && (!strcmp(engine->bases[base].hash, record->hash) || !strcmp(engine->bases[base].sent, record->hash));
+}
+
+/* A profile's deletion takes along a saved game this device only saw listed (one its build cannot load): its bytes
+   were never here, so the device that made it is the only one that has them, and removes them when it meets the
+   deletion. They are set aside first, as any version is that a device loses without its player having deleted it
+   there. CLOUD_CHANGED when another device saved over one meanwhile, else the first failure. */
+static enum cloud_status saved_games_keep_unheld(struct cloud_engine *engine, const char *slot)
+{
+	int i;
+
+	for (i = 0; i < engine->record_count; i++)
+	{
+		/* (the list moves when the copy is added to it) */
+		const struct cloud_record record = engine->records[i];
+		enum cloud_status status;
+
+		if (!saved_game_of(&record, slot) || !record_usable(&record) || record_deleted(&record) || saved_game_held(engine, &record))
+			continue;
+		status = unit_copy_cloud(engine, &record, "deleted");
+		if (status != CLOUD_OK)
+			return status;
+	}
+	return CLOUD_OK;
+}
+
 /* The saved game a profile's deletion would take along though this device did not know it, or NULL: known is the
    version it had in step or sent, or, of one it cannot load, the version iCloud held at the end of the last pass. */
 static const struct cloud_record *saved_game_unknown(struct cloud_engine *engine, const char *slot)
@@ -2663,11 +2694,8 @@ static const struct cloud_record *saved_game_unknown(struct cloud_engine *engine
 	for (i = 0; i < engine->record_count; i++)
 	{
 		const struct cloud_record *record = &engine->records[i];
-		int base = base_index(engine, record->name);
 
-		if (!saved_game_of(record, slot) || record_deleted(record))
-			continue;
-		if (base >= 0 && (!strcmp(engine->bases[base].hash, record->hash) || !strcmp(engine->bases[base].sent, record->hash)))
+		if (!saved_game_of(record, slot) || record_deleted(record) || saved_game_held(engine, record))
 			continue;
 		if ((key[0] && strcmp(record->name + 18, key)) ||
 			(engine->config.state_size && meta_number(record->meta, "stateSize") != engine->config.state_size))
@@ -2766,6 +2794,23 @@ static void slot_apply_delete(struct cloud_engine *engine, const char *slot)
 				return;
 		}
 		status = CLOUD_OK;
+		if (known)
+		{
+			status = saved_games_keep_unheld(engine, slot);
+			if (status == CLOUD_CHANGED)
+			{
+				known = 0;
+				status = CLOUD_OK;
+			}
+			else if (status != CLOUD_OK)
+			{
+				/* nothing is deleted before the copy exists: tried again at the next pass */
+				store_ok(engine, status, "keeping a saved game of", unit);
+				engine->pending = 1;
+				return;
+			}
+			record = record_find(engine, unit);
+		}
 		if (known && !begun)
 		{
 			struct cloud_record current = *record;
@@ -3403,6 +3448,18 @@ enum cloud_status cloud_engine_restore_copy(struct cloud_engine *engine, const c
 		current = record_find(engine, record->unit);
 		if (record->copy && current && !record_deleted(current) && !strcmp(current->hash, record->hash))
 			continue;
+		/* a saved game set aside when its profile was deleted goes back with the profile, whose deleted record is the
+		   one to restore: alone it has no profile to go into */
+		if (record->copy && !strncmp(record->unit, "save-", 5) && strlen(record->unit) > 17)
+		{
+			char profile[CLOUD_RECORD_NAME_SIZE];
+			const struct cloud_record *owner;
+
+			snprintf(profile, sizeof(profile), "slot-%.12s", record->unit + 5);
+			owner = record_find(engine, profile);
+			if (owner && record_deleted(owner))
+				continue;
+		}
 		if (when > best || !found)
 		{
 			best = when;

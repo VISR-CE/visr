@@ -171,6 +171,7 @@ struct version
 
 static struct version versions[MAX_VERSIONS];
 static int version_count;
+static int slot_deleted_at[SLOTS];   /* the newest version there was when the player last deleted the slot: 0, never */
 
 /* ---------- the pretend cloud */
 
@@ -1295,6 +1296,13 @@ static void check_replaced(const struct device *device, int before, int after)
 	if (after > 0 && !versions[before].uploaded)
 		violate(V_RULE1, "on the %s, %s was replaced by %s although iCloud was never given it",
 			device_names[device->index], describe_version(before), describe_version(after));
+	/* a version made after the slot was last deleted is one no deleting device knew: the deletion stops at it, and
+	   the profile comes back; a set-aside copy does not make its removal right */
+	if (after == 0 && !versions[before].deleted && slot_deleted_at[versions[before].slot] &&
+		before > slot_deleted_at[versions[before].slot] && set_aside_since(device, before))
+		violate(V_DELETE, "the %s removed %s, made after the player last deleted that profile: no device that deleted "
+			"it knew this version, and it is only kept as a set-aside copy", device_names[device->index],
+			describe_version(before));
 	if (after == 0 && !versions[before].deleted && !set_aside_since(device, before))
 		violate(V_DELETE, "the %s removed %s, although the player never deleted it or a later version of it, and no "
 			"set-aside copy holds it or a later version", device_names[device->index], describe_version(before));
@@ -1728,6 +1736,7 @@ static void game_delete(struct device *device, int slot)
 		return;
 	mark_deleted(body);
 	mark_deleted(save);
+	slot_deleted_at[slot] = version_count;
 	slot_path(device, slot, NULL, path, sizeof(path));
 	remove_tree(path);
 	changes++;
@@ -1949,6 +1958,7 @@ static void world_reset(void)
 		memset(&accounts[a], 0, sizeof(accounts[a]));
 	}
 	version_count = aside_count = 0;
+	memset(slot_deleted_at, 0, sizeof(slot_deleted_at));
 	violation = V_NONE;
 	violation_text[0] = 0;
 	global_clock = 1800000000LL;
@@ -2175,7 +2185,7 @@ enum { PHONE, TV, PAD, ALPHA = 0, BRAVO = 1, CHIEF = 2 };
 #define ARG_TURN_OFF ((ARG_PLAIN & ~(3u << 22)) | 1u << 22)
 
 static const char *const scenario_names[] = { "reseed", "checkpoint-delete", "stuck-dismiss", "stuck-off-on", "cut-download",
-	"cut-download-reseed", "older-reseed", "older-delete", NULL };
+	"cut-download-reseed", "older-reseed", "older-delete", "other-layout-delete", NULL };
 
 static int make_scenario(struct schedule *out, const char *name)
 {
@@ -2272,6 +2282,23 @@ static int make_scenario(struct schedule *out, const char *name)
 		add_step(out, A_NETWORK, PHONE, 0);
 		add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
 		add_step(out, A_LAUNCH, TV, ARG_PLAIN);
+	}
+	else if (!strcmp(name, "other-layout-delete"))
+	{
+		/* a profile deleted on a device whose build cannot load the checkpoint another device made: it saw the
+		   checkpoint listed in iCloud and never held it */
+		out->mixed_layout = 1;
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+		add_step(out, A_LEVEL, PHONE, ALPHA);
+		add_step(out, A_LEAVE, PHONE, ARG_PLAIN);
+		add_step(out, A_LAUNCH, PAD, ARG_PLAIN);
+		add_step(out, A_CHECKPOINT, PAD, ALPHA);
+		add_step(out, A_CHECKPOINT, PHONE, ALPHA);
+		add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
+		add_step(out, A_LEAVE, PAD, ARG_PLAIN);
+		add_step(out, A_DELETE, PAD, ALPHA);
+		add_step(out, A_LEAVE, PAD, ARG_THEN_EXIT);
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
 	}
 	else if (!strcmp(name, "stuck-dismiss") || !strcmp(name, "stuck-off-on"))
 	{

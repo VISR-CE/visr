@@ -88,6 +88,9 @@ MUTANTS: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {
     "delete-takes-unknown-saves": (
         "a profile's deletion takes along a saved game this device never knew",
         [("\t\tint known = !unknown;", "\t\tint known = 1;")], SCENARIOS),
+    "delete-drops-unheld-saves": (
+        "a profile's deletion takes along a saved game this device only saw listed, without setting it aside",
+        [("\t\t\tstatus = saved_games_keep_unheld(engine, slot);", "\t\t\tstatus = CLOUD_OK;")], SCENARIOS),
     "older-delete-trusted": (
         "a saved game goes with its profile although an older build deleted it without looking",
         [("\treturn by[0] && (!strcmp(by, knew) || !strcmp(by, made));", "\treturn 1;")], SCENARIOS),
