@@ -1509,14 +1509,15 @@ static void gpu_gl_stream_reserve(uint32_t vertex_bytes, uint32_t index_bytes)
 
 static uint32_t gpu_gl_stream(uint32_t kind, const void *data, uint32_t size, gpu_buffer *buffer)
 {
+	/* the buffers stay 16-byte aligned; the caller's data ends at size */
+	uint32_t room = (size + 15) & ~15U;
 	unsigned long offset;
 
-	size = (size + 15) & ~15U;
 	if (kind == GPU_STREAM_KIND_INDEX)
 	{
 		/* the index buffer makes room as each range comes */
 		state_element_array_buffer(streams.index_buffer);
-		if (streams.index_offset + size > INDEX_BUFFER_SIZE)
+		if (streams.index_offset + room > INDEX_BUFFER_SIZE)
 		{
 			glBufferData(GL_ELEMENT_ARRAY_BUFFER, INDEX_BUFFER_SIZE, NULL, GL_STREAM_DRAW);
 			streams.index_offset = 0;
@@ -1527,11 +1528,11 @@ static uint32_t gpu_gl_stream(uint32_t kind, const void *data, uint32_t size, gp
 #else
 		glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, (GLintptr)offset, (GLsizeiptr)size, data);
 #endif
-		streams.index_offset += size;
+		streams.index_offset += room;
 		*buffer = streams.index_buffer;
 		return (uint32_t)offset;
 	}
-	gpu_gl_stream_reserve(size, 0);
+	gpu_gl_stream_reserve(room, 0);
 	offset = streams.stream_offset;
 	state_array_buffer(streams.stream_buffer);
 #ifdef GPU_GL_ES
@@ -1539,7 +1540,7 @@ static uint32_t gpu_gl_stream(uint32_t kind, const void *data, uint32_t size, gp
 #else
 	glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)offset, (GLsizeiptr)size, data);
 #endif
-	streams.stream_offset += size;
+	streams.stream_offset += room;
 	*buffer = streams.stream_buffer;
 	return (uint32_t)offset;
 }
