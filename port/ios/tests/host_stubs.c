@@ -1099,6 +1099,8 @@ __attribute__((weak)) int host_lifecycle_in_background(void)
 { fprintf(stderr, "host_stubs: probe called host_lifecycle_in_background without defining it\n"); abort(); }
 __attribute__((weak)) void host_lifecycle_install(void)
 { }
+__attribute__((weak)) void host_lifecycle_layer_paused(void)
+{ }
 __attribute__((weak)) int host_linux_errno(int native_errno)
 { fprintf(stderr, "host_stubs: probe called host_linux_errno without defining it\n"); abort(); }
 __attribute__((weak)) int host_load_image(const void *elf, size_t size)
@@ -1831,6 +1833,8 @@ __attribute__((weak)) void host_theater_launch_settled(void)
 { }
 __attribute__((weak)) void host_theater_layer_formats(uint32_t *color, uint32_t *depth)
 { }
+__attribute__((weak)) int host_theater_layer_state(void)
+{ fprintf(stderr, "host_stubs: probe called host_theater_layer_state without defining it\n"); abort(); }
 __attribute__((weak)) void host_theater_load_settings(void)
 { }
 __attribute__((weak)) void host_theater_log_c(const char *message)
@@ -1913,8 +1917,6 @@ __attribute__((weak)) void host_theater_warm(id<MTLDevice> device)
 #endif
 __attribute__((weak)) int host_theater_window_parked(void)
 { fprintf(stderr, "host_stubs: probe called host_theater_window_parked without defining it\n"); abort(); }
-__attribute__((weak)) int host_theater_layer_state(void)
-{ fprintf(stderr, "host_stubs: probe called host_theater_layer_state without defining it\n"); abort(); }
 __attribute__((weak)) int host_thread_count(void)
 { fprintf(stderr, "host_stubs: probe called host_thread_count without defining it\n"); abort(); }
 __attribute__((weak)) void host_thread_cpu_frame(void)

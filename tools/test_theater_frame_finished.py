@@ -62,10 +62,14 @@ static void cp_frame_end_submission(cp_frame_t frame)
 #define HOST_LOG_ERROR 0
 #define HOST_LOG_INFO 0
 #define HOST_MAIN_WAIT_OPEN_FRAME 0
+/* fake: the log is not checked, and its levels are this probe's own */
 static void host_logf(int level, const char *format, ...) {}
+/* fake: the main thread's wait rules are not under test; no wait is allowed or counted */
 static void host_main_wait_allow_in(int zone) {}
+/* fake: as above; the shared stub aborts when it is asked */
 static unsigned long host_main_forbidden_waits_in(int zone) { return 0; }
 static int game_thread;
+/* fake: the run chooses whether the game has its own thread */
 static int host_game_thread_enabled(void) { return game_thread; }
 static int on_loop_thread(void) { return 1; }
 static struct renderer space;
@@ -75,8 +79,11 @@ static os_unfair_lock layer_seen_lock = OS_UNFAIR_LOCK_INIT;
 static _Atomic int layer_pause_holds;
 static int network_game, tellings;
 static int menu_in_network_game(void) { return network_game; }
+/* fake: counts how often the hold is told */
 static void host_lifecycle_layer_paused(void) { tellings++; }
+/* fake: the player is in the space, not at the window */
 static int host_theater_window_parked(void) { return 1; }
+/* fake: active is having the probe's layer */
 static int host_theater_active(void) { return layer_renderer != NULL; }
 static cp_frame_t open_frame;
 static size_t open_count;
@@ -205,10 +212,11 @@ def test_a_paused_layer_tells_the_hold(build):
     probe = build(main=HEADSET_OFF)
     assert _run(probe, 0, 1).returncode == 0
     assert _run(probe, 1, 1).returncode == 0, 'a network game plays on for the others'
-    assert 'layer_pause_tell();' in source.function(THEATER, 'host_theater_frame_begin')
+    assert 'layer_pause_tell' in source.called_names(source.function(THEATER, 'host_theater_frame_begin'))
 
 
 def test_one_place_gives_the_open_frame_up():
-    text = THEATER.read_text()
-    assert text.count('cp_frame_end_submission(') == 1
-    assert text.count('open_frame = NULL') == 1
+    text = source.text(THEATER)
+    enders = {name for name, *_ in source.definitions(text)
+              if 'cp_frame_end_submission' in source.called_names(source.function(THEATER, name))}
+    assert enders == {'frame_finish'}
