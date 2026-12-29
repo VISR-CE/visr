@@ -34,7 +34,9 @@ static void gather(id<MTLDevice> device, struct metal_gate_facts *facts)
 		METAL_GATE_ANSWER(FLOAT32_FILTER, device.supports32BitFloatFiltering);
 	METAL_GATE_ANSWER(RATE_MAP, [device supportsRasterizationRateMapWithLayerCount:1]);
 #ifdef METAL_GATE_HAVE_METALFX
-	METAL_GATE_ANSWER(METALFX_SPATIAL, [MTLFXSpatialScalerDescriptor supportsDevice:device]);
+	/* (the SDK's own first releases: an older system has no such class to ask) */
+	if (@available(iOS 16.0, tvOS 27.1, visionOS 1.0, macOS 13.0, *))
+		METAL_GATE_ANSWER(METALFX_SPATIAL, [MTLFXSpatialScalerDescriptor supportsDevice:device]);
 #endif
 	METAL_GATE_ANSWER(COUNTERS_STAGE, [device supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary]);
 	METAL_GATE_ANSWER(COUNTERS_DRAW, [device supportsCounterSampling:MTLCounterSamplingPointAtDrawBoundary]);
