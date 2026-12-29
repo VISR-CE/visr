@@ -1373,6 +1373,9 @@ static void native_hud_commit(long width, const float scale[2], const float nati
 	static float logged[2];
 	BOOL larger = native[0] > scale[0] || native[1] > scale[1];
 
+	/* (the recent targets are found by the scene's scale alone, which stays when only the display's size changes) */
+	if (native[0] != screen_scale_native[0] || native[1] != screen_scale_native[1])
+		recent_render_targets_forget();
 	screen_scale_native[0] = native[0];
 	screen_scale_native[1] = native[1];
 	if (native_hud_wanted > 0 && larger && (logged[0] != native[0] || logged[1] != native[1]))
@@ -10347,6 +10350,7 @@ static void native_targets_release(void)
 {
 	struct render_target_entry **link = &render_targets;
 
+	recent_render_targets_forget();
 	while (*link)
 	{
 		struct render_target_entry *entry = *link;
@@ -10358,17 +10362,9 @@ static void native_targets_release(void)
 			link = &entry->next;
 			continue;
 		}
-		{
-			struct render_target_entry **bucket = render_target_bucket(entry->target.data);
-
-			while (*bucket != entry)
-				bucket = &(*bucket)->next_in_bucket;
-			*bucket = entry->next_in_bucket;
-		}
 		*link = entry->next;
 		platform_log("screen: freed the HUD's %lux%lu back buffer", entry->target.gl_width, entry->target.gl_height);
-		gpu_texture_destroy(entry->target.texture);
-		free(entry);
+		render_target_entry_free(entry);
 	}
 }
 
