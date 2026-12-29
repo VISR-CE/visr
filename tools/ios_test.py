@@ -72,14 +72,14 @@ def compile_step(sources, output=None, flags=(), product='object', **where):
 # never keeps its own copy of a host function only because production code started calling it; it overrides a
 # default by defining it. Every probe is recorded in the ledger, and unless run=False it runs at once, with `args`.
 # A probe whose run is a separate call (a driver script, run_uikit_app, a redirected output) passes run=False.
-def probe(name, sources, flags=None, args=(), run=True, **options):
+def probe(name, sources, flags=None, args=(), run=True, port_stubs=False, **options):
     output = BUILD / name
     sources = [str(source) for source in sources]
     if flags is not None or not options:
         options['flags'] = [str(flag) for flag in flags or ()]
     command = cc.command(sources, output=output, apple=True, **options)
     cc.runner_build('ios_test.py', sources, output=output, apple=True, host_stubs=links_probe(command),
-                    stub_directory=BUILD, cwd=ROOT, **options)
+                    port_stubs=port_stubs, stub_directory=BUILD, cwd=ROOT, **options)
     probes.note_built(output, command)
     if run:
         execute([output, *args])
