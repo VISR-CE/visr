@@ -8,6 +8,8 @@ host (`HALO_DEVELOPMENT_HOOKS`), and `photo_mode_key` refuses every action witho
 action against a release host and a development one. Each has a negative control. The host side, the overlay that
 draws the guides, the landmark count and the reticle, is checked by tools/host_syntax_check.py on the compiled release
 objects (`DEVELOPMENT_ONLY_SYMBOLS`).
+
+In a development build, leaving photo mode always gives the player control back (`exit_failures`).
 """
 import re
 import subprocess
@@ -115,3 +117,26 @@ def test_gate_probe_fails_when_the_hooks_condition_is_dropped(tmp_path):
     function = source.mutated(source.function(HOST_GATE, 'host_photo_mode_available'),
                               ' && defined(HALO_DEVELOPMENT_HOOKS)', '')
     assert gate_fails(tmp_path, function) == [(1, 0)]
+
+
+def exit_failures(text):
+    """what `photo_mode_end` would leave of a cutscene or an input lock that was running at entry"""
+    body = source.function_in(text, 'photo_mode_end')
+    steps = [body.find(step) for step in ('*cinematic_globals = saved_cinematic;', 'cinematic_stop();',
+                                          '*director_camera_scripted = FALSE;')]
+    failures = []
+    if -1 in steps or steps != sorted(steps):
+        failures.append('the restored cinematic is not ended')
+    if re.search(r'= saved_(input|scripted)\b|player_input_enable\(saved_input\)', body):
+        failures.append('the input or camera lock of the entry comes back')
+    if not re.search(r'game_time_set_speed\(saved_speed > 0 \?', body):
+        failures.append('a stopped game stays stopped')
+    return failures
+
+
+def test_leaving_photo_mode_gives_the_player_control():
+    """photo mode erases the AI that a cutscene's script waits for, so nothing else would end the cutscene"""
+    text = (ROOT / PHOTO_MODE).read_text()
+    assert exit_failures(text) == []
+    assert exit_failures(text.replace('cinematic_stop();', '')) != []
+    assert exit_failures(text.replace('saved_speed > 0 ? saved_speed : 1', 'saved_speed')) != []

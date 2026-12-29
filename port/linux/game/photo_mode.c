@@ -144,17 +144,23 @@ void photo_mode_end(void)
 	if (saved_bsp != global_structure_bsp_index_get()) scenario_switch_structure_bsp((short)saved_bsp);
 	if (saved_deathless >= 0) cheat.deathless_player = (boolean)saved_deathless;
 	saved_deathless = -1; report_settle = 0;
-	game_time_set_speed(saved_speed);
-	if (!saved_cinematic.in_progress) cinematic_stop();
+	/* Leaving photo mode always hands first person back to the player. Restoring the entry
+	snapshot verbatim could bring back a cutscene that was running at entry (cinematic in
+	progress, player input off, scripted camera); its script waits on AI that photo mode erased,
+	so nothing would ever end it, and the player kept only mouse look, with even pause refused. */
+	game_time_set_speed(saved_speed > 0 ? saved_speed : 1);
 	*cinematic_globals = saved_cinematic;
 	*hud_scripted_globals = saved_hud;
-	player_input_enable(saved_input);
-	*director_camera_scripted = saved_scripted;
+	cinematic_stop(); /* letterbox off, input on, cinematic over */
+	if (saved_cinematic.in_progress) { scripted_show_hud(TRUE); scripted_show_hud_help_text(TRUE); }
+	*director_camera_scripted = FALSE;
 	if (current_director) *current_director = saved_director;
 	current_director = NULL;
 	landmark_count = 0;
 	{ struct photo_overlay_state hidden = { 0.f, 0, 0, 0, 0.5f, 0.5f, 0.f, 0 }; host_photo_mode_overlay(&hidden); }
-	error(_error_silent, "photo mode: exited; reload the map to play (AI and projectiles cannot be restored)");
+	error(_error_silent, "photo mode: exited; reload the map to play (AI and projectiles cannot be restored); at entry input %d cinematic %d scripted camera %d speed %.2f; now input %d cinematic %d speed %.2f deathless %d",
+		saved_input ? 1 : 0, saved_cinematic.in_progress ? 1 : 0, saved_scripted ? 1 : 0, saved_speed,
+		player_input_enabled() ? 1 : 0, cinematic_in_progress() ? 1 : 0, game_time_get_speed(), cheat.deathless_player ? 1 : 0);
 }
 
 static int map_key(char *key, size_t size)
@@ -1115,7 +1121,8 @@ void photo_mode_update(struct director *director, boolean *controls_active, floa
 		ai_scripting_erase_all();
 		game_time_set_speed(1);
 		settle_until = game_time_get() + metadata.settle_ticks;
-		error(_error_silent, "photo mode: entered; AI erased; reload the map to play");
+		error(_error_silent, "photo mode: entered; AI erased; reload the map to play; input %d cinematic %d scripted camera %d speed %.2f",
+			saved_input ? 1 : 0, saved_cinematic.in_progress ? 1 : 0, saved_scripted ? 1 : 0, saved_speed);
 		if (scripted)
 		{
 			if (!capture_automatic && file_action(PHOTO_LOAD,camera) && last_from_fragment) { capture_framed = 1; capture_revision = last_revision; }
