@@ -54,4 +54,5 @@ def test_hit_report_tick(tmp_path):
 
 def test_hit_report_uses_the_check():
     body = source.function("port/linux/game/network_damage.c", "distributed_report_valid")
-    assert body.index("distributed_report_time_valid(report->host_time, now)") < body.index("now - report->host_time")
+    assert source.calls_in_order(body, "distributed_report_time_valid(report->host_time, now)",
+                                 "now - report->host_time")

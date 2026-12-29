@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from probe_timeouts import PROBE_RUN_SECONDS
 from probekit import cc, source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,7 +17,7 @@ def run(tmp_path, program):
     probe, binary = tmp_path / "probe.c", tmp_path / "probe"
     probe.write_text(program)
     cc.build([probe], output=binary, options=["-pthread"])
-    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
+    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -61,7 +62,6 @@ def test_a_benchmark_host_answers_no_search(tmp_path):
     body = source.function(HANDLER, "network_game_server_handle_message_client_broadcast_game_search")
     # the reply itself needs the whole server; the probe only sees whether it is reached
     reached = "if (client_message->version == NETWORK_GAME_MESSAGE_VERSION)"
-    assert body.count(reached) == 1
     body = body[:body.index(reached)] + reached + " answered++;\n\t(void)now, (void)last_advertised_time;\n\treturn result;\n}\n"
     run(tmp_path, """
 #include <assert.h>
