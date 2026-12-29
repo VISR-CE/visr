@@ -45,7 +45,7 @@ int main(void) {@autoreleasepool {
     probe_queue_on=probe_thread_on=0;host_perf_reports_graphics("{\"values\":{\"display.renderer\":\"metal\",\"display.frame_rate\":\"60\"}}");dispatch_sync(worker,^{});
     NSString *safe_graphics_hash=[graphics_hash copy];
     host_perf_reports_graphics("{\"values\":{\"display.renderer\":\"metal\",\"display.frame_rate\":\"60\",\"display.render_height\":\"/private/perf-secret\"}}");dispatch_sync(worker,^{});
-    assert([graphics_hash isEqual:safe_graphics_hash]);assert(!graphics_string_allowed(@"display.frame_rate",@"29") && !graphics_string_allowed(@"display.frame_rate",@"1001"));
+    assert([graphics_hash isEqual:safe_graphics_hash]);assert(!host_report_profile_text(@"display.frame_rate",@"29") && !host_report_profile_text(@"display.frame_rate",@"1001"));
     [NSFileManager.defaultManager createDirectoryAtPath:OUTBOX withIntermediateDirectories:YES attributes:nil error:nil];
     metadata=[@{@"journalABI":@1,@"journalFrameSize":@(sizeof(game_perf_frame)),@"schema":@1,@"nonce":@"0123456789abcdef0123456789abcdef",@"model":@"probe",@"platform":@"macos",@"profileID":@"unknown",@"mapFingerprint":@"unknown",@"renderer":@"metal",@"mode":@"unknown",@"appVersion":@"1",@"appBuild":@"1",@"guestSHA256":@"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"} mutableCopy];
     initial_context=[metadata copy];assert(working_metadata_valid(metadata));

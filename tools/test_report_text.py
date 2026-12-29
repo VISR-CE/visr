@@ -7,6 +7,7 @@ word again, and the sender checks a report an earlier build saved (`benchmark_su
 """
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -63,3 +64,53 @@ def test_only_listed_kinds_pass(tmp_path):
     words = ["built-in", "HDMI", "AirPlay", "other", "", "hdmi", "Someone's Living Room TV", "HDMI 2"]
     result = subprocess.run([str(tmp_path / "driver"), *words], check=True, capture_output=True, text=True).stdout.split("\n")
     assert result[:9] == ["built-in", "HDMI", "AirPlay", "other", "other", "other", "other", "other", "other"]
+
+
+# (setting, a value it takes); the second list is text only a person or the system writes
+GOOD = [("display.renderer", "metal"), ("display.frame_rate", "60"), ("display.graphics", "enhanced"),
+        ("display.resolution", "1920x1080"), ("debug.external_mode", "preferred"), ("debug.external_mode", "3840x2160"),
+        ("display.scoreboard_background_color", "16, 16, 16, 150"), ("display.render_scale", "0.75"), ("debug.x", "-1")]
+PRIVATE = ["Living Room", "Sam's iPad", "/private/var/mobile/x", "enhanced\nSam", "1920x1080 Sam", "sam@example.com", "10.0.0.7:2302"]
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not cc.available(apple=True), reason="needs Foundation")
+def test_only_a_settings_own_words_and_numbers_pass(tmp_path):
+    def text(value):
+        return '@"' + value.replace("\n", "\\n") + '"'
+    checks = [f"assert([host_report_setting_text(@\"{name}\", {text(value)}) isEqual:{text(value)}]);" for name, value in GOOD]
+    checks += [f"assert([host_report_setting_text(@\"{name}\", {text(value)}) isEqual:@\"other\"]);"
+               for value in PRIVATE for name in ("display.renderer", "display.graphics", "debug.external_mode")]
+    (tmp_path / "driver.m").write_text(
+        '#include "host_report_text.h"\n#include <assert.h>\nint main(void) { @autoreleasepool {\n' + "\n".join(checks) +
+        '\nassert([host_report_setting_text(@"display.graphics", @"") isEqual:@""]);'
+        '\nNSDictionary *sent = host_report_graphics(@{@"scene": @"menu", @"values": @{@"display.graphics": @"Living Room",'
+        ' @"display.renderer": @"metal", @"display.render_height": @720}});'
+        '\nassert([sent isEqual:(@{@"scene": @"menu", @"values": @{@"display.graphics": @"other",'
+        ' @"display.renderer": @"metal", @"display.render_height": @720}})]);\n} return 0; }\n')
+    binary = tmp_path / "driver"
+    cc.build([tmp_path / "driver.m"], output=binary, includes=[HOST],
+             options=["-fobjc-arc", "-framework", "Foundation"])
+    subprocess.run([str(binary)], check=True)
+
+
+def test_the_report_checks_every_setting_it_quotes():
+    text = code("host_benchmark.m")
+    body = text[text.index("static NSString *configured_text("):]
+    assert "return host_report_setting_text(" in body[:body.index("\n}")]
+    body = text[text.index("void host_benchmark_graphics("):]
+    body = body[:body.index("\n}")]
+    assert body.index("snapshot = host_report_graphics(snapshot)") < body.index("graphics_first = snapshot")
+    # the display mode asked for enters a report through requested_mode() alone
+    assert not re.findall(r"(?:json_string\(|output_mode\": )external_modes", text)
+    assert text.count("requested_mode()") == 2
+
+
+def test_the_reports_notes_are_our_own_sentences():
+    text = code("host_benchmark.m")
+    for name in ("catalog_note", "catalog_status"):
+        for value in re.findall(rf"\b{name} = ([^;]*);", text):
+            assert "localizedDescription" not in value and ".reason" not in value, value
+    calls = []
+    for path in ("source/cseries/cseries.c", "source/main/main.c"):
+        calls += re.findall(r"(?<!void )benchmark_suite_multiplayer_fault\(([^;]*)\);", probe_source.text(path))
+    assert calls and all(re.fullmatch(r'"[^"]*"', call) for call in calls), calls

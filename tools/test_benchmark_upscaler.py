@@ -76,6 +76,7 @@ def test_resolved_graphics_first_last_change_and_json_persistence(tmp_path):
 #include <stdatomic.h>
 #include <string.h>
 #include "../../runtime/graphics_capture.h"
+#include "host_report_text.h"
 static _Atomic int running = 1;
 static int window_open = 0, lock;
 static NSDictionary *graphics_first, *graphics_last;
