@@ -29,6 +29,7 @@
 #include "host_audio_session.h"
 #include "host_config.h"
 #include "host_profile.h"
+#include "host_player_text.h"
 
 /* declared before the posture code (iPhone only) that calls it */
 static void snapshot_output(int external,int width,int height,const char *reason);
@@ -350,11 +351,20 @@ static int audio_route_has_video(void) {
             [port.portType isEqualToString:AVAudioSessionPortAirPlay]) return 1;
     return 0;
 }
-static NSString *port_name(void) {
+static NSString *connected_port_name(void) {
     for (AVAudioSessionPortDescription *port in AVAudioSession.sharedInstance.currentRoute.outputs)
         if ([port.portType isEqualToString:AVAudioSessionPortHDMI] ||
             [port.portType isEqualToString:AVAudioSessionPortAirPlay]) return port.portName;
-    return @"External display";
+    return nil;
+}
+/* the name for logs and for telling one display from another: never shown, so never translated */
+static NSString *port_name(void) {
+    return connected_port_name() ?: @"External display";
+}
+static NSString *playing_on(void) {
+    NSString *name = connected_port_name();
+    return name ? host_player_text_filled(_text_external_playing_on, PLAYER_TEXT_STRING("display", name.UTF8String)) :
+        host_player_text(_text_external_playing_on_external);
 }
 /* what the snapshot, and so a report, says in place of port_name: the kind of port, never the name a person gave it */
 static const char *port_kind(void) {
@@ -1080,7 +1090,7 @@ static void host_external_poll_main(int between_frames) {
             pthread_mutex_lock(&snapshot_lock);
             snprintf(snapshot.name,sizeof(snapshot.name),"%s",port_kind());
             pthread_mutex_unlock(&snapshot_lock);
-            playing_label.text=[NSString stringWithFormat:@"Playing on %@",port_name()];
+            playing_label.text=playing_on();
         }
 #endif
     }
@@ -1314,7 +1324,7 @@ static void external_commit_threaded_output(int allow_pause) {
                     VISRCompanionTouch *touch=[VISRCompanionTouch new];touch.cancelsTouchesInView=NO;
                     [phone_window addGestureRecognizer:touch];
                 }
-                playing_label.text=[NSString stringWithFormat:@"Playing on %@",port_name()];
+                playing_label.text=playing_on();
                 playing_label.hidden=NO;last_touch=CACurrentMediaTime();
                 verify_at=CACurrentMediaTime()+2;verify_left=2;
             } else {
@@ -1443,7 +1453,7 @@ void host_external_commit(int allow_pause) {
             pthread_mutex_unlock(&snapshot_lock);
             host_main_sync(^{
                 if(!playing_label) {
-                    playing_label=[UILabel new];playing_label.text=@"Playing on display";
+                    playing_label=[UILabel new];playing_label.text=host_player_text(_text_external_playing_on_display);
                     playing_label.textColor=UIColor.lightGrayColor;playing_label.font=[UIFont systemFontOfSize:11];
                     playing_label.numberOfLines=2;playing_label.textAlignment=NSTextAlignmentCenter;
                     playing_label.userInteractionEnabled=NO;
@@ -1451,7 +1461,7 @@ void host_external_commit(int allow_pause) {
                     VISRCompanionTouch *touch=[VISRCompanionTouch new];touch.cancelsTouchesInView=NO;
                     [phone_window addGestureRecognizer:touch];
                 }
-                playing_label.text=[NSString stringWithFormat:@"Playing on %@",port_name()];
+                playing_label.text=playing_on();
                 playing_label.hidden=NO;last_touch=CACurrentMediaTime();label_layout();
                 external_fit(external_window.rootViewController.view);
                 external_log_geometry("the renderer was moved to the display");

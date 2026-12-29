@@ -9,6 +9,7 @@
 #include "host_log_file.h"
 #include "host_log_redact.h"
 #include "host.h"
+#include "host_player_text.h"
 #if HALO_PERF_REPORTS
 #import <CloudKit/CloudKit.h>
 #endif
@@ -133,14 +134,14 @@ static NSString *platform_name(void) {
 #endif
 }
 
-/* returns the sentence for the row; success when it begins "SENT" */
+/* returns the sentence for the row */
 static NSString *upload(NSString *code) {
     NSData *logs = combined_logs();
-    if (!logs.length) return @"NO LOG TO SEND";
+    if (!logs.length) return host_player_text(_text_log_send_nothing);
     NSData *packed = gzipped(logs);
     NSURL *file = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:
         [NSString stringWithFormat:@"visr-log-%@.txt.gz", code]];
-    if (!packed || ![packed writeToURL:file atomically:YES]) return @"NOT SENT";
+    if (!packed || ![packed writeToURL:file atomically:YES]) return host_player_text(_text_log_send_not_sent);
 
     CKContainer *container = [CKContainer containerWithIdentifier:@HALO_PERF_CLOUD];
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
@@ -153,12 +154,12 @@ static NSString *upload(NSString *code) {
     }];
     if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC)) != 0) {
         [NSFileManager.defaultManager removeItemAtURL:file error:nil];
-        return @"NOT SENT. NO CONNECTION";
+        return host_player_text(_text_log_send_no_connection);
     }
     if (account != CKAccountStatusAvailable) {
         host_logf(HOST_LOG_INFO, "send log: not sent: iCloud account status %ld", (long)account);
         [NSFileManager.defaultManager removeItemAtURL:file error:nil];
-        return @"NOT SENT. SIGN IN TO ICLOUD";
+        return host_player_text(_text_log_send_sign_in);
     }
     CKRecord *record = [[CKRecord alloc] initWithRecordType:LOG_RECORD_TYPE recordID:
         [[CKRecordID alloc] initWithRecordName:[@"log-" stringByAppendingString:code]]];
@@ -189,17 +190,17 @@ static NSString *upload(NSString *code) {
         [operation cancel];
         [NSFileManager.defaultManager removeItemAtURL:file error:nil];
         host_logf(HOST_LOG_INFO, "send log: not sent: timed out");
-        return @"NOT SENT. TRY AGAIN";
+        return host_player_text(_text_log_send_try_again);
     }
     [NSFileManager.defaultManager removeItemAtURL:file error:nil];
     if (failure) {
         host_logf(HOST_LOG_INFO, "send log: not sent: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(failure));
         BOOL offline = [failure.domain isEqual:CKErrorDomain] && (failure.code == CKErrorNetworkUnavailable ||
             failure.code == CKErrorNetworkFailure || failure.code == CKErrorServiceUnavailable);
-        return offline ? @"NOT SENT. NO CONNECTION" : @"NOT SENT. TRY AGAIN";
+        return offline ? host_player_text(_text_log_send_no_connection) : host_player_text(_text_log_send_try_again);
     }
     host_logf(HOST_LOG_INFO, "send log: sent as %s (%lu bytes of log)", code.UTF8String, (unsigned long)logs.length);
-    return [NSString stringWithFormat:@"SENT. CODE: %@", code];
+    return host_player_text_filled(_text_log_send_sent, PLAYER_TEXT_STRING("code", code.UTF8String));
 }
 
 void host_log_send_start(void) {
@@ -207,7 +208,7 @@ void host_log_send_start(void) {
         if (sending) return;
         sending = YES;
     }
-    set_status("SENDING...");
+    set_status(player_text(_text_log_send_sending));
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
             NSString *result = nil;
@@ -216,7 +217,7 @@ void host_log_send_start(void) {
             } @catch (NSException *exception) {
                 host_logf(HOST_LOG_INFO, "send log: not sent: %s " HOST_LOG_PRIVATE,
                     exception.name.UTF8String, exception.reason.UTF8String ?: "");
-                result = @"NOT SENT. TRY AGAIN";
+                result = host_player_text(_text_log_send_try_again);
             }
             set_status(result.UTF8String);
             @synchronized(NSProcessInfo.processInfo) { sending = NO; }
@@ -228,9 +229,13 @@ void host_log_send_start(void) {
    HALO_SEND_LOG_PREVIEW=ready (the row, blank), or sent, icloud or offline (the row as it reads after a press that
    ended so; pressing it again shows the same). Nothing is uploaded. Compiled out of App Store packages. */
 static const char *preview_text(const char *kind) {
-    if (!strcmp(kind, "sent")) return "SENT. CODE: ABCD1234";
-    if (!strcmp(kind, "offline")) return "NOT SENT. NO CONNECTION";
-    if (!strcmp(kind, "icloud")) return "NOT SENT. SIGN IN TO ICLOUD";
+    static char sent[96];
+    if (!strcmp(kind, "sent")) {
+        player_text_fill(sent, sizeof(sent), _text_log_send_sent, PLAYER_TEXT_STRING("code", "ABCD1234"));
+        return sent;
+    }
+    if (!strcmp(kind, "offline")) return player_text(_text_log_send_no_connection);
+    if (!strcmp(kind, "icloud")) return player_text(_text_log_send_sign_in);
     return "";
 }
 int host_log_send_available(void) {
@@ -241,7 +246,7 @@ int host_log_send_available(void) {
 }
 void host_log_send_start(void) {
     const char *kind = getenv("HALO_SEND_LOG_PREVIEW");
-    set_status(kind && strcmp(kind, "ready") ? preview_text(kind) : "NOT SENT. SIGN IN TO ICLOUD");
+    set_status(kind && strcmp(kind, "ready") ? preview_text(kind) : player_text(_text_log_send_sign_in));
 }
 #else
 int host_log_send_available(void) { return 0; }

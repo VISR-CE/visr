@@ -79,3 +79,31 @@ account_add = "Add them to this account"
 cloud_deleted = "VISR's saves were deleted from iCloud. The saves on this device are untouched."
 turn_off = "Turn iCloud saves off"
 upload_again = "Upload them again"
+
+[code.log_send]
+nothing = "NO LOG TO SEND"
+not_sent = "NOT SENT"
+no_connection = "NOT SENT. NO CONNECTION"
+sign_in = "NOT SENT. SIGN IN TO ICLOUD"
+try_again = "NOT SENT. TRY AGAIN"
+sent = "SENT. CODE: {code}"
+sending = "SENDING..."
+
+[code.data_updates]
+downloading = "Downloading benchmark recordings…"
+downloading_percent = "Downloading benchmark recordings… {percent}%"
+downloading_megabytes = "Downloading benchmark recordings… {megabytes} MB"
+update_needed = "Benchmarking is no longer supported on this version. Update to VISR {version}."
+no_server = "Can't reach the profile server. Benchmarking disabled."
+no_recordings = "Benchmark recordings are unavailable"
+
+[code.external]
+playing_on = "Playing on {display}"
+playing_on_external = "Playing on External display"
+playing_on_display = "Playing on display"
+
+[code.audio_output]
+title = "Audio Output"
+choose = "Choose audio output"
+delay = "Wireless audio can be delayed. Use this device's speakers or wired audio for faster response."
+television = "Play on a TV: open Control Center, tap Screen Mirroring, and choose your TV. Keep your controller connected to this device."

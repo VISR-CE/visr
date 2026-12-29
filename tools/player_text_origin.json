@@ -1,4 +1,16 @@
 {
+ "code.audio_output.choose": [
+  "Choose audio output"
+ ],
+ "code.audio_output.delay": [
+  "Wireless audio can be delayed. Use this device's speakers or wired audio for faster response."
+ ],
+ "code.audio_output.television": [
+  "Play on a TV: open Control Center, tap Screen Mirroring, and choose your TV. Keep your controller connected to this device."
+ ],
+ "code.audio_output.title": [
+  "Audio Output"
+ ],
  "code.cloud_saves.account_add": [
   "Add them to this account"
  ],
@@ -112,6 +124,33 @@
  ],
  "code.common.ok": [
   "OK"
+ ],
+ "code.data_updates.downloading": [
+  "Downloading benchmark recordings…"
+ ],
+ "code.data_updates.downloading_megabytes": [
+  "Downloading benchmark recordings… %.1f MB"
+ ],
+ "code.data_updates.downloading_percent": [
+  "Downloading benchmark recordings… %u%%"
+ ],
+ "code.data_updates.no_recordings": [
+  "Benchmark recordings are unavailable"
+ ],
+ "code.data_updates.no_server": [
+  "Can't reach the profile server. Benchmarking disabled."
+ ],
+ "code.data_updates.update_needed": [
+  "Benchmarking is no longer supported on this version. Update to VISR %@."
+ ],
+ "code.external.playing_on": [
+  "Playing on %@"
+ ],
+ "code.external.playing_on_display": [
+  "Playing on display"
+ ],
+ "code.external.playing_on_external": [
+  "Playing on External display"
  ],
  "code.import.cancel": [
   "Cancel import"
@@ -227,5 +266,26 @@
  "code.import.upscaling_percent": [
   "Upscaling textures · %d%%",
   "Upscaling textures · %u%%"
+ ],
+ "code.log_send.no_connection": [
+  "NOT SENT. NO CONNECTION"
+ ],
+ "code.log_send.not_sent": [
+  "NOT SENT"
+ ],
+ "code.log_send.nothing": [
+  "NO LOG TO SEND"
+ ],
+ "code.log_send.sending": [
+  "SENDING..."
+ ],
+ "code.log_send.sent": [
+  "SENT. CODE: %@"
+ ],
+ "code.log_send.sign_in": [
+  "NOT SENT. SIGN IN TO ICLOUD"
+ ],
+ "code.log_send.try_again": [
+  "NOT SENT. TRY AGAIN"
  ]
 }

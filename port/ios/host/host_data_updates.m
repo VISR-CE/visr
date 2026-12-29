@@ -9,6 +9,7 @@
 #include "host_shader_pack.h"
 #include "host_recording_pack.h"
 #import "host_benchmark_catalog.h"
+#include "host_player_text.h"
 #ifndef HALO_GUEST_SHA256
 #include "guest_image.h"
 #endif
@@ -491,9 +492,11 @@ static void checkFramings(void)
 static NSString *recordingProgressText(void)
 {
     uint64_t received = recordings.downloadReceived, expected = recordings.downloadExpected;
-    if (!received) return @"Downloading benchmark recordings…";
-    if (expected >= received) return [NSString stringWithFormat:@"Downloading benchmark recordings… %u%%", (unsigned)(received * 100 / expected)];
-    return [NSString stringWithFormat:@"Downloading benchmark recordings… %.1f MB", received / 1000000.0];
+    if (!received) return host_player_text(_text_data_updates_downloading);
+    if (expected >= received) return host_player_text_filled(_text_data_updates_downloading_percent,
+        PLAYER_TEXT_NUMBER("percent", (unsigned)(received * 100 / expected)));
+    NSString *megabytes = [NSString stringWithFormat:@"%.1f", received / 1000000.0];
+    return host_player_text_filled(_text_data_updates_downloading_megabytes, PLAYER_TEXT_STRING("megabytes", megabytes.UTF8String));
 }
 static void publishMenuState(void)
 {
@@ -505,8 +508,8 @@ static void publishMenuState(void)
             @"profileFinished": @(menuInitialized && !profileLoading),
             @"reason": ready || loading ? @"" :
                 recordingUnpublished && !recordingReady && latestNewerVersion.length ?
-                    [NSString stringWithFormat:@"Benchmarking is no longer supported on this version. Update to VISR %@.", latestNewerVersion] :
-                !profileReady && !profileLoading ? @"Can't reach the profile server. Benchmarking disabled." : @"Benchmark recordings are unavailable"};
+                    host_player_text_filled(_text_data_updates_update_needed, PLAYER_TEXT_STRING("version", latestNewerVersion.UTF8String)) :
+                !profileReady && !profileLoading ? host_player_text(_text_data_updates_no_server) : host_player_text(_text_data_updates_no_recordings)};
     }
 }
 static NSString *bundledFolder(NSString *name)

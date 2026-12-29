@@ -79,6 +79,26 @@
 	X(_text_cloud_saves_account_add, "code.cloud_saves.account_add", "Add them to this account") \
 	X(_text_cloud_saves_cloud_deleted, "code.cloud_saves.cloud_deleted", "VISR's saves were deleted from iCloud. The saves on this device are untouched.") \
 	X(_text_cloud_saves_turn_off, "code.cloud_saves.turn_off", "Turn iCloud saves off") \
-	X(_text_cloud_saves_upload_again, "code.cloud_saves.upload_again", "Upload them again")
+	X(_text_cloud_saves_upload_again, "code.cloud_saves.upload_again", "Upload them again") \
+	X(_text_log_send_nothing, "code.log_send.nothing", "NO LOG TO SEND") \
+	X(_text_log_send_not_sent, "code.log_send.not_sent", "NOT SENT") \
+	X(_text_log_send_no_connection, "code.log_send.no_connection", "NOT SENT. NO CONNECTION") \
+	X(_text_log_send_sign_in, "code.log_send.sign_in", "NOT SENT. SIGN IN TO ICLOUD") \
+	X(_text_log_send_try_again, "code.log_send.try_again", "NOT SENT. TRY AGAIN") \
+	X(_text_log_send_sent, "code.log_send.sent", "SENT. CODE: {code}") \
+	X(_text_log_send_sending, "code.log_send.sending", "SENDING...") \
+	X(_text_data_updates_downloading, "code.data_updates.downloading", "Downloading benchmark recordings\342\200\246") \
+	X(_text_data_updates_downloading_percent, "code.data_updates.downloading_percent", "Downloading benchmark recordings\342\200\246 {percent}%") \
+	X(_text_data_updates_downloading_megabytes, "code.data_updates.downloading_megabytes", "Downloading benchmark recordings\342\200\246 {megabytes} MB") \
+	X(_text_data_updates_update_needed, "code.data_updates.update_needed", "Benchmarking is no longer supported on this version. Update to VISR {version}.") \
+	X(_text_data_updates_no_server, "code.data_updates.no_server", "Can't reach the profile server. Benchmarking disabled.") \
+	X(_text_data_updates_no_recordings, "code.data_updates.no_recordings", "Benchmark recordings are unavailable") \
+	X(_text_external_playing_on, "code.external.playing_on", "Playing on {display}") \
+	X(_text_external_playing_on_external, "code.external.playing_on_external", "Playing on External display") \
+	X(_text_external_playing_on_display, "code.external.playing_on_display", "Playing on display") \
+	X(_text_audio_output_title, "code.audio_output.title", "Audio Output") \
+	X(_text_audio_output_choose, "code.audio_output.choose", "Choose audio output") \
+	X(_text_audio_output_delay, "code.audio_output.delay", "Wireless audio can be delayed. Use this device's speakers or wired audio for faster response.") \
+	X(_text_audio_output_television, "code.audio_output.television", "Play on a TV: open Control Center, tap Screen Mirroring, and choose your TV. Keep your controller connected to this device.")
 
 #endif

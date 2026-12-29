@@ -1,5 +1,6 @@
 #import <TargetConditionals.h>
 #include "host_audio_output.h"
+#include "host_player_text.h"
 
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_VISION
 #import <UIKit/UIKit.h>
@@ -44,19 +45,19 @@ static void SDLCALL pause_menu_changed(void *userdata,const char *name,const cha
     UIViewController *presenter=window.rootViewController;
     if(!presenter || presenter.presentedViewController)return;
     audio_panel=[UIViewController new];
-    audio_panel.title=@"Audio Output";
+    audio_panel.title=host_player_text(_text_audio_output_title);
     audio_panel.view.backgroundColor=UIColor.systemBackgroundColor;
     audio_panel.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]
         initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(done)];
-    UILabel *title=[UILabel new];title.text=@"Audio Output";
+    UILabel *title=[UILabel new];title.text=host_player_text(_text_audio_output_title);
     title.numberOfLines=0;title.font=[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
     AVRoutePickerView *picker=[AVRoutePickerView new];
     picker.prioritizesVideoDevices=NO;
-    picker.accessibilityLabel=@"Choose audio output";
+    picker.accessibilityLabel=host_player_text(_text_audio_output_choose);
     [picker.heightAnchor constraintEqualToConstant:52].active=YES;
-    UILabel *delay=[UILabel new];delay.text=@"Wireless audio can be delayed. Use this device's speakers or wired audio for faster response.";
+    UILabel *delay=[UILabel new];delay.text=host_player_text(_text_audio_output_delay);
     delay.numberOfLines=0;delay.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-    UILabel *tv=[UILabel new];tv.text=@"Play on a TV: open Control Center, tap Screen Mirroring, and choose your TV. Keep your controller connected to this device.";
+    UILabel *tv=[UILabel new];tv.text=host_player_text(_text_audio_output_television);
     tv.numberOfLines=0;tv.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     UIStackView *stack=[[UIStackView alloc]initWithArrangedSubviews:@[title,picker,delay,tv]];
     stack.axis=UILayoutConstraintAxisVertical;stack.spacing=16;stack.translatesAutoresizingMaskIntoConstraints=NO;
@@ -114,7 +115,7 @@ static void update_audio_button(BOOL paused) {
     if(!audio_button) {
         audio_button=[UIButton buttonWithType:UIButtonTypeSystem];
         audio_button.configuration=[UIButtonConfiguration filledButtonConfiguration];
-        [audio_button setTitle:@"Audio Output" forState:UIControlStateNormal];
+        [audio_button setTitle:host_player_text(_text_audio_output_title) forState:UIControlStateNormal];
         [audio_button addTarget:VISRAudioOutput.class action:@selector(show) forControlEvents:UIControlEventTouchUpInside];
         audio_button.translatesAutoresizingMaskIntoConstraints=NO;
         [view addSubview:audio_button];
