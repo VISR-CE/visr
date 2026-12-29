@@ -30,7 +30,24 @@ struct host_posture_state {
     enum host_posture posture;
     /* Root-view points (origin at top left); zero outside LAPTOP_L. */
     struct host_posture_rect upper_half;
+    /* The last reading the posture came from, kept while the hinge gives none. */
+    struct host_hinge_snapshot hinge;
+    double view_width, view_height;
 };
+
+/* Whether to ask the hinge. A scene that is only inactive (a system alert, a display or orientation change under way)
+   still shows its picture, and reading it as flat put the whole panel's picture up for a moment each time. A background
+   scene shows nothing: its posture waits. No scene, a screen portrait is not allowed on (the cover) and an iPad app on a
+   Mac have no fold: flat. */
+enum host_posture_scene { HOST_POSTURE_SCENE_NONE, HOST_POSTURE_SCENE_BACKGROUND,
+    HOST_POSTURE_SCENE_INACTIVE, HOST_POSTURE_SCENE_ACTIVE };
+enum host_posture_ask { HOST_POSTURE_NO_FOLD, HOST_POSTURE_WAIT, HOST_POSTURE_READ };
+static inline enum host_posture_ask host_posture_ask(int allows_portrait, enum host_posture_scene scene, int app_on_mac)
+{
+    if (scene == HOST_POSTURE_SCENE_NONE || app_on_mac) return HOST_POSTURE_NO_FOLD;
+    if (scene == HOST_POSTURE_SCENE_BACKGROUND) return HOST_POSTURE_WAIT;
+    return allows_portrait ? HOST_POSTURE_READ : HOST_POSTURE_NO_FOLD;
+}
 
 static inline enum host_posture host_posture_update(struct host_posture_state *state,
     const struct host_posture_inputs *in)
@@ -38,6 +55,14 @@ static inline enum host_posture host_posture_update(struct host_posture_state *s
     enum host_posture next = HOST_POSTURE_FLAT;
     const struct host_hinge_snapshot *hinge = &in->hinge;
     struct host_posture_rect upper = {0};
+    /* No reading is not a flat device: the posture holds until there is one or the view changes shape (a rotation, the
+       other display), which its upper half would no longer fit. */
+    if ((!hinge->available || hinge->status == HOST_HINGE_UNKNOWN) && in->view_width > 0 &&
+        in->view_width == state->view_width && in->view_height == state->view_height)
+        return state->posture;
+    state->hinge = *hinge;
+    state->view_width = in->view_width;
+    state->view_height = in->view_height;
     if (hinge->available && hinge->status == HOST_HINGE_CLOSED) {
         next = HOST_POSTURE_CLOSED;
     } else if (hinge->available && hinge->status == HOST_HINGE_PARTIALLY_OPEN &&

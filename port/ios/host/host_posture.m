@@ -28,10 +28,13 @@ void host_posture_poll(void)
     if (!NSThread.isMainThread) return;
     UIView *root = root_view;
     UIWindowScene *scene = root.window.windowScene;
-    BOOL enabled = host_ios_allows_portrait() && scene &&
-        scene.activationState == UISceneActivationStateForegroundActive &&
-        !NSProcessInfo.processInfo.isiOSAppOnMac;
-    if (enabled) {
+    enum host_posture_scene state = !scene ? HOST_POSTURE_SCENE_NONE :
+        scene.activationState == UISceneActivationStateForegroundActive ? HOST_POSTURE_SCENE_ACTIVE :
+        scene.activationState == UISceneActivationStateForegroundInactive ? HOST_POSTURE_SCENE_INACTIVE :
+        HOST_POSTURE_SCENE_BACKGROUND;
+    enum host_posture_ask ask = host_posture_ask(host_ios_allows_portrait(), state, NSProcessInfo.processInfo.isiOSAppOnMac);
+    BOOL enabled = ask == HOST_POSTURE_READ;
+    if (enabled && state == HOST_POSTURE_SCENE_ACTIVE) {
         if (!motion) {
             motion = [[CMMotionManager alloc] init];
             motion.deviceMotionUpdateInterval = 0.1;
@@ -41,6 +44,7 @@ void host_posture_poll(void)
     } else if (motion.deviceMotionActive) {
         [motion stopDeviceMotionUpdates];
     }
+    if (ask == HOST_POSTURE_WAIT) return;
 
     struct host_posture_inputs in = {0};
     if (enabled) {
@@ -99,7 +103,7 @@ void host_posture_poll(void)
     }
     UIEdgeInsets safe = root.safeAreaInsets;
     struct host_posture_layout next_layout = host_posture_layout_make(enabled, snapshot,
-        in.hinge, root.bounds.size.width, root.bounds.size.height,
+        classifier.hinge, root.bounds.size.width, root.bounds.size.height,
         (struct host_posture_insets){safe.top, safe.left, safe.bottom, safe.right}, root.window.screen.scale);
     next_layout.generation = layout.generation;
     if (host_posture_layout_changed(&next_layout, &layout)) ++next_layout.generation;
@@ -108,10 +112,11 @@ void host_posture_poll(void)
     if (posture_changed) {
         const char *names[] = {"flat", "laptop-l", "book-l", "closed"};
         host_logf(HOST_LOG_INFO,
-            "posture: %s angle=%.6f rad division=%d frame=(%.3f,%.3f,%.3f,%.3f) pt gravity=%s(%.3f,%.3f,%.3f)",
+            "posture: %s angle=%.6f rad division=%d frame=(%.3f,%.3f,%.3f,%.3f) pt gravity=%s(%.3f,%.3f,%.3f) scene=%d t=%.3f",
             names[next], in.hinge.angle, in.hinge.division_active,
             in.hinge.division_x, in.hinge.division_y, in.hinge.division_width, in.hinge.division_height,
-            in.gravity_known ? "" : "unknown ", in.gravity_x, in.gravity_y, in.gravity_z);
+            in.gravity_known ? "" : "unknown ", in.gravity_x, in.gravity_y, in.gravity_z,
+            (int)state, NSProcessInfo.processInfo.systemUptime);
     }
 }
 #else
