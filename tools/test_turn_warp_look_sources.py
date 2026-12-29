@@ -30,6 +30,7 @@ typedef short Sint16;
 enum { NO, YES };
 enum { SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY,
        SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_GAMEPAD_AXIS_COUNT };
+enum { SDL_GAMEPAD_BUTTON_COUNT = 26 };
 #include "host_gamepad_merge.h"
 static struct host_gamepad_merge merge = {.virtual_id = 1};
 static struct host_touch_replay_gate replay_gate;
@@ -41,6 +42,11 @@ static SDL_JoystickID SDL_GetGamepadID(SDL_Gamepad *pad) { return pad->id; }
 static SDL_Gamepad *SDL_GetGamepadFromID(SDL_JoystickID id) { (void)id; return &hardware; }
 static int SDL_GetGamepadAxis(SDL_Gamepad *pad, int axis) { return pad->axes[axis]; }
 static void SDL_SetJoystickVirtualAxis(SDL_Gamepad *pad, int axis, Sint16 value) { pad->axes[axis] = value; }
+/* fake: the latch keeps only triggers for the game's read (host_pad_latch.h), a stick is SDL's own value */
+static int host_pad_axis(SDL_Gamepad *pad, int axis) { return SDL_GetGamepadAxis(pad, axis); }
+/* fakes: a controller with no button held, one player */
+static int SDL_GetGamepadButton(SDL_Gamepad *pad, int button) { (void)pad; (void)button; return 0; }
+static int SDL_GetHintBoolean(const char *name, int fallback) { (void)name; return fallback; }
 /* fakes: a controller is connected, no menu is up */
 static SDL_Gamepad *primary_pad(void) { return &hardware; }
 static int touch_menu_up(void) { return 0; }
