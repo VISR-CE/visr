@@ -29,6 +29,7 @@ debug.benchmark_suite debug.input_replay debug.network_test debug.network_test_p
 debug.test_input debug.test_keys debug.side_by_side_tangents debug.side_by_side_head_yaw
 debug.head_sweep debug.test_text_answer debug.render_capture debug.render_capture_frames
 debug.render_validation_allow debug.shader_list_record debug.menu_open debug.menu_sequence debug.menu_error
+debug.duo_dual_simulate_closed debug.duo_dual_simulate_flat debug.duo_dual_simulate_cover
 debug.menu_text_seed debug.gpu_skip_vertex_shaders debug.gpu_dump_shaders debug.gpu_shader_replay
 debug.gpu_debug_expression debug.benchmark_window_shot debug.screenshot_directory debug.screenshot_frames
 debug.texture_dump_directory debug.texture_override_directory debug.texture_compare_directory
