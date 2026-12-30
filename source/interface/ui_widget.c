@@ -2800,6 +2800,49 @@ static void ui_mouse_forget_targets(
 static void ui_touch_legend_forget_caption_shift(
 	struct widget_instance *widget);
 
+/* the game's time and sound stop while anything holds them: widgets that pause and, port, a closed Duo */
+static void ui_game_time_hold(
+	void)
+{
+	widget_globals.pause_game_time_count++;
+	if (!game_time_get_paused())
+		game_time_set_paused(TRUE);
+	if (!widget_globals.sound_paused && !we_are_at_the_main_menu)
+	{
+		sound_pause(TRUE);
+		widget_globals.sound_paused = TRUE;
+	}
+}
+
+static void ui_game_time_release(
+	void)
+{
+	match_vassert(
+		"c:\\halo\\SOURCE\\interface\\ui_widget.c",
+		544,
+		widget_globals.pause_game_time_count > 0,
+		"widget pause counter out of whack");
+	if (--widget_globals.pause_game_time_count == 0)
+	{
+		if (game_time_get_paused())
+		{
+			game_time_set_paused(FALSE);
+			if (we_are_at_the_main_menu)
+			{
+				main_menu_ensure_player_queues_exist();
+				game_time_dispose_from_old_map();
+				game_time_initialize_for_new_map();
+				game_time_start();
+			}
+		}
+		if (widget_globals.sound_paused == TRUE)
+		{
+			sound_pause(FALSE);
+			widget_globals.sound_paused = FALSE;
+		}
+	}
+}
+
 void ui_widget_delete(
 	struct widget_instance *widget)
 {
@@ -2865,32 +2908,7 @@ void ui_widget_delete(
 		}
 	}
 	if (widget->pause_game_time == TRUE)
-	{
-		match_vassert(
-			"c:\\halo\\SOURCE\\interface\\ui_widget.c",
-			544,
-			widget_globals.pause_game_time_count > 0,
-			"widget pause counter out of whack");
-		if (--widget_globals.pause_game_time_count == 0)
-		{
-			if (game_time_get_paused())
-			{
-				game_time_set_paused(FALSE);
-				if (we_are_at_the_main_menu)
-				{
-					main_menu_ensure_player_queues_exist();
-					game_time_dispose_from_old_map();
-					game_time_initialize_for_new_map();
-					game_time_start();
-				}
-			}
-			if (widget_globals.sound_paused == TRUE)
-			{
-				sound_pause(FALSE);
-				widget_globals.sound_paused = FALSE;
-			}
-		}
-	}
+		ui_game_time_release();
 	ui_widget_delete_children_recursive(widget);
 	if (widget->previous)
 		widget->previous->next = widget->next;
@@ -4571,16 +4589,7 @@ static void widget_instance_initialize(
 		}
 	}
 	if (widget->pause_game_time == TRUE)
-	{
-		widget_globals.pause_game_time_count++;
-		if (!game_time_get_paused())
-			game_time_set_paused(TRUE);
-		if (!widget_globals.sound_paused && !we_are_at_the_main_menu)
-		{
-			sound_pause(TRUE);
-			widget_globals.sound_paused = TRUE;
-		}
-	}
+		ui_game_time_hold();
 
 	return;
 }
@@ -5480,14 +5489,7 @@ void display_error(
 							2217,
 							widget_globals.pause_game_time_count>=0,
 							"widget pause counter is out of whack");
-						widget_globals.pause_game_time_count++;
-						if (!game_time_get_paused())
-							game_time_set_paused(TRUE);
-						if (!widget_globals.sound_paused && !we_are_at_the_main_menu)
-						{
-							sound_pause(TRUE);
-							widget_globals.sound_paused = TRUE;
-						}
+						ui_game_time_hold();
 					}
 				}
 				switch (error_code)
