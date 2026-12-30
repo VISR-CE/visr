@@ -7,6 +7,7 @@ import sys
 
 import pytest
 
+from probe_timeouts import PROBE_RUN_SECONDS
 from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,6 +112,17 @@ static void requests_make(void) {
 int main(void) { @autoreleasepool {
     ProbeDefaults *defaults = ProbeDefaults.standardUserDefaults;
     int suppressed = getenv("PROBE_SUPPRESS") != NULL;
+    /* an update from a build where saves started off: the off the player chose there is stored before this build
+       registers its own default, and stays; one that only had the old default stored nothing and is a fresh install */
+    if (getenv("PROBE_UPDATE")) {
+        [defaults setBool:NO forKey:@"cloud_saves"];
+        for (int launches = 0; launches < 2; launches++) {
+            host_cloud_saves_start("unused", "unused");
+            assert(!host_cloud_saves_enabled() && !startup_calls && !host_cloud_saves_sync_allowed() && !questions);
+            assert(!strcmp(host_cloud_saves_status(), "Off"));
+        }
+        return 0;
+    }
     /* a fresh install: on before anything is registered, and startup goes ahead and syncs */
     assert(host_cloud_saves_enabled());
     host_cloud_saves_start("unused", "unused");
@@ -205,8 +217,9 @@ int main(void) { @autoreleasepool {
              options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"], host_stubs=True)
     # Test runs stay off whatever the preference says; the simulator's opt-in value changes nothing here.
     environment = {key: value for key, value in os.environ.items()
-                   if key not in {"HALO_RUNNER", "HALO_BENCHMARK_SUITE", "HALO_CLOUD_SAVES", "PROBE_SUPPRESS"}}
-    for overrides in [{"HALO_CLOUD_SAVES": "1"},
+                   if key not in {"HALO_RUNNER", "HALO_BENCHMARK_SUITE", "HALO_CLOUD_SAVES", "PROBE_SUPPRESS",
+                               "PROBE_UPDATE"}}
+    for overrides in [{"HALO_CLOUD_SAVES": "1"}, {"PROBE_UPDATE": "1"},
                       {"HALO_CLOUD_SAVES": "0", "PROBE_SUPPRESS": "1"},
                       {"HALO_RUNNER": "1", "PROBE_SUPPRESS": "1"},
                       {"HALO_BENCHMARK_SUITE": "quick", "PROBE_SUPPRESS": "1"}]:
@@ -233,6 +246,7 @@ static _Atomic int cloud_launch_done;
 static struct cloud_engine *cloud_engine;
 static enum cloud_status answer;
 static int deletes, restores, passes, asked_during;
+static int turned_on_during;                        /* the player turns saves on while the deletion runs */
 static int accounts;                                /* times the account was asked for */
 static const char *signed_in, *last_known = "";    /* signed_in NULL: signed out, or not known now */
 static long long now = 1800000000;
@@ -244,7 +258,9 @@ enum cloud_status cloud_engine_account(struct cloud_engine *engine, char hash[CL
 }
 static BOOL on(NSString *key) { return [NSUserDefaults.standardUserDefaults boolForKey:key]; }
 enum cloud_status cloud_engine_delete_cloud(struct cloud_engine *engine) {
-    (void)engine; deletes++; asked_during = on(@"cloud_saves_delete"); return answer;
+    (void)engine; deletes++; asked_during = on(@"cloud_saves_delete");
+    if (turned_on_during) [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"cloud_saves"];
+    return answer;
 }
 enum cloud_status cloud_engine_restore_copy(struct cloud_engine *engine, const char *unit) {
     (void)engine; (void)unit; restores++; asked_during = on(@"cloud_saves_restore"); return answer;
@@ -343,6 +359,20 @@ int main(void) { @autoreleasepool {
     }
     launch_as(0, CLOUD_OK);
     assert(deletes == 1 && !passes && !on(@"cloud_saves_delete") && !on(@"cloud_saves"));
+
+    /* turned on while that deletion is on its way: they stay on, whether it goes through or not, and start with the
+       next launch that has nothing left to delete */
+    turned_on_during = 1;
+    for (int i = 0; i < 2; i++) {
+        enum cloud_status status = i ? CLOUD_OK : CLOUD_RETRY;
+        [defaults setBool:NO forKey:@"cloud_saves"];
+        [defaults setBool:YES forKey:@"cloud_saves_delete"];
+        launch_as(0, status);
+        assert(deletes == 1 && !passes && on(@"cloud_saves") && on(@"cloud_saves_delete") == (status != CLOUD_OK));
+    }
+    turned_on_during = 0;
+    launch(CLOUD_OK);
+    assert(!deletes && passes == 1 && on(@"cloud_saves"));
 } return 0; }
 ''')
 
@@ -496,20 +526,155 @@ def test_every_place_that_states_the_cloud_saves_default_agrees():
     assert set(defaults.values()) == {True}, defaults
 
 
-def test_a_first_launch_never_waits_long_on_icloud():
-    """a device with no local saves starts with local saves and takes iCloud's at a later launch: the wait
-    is no longer than the notices' own short bound"""
-    host_file = ROOT / "port/ios/host/host_cloud_saves.m"
-    assert int(probe_source.constant(host_file, "CLOUD_WAIT_EMPTY_SECONDS")) <= 5
+def before_game_source(main):
+    """What a launch does before the game starts, whole: the wait for iCloud and the questions after it. The test plays
+    the clock, the engine's notices and the message box."""
+    host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
+    constants = "\n".join(probe_source.macro_in(host, name, "host_cloud_saves.m") for name in [
+        "CLOUD_SCAN_SECONDS", "CLOUD_WAIT_SECONDS", "CLOUD_WAIT_EMPTY_SECONDS", "CLOUD_ANSWER_SECONDS"])
+    functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
+        "cloud_publish", "cloud_stop", "host_cloud_saves_enabled", "host_cloud_saves_sync_allowed", "cloud_wait",
+        "cloud_answer_turns_off", "cloud_default_flags", "cloud_answer_from_button", "cloud_ask", "cloud_show_notices",
+        "host_cloud_saves_before_game"])
+    source = PREAMBLE + r'''
+#define HALO_NATIVE_MAC 1
+#import <AppKit/AppKit.h>
+#include <pthread.h>
+#include <unistd.h>
+#include "port/runtime/cloud_saves.h"
+#define HOST_LOG_WARN 1
+static _Atomic int cloud_launch_done;
+static struct cloud_engine *cloud_engine;
+static pthread_mutex_t cloud_gate = PTHREAD_MUTEX_INITIALIZER;
+static int cloud_game_started;
+static char cloud_save_root[8] = "unused";
+
+/* the clock moves only while iCloud is stuck, by a twentieth of a second each time it is read or the run loop turns */
+static _Atomic int stuck, ticks;
+static CFAbsoluteTime clock_read(void) { if (stuck) ticks++; return ticks * 0.05; }
+static CFRunLoopRunResult loop_turned(void) { if (stuck) ticks++; else usleep(1000); return kCFRunLoopRunTimedOut; }
+#define CFAbsoluteTimeGetCurrent() clock_read()
+#define CFRunLoopRunInMode(...) loop_turned()
+
+static int local_slots;
+int cloud_local_slot_count(const char *root) { (void)root; return local_slots; }
+static struct cloud_notice waiting_notice;
+static int notices, answers, answered, done, restores, passes;
+int cloud_engine_notice(const struct cloud_engine *engine, struct cloud_notice *notice) {
+    (void)engine; if (notices) *notice = waiting_notice; return notices;
+}
+void cloud_engine_notice_done(struct cloud_engine *engine) { (void)engine; done++; notices = 0; }
+void cloud_engine_answer(struct cloud_engine *engine, int carry_on) {
+    (void)engine; answers++; answered = carry_on; notices = 0;
+}
+enum cloud_status cloud_engine_restore_copy(struct cloud_engine *engine, const char *unit) {
+    (void)engine; (void)unit; restores++; return CLOUD_OK;
+}
+static void cloud_pass(enum cloud_pass pass) { assert(pass == CLOUD_PASS_LAUNCH); passes++; }
+static void cloud_scan(void (^then)(void)) { (void)then; }
+static NSString *cloud_describe(const struct cloud_summary *summary, BOOL here, BOOL game) {
+    (void)summary; (void)here; (void)game; return @"";
+}
+
+typedef struct { int flags, buttonID; const char *text; } SDL_MessageBoxButtonData;
+typedef struct { int flags; void *window; const char *title, *message; int numbuttons;
+    const SDL_MessageBoxButtonData *buttons; const void *colors; } SDL_MessageBoxData;
+#define SDL_MESSAGEBOX_INFORMATION 0
+#define SDL_GetError() ""
+void gpu_metal_frame_deadline_leave(void);
+static int boxes, box_works, box_presses;
+static bool SDL_ShowMessageBox(const SDL_MessageBoxData *box, int *pressed) {
+    boxes++;
+    /* with two buttons no key may press either of them */
+    if (box->numbuttons == 2) assert(!box->buttons[0].flags && !box->buttons[1].flags);
+    if (box_works) *pressed = box_presses;
+    return box_works;
+}
+''' + constants + "\n" + functions + r'''
+static void begin(void) {
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"cloud_saves"];
+    atomic_store(&cloud_active, 1); atomic_store(&cloud_launch_done, 1); cloud_game_started = 0;
+    stuck = ticks = notices = answers = done = restores = passes = boxes = 0; answered = 99;
+}
+'''
+    return (source + main).replace("NSUserDefaults.", "ProbeDefaults.")
 
 
-def test_a_dismissed_two_button_question_never_turns_saves_off():
-    host = ROOT / "port/ios/host/host_cloud_saves.m"
-    text = host.read_text()
-    # behavior of the flags and the answer mapping is compiled in the probe above; here only the wiring
-    assert probe_source.reach_contains(host, "cloud_ask", "cloud_default_flags(")
-    ask = probe_source.function_in(text, "cloud_ask", "host_cloud_saves.m")
-    assert "RETURNKEY_DEFAULT" not in ask and "ESCAPEKEY_DEFAULT" not in ask
-    assert probe_source.reach_contains(host, "cloud_ask", "cloud_answer_from_button(")
-    # both dialogs that can turn saves off store nothing without an answer
-    assert probe_source.reach_contains(host, "cloud_show_notices", "CLOUD_NO_ANSWER")
+def run_before_game(tmp_path, main):
+    path = tmp_path / "before_game.m"
+    path.write_text(before_game_source(main))
+    binary = tmp_path / "before_game"
+    cc.build([path], output=binary, apple=True, includes=["."],
+             options=["-fobjc-arc", "-fblocks", "-framework", "AppKit"], host_stubs=True)
+    subprocess.run([str(binary)], check=True, timeout=PROBE_RUN_SECONDS)
+
+
+@needs_foundation
+def test_a_launch_waits_for_a_stuck_icloud_only_so_long(tmp_path):
+    """iCloud never answers: the game starts after at most 3 s with saves on the device and 5 s on a new one, from
+    either thread, and asks nothing. An answer already here costs no wait."""
+    run_before_game(tmp_path, r'''
+static void waits(int slots, double most) {
+    begin(); local_slots = slots;
+    notices = 1; waiting_notice.kind = CLOUD_NOTICE_ACCOUNT_CHANGED;
+    atomic_store(&cloud_launch_done, 0); stuck = 1;
+    dispatch_semaphore_t held = dispatch_semaphore_create(0);
+    dispatch_async(cloud_queue, ^{ dispatch_semaphore_wait(held, DISPATCH_TIME_FOREVER); });   /* the launch pass */
+    host_cloud_saves_before_game();
+    double waited = ticks * 0.05;
+    stuck = 0;
+    assert(waited >= 1 && waited <= most + 0.2);
+    assert(cloud_game_started && !boxes && !answers && host_cloud_saves_enabled() && atomic_load(&cloud_active));
+    dispatch_semaphore_signal(held);
+    dispatch_sync(cloud_queue, ^{});
+}
+int main(void) { @autoreleasepool {
+    cloud_queue = dispatch_queue_create("probe", DISPATCH_QUEUE_SERIAL);
+    waits(1, 3); waits(0, 5);
+    __block _Atomic int finished = 0;
+    [NSThread detachNewThreadWithBlock:^{ waits(1, 3); waits(0, 5); atomic_store(&finished, 1); }];
+    while (!atomic_load(&finished)) usleep(1000);
+    begin(); local_slots = 0;
+    host_cloud_saves_before_game();
+    assert(cloud_game_started && !ticks && !boxes);
+    /* off, or no account when the run started: straight into the game */
+    begin(); atomic_store(&cloud_active, 0); atomic_store(&cloud_launch_done, 0); stuck = 1;
+    host_cloud_saves_before_game();
+    assert(!ticks && !boxes);
+} return 0; }
+''')
+
+
+@needs_foundation
+def test_a_question_nobody_answered_stores_nothing(tmp_path):
+    """Escape, closing the box and a box that could not be shown are not answers: the switch is not written, the engine
+    is told nothing and saves stay on. Only the two buttons decide."""
+    run_before_game(tmp_path, r'''
+int main(void) { @autoreleasepool {
+    cloud_queue = dispatch_queue_create("probe", DISPATCH_QUEUE_SERIAL);
+    ProbeDefaults *defaults = ProbeDefaults.standardUserDefaults;
+    static const enum cloud_notice_kind kinds[] = { CLOUD_NOTICE_ACCOUNT_CHANGED, CLOUD_NOTICE_CLOUD_DELETED };
+    for (int i = 0; i < 2; i++) for (int way = 0; way < 4; way++) {
+        begin();
+        notices = 1; waiting_notice.kind = kinds[i];
+        box_works = way != 3; box_presses = way == 2 ? -1 : way;   /* 0 and 1 the buttons, 2 dismissed, 3 not shown */
+        host_cloud_saves_before_game();
+        dispatch_sync(cloud_queue, ^{});
+        assert(boxes == 1 && !notices && cloud_game_started);
+        if (way >= 2)
+            assert(!answers && !passes && done == 1 && ![defaults objectForKey:@"cloud_saves"]);
+        else
+            assert(answers == 1 && answered == way && passes == way && !done);
+        assert(host_cloud_saves_enabled() == (way != 0) && atomic_load(&cloud_active) == (way != 0));
+        assert(way || [[defaults objectForKey:@"cloud_saves"] isEqual:@NO]);
+    }
+    /* the same for a save that differs between devices: the other copy is taken only when asked for */
+    for (int pressed = -1; pressed < 2; pressed++) {
+        begin();
+        notices = 1; waiting_notice.kind = CLOUD_NOTICE_CONFLICT; box_works = 1; box_presses = pressed;
+        host_cloud_saves_before_game();
+        dispatch_sync(cloud_queue, ^{});
+        assert(boxes == 1 && done == 1 && restores == (pressed == 1) && host_cloud_saves_enabled());
+    }
+} return 0; }
+''')
