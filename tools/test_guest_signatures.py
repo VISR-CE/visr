@@ -170,6 +170,42 @@ def test_a_prototype_whose_function_nothing_defines_fails():
     assert len(failures) == 1 and failures[0].startswith("port/linux/game/ui_surface.c uses network_game_is_shared,")
 
 
+def test_undefined_names_are_left_out_and_reported_until_the_guest_is_built(tmp_path):
+    runtime = tmp_path / "port/runtime"
+    runtime.mkdir(parents=True)
+    (runtime / "host_imports.list").write_text("# the host's\nhost_log\n")
+    unit = guest_signatures.parse_ir(guest_signatures.Unit("source/game/x.c"),
+                                     "declare i32 @host_log(i32)\ndeclare i32 @open(i32)\ndeclare i32 @gone(i32)\n")
+    undefined = guest_signatures.compare([unit], "clang").undefined
+    # configured, not built: nothing is judged, and the reason is one --check fails on
+    failures, unchecked = guest_signatures.undefined_names([unit], undefined, tmp_path)
+    assert not failures and len(unchecked) == 1 and guest_signatures.GENERATED_IMPORTS in unchecked[0]
+    # built: strict
+    generated = tmp_path / guest_signatures.GENERATED_IMPORTS
+    generated.parent.mkdir(parents=True)
+    generated.write_text("open\n")
+    failures, unchecked = guest_signatures.undefined_names([unit], undefined, tmp_path)
+    assert not unchecked and len(failures) == 1 and "uses gone, which nothing defines" in failures[0]
+    # a source that did not compile may define it, and is a failure of its own in the sweep
+    broken = guest_signatures.Unit("source/game/y.c")
+    broken.error = "no such header"
+    assert guest_signatures.undefined_names([unit, broken], undefined, tmp_path) == ([], [])
+
+
+@pytest.mark.parametrize("failed, status", [(["posix_imports.list: not built"], 1), ([], 0)])
+def test_check_fails_on_an_incomplete_sweep(monkeypatch, failed, status):
+    found = guest_signatures.compare([], "clang")
+    monkeypatch.setattr(guest_signatures, "sweep", lambda root, jobs: (found, failed))
+    monkeypatch.setattr(guest_signatures, "read_ledger", Counter)
+    monkeypatch.setattr("sys.argv", ["guest_signatures.py", "--check"])
+    if status:
+        with pytest.raises(SystemExit) as stopped:
+            guest_signatures.main()
+        assert stopped.value.code == status
+    else:
+        guest_signatures.main()
+
+
 def test_the_ledger_only_shrinks():
     ledger = Counter({("prototype", "a.c", "f"): 1, ("incompatible-pointer-types", "b.c", "-"): 3})
     assert guest_signatures.compare_ledger(ledger, ledger) == ([], [])

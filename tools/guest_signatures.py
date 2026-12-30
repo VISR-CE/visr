@@ -311,9 +311,12 @@ def compare_ledger(found: Counter, ledger: Counter) -> tuple[list[str], list[str
     return grown, shrunk
 
 
+GENERATED_IMPORTS = "build/ios/guest/gen/posix_imports.list"
+
+
 def host_names(root: Path) -> set[str]:
     """What the guest imports from the host: the lists tools/ios_guest_build.py makes the import table from"""
-    lists = [*sorted((root / "port/runtime").glob("host_imports*.list")), root / "build/ios/guest/gen/posix_imports.list"]
+    lists = [*sorted((root / "port/runtime").glob("host_imports*.list")), root / GENERATED_IMPORTS]
     return {line.strip() for path in lists for line in path.read_text().splitlines() if not line.startswith("#")} - {""}
 
 
@@ -330,14 +333,27 @@ def missing(units: list[Unit], undefined: set[str], host: set[str]) -> list[str]
             for name in sorted(undefined - known) if not name.startswith("SDL_")]
 
 
+def undefined_names(units: list[Unit], undefined: set[str], root: Path) -> tuple[list[str], list[str]]:
+    """(the functions nothing defines, why they could not be told). A tree that is configured and not built lacks the
+    generated imports and sources, and a name one of those would define looks like one nothing does: nothing is judged
+    there, and the reason goes with the sources that did not compile, which --check fails on"""
+    if not (root / GENERATED_IMPORTS).exists():
+        return [], [f"{GENERATED_IMPORTS}: not built, so the functions nothing defines are not checked"]
+    if any(unit.error for unit in units):
+        return [], []
+    return missing(units, undefined, host_names(root)), []
+
+
 def sweep(root: Path, jobs: int) -> tuple[Findings, list[str]]:
-    """the findings over the whole guest, and the sources that did not compile"""
+    """the findings over the whole guest, and what kept it from being whole: the sources that did not compile, and the
+    generated list that is not there"""
     commands = guest_commands(root)
     with ThreadPoolExecutor(jobs) as pool:
         units = list(pool.map(lambda item: compile_unit(item[0], item[1], root), commands))
     findings = compare(units, commands[0][1][0])
-    findings.failures += missing(units, findings.undefined, host_names(root))
-    return findings, [f"{unit.source}: {unit.error}" for unit in units if unit.error]
+    failures, unchecked = undefined_names(units, findings.undefined, root)
+    findings.failures += failures
+    return findings, [*(f"{unit.source}: {unit.error}" for unit in units if unit.error), *unchecked]
 
 
 def main() -> None:
@@ -354,7 +370,7 @@ def main() -> None:
             raise SystemExit("guest_signatures: not written: " + "; ".join([*failed, *grown]))
         write_ledger(findings.counts)
         grown, shrunk = [], []
-    problems = [*(f"did not compile: {line}" for line in failed), *findings.failures, *grown,
+    problems = [*(f"incomplete: {line}" for line in failed), *findings.failures, *grown,
                 *(f"{line}: lower it (--write-ledger)" for line in shrunk)]
     for line in problems:
         print(f"guest_signatures: {line}", file=sys.stderr)
