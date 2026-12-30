@@ -11722,7 +11722,7 @@ static void ui_view_notice_draw(
 	bounds.x1 = (short)screen.safe_x1;
 	ui_view_notice_rows(&screen, hud_reticle_reach(view), &bounds.y0, &bounds.y1);
 	draw_string_set_draw_mode(ui_notice_font(), NONE, _text_justification_center, 0, &color);
-	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, (wchar_t const *)player_text_wide((enum player_text_entry)line));
+	ui_widget_port_draw_text_fitted(&bounds, NULL, (wchar_t const *)player_text_wide((enum player_text_entry)line));
 }
 
 /* the pause menu of a campaign two play */
