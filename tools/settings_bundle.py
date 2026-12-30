@@ -12,7 +12,8 @@ CLOUD_ROWS = [
                    'Turning it off stops further sync operations. Recovery actions take effect at the next launch. '
                    'Restoring needs iCloud Saves on. Deleting also works with it off.'},
     {'Type': 'PSToggleSwitchSpecifier', 'Title': 'iCloud Saves', 'Key': 'cloud_saves', 'DefaultValue': True},
-    {'Type': 'PSTitleValueSpecifier', 'Title': 'Status', 'Key': 'cloud_saves_status', 'DefaultValue': 'Off'},
+    {'Type': 'PSTitleValueSpecifier', 'Title': 'Status', 'Key': 'cloud_saves_status',
+     'DefaultValue': 'Starts next launch'},
     {'Type': 'PSToggleSwitchSpecifier', 'Title': 'Restore the last set-aside save', 'Key': 'cloud_saves_restore',
      'DefaultValue': False},
     {'Type': 'PSToggleSwitchSpecifier', 'Title': 'Delete saves from iCloud', 'Key': 'cloud_saves_delete',

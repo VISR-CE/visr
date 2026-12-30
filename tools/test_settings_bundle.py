@@ -3,6 +3,7 @@
 import plistlib
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -41,6 +42,13 @@ def test_cloud_saves_default_on():
     rows = settings_bundle.with_cloud_rows({"PreferenceSpecifiers": []})["PreferenceSpecifiers"]
     switch = next(row for row in rows if row.get("Key") == "cloud_saves")
     assert switch["DefaultValue"] is True
+
+
+def test_the_status_before_the_first_launch_agrees_with_the_switch():
+    rows = settings_bundle.with_cloud_rows({"PreferenceSpecifiers": []})["PreferenceSpecifiers"]
+    default = {row["Key"]: row["DefaultValue"] for row in rows if "Key" in row}
+    texts = tomllib.loads((ROOT / "port/assets/strings/en.toml").read_text())["code"]["cloud_saves"]
+    assert default["cloud_saves_status"] == texts["next_launch" if default["cloud_saves"] else "off"]
 
 
 def test_the_footer_says_which_recovery_action_needs_cloud_saves_on():
