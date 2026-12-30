@@ -33,7 +33,7 @@
  * keeps running after that: it can still upload, but once the game starts it can no longer replace a local save
  * (cloud_write_begin), so a newer save from another device is taken at the next launch and nothing is lost.
  * A first launch never waits long on iCloud: a new device starts with local saves, and what iCloud holds is taken
- * at the next launch. The empty-device wait is the same short bound the notices use (cloud_wait(5, ...)). */
+ * at the next launch. The notices wait as long as an empty device does. */
 #define CLOUD_WAIT_SECONDS 3           /* at launch, on a device that has saves */
 #define CLOUD_WAIT_EMPTY_SECONDS 5     /* on one that has none: a new device, or a purged Apple TV */
 #define CLOUD_ANSWER_SECONDS 20        /* for what a notice's button asks for */
@@ -475,7 +475,7 @@ static void cloud_show_notices(void) {
     for (int shown = 0; shown < 8 && atomic_load(&cloud_active) && host_cloud_saves_enabled(); shown++) {
         __block struct cloud_notice notice;
         __block int have = 0;
-        if (!cloud_wait(5, ^{ have = cloud_engine_notice(cloud_engine, &notice); }) || !have ||
+        if (!cloud_wait(CLOUD_WAIT_EMPTY_SECONDS, ^{ have = cloud_engine_notice(cloud_engine, &notice); }) || !have ||
             !atomic_load(&cloud_active) || !host_cloud_saves_enabled()) return;
         const struct cloud_notice current = notice;
         switch (current.kind) {
@@ -532,7 +532,7 @@ static void cloud_show_notices(void) {
         case CLOUD_NOTICE_RESTORE_INCOMPLETE:
             break;
         }
-        cloud_wait(5, ^{ cloud_engine_notice_done(cloud_engine); });
+        cloud_wait(CLOUD_WAIT_EMPTY_SECONDS, ^{ cloud_engine_notice_done(cloud_engine); });
     }
 }
 

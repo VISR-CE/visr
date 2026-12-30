@@ -496,9 +496,9 @@ def _c_bool(expression, **names):
 
 
 def test_every_place_that_states_the_cloud_saves_default_agrees():
-    """the setting's default lives in four literals: the host's fallback for an unset preference, the
-    registered default, the Settings.bundle switch and the menu's DEFAULTS reset; all of them say on"""
-    from tools import settings_bundle
+    """the setting's default is stated in five places: the host's fallback for an unset preference, the
+    registered default, the Settings.bundle switch, the menu's DEFAULTS reset and a release policy; all of them say on"""
+    from tools import release_validation, settings_bundle
 
     header = ROOT / "port/runtime/cloud_saves.h"
     registered_default = probe_source.constant(header, "CLOUD_SAVES_DEFAULT_ON")
@@ -522,6 +522,7 @@ def test_every_place_that_states_the_cloud_saves_default_agrees():
         "host fallback and registered default": bool(int(registered_default)),
         "Settings.bundle": switch["DefaultValue"] is True,
         "menu DEFAULTS": menu_default.pop(),
+        "a release policy that does not say": release_validation.CLOUD_SAVES_POLICY_DEFAULT == "on",
     }
     assert set(defaults.values()) == {True}, defaults
 
