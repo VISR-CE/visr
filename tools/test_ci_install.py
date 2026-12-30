@@ -192,3 +192,87 @@ def test_the_container_install_is_tried_twice(workflow, failures, tmp_path):
     assert result.returncode == (1 if failures == 2 else 0)
     assert calls == ["timeout", "pacman"] + (["rm", "mkdir", "timeout", "pacman"] if failures else [])
     assert (tmp_path / "pacman.conf").read_text().count("[multilib]") == 1
+
+
+TOOLCHAIN = "Install the pinned build toolchain"
+# Stand-ins for `brew` and `git`. The command in FAULTY misbehaves as many times as FAULTS says: it fails, or it
+# stalls with a child that ignores the polite signal. Either way `brew install` leaves the formula half installed.
+FAKE_TOOL = """
+import os, subprocess, sys, time
+from pathlib import Path
+folder = Path(__file__).parent
+name, arguments = Path(sys.argv[0]).name, sys.argv[1:]
+line = " ".join([name, *arguments])
+with open(folder / "log", "a") as log:
+    log.write(line + "\\n")
+kegs = folder / "kegs"
+if arguments[0] == "--repo":
+    print(folder / "core")
+elif arguments[0] == "--prefix":
+    print(folder / "llvm")
+elif arguments[0] == "list":
+    sys.exit(0 if (kegs / arguments[-1]).exists() else 1)
+elif arguments[0] == "uninstall":
+    for formula in arguments[3:]:
+        (kegs / formula).unlink(missing_ok=True)
+if name == "brew" and arguments[0] == "install":
+    if (kegs / arguments[1]).exists():
+        sys.exit(0)
+    (kegs / arguments[1]).write_text("")
+if os.environ["FAULTY"] in line:
+    tries = folder / "tries"
+    count = len(tries.read_text()) if tries.exists() else 0
+    tries.write_text("x" * (count + 1))
+    for note in folder.glob("child*"):
+        state = subprocess.run(["ps", "-o", "stat=", "-p", note.read_text()], capture_output=True, text=True).stdout.strip()
+        if state and not state.startswith("Z"):
+            (folder / "overlap").write_text("")
+    if count < int(os.environ["FAULTS"]):
+        if os.environ["KIND"] == "fail":
+            sys.exit(1)
+        child = subprocess.Popen([sys.executable, "-c",
+            "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('up', flush=True); time.sleep(600)"],
+            stdout=subprocess.PIPE)
+        child.stdout.readline()
+        (folder / f"child{count}").write_text(str(child.pid))
+        time.sleep(600)
+"""
+
+
+def toolchain_steps():
+    jobs = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["jobs"].values()
+    return [step for job in jobs for step in job.get("steps", []) if step.get("name") == TOOLCHAIN]
+
+
+def test_the_release_jobs_install_the_same_toolchain():
+    steps = toolchain_steps()
+    assert len(steps) == 3 and all(step == steps[0] for step in steps)
+
+
+@pytest.mark.parametrize("faulty", ["brew install lld", "fetch"])
+@pytest.mark.parametrize("kind, faults", [("fail", 0), ("fail", 1), ("fail", 2), ("stall", 1), ("stall", 2)])
+def test_the_release_toolchain_is_tried_twice(faulty, kind, faults, tmp_path):
+    environment = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["env"]
+    (tmp_path / "kegs").mkdir()
+    for name in ("brew", "git"):
+        (tmp_path / name).write_text(f"#!{sys.executable}\n{FAKE_TOOL}")
+        (tmp_path / name).chmod(0o755)
+    clang = tmp_path / "llvm/bin/clang"
+    clang.parent.mkdir(parents=True)
+    clang.write_text(f"#!/bin/sh\necho '{environment['RELEASE_COMPILER_VERSION']}'\n")
+    clang.chmod(0o755)
+    script = toolchain_steps()[0]["run"]
+    if kind == "stall":  # a short limit where the stall is
+        limits = {"fetch": ("bounded 420 ", "bounded 5 "), "brew install lld": ("bounded 600 ", "bounded 5 ")}
+        assert limits[faulty][0] in script
+        script = script.replace(*limits[faulty])
+    result = subprocess.run(["bash", "-c", script], check=False, capture_output=True, text=True, env={
+        **os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "FAULTY": faulty, "FAULTS": str(faults), "KIND": kind,
+        "RELEASE_BOUNDED": environment["RELEASE_BOUNDED"].replace("timeout=15", "timeout=1"),
+        "RELEASE_HOMEBREW_CORE_PIN": environment["RELEASE_HOMEBREW_CORE_PIN"],
+        "RELEASE_COMPILER_VERSION": environment["RELEASE_COMPILER_VERSION"]})
+    assert (result.returncode == 0) == (faults < 2), result.stderr
+    assert len((tmp_path / "tries").read_text()) == min(faults + 1, 2)
+    assert not (tmp_path / "overlap").exists(), "the second try started while the first was running"
+    assert all(wait_until_gone(int(note.read_text())) for note in tmp_path.glob("child*"))
+    assert ("brew install pkgconf" in (tmp_path / "log").read_text()) == (faults < 2)

@@ -63,7 +63,7 @@ def run_bounded(command, seconds, root=False):
             try:
                 os.killpg(process.pid, stop)
                 process.wait(timeout=STOP_SECONDS)
-            except (ProcessLookupError, subprocess.TimeoutExpired):
+            except (ProcessLookupError, PermissionError, subprocess.TimeoutExpired):  # macOS refuses for a group of zombies
                 continue
         return None
 

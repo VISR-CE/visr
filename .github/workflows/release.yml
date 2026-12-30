@@ -49,15 +49,22 @@ env:
   # changing both lines and the policy.
   RELEASE_HOMEBREW_CORE_PIN: 424196fcd6ddcff867054edf33034db4d0c248c4
   RELEASE_COMPILER_VERSION: Homebrew clang version 23.1.4
-  # Runs a command with a time limit in seconds and stops everything it started when that passes. It is here and not
-  # in tools/ because the jobs check out the source being released, which may be older than this workflow.
+  # Runs a command with a time limit in seconds. When that passes it asks everything the command started to stop, so
+  # Homebrew can clean up after itself, and 15 seconds later kills what is left. It is here and not in tools/ because
+  # the jobs check out the source being released, which may be older than this workflow.
   RELEASE_BOUNDED: |
     import os, signal, subprocess, sys
     process = subprocess.Popen(sys.argv[2:], start_new_session=True)
     try:
         sys.exit(1 if process.wait(timeout=float(sys.argv[1])) else 0)
     except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
+        print("Stopped after", sys.argv[1], "seconds:", *sys.argv[2:], file=sys.stderr)
+        for stop in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(process.pid, stop)
+                process.wait(timeout=15)
+            except (ProcessLookupError, PermissionError, subprocess.TimeoutExpired):
+                continue
         sys.exit(124)
 
 concurrency:
@@ -110,6 +117,8 @@ jobs:
           brew uninstall --force --ignore-dependencies llvm lld
           for formula in cmake ninja llvm lld sdl3 pkgconf; do
             brew list --formula --versions "$formula" > /dev/null 2>&1 || bounded 600 brew install "$formula" || {
+              # Homebrew takes a half-installed formula for an installed one, and the second try would pass.
+              brew uninstall --force --ignore-dependencies "$formula" || true
               brew cleanup --prune=all || true
               bounded 600 brew install "$formula"
             }
@@ -356,6 +365,8 @@ jobs:
           brew uninstall --force --ignore-dependencies llvm lld
           for formula in cmake ninja llvm lld sdl3 pkgconf; do
             brew list --formula --versions "$formula" > /dev/null 2>&1 || bounded 600 brew install "$formula" || {
+              # Homebrew takes a half-installed formula for an installed one, and the second try would pass.
+              brew uninstall --force --ignore-dependencies "$formula" || true
               brew cleanup --prune=all || true
               bounded 600 brew install "$formula"
             }
@@ -420,6 +431,8 @@ jobs:
           brew uninstall --force --ignore-dependencies llvm lld
           for formula in cmake ninja llvm lld sdl3 pkgconf; do
             brew list --formula --versions "$formula" > /dev/null 2>&1 || bounded 600 brew install "$formula" || {
+              # Homebrew takes a half-installed formula for an installed one, and the second try would pass.
+              brew uninstall --force --ignore-dependencies "$formula" || true
               brew cleanup --prune=all || true
               bounded 600 brew install "$formula"
             }
