@@ -1687,10 +1687,7 @@ static real hud_split_hud_scale(
 	hud_full_layout_apply draws 1 or more at full size) */
 	if (halo_views_separate() && halo_screen_of_views())
 	{
-		/* halo_screen_hud_frame's title-safe lines at the top and the bottom */
-		const real title_safe = 36.0f;
-
-		scale_now *= 480.0f / (480.0f - 2.0f * title_safe);
+		scale_now *= 480.0f / (480.0f - 2.0f * HALO_TITLE_SAFE_Y);
 	}
 #else
 	scale_now = hud_split_scale_setting("debug.split_hud_scale", &read_at, &scale);

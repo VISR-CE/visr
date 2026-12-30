@@ -28,6 +28,7 @@ def test_host_safe_area_reaches_hud_anchors(tmp_path, apple_guest):
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+/* SURFACE_HEADER */
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "check failed: %s\n", #x); return 1; } } while (0)
 #define SCREEN_HEIGHT 480
 #define TRUE 1
@@ -139,6 +140,7 @@ int main(void) {
 '''
     source = tmp_path / "probe.c"
     binary = tmp_path / "probe"
+    program = program.replace("/* SURFACE_HEADER */", (ROOT / "port/linux/include/halo_ui_surface.h").read_text())
     source.write_text(program.replace("/* FUNCTIONS */", functions))
     defines = ["HALO_IOS=1"] if apple_guest else []
     cc.build([source], output=binary, defines=defines, relaxed=["unused-variable"], options=["-pthread"],

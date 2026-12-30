@@ -30,6 +30,7 @@ def test_view_hud_follows_its_own_display(tmp_path):
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+/* SURFACE_HEADER */
 /* HEADER */
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 #define TRUE 1
@@ -86,7 +87,7 @@ _Bool host_duo_dual_closed(void) { return 0; }
 int host_duo_dual_holes(float *out) { (void)out; return 0; }
 static long get_return_eip(void) { return 0; }
 static long fast_ftol(real x) { return (long)x; }
-static short halo_viewed_player_count(void) { return (short)players; }
+short halo_viewed_player_count(void) { return (short)players; }
 static short local_player_count(void) { return (short)players; }
 static long halo_screen_width(void) { return 705; }
 static real hud_globals_get_scale(boolean multiplayer) { (void)multiplayer; return 1; }
@@ -271,6 +272,7 @@ int main(int argc, char **argv) {
 '''
     source = tmp_path / "probe.c"
     binary = tmp_path / "probe"
+    program = program.replace("/* SURFACE_HEADER */", (ROOT / "port/linux/include/halo_ui_surface.h").read_text())
     source.write_text(program.replace("/* HEADER */", header).replace("/* DISPLAYS */", displays).replace("/* FUNCTIONS */", functions))
     cc.build([source], output=binary, relaxed=["unused-variable", "unused-function"], port_stubs=True)
     # (split screen's size, two-screen play's size: the defaults, and others, always different from each other)

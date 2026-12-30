@@ -2,6 +2,10 @@
 #ifndef HALO_UI_SURFACE_H
 #define HALO_UI_SURFACE_H
 
+/* the Xbox's 7.5% title-safe inset: columns of 640 at the left and the right, lines of 480 at the top and the bottom */
+#define HALO_TITLE_SAFE_X 48
+#define HALO_TITLE_SAFE_Y 36
+
 struct halo_ui_surface
 {
 	long width;           /* columns to its 480 lines */

@@ -656,7 +656,7 @@ void halo_screen_hud_frame(long width, short *x0, short *y0, short *x1, short *y
 	static short logged_frame[4];
 	/* the Xbox's 7.5% title-safe inset, widened in proportion to the screen */
 	float insets[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-	long left = 48 * width / 640, right = left, top = 36, bottom = 480 - 444;
+	long left = HALO_TITLE_SAFE_X * width / 640, right = left, top = HALO_TITLE_SAFE_Y, bottom = HALO_TITLE_SAFE_Y;
 
 	platform_video_safe_insets(insets);
 	/* (a closed Duo's one view keeps every inset, a camera hole's band too: hud_clear.c moves only what meets the hole) */

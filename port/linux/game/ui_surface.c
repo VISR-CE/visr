@@ -211,17 +211,17 @@ boolean halo_screen_overlay_begin(short view)
 		return FALSE;
 	surface_layout(&surface, &layout);
 	/* the Xbox's title-safe frame, or what the display covers where that is deeper (halo_screen_hud_frame) */
-	window.x0 = (short)MAX(48 * surface.width / 640, fast_ftol(surface.insets[0] * surface.width + 0.999f));
-	window.x1 = (short)(surface.width - MAX(48 * surface.width / 640, fast_ftol(surface.insets[1] * surface.width + 0.999f)));
-	window.y0 = (short)MAX(36, fast_ftol(surface.insets[2] * 480.0f + 0.999f));
-	window.y1 = (short)(480 - MAX(36, fast_ftol(surface.insets[3] * 480.0f + 0.999f)));
+	window.x0 = (short)MAX(HALO_TITLE_SAFE_X * surface.width / 640, fast_ftol(surface.insets[0] * surface.width + 0.999f));
+	window.x1 = (short)(surface.width - MAX(HALO_TITLE_SAFE_X * surface.width / 640, fast_ftol(surface.insets[1] * surface.width + 0.999f)));
+	window.y0 = (short)MAX(HALO_TITLE_SAFE_Y, fast_ftol(surface.insets[2] * 480.0f + 0.999f));
+	window.y1 = (short)(480 - MAX(HALO_TITLE_SAFE_Y, fast_ftol(surface.insets[3] * 480.0f + 0.999f)));
 	/* (where the display's hole is known, only what meets it moves: hud_clear.c) */
 	if (halo_view_display_holes(view, holes) > 0)
 	{
-		window.x0 = (short)(48 * surface.width / 640);
+		window.x0 = (short)(HALO_TITLE_SAFE_X * surface.width / 640);
 		window.x1 = (short)(surface.width - window.x0);
-		window.y0 = 36;
-		window.y1 = 480 - 36;
+		window.y0 = HALO_TITLE_SAFE_Y;
+		window.y1 = 480 - HALO_TITLE_SAFE_Y;
 	}
 	surface_hold(&surface, &layout, &window);
 	/* (the overlays' window is the whole frame's: the render target's viewport goes to the view) */
