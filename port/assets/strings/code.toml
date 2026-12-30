@@ -261,3 +261,6 @@ view_menu = "View"
 about = "About VISR"
 quit = "Quit VISR"
 benchmark_complete = "Benchmark complete"
+
+[code.two_screens]
+camera_refused = "Allow camera access in Settings to use the outer display"

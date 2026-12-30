@@ -47,6 +47,10 @@ unseen, ready for when the Duo opens */
 unsigned char halo_ui_menus_hear_input(void);
 /* the controllers the game must not hear, a bit a port: the player's whose view nobody sees, and everybody's in the pause */
 unsigned halo_duo_neutral_ports(void);
+#ifdef HALO_IOS
+/* (menu_invite_poll, every pump) says once that two-screen play was refused the camera */
+void duo_notice_poll(void);
+#endif
 /* the view a local player is shown in, NONE for nobody's */
 short halo_ui_view_of_player(short local_player_index);
 /* and the local player a view is: view 0 the first, view 1 the second; NONE where there is none */

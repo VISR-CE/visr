@@ -66,6 +66,8 @@ their handlers open opens.
 
 #include "player_input_profile.h"
 #include "halo_menus.h"
+#include "halo_player_text.h"
+#include "halo_ui_surface.h"
 #include "halo_menu_meta.h"
 #include "../../runtime/include/halo_ui_grid.h"
 #include "../../runtime/include/halo_ui_chip_row.h"
@@ -10622,6 +10624,9 @@ void menu_invite_poll(void)
 	struct widget_instance *screen;
 
 	menu_screen_up_log();   /* before the gate: a game's start and end are logged too */
+#ifdef HALO_IOS
+	duo_notice_poll();
+#endif
 	if (!main_port_main_menu_loaded())
 		return;
 	menus_seen = TRUE;

@@ -252,6 +252,9 @@ bad_request = "Bad request."
 server_failed = "Could not start the import server."
 waiting = "Waiting for the disc image…"
 
+[code.two_screens]
+camera_refused = "Allow camera access in Settings to use the outer display"
+
 [code.upscale]
 no_storage = "Not enough free storage to upscale textures"
 no_storage_detail = "VISR will try again when space is available."

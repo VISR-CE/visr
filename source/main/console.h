@@ -27,6 +27,8 @@ void console_warning(const char *format, ...);
 /* port: a red line meant for the player, as console_warning, which Apple
 builds draw though they keep the rest of the console off the picture */
 void console_notice(const char *format, ...);
+/* port: the same in another color, for one that is not a failure */
+void console_notice_in(union real_argb_color const *color, const char *format, ...);
 void console_startup(void);
 void console_dispose(void);
 boolean console_update(void);

@@ -24,6 +24,11 @@ from the one in use.
 #include "halo_ui_surface.h"
 #ifdef HALO_IOS
 #include "halo_view_display.h"
+#include "halo_player_text.h"
+
+_Bool host_duo_dual_notice_take(void);
+long game_time_get(void);
+void console_notice_in(union real_argb_color const *color, const char *format, ...);
 #endif
 
 boolean main_port_main_menu_loaded(void);   /* (main.c) */
@@ -238,3 +243,16 @@ void halo_screen_overlay_end(void)
 	if (surface_release())
 		rasterizer_set_target(_rasterizer_target_render_primary, 0, 0, FALSE, TRUE);
 }
+
+#ifdef HALO_IOS
+enum { DUO_NOTICE_TICKS = 90 };   /* (not while the level loads, when nobody could read it) */
+
+/* two-screen play was refused the camera it needs (host_duo_dual.m): told once, in a game, and in white, since it is the
+player's own choice and not a failure */
+void duo_notice_poll(void)
+{
+	if (!main_port_main_menu_loaded() && game_time_initialized() && game_in_progress() &&
+		game_time_get() >= DUO_NOTICE_TICKS && host_duo_dual_notice_take())
+		console_notice_in(global_real_argb_white, "%s", player_text(_text_two_screens_camera_refused));
+}
+#endif

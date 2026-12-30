@@ -190,6 +190,28 @@ void console_printf(
 	return;
 }
 
+/* port: the color of the notice console_warning is printing (NULL: its own red) */
+static real_argb_color const *console_notice_color = NULL;
+
+/* port: a line meant for the player, in a color (console.h) */
+void console_notice_in(
+	real_argb_color const *color,
+	const char *format,
+	...)
+{
+	char buffer[1024];
+	va_list arglist;
+
+	va_start(arglist, format);
+	vsnprintf(buffer, NUMBEROF(buffer), format, arglist);
+	va_end(arglist);
+	console_notice_color = color;
+	terminal_port_notice_printing = TRUE;
+	console_warning("%s", buffer);
+	terminal_port_notice_printing = FALSE;
+	console_notice_color = NULL;
+}
+
 /* port: a red line meant for the player (console.h) */
 void console_notice(
 	const char *format,
@@ -201,9 +223,7 @@ void console_notice(
 	va_start(arglist, format);
 	vsnprintf(buffer, NUMBEROF(buffer), format, arglist);
 	va_end(arglist);
-	terminal_port_notice_printing = TRUE;
-	console_warning("%s", buffer);
-	terminal_port_notice_printing = FALSE;
+	console_notice_in(global_real_argb_red, "%s", buffer);
 }
 
 void console_warning(
@@ -223,7 +243,7 @@ void console_warning(
 	/* (port: an important line, shown as config.toml's game.console_log
 	says; the answer to a command someone typed, always) */
 	if (terminal_shows(terminal_command_running ? _terminal_message_serious : _terminal_message_important))
-		terminal_printf(global_real_argb_red, "%s", buffer);
+		terminal_printf(console_notice_color ? console_notice_color : global_real_argb_red, "%s", buffer);   /* port: a notice's color */
 	if (console_dump_to_file)
 	{
 		csstrncat(buffer, "\r\n", NUMBEROF(buffer));
