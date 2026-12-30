@@ -9285,11 +9285,12 @@ static void present_quad(id<MTLRenderCommandEncoder> encoder, id<MTLTexture> pic
 	[encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 }
 
-/* a layer's format, set on the main thread; `set` then runs there, if given (the built-in layer's caller holds the turn
-warp's presenter off until its format is settled). One it refuses is logged once and never asked for again */
-static void layer_format_set(CAMetalLayer *target, MTLPixelFormat wanted, _Atomic(uint32_t) *refused, const char *name,
-	void (^set)(void))
+/* a layer's format, set on the main thread with the turn warp's presenter held off from here until it is settled there,
+whichever layer it is: the presenter never draws to the Duo's cover, but both displays go through one window server, and
+a pause costs nothing while the presenter is idle. One it refuses is logged once and never asked for again */
+static void layer_format_set(CAMetalLayer *target, MTLPixelFormat wanted, _Atomic(uint32_t) *refused, const char *name)
 {
+	host_turn_warp_pause();
 	host_main_async(^{
 		MTLPixelFormat reported = MTLPixelFormatInvalid;
 
@@ -9317,8 +9318,7 @@ static void layer_format_set(CAMetalLayer *target, MTLPixelFormat wanted, _Atomi
 			/* (the float layer is the extended-range one, and any other is not: HDR light sources) */
 			hdr_layer_configure(target);
 		}
-		if (set)
-			set();
+		host_turn_warp_resume();
 	});
 }
 
@@ -9396,7 +9396,7 @@ static void duo_cover_format_follow(CAMetalLayer *cover)
 	asked_layer = cover;
 	asked = wanted;
 	if (cover.pixelFormat != wanted)
-		layer_format_set(cover, wanted, &refused, "cover's layer", nil);
+		layer_format_set(cover, wanted, &refused, "cover's layer");
 }
 
 static double duo_upright_aspect(const struct host_duo_dual_snapshot *state, id<MTLTexture> target)
@@ -12516,8 +12516,7 @@ static void layer_format_follow(MTLPixelFormat wanted)
 		return;
 	layer_format_asked = wanted;
 	atomic_store(&layer_format_reported, (uint32_t)wanted);
-	host_turn_warp_pause();
-	layer_format_set(target, wanted, &layer_formats_refused, "layer", ^{ host_turn_warp_resume(); });
+	layer_format_set(target, wanted, &layer_formats_refused, "layer");
 }
 
 /* The present pass's state as a session judges it (the drawable's format, the picture's, the dither), logged from

@@ -139,6 +139,7 @@ bool host_duo_dual_cover_insets(float *out)
 #include "host.h"
 #include "host_config.h"
 #include "host_posture.h"
+#include "host_turn_warp.h"
 
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100 && __has_include(<UIKit/UISceneAccessory.h>)
 #define HOST_DUO_CAMERA_ACCESSORY 1
@@ -464,10 +465,12 @@ API_AVAILABLE(ios(27.1))
 {
     self.view = [VISRDuoCoverView new];
     CAMetalLayer *layer = (CAMetalLayer *)self.view.layer;
+    host_turn_warp_pause();
     layer.device = MTLCreateSystemDefaultDevice();
     layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
     layer.framebufferOnly = YES;
     layer.allowsNextDrawableTimeout = YES;
+    host_turn_warp_resume();
 }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
 - (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation { return UIInterfaceOrientationLandscapeLeft; }
@@ -476,9 +479,12 @@ API_AVAILABLE(ios(27.1))
     [super viewDidLayoutSubviews];
     if (!self.connected) return;
     CAMetalLayer *layer = (CAMetalLayer *)self.view.layer;
+    /* every layer write waits its turn with the turn warp's presenter, the cover's too (layer_format_set) */
+    host_turn_warp_pause();
     layer.contentsScale = self.cover_scene.screen.scale;
     layer.drawableSize = CGSizeMake(self.view.bounds.size.width * layer.contentsScale,
         self.view.bounds.size.height * layer.contentsScale);
+    host_turn_warp_resume();
     cover_points = self.view.bounds.size.height;
     cover_insets_set(self.view);
     cover_set(layer, layer.drawableSize.width, layer.drawableSize.height);
