@@ -46,6 +46,7 @@ symbols in this file:
 #include "math/periodic_functions.h"
 #include "memory/data.h"
 #include "saved games/game_state.h"
+#include "halo_ui_surface.h"   /* port */
 
 /* ---------- constants */
 
@@ -303,7 +304,8 @@ void rumble_update(
 
 			if (controller_index != NONE)
 			{
-				if (!player_ui_rumble_disabled(
+				if (!(halo_duo_neutral_ports() >> controller_index & 1) &&   /* port: a closed Duo's second player */
+					!player_ui_rumble_disabled(
 					player_ui_get_single_player_local_player_from_controller(
 						(short)controller_index)))
 				{

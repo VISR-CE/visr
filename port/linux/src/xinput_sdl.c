@@ -61,6 +61,8 @@ extern unsigned short player_input_profile_binding(short local_player_index, sho
 #include "knob_cycle.h"
 #include "test_focus_walk.h"
 #include "test_input_zoom.h"
+#include "halo_ui_surface.h"
+#include "pad_neutral.h"
 
 #include <SDL3/SDL.h>
 #include <math.h>
@@ -485,6 +487,7 @@ struct controller
 	BOOL open;
 	DWORD packet_number;
 	XINPUT_GAMEPAD previous;
+	struct pad_neutral neutral;
 };
 
 static struct controller controllers[PORT_COUNT];
@@ -2419,6 +2422,9 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		sdl_gamepad_state(port_gamepad(gamepads, count, port), &state->Gamepad);
 	}
 
+	/* (a closed Duo's second player: ui_surface.c. After scripted and replayed input too, on purpose: a test hears what a
+	player would) */
+	pad_neutral_filter(&controllers[port].neutral, halo_duo_neutral_ports() >> port & 1, &state->Gamepad);
 	if (memcmp(&state->Gamepad, &controllers[port].previous, sizeof(state->Gamepad)))
 	{
 		controllers[port].packet_number++;

@@ -18,7 +18,7 @@ def secondary_branch() -> str:
     end = SOURCE.index("DWORD WINAPI XInputSetState(", start)
     function = SOURCE[start:end]
     branch = function.index("else if (port_is_scripted(port))")
-    finish = function.index("\n\tif (memcmp(&state->Gamepad", branch)
+    finish = function.index("\n\tpad_neutral_filter(", branch)  # what every port gets after its branch
     return function[branch:finish]
 
 
