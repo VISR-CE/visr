@@ -48,6 +48,8 @@ APPLE_PROBES = {
 }
 # These are standalone programs, not pytest modules.
 STANDALONE = {"test_death_timing.py", "test_light_storage.py"}
+# The ones that link and run a 32-bit x86 Linux program. `--apple` runs the others on a Mac too.
+LINUX_ONLY = {"test_light_storage.py"}
 
 
 STRICT = ROOT / "tools/probekit/strict"
@@ -117,6 +119,8 @@ def run_apple(options: list[str], junit: Path | None) -> int:
         report = junit or Path(folder) / "report.xml"
         run(sys.executable, "-m", "pytest", *options, f"--junitxml={report}", *apple_files())
         skipped = skipped_tests(report)
+    for name in sorted(STANDALONE - LINUX_ONLY):
+        run(sys.executable, f"tools/{name}")
     for test, reason in skipped.items():
         print(f"{test} was skipped on a Mac, so no job runs it: {reason}", file=sys.stderr)
     return 1 if skipped else 0
@@ -159,7 +163,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--junit", type=Path, help="write pytest's JUnit report")
     parser.add_argument("--linux", action="store_true", help="also run standalone Linux linker/death probes")
-    parser.add_argument("--apple", action="store_true", help="run only the files that need Apple's tools, on a Mac")
+    parser.add_argument("--apple", action="store_true",
+                        help="run only the files that need Apple's tools and the standalone programs that work on a Mac")
     parser.add_argument("--shard", type=shard, default=(1, 1), metavar="N/M",
                         help="run part N of M of the test files; the checks that are not pytest run in part 1")
     args = parser.parse_args()

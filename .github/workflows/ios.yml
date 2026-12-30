@@ -203,7 +203,8 @@ jobs:
           python-version: '3.14'
           enable-cache: true
           cache-dependency-glob: tools/requirements-ci.txt
-      # Tests in the Tooling suite that skip themselves without Apple's tools. A skip here fails the step.
+      # Tests in the Tooling suite that skip themselves without Apple's tools, and the standalone programs that work on
+      # a Mac. A skip here fails the step.
       - name: iOS - Tooling tests that need Apple's tools
         run: uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py --apple --junit reports/tooling-apple.xml
       - name: iOS - Build unsigned device IPA

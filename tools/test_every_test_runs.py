@@ -155,6 +155,20 @@ def test_the_apple_list_has_only_files_that_need_it():
     assert not idle, f'no Mac-only skip is left in these: {idle}'
 
 
+def test_the_standalone_programs_run_on_both_systems(monkeypatch):
+    assert ci_test.LINUX_ONLY < ci_test.STANDALONE and not ci_test.STANDALONE & set(ci_test.test_files())
+    commands = []
+    monkeypatch.setattr(ci_test, 'run', lambda *arguments, **_: commands.append(arguments[1:]))
+    monkeypatch.setattr(ci_test, 'skipped_tests', lambda report: {})
+    assert ci_test.run_apple([], None) == 0
+    assert commands[1:] == [(f'tools/{name}',) for name in sorted(ci_test.STANDALONE - ci_test.LINUX_ONLY)]
+    commands.clear()
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setattr(sys, 'argv', ['ci_test.py', '--linux'])
+    assert ci_test.main() == 0
+    assert commands[-len(ci_test.STANDALONE):] == [(f'tools/{name}',) for name in sorted(ci_test.STANDALONE)]
+
+
 def test_the_jobs_run_the_lists():
     assert always_run('ci.yml', 'tools/ci_test.py --linux --shard')
     assert always_run('ios.yml', 'python3 tools/ios_test.py')
