@@ -47,9 +47,11 @@ APPLE_PROBES = {
     "test_tag_loaded_null.py",
 }
 # These are standalone programs, not pytest modules.
-STANDALONE = {"test_death_timing.py", "test_light_storage.py"}
+STANDALONE = {"test_death_timing.py", "test_light_storage.py", "test_text_scale_clip.py"}
 # The ones that link and run a 32-bit x86 Linux program. `--apple` runs the others on a Mac too.
 LINUX_ONLY = {"test_light_storage.py"}
+# The ones that compile through xcrun.
+MAC_ONLY = {"test_text_scale_clip.py"}
 
 
 STRICT = ROOT / "tools/probekit/strict"
@@ -77,23 +79,35 @@ APPLE_FILES = (
     "test_benchmark_upscaler.py",
     "test_c_locale.py",
     "test_cloud_saves_preferences.py",
+    "test_compile_ledger.py",
     "test_console_config.py",
+    "test_draw_layers.py",
+    "test_draw_roles.py",
     "test_dsound_mixer.py",
+    "test_frame_timeline.py",
     "test_graphics_modes.py",
     "test_harness_tmp_clean.py",
+    "test_hdr_gate_and_limit.py",
+    "test_hdr_light_arithmetic.py",
+    "test_hdr_quad.py",
+    "test_hdr_report.py",
     "test_lifecycle_scene.py",
     "test_linux_strict.py",
     "test_log_private_text.py",
+    "test_look_hold.py",
     "test_menu_build_number.py",
     "test_menu_delete.py",
     "test_menu_line_text.py",
     "test_menu_row_bands.py",
+    "test_menu_row_conditions.py",
     "test_menu_text_prompt_wait.py",
+    "test_present_stall.py",
     "test_release_unsigned.py",
     "test_report_text.py",
     "test_secondary_drawables.py",
     "test_settings_profile_prompt.py",
     "test_sim_experiments.py",
+    "test_test_input_exit.py",
     "test_theater_frame_finished.py",
     "test_traced_shadows.py",
     "test_tv_upload.py",
@@ -193,7 +207,7 @@ def main() -> int:
     run(sys.executable, "tools/profile_catalog_check.py")
     run(sys.executable, "tools/perf_compare/refresh.py", "render", "--check")
     if args.linux:
-        for name in sorted(STANDALONE):
+        for name in sorted(STANDALONE - MAC_ONLY):
             run(sys.executable, f"tools/{name}")
     return 0
 

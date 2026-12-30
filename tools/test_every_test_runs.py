@@ -5,6 +5,7 @@ own tests at the end, and a test that needs a Mac skips itself on Linux. The har
 (test_probe_conventions.py, Rule H).
 """
 import ast
+import functools
 import re
 import sys
 
@@ -20,11 +21,17 @@ RUNNERS = ('tools/ios_test.py', 'tools/macos_test.py')
 # The calls in RUNNERS that run a program and fail with it.
 RUN_CALLS = {'run', 'run_uikit_app'}
 # Programs run by hand, with the reason.
-MANUAL = {'tools/ios_benchmark_overlay_test.py': 'drives the overlay on a simulator that is already booted'}
-SKIP_CALLS = {'skip', 'skipif', 'skipIf', 'skipUnless', 'SkipTest'}
+MANUAL = {'tools/ios_benchmark_overlay_test.py': 'drives the overlay on a simulator that is already booted',
+          'tools/test_import_layout.py': 'creates a simulator and needs `--output`; it has no test functions'}
+SKIP_CALLS = {'skip', 'skipif', 'skipIf', 'skipUnless', 'skipTest', 'SkipTest'}
+# A call with one of these set to True needs Xcode or macOS, and `cc.build` and `run_probe` skip the test without it...
+APPLE_OPTIONS = {'apple', 'darwin_only'}
+# ...except these, which only put a command line together.
+COMMAND_BUILDERS = {'command', 'choose_compiler'}
 APPLE_WORDS = re.compile(r'darwin|xcrun|ditto|apple|macos|foundation|xcode', re.IGNORECASE)
 # Files whose skip only sounds Mac-only, with the reason they need no Mac.
-RUNS_ON_LINUX = {'tools/test_ios_guest_build.py': 'the condition is `os.name != "posix"`, so the Linux job runs it'}
+RUNS_ON_LINUX = {'tools/test_ios_guest_build.py': 'the condition is `os.name != "posix"`, so the Linux job runs it',
+                 'tools/test_probekit_cc.py': 'its Apple builds run a stand-in for xcrun'}
 
 
 def runs(source):
@@ -115,15 +122,52 @@ def test_the_script_check_sees_a_file_that_would_lose_tests():
     assert script_problem(['tools/run_tests.py', 'tools/test_x.py'], lambda _: listed) is None
 
 
-def mac_only_skips(source):
-    """The lines that skip a test off macOS: a skip whose own words, or the `if` around it, name Apple's platform or tools.
+def called_name(call):
+    return ast.unparse(call.func).split('.')[-1]
 
-    A skip that a helper raises (`cc.build(apple=True)` with no Xcode) is not seen."""
+
+def imported_helpers(tree):
+    """The names a file calls to reach a function of another file in tools/ that skips off macOS."""
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for name in node.names:
+                names |= {f'{name.asname or name.name}.{helper}' for helper in helpers_that_skip(name.name)}
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names |= {name.asname or name.name for name in node.names if name.name in helpers_that_skip(node.module)}
+    return names
+
+
+@functools.lru_cache(maxsize=None)
+def helpers_that_skip(module):
+    """The functions of tools/<module>.py that skip the calling test off macOS, whatever they are called with. A skip that
+    a parameter decides (`run_probe`'s `darwin_only`) is the caller's: APPLE_OPTIONS finds it there."""
+    path = TOOLS / f'{module}.py'
+    if not path.is_file():
+        return frozenset()
+    source = path.read_text()
+    lines = mac_only_skips(source, follow=False)
+    return frozenset(node.name for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)
+                     and not APPLE_OPTIONS & {argument.arg for argument in node.args.args + node.args.kwonlyargs}
+                     and any(node.lineno <= line <= node.end_lineno for line in lines))
+
+
+def mac_only_skips(source, follow=True):
+    """The lines that skip a test off macOS: a skip whose own words, or the `if` around it, name Apple's platform or tools,
+    an Apple build (`cc.build(apple=True)` skips with no Xcode), and a call to a helper in tools/ that does either
+    itself (`follow`)."""
     tree = ast.parse(source)
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    helpers = imported_helpers(tree) if follow else set()
     lines = []
     for node in ast.walk(tree):
-        if not (isinstance(node, ast.Call) and ast.unparse(node.func).split('.')[-1] in SKIP_CALLS):
+        if not isinstance(node, ast.Call):
+            continue
+        if ast.unparse(node.func) in helpers or called_name(node) not in COMMAND_BUILDERS and any(
+                word.arg in APPLE_OPTIONS and isinstance(word.value, ast.Constant) and word.value.value is True
+                for word in node.keywords):
+            lines.append(node.lineno)
+        if called_name(node) not in SKIP_CALLS:
             continue
         words, parent = ast.unparse(node), parents.get(node)
         while parent and not isinstance(parent, (ast.If, ast.FunctionDef)):
@@ -132,7 +176,7 @@ def mac_only_skips(source):
             words += ast.unparse(parent.test)
         if APPLE_WORDS.search(words):
             lines.append(node.lineno)
-    return sorted(lines)
+    return sorted(set(lines))
 
 
 def run_by_the_apple_job():
@@ -142,7 +186,7 @@ def run_by_the_apple_job():
 
 
 def test_every_file_with_a_mac_only_skip_runs_on_a_mac():
-    covered = set(ci_test.apple_files()) | run_by_the_apple_job() | set(RUNS_ON_LINUX)
+    covered = set(ci_test.apple_files()) | run_by_the_apple_job() | set(RUNS_ON_LINUX) | set(MANUAL)
     missing = [name for name in ci_test.test_files() if name not in covered and mac_only_skips((ROOT / name).read_text())]
     assert not missing, f'no job runs their Mac-only tests; add them to APPLE_FILES in tools/ci_test.py: {missing}'
 
@@ -153,10 +197,13 @@ def test_the_apple_list_has_only_files_that_need_it():
     assert not set(listed) & run_by_the_apple_job(), 'the Apple job already runs these'
     idle = [name for name in listed + list(RUNS_ON_LINUX) if not mac_only_skips((ROOT / name).read_text())]
     assert not idle, f'no Mac-only skip is left in these: {idle}'
+    empty = [name for name in listed if not collected_tests((ROOT / name).read_text())]
+    assert not empty, f'pytest collects nothing from these, so listing them runs nothing; see STANDALONE: {empty}'
 
 
-def test_the_standalone_programs_run_on_both_systems(monkeypatch):
-    assert ci_test.LINUX_ONLY < ci_test.STANDALONE and not ci_test.STANDALONE & set(ci_test.test_files())
+def test_each_standalone_program_runs_on_the_systems_it_can(monkeypatch):
+    assert ci_test.LINUX_ONLY | ci_test.MAC_ONLY < ci_test.STANDALONE and not ci_test.LINUX_ONLY & ci_test.MAC_ONLY
+    assert not ci_test.STANDALONE & set(ci_test.test_files())
     commands = []
     monkeypatch.setattr(ci_test, 'run', lambda *arguments, **_: commands.append(arguments[1:]))
     monkeypatch.setattr(ci_test, 'skipped_tests', lambda report: {})
@@ -166,7 +213,8 @@ def test_the_standalone_programs_run_on_both_systems(monkeypatch):
     monkeypatch.setattr(sys, 'platform', 'linux')
     monkeypatch.setattr(sys, 'argv', ['ci_test.py', '--linux'])
     assert ci_test.main() == 0
-    assert commands[-len(ci_test.STANDALONE):] == [(f'tools/{name}',) for name in sorted(ci_test.STANDALONE)]
+    expected = [(f'tools/{name}',) for name in sorted(ci_test.STANDALONE - ci_test.MAC_ONLY)]
+    assert commands[-len(expected):] == expected and not {(f'tools/{name}',) for name in ci_test.MAC_ONLY} & set(commands)
 
 
 def test_the_jobs_run_the_lists():
@@ -180,7 +228,12 @@ def test_the_jobs_run_the_lists():
     "@pytest.mark.skipif(sys.platform != 'darwin', reason='x')\ndef test_a(): pass",
     "def test_a():\n    if not shutil.which('xcrun'):\n        raise unittest.SkipTest('no tool')",
     "def test_a():\n    if not found:\n        pytest.skip('needs Foundation')",
-    "@unittest.skipUnless(cc.available(apple=True), 'no compiler')\nclass A(unittest.TestCase): pass"])
+    "@unittest.skipUnless(cc.available(apple=True), 'no compiler')\nclass A(unittest.TestCase): pass",
+    "def test_a():\n    cc.build([source], output=binary, apple=True)",
+    "class A(unittest.TestCase):\n    def test_a(self):\n        run_probe(self, ['a.c'], darwin_only=True)",
+    "class A(unittest.TestCase):\n    def test_a(self):\n        if sys.platform != 'darwin':\n            self.skipTest('x')",
+    "import menu_probe_build as menus\ndef test_a():\n    menus.build_probe(folder, probe)",
+    "from menu_probe_build import build_probe\ndef test_a():\n    build_probe(folder, probe)"])
 def test_a_mac_only_skip_is_seen(source):
     assert mac_only_skips(source)
 
@@ -188,7 +241,11 @@ def test_a_mac_only_skip_is_seen(source):
 @pytest.mark.parametrize('source', [
     "# xcrun\ndef test_a():\n    if not shutil.which('cc'):\n        pytest.skip('no C compiler')",
     "def test_a():\n    if sys.platform == 'darwin':\n        flags = ['-arch']",
-    "def test_a():\n    cc.build(source, apple=False)"])
+    "def test_a():\n    cc.build(source, apple=False)",
+    "def test_a():\n    cc.build(source, apple=apple)",
+    "def test_a():\n    assert cc.command(['a.c'], output='a', apple=True)[0] == 'xcrun'",
+    "from c_probe import run_probe\nclass A(unittest.TestCase):\n    def test_a(self):\n        run_probe(self, ['a.c'])",
+    "import menu_probe_build\ndef test_a():\n    assert menu_probe_build.__doc__"])
 def test_another_skip_is_not_a_mac_only_one(source):
     assert not mac_only_skips(source)
 
