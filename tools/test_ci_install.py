@@ -100,7 +100,7 @@ def test_a_good_install_runs_once_and_a_failed_one_starts_over_clean():
     stalled = Script((0, 5), (0, 10**6))
     assert ci_install.install("apt", ["cmake"], stalled.run, stalled.clock)
     attempt = ci_install.install_commands("apt", ["cmake"])
-    assert stalled.commands == attempt + ci_install.clean_commands("apt") + attempt
+    assert stalled.commands == attempt + ci_install.clean_commands("apt", ["cmake"]) + attempt
     failed = Script((100, 1), *[(0, 1)] * 3, (100, 1))
     assert not ci_install.install("apt", ["cmake"], failed.run, failed.clock)
 
@@ -216,9 +216,11 @@ elif arguments[0] == "uninstall":
     for formula in arguments[3:]:
         (kegs / formula).unlink(missing_ok=True)
 if name == "brew" and arguments[0] == "install":
-    if (kegs / arguments[1]).exists():
+    missing = [formula for formula in arguments[1:] if not (kegs / formula).exists()]
+    if not missing:
         sys.exit(0)
-    (kegs / arguments[1]).write_text("")
+    for formula in missing:
+        (kegs / formula).write_text("")
 if os.environ["FAULTY"] in line:
     tries = folder / "tries"
     count = len(tries.read_text()) if tries.exists() else 0
@@ -239,6 +241,28 @@ if os.environ["FAULTY"] in line:
 """
 
 
+def fake_tools(folder):
+    (folder / "kegs").mkdir()
+    for name in ("brew", "git"):
+        (folder / name).write_text(f"#!{sys.executable}\n{FAKE_TOOL}")
+        (folder / name).chmod(0o755)
+
+
+@pytest.mark.parametrize("kind, faults", [("fail", 0), ("fail", 1), ("fail", 2), ("stall", 1), ("stall", 2)])
+def test_a_half_installed_formula_is_installed_again(kind, faults, tmp_path, monkeypatch):
+    fake_tools(tmp_path)
+    for name, value in {"PATH": f"{tmp_path}:{os.environ['PATH']}", "FAULTY": "brew install", "FAULTS": str(faults),
+                        "KIND": kind}.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(ci_install, "STOP_SECONDS", 1)
+    if kind == "stall":
+        monkeypatch.setitem(ci_install.ATTEMPT_SECONDS, "brew", 5)
+    assert ci_install.install("brew", ["cmake", "lld"], ci_install.run_bounded, time.monotonic) == (faults < 2)
+    # the stub counts a try only when it has something to install: a formula left half installed would not be one
+    assert len((tmp_path / "tries").read_text()) == min(faults + 1, 2)
+    assert all(wait_until_gone(int(note.read_text())) for note in tmp_path.glob("child*"))
+
+
 def toolchain_steps():
     jobs = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["jobs"].values()
     return [step for job in jobs for step in job.get("steps", []) if step.get("name") == TOOLCHAIN]
@@ -253,10 +277,7 @@ def test_the_release_jobs_install_the_same_toolchain():
 @pytest.mark.parametrize("kind, faults", [("fail", 0), ("fail", 1), ("fail", 2), ("stall", 1), ("stall", 2)])
 def test_the_release_toolchain_is_tried_twice(faulty, kind, faults, tmp_path):
     environment = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["env"]
-    (tmp_path / "kegs").mkdir()
-    for name in ("brew", "git"):
-        (tmp_path / name).write_text(f"#!{sys.executable}\n{FAKE_TOOL}")
-        (tmp_path / name).chmod(0o755)
+    fake_tools(tmp_path)
     clang = tmp_path / "llvm/bin/clang"
     clang.parent.mkdir(parents=True)
     clang.write_text(f"#!/bin/sh\necho '{environment['RELEASE_COMPILER_VERSION']}'\n")

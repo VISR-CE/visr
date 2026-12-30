@@ -39,11 +39,13 @@ def install_commands(manager, packages):
     return [["brew", "install", *packages]]
 
 
-def clean_commands(manager):
-    """what puts the package manager back to a state a second attempt can start from"""
+def clean_commands(manager, packages):
+    """what puts the package manager back to a state a second attempt can start from. A stopped Homebrew
+    install can leave a formula half installed, which the next one takes for installed; with `--force`, a formula that
+    is not there is no error."""
     if manager == "apt":
         return [["dpkg", "--configure", "--all"], ["find", "/var/lib/apt/lists", "-type", "f", "-delete"], ["apt-get", "clean"]]
-    return [["brew", "cleanup", "--prune=all"]]
+    return [["brew", "uninstall", "--force", "--ignore-dependencies", *packages], ["brew", "cleanup", "--prune=all"]]
 
 
 def run_bounded(command, seconds, root=False):
@@ -85,7 +87,7 @@ def install(manager, packages, run, clock):
     if attempt(install_commands(manager, packages), ATTEMPT_SECONDS[manager], run, clock):
         return True
     print("ci_install: cleaning up and trying once more", file=sys.stderr, flush=True)
-    for command in clean_commands(manager):
+    for command in clean_commands(manager, packages):
         run(command, CLEAN_SECONDS)  # a cleanup that fails leaves the second attempt to say what is wrong
     return attempt(install_commands(manager, packages), ATTEMPT_SECONDS[manager], run, clock)
 
