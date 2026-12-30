@@ -254,6 +254,8 @@ waiting = "Waiting for the disc image…"
 
 [code.two_screens]
 camera_refused = "Allow camera access in Settings to use the outer display"
+open_to_continue = "OPEN THE DUO TO CONTINUE"
+open_for_player_2 = "OPEN THE DUO FOR PLAYER 2"
 
 [code.upscale]
 no_storage = "Not enough free storage to upscale textures"

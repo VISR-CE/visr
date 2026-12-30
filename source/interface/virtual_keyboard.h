@@ -44,6 +44,9 @@ boolean virtual_keyboard_launch_field(
 	void (*canceled)(void));
 boolean virtual_keyboard_active(
 	void);
+
+short virtual_keyboard_local_player(
+	void);
 void virtual_keyboard_close(
 	void);
 boolean virtual_keyboard_last_exit_saved_text(

@@ -97,9 +97,15 @@ short halo_viewed_player_count(void)
 	return halo_duo_closed() ? 1 : local_player_count();
 }
 
+boolean halo_duo_closed_holds(void)
+{
+	return halo_duo_closed() && !network_game_is_shared();
+}
+
+/* (whoever paused it: a game paused before the Duo closed waits behind the same notice) */
 boolean halo_duo_closed_paused(void)
 {
-	return halo_duo_closed() && !network_game_is_shared() && game_time_get_paused();
+	return halo_duo_closed_holds() && game_time_get_paused();
 }
 
 boolean halo_ui_menus_hear_input(void)

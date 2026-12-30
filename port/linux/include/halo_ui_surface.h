@@ -40,7 +40,10 @@ unsigned char halo_duo_closed(void);
 /* the local players whose views are drawn: the first alone while it is closed, or all of them. What lays out or draws
 for a view asks this; local_player_count() is who plays */
 short halo_viewed_player_count(void);
-/* whether that game is paused for it (one with another machine in it is not) */
+/* whether that game waits for the Duo to open: one with another machine in it goes on, and split screen multiplayer, a
+network game of this machine alone, waits as a campaign does */
+unsigned char halo_duo_closed_holds(void);
+/* and whether it is paused now */
 unsigned char halo_duo_closed_paused(void);
 /* whether the menus get the players' input: not while a closed Duo's game waits behind its notice, where a menu may be up
 unseen, ready for when the Duo opens */

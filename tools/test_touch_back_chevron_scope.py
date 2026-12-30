@@ -123,8 +123,16 @@ LAYOUT = ROOT / "tools/fixtures/disc_menu_layout.json"
 
 
 def engine_pause_tops():
-    """The pause screens the engine opens, from its own pause-open code: every tag path it names with a `pause_game` folder."""
+    """The pause screens the engine opens, from its own pause-open code: every tag path it names with a `pause_game` folder,
+    written there, or in a `..._pause_menu` function or a macro of the file that it uses."""
     body = probe_source.body(WIDGET, "ui_check_for_pause_game")
+    for name in set(re.findall(r"\b(\w+_pause_menu)\s*\(", body)):
+        body += probe_source.body(WIDGET, name)
+    for name in set(re.findall(r"\b[A-Z][A-Z0-9_]+\b", body)):
+        try:
+            body += probe_source.macro(WIDGET, name)
+        except LookupError:
+            pass   # (not a macro of this file)
     names = {text.replace("\\\\", "\\") for text in re.findall(r'"(ui\\\\shell\\\\[a-z_]*game\\\\pause_game\\\\[a-z0-9_]+)"', body)}
     assert names, "the pause-open code names no pause screen (renamed or split?)"
     return names

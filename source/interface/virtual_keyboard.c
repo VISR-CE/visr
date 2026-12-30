@@ -88,6 +88,8 @@ symbols in this file:
 #include "interface/event_manager.h"
 #include "interface/ui_widget.h"
 #include "interface/virtual_keyboard.h"
+#include "interface/player_ui.h"
+#include "networking/network_game_globals.h"
 #include "input/input.h"
 #include "rasterizer/rasterizer.h"
 #include "saved games/saved_game_files.h"
@@ -576,6 +578,17 @@ boolean virtual_keyboard_launch_field(
 	}
 
 	return result;
+}
+
+/* port: the local player whose controller operates the keyboard: campaign's by its controllers, a network game's player
+is the controller itself (player_ui.c's rule) */
+short virtual_keyboard_local_player(
+	void)
+{
+	short player = network_game_is_active() ? NONE :
+		player_ui_get_single_player_local_player_from_controller(virtual_keyboard_glyph_player);
+
+	return player != NONE ? player : virtual_keyboard_glyph_player;
 }
 
 boolean virtual_keyboard_active(

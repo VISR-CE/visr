@@ -242,6 +242,8 @@
 	X(_text_mac_about, "code.mac.about", "About VISR") \
 	X(_text_mac_quit, "code.mac.quit", "Quit VISR") \
 	X(_text_mac_benchmark_complete, "code.mac.benchmark_complete", "Benchmark complete") \
-	X(_text_two_screens_camera_refused, "code.two_screens.camera_refused", "Allow camera access in Settings to use the outer display")
+	X(_text_two_screens_camera_refused, "code.two_screens.camera_refused", "Allow camera access in Settings to use the outer display") \
+	X(_text_two_screens_open_to_continue, "code.two_screens.open_to_continue", "OPEN THE DUO TO CONTINUE") \
+	X(_text_two_screens_open_for_player_2, "code.two_screens.open_for_player_2", "OPEN THE DUO FOR PLAYER 2")
 
 #endif

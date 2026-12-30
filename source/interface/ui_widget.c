@@ -700,6 +700,10 @@ long ui_redraw_touch_target_units(void);
 #include "menu_geometry.h"
 #include "halo_menu_meta.h"
 #include "halo_menus.h"
+#include "halo_player_text.h"
+#include "halo_menu_screen.h"
+#include "halo_ui_surface.h" /* port: which display a view is on, and a closed Duo */
+#include "hud_clear.h"
 #include "../../port/linux/include/halo_development_hooks.h"
 #include "../../port/runtime/include/halo_ui_carousel.h" /* shared with the host and probes; not on the guest include path */
 #include "../../port/runtime/include/halo_ui_map_art.h"
@@ -2709,6 +2713,14 @@ static void pool_free(
 	return;
 }
 
+/* port: the closed Duo (halo_duo_closed): since when, and whether it holds the game's time (ui_closed_update) */
+static struct ui_closed_state
+{
+	unsigned long since;
+	boolean closed;
+	boolean held;
+} ui_closed;
+
 void ui_widgets_initialize(
 	void)
 {
@@ -2729,6 +2741,7 @@ void ui_widgets_initialize(
 	stack_memory_pool_reset(widget_memory_pool);
 
 	memset(&widget_globals, 0, sizeof(widget_globals));
+	memset(&ui_closed, 0, sizeof(ui_closed));   /* port: what it held is no longer counted */
 	widget_globals.main_menu_deferred_error_code = NONE;
 	widget_globals.deferred_dashboard_error_code = NONE;
 	for (local_player_index = 0;
@@ -2754,6 +2767,7 @@ void ui_widgets_dispose(
 	widget_memory_pool->base_address = NULL;
 	widget_memory_pool->size = 0;
 	memset(&widget_globals, 0, sizeof(widget_globals));
+	memset(&ui_closed, 0, sizeof(ui_closed));   /* port: what it held is no longer counted */
 
 	return;
 }
@@ -10131,7 +10145,7 @@ static void ui_widgets_process_mouse(
 	/* port: use the same screen bounds for input and widget drawing. */
 	ui_widget_menu_content(virtual_keyboard_active() ? NULL : ui_mouse_menu());
 	if (!halo_ui_pointer_update(ui_mouse_menus_active(), &pointer) ||
-		virtual_keyboard_active())
+		virtual_keyboard_active() || !halo_ui_menus_hear_input())
 	{
 		if (virtual_keyboard_active() || !ui_dropdown_owner_valid()) ui_dropdown.open = FALSE;
 		ui_dropdown_selection = -1;
@@ -11646,12 +11660,185 @@ void render_ui_widgets_postgame(
 	return;
 }
 
+/* port: a view's notice line: the rows of its box, in the menu rows of halo_screen_menu_screen_rect. The HUD draws the
+crosshairs about the view's center whatever the view's shape (a closed Duo's whole screen, an upright half, a
+split screen view), reaching reach of the view's height up and down (hud_reticle_reach: the crosshair's
+bitmap at the HUD's size), so the box ends above them, inside the safe area's top; with no crosshair drawn yet
+(reach negative), a quarter of the way down the safe area */
+enum
+{
+	/* the box's rows (the large_ui font's line and its descent) */
+	UI_VIEW_NOTICE_ROWS = 40
+};
+
+static void ui_view_notice_rows(
+	struct halo_menu_screen const *screen,
+	real reach,
+	short *y0,
+	short *y1)
+{
+	long reticle = (screen->y0 + screen->y1) / 2;
+	long top = reach < 0.0f ? screen->safe_y0 + (screen->safe_y1 - screen->safe_y0) / 4 :
+		reticle - (long)ceilf(reach * (real)(screen->y1 - screen->y0)) - UI_VIEW_NOTICE_ROWS;
+
+	*y0 = (short)MAX(screen->safe_y0, top);
+	*y1 = (short)(*y0 + UI_VIEW_NOTICE_ROWS);
+}
+
 /* port: the one font of what is told to the player outside the menus (the console's notices,
 terminal_port_draw_notices, and the map download's line): the menus' own, NONE where the map has not loaded it */
 long ui_notice_font(
 	void)
 {
 	return tag_loaded(FONT_GROUP_TAG, "ui\\large_ui");
+}
+
+/* port: a view's notice: a line above the view's reticle (ui_view_notice_rows), over its game dimmed as a menu dims it,
+or over a game that goes on (NONE: no line; else an enum player_text_entry) */
+static void ui_view_notice_draw(
+	short view,
+	long line,
+	boolean dim)
+{
+	struct halo_menu_screen screen;
+	rectangle2d bounds;
+	real_argb_color color = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+	halo_screen_menu_screen_rect(FALSE, &screen);
+	bounds.x0 = (short)screen.x0;
+	bounds.x1 = (short)screen.x1;
+	bounds.y0 = (short)screen.y0;
+	bounds.y1 = (short)screen.y1;
+	if (dim)
+	{
+		/* (past the view's edges, which are not at whole pixels) */
+		rectangle2d covered = { { (short)(bounds.y0 - 1), (short)(bounds.x0 - 1), (short)(bounds.y1 + 1), (short)(bounds.x1 + 1) } };
+
+		draw_quad(&covered, 0xa0000000);
+	}
+	if (line == NONE)
+		return;
+	bounds.x0 = (short)screen.safe_x0;
+	bounds.x1 = (short)screen.safe_x1;
+	ui_view_notice_rows(&screen, hud_reticle_reach(view), &bounds.y0, &bounds.y1);
+	draw_string_set_draw_mode(ui_notice_font(), NONE, _text_justification_center, 0, &color);
+	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, (wchar_t const *)player_text_wide((enum player_text_entry)line));
+}
+
+/* the pause menu of a campaign two play */
+#define UI_SPLIT_PAUSE_MENU "ui\\shell\\solo_game\\pause_game\\pause_game_split_screen"
+
+/* the pause menu of a network game, by how many play it here; NULL, an error, for a count there is no menu for */
+static char const *ui_network_pause_menu(
+	short local_player_count,
+	boolean pressed_by_first_local_player)
+{
+	/* port: a campaign map has only the campaign's pause screen */
+	if (network_coop_active())
+		return "ui\\shell\\solo_game\\pause_game\\pause_game";
+	switch (local_player_count)
+	{
+	case 1:
+		return "ui\\shell\\multiplayer_game\\pause_game\\1p_pause_game";
+	case 2:
+		return "ui\\shell\\multiplayer_game\\pause_game\\2p_pause_game";
+	case 3:
+		return pressed_by_first_local_player == TRUE
+			? "ui\\shell\\multiplayer_game\\pause_game\\2p_pause_game"
+			: "ui\\shell\\multiplayer_game\\pause_game\\4p_pause_game";
+	case 4:
+		return "ui\\shell\\multiplayer_game\\pause_game\\4p_pause_game";
+	default:
+		error(
+			_error_silent,
+			"invalid local player count for multiplayer game");
+		return NULL;
+	}
+}
+
+/* port: the closed Duo (halo_duo_closed), since the first frame of it: the message waits, so that a closing that
+passes does not flash it, and over a game that goes on it stays a few seconds */
+enum
+{
+	UI_CLOSED_WAIT_MILLISECONDS = 500,
+	UI_CLOSED_SHOW_MILLISECONDS = 5000
+};
+
+static void ui_closed_update(
+	void)
+{
+	boolean now = halo_duo_closed();
+	boolean hold = halo_duo_closed_holds();
+	short second;
+
+	if (ui_closed.held && !hold)
+	{
+		ui_closed.held = FALSE;
+		ui_game_time_release();
+	}
+	if (!now)
+	{
+		ui_closed.closed = FALSE;
+		return;
+	}
+	second = halo_ui_player_of_view(1);
+	if (!ui_closed.closed)
+	{
+		ui_closed.closed = TRUE;
+		ui_closed.since = system_milliseconds();
+		/* what nobody sees any more closes, nothing committed */
+		if (virtual_keyboard_active() && virtual_keyboard_local_player() == second)
+			virtual_keyboard_close();
+		ui_widgets_close_all_for_local_player(second);
+	}
+	/* whatever is up, or may not be (a dialog, a cutscene), the game stops; the pause menu is there where it can be */
+	if (hold && !ui_closed.held)
+	{
+		ui_check_for_pause_game();
+		ui_closed.held = TRUE;
+		ui_game_time_hold();
+	}
+	else if (hold && !game_time_get_paused())
+		game_time_set_paused(TRUE);
+	/* split screen multiplayer is a network game hosted for this machine alone: while its time is held the host sends
+	its own players nothing, and their connection would time out (15 s, network_game_client_idle_ingame) and end it */
+	if (hold && network_game_is_active() && global_network_game_client_get())
+		network_game_client_keep_alive(global_network_game_client_get());
+}
+
+/* port: the player whose START it is as if pressed: the first's, in a closed game that can pause. Their menu is there
+once the Duo opens */
+static short ui_closed_pauses(
+	void)
+{
+	short first;
+
+	if (!halo_duo_closed_holds() || ui_closed.held || game_time_get_paused())
+		return NONE;
+	/* (only a game that has the pause menu ui_check_for_pause_game would load) */
+	if (tag_loaded(UI_WIDGET_DEFINITION_TAG,
+			network_game_is_active() ? ui_network_pause_menu(2, TRUE) : UI_SPLIT_PAUSE_MENU) == NONE)
+		return NONE;
+	first = local_player_get_next(NONE);
+	return widget_globals.active_widgets[first] ? NONE : first;
+}
+
+/* port: over the first player's view; TRUE, and no menu is drawn, while the game is paused for it */
+static boolean ui_closed_draw(
+	short local_player_index)
+{
+	unsigned long shown;
+	boolean paused;
+
+	if (!halo_duo_closed() || !ui_closed.closed || halo_ui_view_of_player(local_player_index) != 0)
+		return FALSE;
+	shown = system_milliseconds() - ui_closed.since;
+	paused = halo_duo_closed_paused();
+	if (paused)
+		ui_view_notice_draw(0, shown >= UI_CLOSED_WAIT_MILLISECONDS ? (long)_text_two_screens_open_to_continue : NONE, TRUE);
+	else if (shown >= UI_CLOSED_WAIT_MILLISECONDS && shown < UI_CLOSED_WAIT_MILLISECONDS + UI_CLOSED_SHOW_MILLISECONDS)
+		ui_view_notice_draw(0, _text_two_screens_open_for_player_2, FALSE);
+	return paused;
 }
 
 void render_ui_widgets(
@@ -11668,6 +11855,8 @@ void render_ui_widgets(
 	local_player_index_for_draw_string_and_hack_in_icons =
 		local_player_index == NONE ? 0 : local_player_index;
 	if (bink_playback_ui_rendering_inhibited())
+		return;
+	if (ui_closed_draw(local_player_index))   /* port */
 		return;
 	if (!virtual_keyboard_active())
 	{
@@ -12621,6 +12810,11 @@ static boolean ui_check_for_pause_game(
 				break;
 			}
 		}
+		if (!pause_pressed)   /* port */
+		{
+			controller_index = ui_closed_pauses();
+			pause_pressed = controller_index != NONE;
+		}
 	}
 	if (pause_pressed)
 	{
@@ -12655,35 +12849,7 @@ static boolean ui_check_for_pause_game(
 						network_game_client_get_machine_index(client);
 					char const *widget_name;
 
-					/* port: a campaign map has only the campaign's pause screen */
-					if (network_coop_active())
-						widget_name = "ui\\shell\\solo_game\\pause_game\\pause_game";
-					else switch (local_player_count)
-					{
-					case 1:
-						widget_name =
-							"ui\\shell\\multiplayer_game\\pause_game\\1p_pause_game";
-						break;
-					case 2:
-						widget_name =
-							"ui\\shell\\multiplayer_game\\pause_game\\2p_pause_game";
-						break;
-					case 3:
-						widget_name = pressed_by_first_local_player == TRUE
-							? "ui\\shell\\multiplayer_game\\pause_game\\2p_pause_game"
-							: "ui\\shell\\multiplayer_game\\pause_game\\4p_pause_game";
-						break;
-					case 4:
-						widget_name =
-							"ui\\shell\\multiplayer_game\\pause_game\\4p_pause_game";
-						break;
-					default:
-						error(
-							_error_silent,
-							"invalid local player count for multiplayer game");
-						widget_name = NULL;
-						break;
-					}
+					widget_name = ui_network_pause_menu(local_player_count, pressed_by_first_local_player);
 					if (widget_name &&
 						!ui_widget_load_by_name_or_tag(
 							widget_name,
@@ -12763,7 +12929,7 @@ static boolean ui_check_for_pause_game(
 				else if (!game_time_get_paused())
 				{
 					if (!ui_widget_load_by_name_or_tag(
-						"ui\\shell\\solo_game\\pause_game\\pause_game_split_screen",
+						UI_SPLIT_PAUSE_MENU,
 						NONE,
 						NULL,
 						controller_index,
@@ -12880,6 +13046,15 @@ void process_ui_widgets(
 	}
 	if (progress_bar_is_active())
 		return;
+	/* port: nothing hears what nobody sees. (After the returns above it runs a frame or so later, on the same state:
+	nothing is lost) */
+	ui_closed_update();
+	if (!halo_ui_menus_hear_input())
+	{
+		event_manager_flush();
+
+		return;
+	}
 	if (virtual_keyboard_active())
 	{
 		virtual_keyboard_process();
