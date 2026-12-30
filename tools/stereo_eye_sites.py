@@ -93,6 +93,9 @@ SITES = {
     (X + "rasterizer_xbox_screen_effect.c", "hdr_quad"): ("same", "viewport bounds"),
     (X + "rasterizer_xbox_transparent_geometry.c", "rasterizer_transparent_geometry_groups_end"): (
         "same", "viewport and window bounds"),
+    ("port/linux/game/ui_surface.c", "surface_hold"): (
+        "same", "viewport and window bounds of a 2D picture in one of two displays' views, which stereo does not have"),
+    ("port/linux/game/ui_surface.c", "surface_release"): ("same", "puts back the bounds surface_hold saved"),
     ("port/linux/game/first_person_body.c", "halo_first_person_body"): ("same", "tests the layer for an eye, not which"),
     ("port/linux/game/stereo.c", "halo_stereo_weapon_offset"): ("same", "tests the layer for an eye, not which"),
     # not in eye 0's replayed pass
