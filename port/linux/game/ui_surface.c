@@ -205,7 +205,9 @@ boolean halo_screen_overlay_begin(short view)
 {
 	struct halo_ui_surface surface;
 	rectangle2d layout, window;
+#ifdef HALO_IOS
 	float holes[HALO_VIEW_HOLES][4];
+#endif
 
 	if (held || !surface_of_view(view, &surface))
 		return FALSE;
@@ -215,6 +217,7 @@ boolean halo_screen_overlay_begin(short view)
 	window.x1 = (short)(surface.width - MAX(HALO_TITLE_SAFE_X * surface.width / 640, fast_ftol(surface.insets[1] * surface.width + 0.999f)));
 	window.y0 = (short)MAX(HALO_TITLE_SAFE_Y, fast_ftol(surface.insets[2] * 480.0f + 0.999f));
 	window.y1 = (short)(480 - MAX(HALO_TITLE_SAFE_Y, fast_ftol(surface.insets[3] * 480.0f + 0.999f)));
+#ifdef HALO_IOS
 	/* (where the display's hole is known, only what meets it moves: hud_clear.c) */
 	if (halo_view_display_holes(view, holes) > 0)
 	{
@@ -223,6 +226,7 @@ boolean halo_screen_overlay_begin(short view)
 		window.y0 = HALO_TITLE_SAFE_Y;
 		window.y1 = 480 - HALO_TITLE_SAFE_Y;
 	}
+#endif
 	surface_hold(&surface, &layout, &window);
 	/* (the overlays' window is the whole frame's: the render target's viewport goes to the view) */
 	rasterizer_set_target(_rasterizer_target_render_primary, 0, 0, FALSE, TRUE);
