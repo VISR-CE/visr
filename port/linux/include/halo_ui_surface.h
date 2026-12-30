@@ -39,7 +39,7 @@ short halo_viewed_player_count(void);
 /* whether that game is paused for it (one with another machine in it is not) */
 unsigned char halo_duo_closed_paused(void);
 /* whether the menus get the players' input: not while a closed Duo's game waits behind its notice, where a menu may be up
-unseen (ui_closed_update opens the pause menu for when the Duo opens) */
+unseen, ready for when the Duo opens */
 unsigned char halo_ui_menus_hear_input(void);
 /* the controllers the game must not hear, a bit a port: the player's whose view nobody sees, and everybody's in the pause */
 unsigned halo_duo_neutral_ports(void);
