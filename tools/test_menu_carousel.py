@@ -30,7 +30,9 @@ typedef int boolean;
 #define _ui_audio_feedback_flag_failure 1
 typedef struct { short y0,x0,y1,x1; } rectangle2d;
 typedef struct { short x,y; } point2d;
-struct ui_widget_definition { struct {int count;} child_widgets; rectangle2d bounds,list_header_bounds,list_footer_bounds; struct {int index;} list_header_bitmap,list_footer_bitmap; };
+enum { _widget_pass_unhandled_events_to_children_bit = 3 };
+#define TEST_FLAG(flags,bit) ((flags)>>(bit)&1)
+struct ui_widget_definition { struct {int count;} child_widgets,event_handlers; unsigned long flags; rectangle2d bounds,list_header_bounds,list_footer_bounds; struct {int index;} list_header_bitmap,list_footer_bitmap; };
 typedef float real;
 struct bitmap_data { int id; };
 struct rasterizer_dynamic_screen_geometry_parameters { int unused; };
@@ -73,7 +75,6 @@ static void ui_mouse_give_focus(struct widget_instance *w) {(void)w;}
 static int step_to_slot_calls;
 static short ui_mouse_radius;
 static boolean ui_pointer_is_finger(void) { return ui_mouse_radius > 0; }
-static boolean ui_mouse_target_is_group(struct ui_mouse_target const *target) { (void)target; return 0; }
 static void ui_mouse_step_list_to_slot(struct widget_instance *slot) {(void)slot;step_to_slot_calls++;}
 static int drawn[64],drawn_count;
 static void ui_carousel_rebind(struct widget_instance *w) { int slot=0; for(struct widget_instance*c=w->child;c;c=c->next) c->bound=ui_widget_port_carousel_first(w)+slot++; }
@@ -314,6 +315,7 @@ def test_carousel_production_integration():
         probe_source.function_in(source, "ui_carousel_render", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_activate", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_peek", "ui_widget.c"),
+        probe_source.function_in(source, "ui_mouse_target_is_group", "ui_widget.c"),
         probe_source.function_in(source, "ui_mouse_distance_squared", "ui_widget.c"),
         probe_source.function_in(source, "ui_mouse_target_at", "ui_widget.c"),
         probe_source.function_in(source, "ui_mouse_focus_slot_target", "ui_widget.c"),
