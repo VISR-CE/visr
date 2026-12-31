@@ -43,9 +43,9 @@ def probe(tmp_path_factory):
 
 
 class Server:
-    def __init__(self, probe, folder):
+    def __init__(self, probe, folder, *language):
         self.folder = folder
-        self.process = subprocess.Popen([str(probe), str(folder)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.process = subprocess.Popen([str(probe), str(folder), *language], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=(folder / "log.txt").open("w"), text=True)
         address, port = self.process.stdout.readline().split()
         self.address, self.port = address, int(port)
@@ -109,6 +109,20 @@ def test_the_page_says_the_catalogs_text(server):
     assert script == {name: catalog["page_" + name] for name in ("lost", "sending", "refused")}
     for name in ("title", "intro", "code", "file", "drop"):
         assert ">" + html.escape(catalog["page_" + name], quote=False) + "<" in page, name
+
+
+def test_the_page_in_the_pseudo_locale(probe, tmp_path):
+    """no word of the page is left in English, and each text is whole: its brackets are its ends (VISR is the name)"""
+    server = Server(probe, tmp_path, "en-XA")
+    try:
+        status, page = server.request("GET /?code=" + server.ask("code"))
+    finally:
+        server.close()
+    script = json.loads(re.search(r"const text=(\{.*?\});", page)[1])
+    assert len(script) == 3 and all(text[0] + text[-1] == "[]" for text in script.values())
+    shown = re.sub(r"<(script|style)\b.*?</\1>|<[^>]*>", "\n", page, flags=re.S)
+    shown = [line.strip() for line in shown.splitlines() if line.strip() not in ("", "VISR")]
+    assert len(shown) >= 5 and all(line[0] + line[-1] == "[]" for line in shown), shown
 
 
 def test_the_page_and_an_upload(server):
