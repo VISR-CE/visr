@@ -543,11 +543,17 @@ static void cloud_show_notices(void) {
     }
 }
 
+static uint64_t cloud_write_wait_gave_up; /* when, by CLOCK_MONOTONIC; cloud_queue only */
+
 static void cloud_scan(void (^then)(void)) {
+    uint64_t asked = clock_gettime_nsec_np(CLOCK_MONOTONIC);
     dispatch_async(cloud_queue, ^{
         /* the app is leaving the screen or was asked to look now: a checkpoint being written to the saved
-           game is waited for here, on this queue, never on the main thread (the game may still run). */
-        host_save_writer_wait(HOST_SAVE_WRITER_LEAVING_SECONDS);
+           game is waited for here, on this queue, never on the main thread (the game may still run). An app that
+           leaves asks twice, as it goes inactive and in the background: when the first wait ran out with the second
+           scan in line, that one has the same write to wait for and what is left of the background time to use. */
+        if (asked >= cloud_write_wait_gave_up && !host_save_writer_wait(HOST_SAVE_WRITER_LEAVING_SECONDS))
+            cloud_write_wait_gave_up = clock_gettime_nsec_np(CLOCK_MONOTONIC);
         cloud_pass_paced(CLOUD_PASS_RUNNING, 1);
         if (then) then();
     });

@@ -79,7 +79,7 @@ static int timed_wait(double seconds, double *milliseconds)
 	return idle;
 }
 
-void host_save_writer_wait(double seconds)
+int host_save_writer_wait(double seconds)
 {
 	double milliseconds;
 	int idle = timed_wait(seconds, &milliseconds);
@@ -89,6 +89,7 @@ void host_save_writer_wait(double seconds)
 	else
 		host_logf(HOST_LOG_INFO, "saved game: timed out, a save was still being written after %.0f ms; the file stays the "
 			"one before it", milliseconds);
+	return idle;
 }
 
 static void *background_wait_thread(void *context)

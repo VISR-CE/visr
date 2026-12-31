@@ -1483,8 +1483,8 @@ __attribute__((weak)) void host_save_writer_start(const char *save_root)
 { }
 __attribute__((weak)) void host_save_writer_unlinking(const char *path)
 { }
-__attribute__((weak)) void host_save_writer_wait(double seconds)
-{ }
+__attribute__((weak)) int host_save_writer_wait(double seconds)
+{ return 1; }
 __attribute__((weak)) void host_save_writer_wait_in_background(double seconds)
 { }
 __attribute__((weak)) int host_save_writes_pending(void)

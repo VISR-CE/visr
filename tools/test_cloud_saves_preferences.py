@@ -761,3 +761,61 @@ int main(void) { @autoreleasepool {
     }
 } return 0; }
 ''')
+
+
+@needs_foundation
+def test_a_wait_for_a_write_that_ran_out_is_not_repeated_by_the_scan_behind_it(tmp_path):
+    """An app that leaves scans twice, as it goes inactive and in the background, and the system gives it one allowance of
+    time for both. A scan asked for later waits for whatever is being written then."""
+    host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
+    source = PREAMBLE + r'''
+#include <time.h>
+#include "port/ios/host/host_save_writer.h"
+#include "port/runtime/cloud_saves.h"
+static uint64_t cloud_write_wait_gave_up;
+static int waits, passes, ends, idle;
+static dispatch_semaphore_t waiting, go_on;
+/* fake: a write that goes on until the test has asked for the scans it wants in line */
+int host_save_writer_wait(double seconds) {
+    assert(seconds == HOST_SAVE_WRITER_LEAVING_SECONDS);
+    waits++;
+    dispatch_semaphore_signal(waiting);
+    dispatch_semaphore_wait(go_on, DISPATCH_TIME_FOREVER);
+    return idle;
+}
+/* fake: the pass itself, which is not the subject */
+static void cloud_pass_paced(enum cloud_pass pass, int now) { assert(pass == CLOUD_PASS_RUNNING && now); passes++; }
+''' + probe_source.function_in(host, "cloud_scan", "host_cloud_saves.m") + r'''
+/* two scans, the second asked for while the first waits; how often a write was waited for */
+static int leave(int ends_idle) {
+    int before = waits;
+    idle = ends_idle;
+    cloud_scan(nil);
+    dispatch_semaphore_wait(waiting, DISPATCH_TIME_FOREVER);
+    cloud_scan(^{ ends++; });
+    dispatch_semaphore_signal(go_on);
+    dispatch_semaphore_signal(go_on);        /* for the second, if it waits */
+    dispatch_sync(cloud_queue, ^{});
+    int count = waits - before;
+    while (!dispatch_semaphore_wait(go_on, DISPATCH_TIME_NOW)) { }
+    while (!dispatch_semaphore_wait(waiting, DISPATCH_TIME_NOW)) { }
+    return count;
+}
+int main(void) { @autoreleasepool {
+    (void)cloud_active;
+    cloud_queue = dispatch_queue_create("scan", DISPATCH_QUEUE_SERIAL);
+    waiting = dispatch_semaphore_create(0);
+    go_on = dispatch_semaphore_create(0);
+    int ran_out = leave(0), later = leave(0), finished = leave(1);
+    printf("%d %d %d %d %d", ran_out, later, finished, passes, ends);
+} return 0; }
+'''
+    path = tmp_path / "scan.m"
+    path.write_text(source)
+    binary = tmp_path / "scan"
+    cc.build([path], output=binary, apple=True, includes=[str(ROOT), str(ROOT / "port/runtime")],
+             options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"], host_stubs=True)
+    out = subprocess.run([str(binary)], check=True, capture_output=True, text=True, timeout=PROBE_RUN_SECONDS).stdout
+    # waits when the first ran out, when that happens again later, and when the first saw the write end; every scan
+    # still made its pass, and the background task's end was called each time
+    assert out == "1 1 2 6 3"

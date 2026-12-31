@@ -74,9 +74,10 @@ static void leaving_wait(double seconds, double most) {
     /* a phone, an Apple TV or a headset ends an app whose main thread is held for ten seconds */
     assert(leaving_clock - 1000.0 < (HALO_NATIVE_MAC ? 13.001 : 9.5));
 }
-void host_save_writer_wait(double seconds) {
+int host_save_writer_wait(double seconds) {
     assert(leaving_clock == 1000.0 && seconds >= 9);
     leaving_wait(seconds, HOST_SAVE_WRITER_LEAVING_SECONDS);
+    return 0;
 }
 static void host_cloud_saves_leaving(double seconds) { leaving_wait(seconds, 3); }
 #if TARGET_OS_TV

@@ -11,8 +11,8 @@ void host_save_writer_start(const char *save_root);
 /* the guest is about to unlink path: a saved game being deleted is not written again behind it */
 void host_save_writer_unlinking(const char *path);
 /* waits, at most seconds, for a saved game, a profile or a game type that is being written or about to be; the log says
-   how long it took and whether anything still was. */
-void host_save_writer_wait(double seconds);
+   how long it took and whether anything still was. 0 when anything was. */
+int host_save_writer_wait(double seconds);
 /* How long leaving the app waits for one. A slow or busy device has taken more than two seconds over the full sync
    alone, and a save given up on is lost. Nothing waits when nothing is being written, and a system that ends the app
    sooner leaves what giving up sooner would have. */
