@@ -106,6 +106,7 @@ APPLE_FILES = (
     "test_menu_row_bands.py",
     "test_menu_row_conditions.py",
     "test_menu_text_prompt_wait.py",
+    "test_number_locale.py",
     "test_present_stall.py",
     "test_release_unsigned.py",
     "test_report_text.py",
