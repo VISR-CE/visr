@@ -34,7 +34,7 @@ static inline bool host_gamepad_merge_at_rest(const struct host_gamepad_seat *pa
             if (SDL_GetGamepadButton(pad, (SDL_GamepadButton)button)) return false;
         for (int axis = 0; axis < SDL_GAMEPAD_AXIS_COUNT; axis++) {
             int value = SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)axis);
-            if (value > 8000 || value < -8000) return false;
+            if (value > HOST_PAD_AXIS_OVER || value < -HOST_PAD_AXIS_OVER) return false;
         }
     }
     return true;

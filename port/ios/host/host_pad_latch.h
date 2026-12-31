@@ -17,6 +17,9 @@ typedef struct SDL_Gamepad SDL_Gamepad; /* as SDL_gamepad.h has it: the shared p
 /* A press nothing reads (the game is loading) is dropped after this long, so it cannot act late. */
 #define HOST_PAD_LATCH_MAX_NS 250000000ull
 
+/* An axis past this, of 32767, is a stick pushed over or a trigger pulled: more than any stick drifts at rest. */
+#define HOST_PAD_AXIS_OVER 8000
+
 /* Whether a hardware controller's button counts as down for this guest input frame. Any thread. */
 int host_pad_button(SDL_Gamepad *pad, int button);
 /* A hardware controller's axis; a trigger pulled and let go since the last frame still reads as far as it went. */

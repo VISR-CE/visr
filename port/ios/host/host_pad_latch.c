@@ -7,7 +7,6 @@
 
 #define PADS 16
 #define TRIGGERS 2
-#define TRIGGER_DOWN 8000
 
 struct press {
     struct host_touch_latch latch;
@@ -69,13 +68,13 @@ static bool SDLCALL pad_event(void *context, SDL_Event *event) {
             atomic_store(&pad->used, 1);
         }
     } else if (event->type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
-        if (event->gaxis.value > TRIGGER_DOWN || event->gaxis.value < -TRIGGER_DOWN) {
+        if (event->gaxis.value > HOST_PAD_AXIS_OVER || event->gaxis.value < -HOST_PAD_AXIS_OVER) {
             struct pad *moved = pad_claim(event->gaxis.which);
             if (moved) atomic_store(&moved->used, 1);
         }
         int trigger = (int)event->gaxis.axis - SDL_GAMEPAD_AXIS_LEFT_TRIGGER, value = event->gaxis.value;
         struct pad *pad = trigger >= 0 && trigger < TRIGGERS ? pad_claim(event->gaxis.which) : NULL;
-        if (pad && value <= TRIGGER_DOWN) pad->trigger_down[trigger] = 0;
+        if (pad && value <= HOST_PAD_AXIS_OVER) pad->trigger_down[trigger] = 0;
         else if (pad && !pad->trigger_down[trigger]) {
             pad->trigger_down[trigger] = 1;
             atomic_store(&pad->trigger_peak[trigger], value);
