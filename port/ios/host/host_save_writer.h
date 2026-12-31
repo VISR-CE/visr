@@ -3,7 +3,9 @@
 #ifndef HOST_SAVE_WRITER_H
 #define HOST_SAVE_WRITER_H
 
-#include <TargetConditionals.h>
+#ifdef __APPLE__
+#include <TargetConditionals.h> /* apple-only */
+#endif
 
 /* at startup, before the game: removes what a run that ended early left in <save_root>/z, and the checkpoint
    file builds before this one kept there (save_writer_clean) */
