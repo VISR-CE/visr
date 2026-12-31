@@ -32,6 +32,7 @@ SCRIPT_CALLS = [
     (SCENERY, "scenery_get_animation_time", "scenery_get_animation_time(H)"),
     (DAMAGE, "object_cannot_take_damage", "object_cannot_take_damage(L)"),
     (DAMAGE, "object_can_take_damage", "object_can_take_damage(L)"),
+    (PLAYERS, "player_add_equipment", "player_add_equipment(H, 0, TRUE)"),
 ]
 # The game's own helpers the calls above go through, compiled with them.
 HELPERS: list[tuple[str, str]] = []
@@ -231,6 +232,15 @@ EFFECTS = {
 		object_can_take_damage(L);
 		EXPECT(!TEST_FLAG(objects[SCENERY].object.object.damage_flags, _object_cannot_take_damage_bit));
 		EXPECT(!TEST_FLAG(objects[WEAPON].object.object.damage_flags, _object_cannot_take_damage_bit));
+""",
+    "player_add_equipment": """
+		player_add_equipment(PLAYER_UNIT, 0, TRUE);
+		EXPECT(weapons_created == 1 && objects[PLAYER_UNIT].unit.unit.grenade_counts[0] == 2);
+		EXPECT(objects[PLAYER_UNIT].unit.object.shield_vitality == 1.f);
+		player_add_equipment(LONE_UNIT, 0, TRUE);
+		player_add_equipment(SCENERY, 0, TRUE);
+		player_add_equipment(DELETED, 0, TRUE);
+		EXPECT(weapons_created == 1);
 """,
 }
 
