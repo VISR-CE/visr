@@ -114,6 +114,7 @@ symbols in this file:
 #include "cutscene/cinematics.h"
 #include "tag_files/tag_files.h"
 #include "scenario/scenario.h"
+#include "structures/structures.h"
 #include "saved games/game_state.h"
 #include "rasterizer/rasterizer_console_vars.h"
 #include "rasterizer/rasterizer_model_types.h"
@@ -703,15 +704,50 @@ static boolean light_map_cone_holds_caster(
 	return across * cone->cosine_half_angle - along * cone->tangent_half_angle * cone->cosine_half_angle <= radius;
 }
 
-static boolean object_is_in_rendered_list(
-	long object_index)
+/* The casters of a cone that the window does not draw, each once, for up to maximum_count: every object in the clusters
+the light's sphere reaches, less the window's rendered objects. The filters run while collecting, so a crowd that casts
+nothing cannot push a caster out. The object marker is taken and given back here, as find_rendered_objects does; it
+writes only the objects' visit marks. */
+static short light_map_cone_find_unseen_casters(
+	struct light_map_cone const *cone,
+	long *object_indices,
+	short maximum_count)
 {
-	short index;
+	struct render_camera const *camera = render_clutter_camera();
+	double clutter_limit = clutter_distance_limit();
+	struct location location;
+	short clusters[MAXIMUM_CLUSTERS_PER_STRUCTURE];
+	short cluster_count, index, count = 0;
+	boolean collideable;
 
+	scenario_location_from_point(&location, cone->position);
+	if (maximum_count <= 0 || location.cluster_index == NONE)
+		return 0;
+	cluster_count = structure_clusters_in_sphere(location.cluster_index, cone->position, cone->radius,
+		NUMBEROF(clusters), clusters);
+	object_marker_begin();
 	for (index = 0; index < render_object_globals.rendered_object_count; index++)
-		if (render_object_globals.rendered_object_indices[index] == object_index)
-			return TRUE;
-	return FALSE;
+		object_mark_function(render_object_globals.rendered_object_indices[index]);
+	for (index = 0; index < cluster_count && count < maximum_count; index++)
+	{
+		for (collideable = 0; collideable <= 1 && count < maximum_count; collideable++)
+		{
+			long reference_index;
+			long object_index = collideable ? cluster_get_first_collideable_object(&reference_index, clusters[index]) :
+				cluster_get_first_noncollideable_object(&reference_index, clusters[index]);
+
+			while (object_index != NONE && count < maximum_count)
+			{
+				if (object_mark_function(object_index) && light_map_cone_holds_caster(cone, object_index) &&
+					!object_is_distant_clutter(object_index, camera, clutter_limit))
+					object_indices[count++] = object_index;
+				object_index = collideable ? cluster_get_next_collideable_object(&reference_index) :
+					cluster_get_next_noncollideable_object(&reference_index);
+			}
+		}
+	}
+	object_marker_end();
+	return count;
 }
 
 /* port: flashlight shadow maps (display.flashlight_shadows; object_lights.c's lights_render_light_maps).
@@ -719,8 +755,7 @@ Between rasterizer_light_map_begin and _end, the objects inside the light's cone
 parts into its map: units, vehicles, weapons, equipment, devices and scenery, never the light's owner family (the
 owner's root object and everything attached to it: the weapon it holds, the vehicle it rides and that vehicle's
 other riders), projectiles, garbage, or a unit whose camouflage is above half. The window's rendered objects
-come first, then the ones a sphere query around the light finds outside the window's view, whose shadows still reach
-into it. Answers the casters drawn. */
+come first, then the ones outside its view, whose shadows still reach into it. Answers the casters drawn. */
 short render_objects_light_map_casters(
 	long owner_object_index,
 	real_point3d const *light_position,
@@ -733,9 +768,13 @@ short render_objects_light_map_casters(
 	static struct render_lighting no_lighting;
 	struct object_render_data data;
 	struct light_map_cone cone;
-	struct location location;
-	short index, casters = 0;
+	long unseen[LIGHT_MAP_CASTERS];
+	short index, unseen_count, casters = 0;
 
+	match_assert(
+		"c:\\halo\\SOURCE\\render\\render_objects.c",
+		__LINE__,
+		maximum_casters<=LIGHT_MAP_CASTERS);
 	cone.position = light_position;
 	cone.forward = forward;
 	cone.tangent_half_angle = tangent_half_angle;
@@ -757,24 +796,13 @@ short render_objects_light_map_casters(
 		render_object_list(&data, NULL, object_index);
 		casters++;
 	}
-	scenario_location_from_point(&location, light_position);
-	if (casters < maximum_casters && location.cluster_index != NONE)
+	unseen_count = light_map_cone_find_unseen_casters(&cone, unseen, maximum_casters - casters);
+	data.lighting = &no_lighting;
+	for (index = 0; index < unseen_count; index++)
 	{
-		long nearby[MAXIMUM_RENDERED_OBJECTS];
-		short nearby_count = objects_in_sphere(0, 0, &location, light_position, light_radius, nearby, NUMBEROF(nearby));
-		struct render_camera const *camera = render_clutter_camera();
-		double clutter_limit = clutter_distance_limit();
-
-		data.lighting = &no_lighting;
-		for (index = 0; index < nearby_count && casters < maximum_casters; index++)
-		{
-			if (!light_map_cone_holds_caster(&cone, nearby[index]) || object_is_in_rendered_list(nearby[index]) ||
-				object_is_distant_clutter(nearby[index], camera, clutter_limit))
-				continue;
-			data.object_index = nearby[index];
-			render_object_list(&data, NULL, nearby[index]);
-			casters++;
-		}
+		data.object_index = unseen[index];
+		render_object_list(&data, NULL, unseen[index]);
+		casters++;
 	}
 	return casters;
 }
