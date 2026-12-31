@@ -789,7 +789,13 @@ static void cache_copy_initialize_file_data(
 static void cache_copy_block_on_raw_read(
 	struct simple_decompressor_definition *self)
 {
-	unsigned long wait_result = WaitForSingleObjectEx(self->copy_stop_event, 5000, TRUE);
+	unsigned long wait_result;
+
+	/* port: a read that was not issued has nothing to wait for */
+	if (self->flags & ALL_COPY_FAILURE_FLAGS)
+		return;
+
+	wait_result = WaitForSingleObjectEx(self->copy_stop_event, 5000, TRUE);
 
 	match_assert(
 		"c:\\halo\\SOURCE\\cache\\cache_files_decompress_windows.c",
@@ -809,6 +815,10 @@ static void cache_copy_block_on_raw_write(
 	struct simple_decompressor_definition *self)
 {
 	unsigned long wait_result;
+
+	/* port: a write that was not issued has nothing to wait for */
+	if (self->flags & ALL_COPY_FAILURE_FLAGS)
+		return;
 
 	match_assert(
 		"c:\\halo\\SOURCE\\cache\\cache_files_decompress_windows.c",
@@ -1067,12 +1077,13 @@ short cache_copy_get_status(
 	}
 	else
 	{
-		if (TEST_FLAG(flags, _copy_read_failed_bit))
+		/* port: a failed write is told first; the disc is not to blame for it */
+		if (TEST_FLAG(flags, _copy_write_failed_bit))
+			status = _cache_copy_write_failure;
+		else if (TEST_FLAG(flags, _copy_read_failed_bit))
 			status = _cache_copy_read_failure;
 		else if (TEST_FLAG(flags, _copy_bad_file_bit))
 			status = _cache_copy_bad_file_failure;
-		else if (TEST_FLAG(flags, _copy_write_failed_bit))
-			status = _cache_copy_write_failure;
 		else
 			match_assert(
 				"c:\\halo\\SOURCE\\cache\\cache_files_decompress_windows.c",
@@ -1148,7 +1159,9 @@ void CALLBACK cache_copy_FileIOCompletionRoutine(
 	}
 	else
 	{
-		match_vassert(
+		/* port: a full disk or a read error fails the copy, not the game (the
+		original asserted); the request is over, so it is no longer in use */
+		match_vwarn(
 			"c:\\halo\\SOURCE\\cache\\cache_files_decompress_windows.c",
 			1306,
 			FALSE,
@@ -1157,8 +1170,11 @@ void CALLBACK cache_copy_FileIOCompletionRoutine(
 				"async i/o finished with error code %d",
 				error_code));
 
-		if (overlapped_index >= _write_buffer_base &&
-			overlapped_index <= _write_buffer_base + NUMBER_OF_WRITE_BUFFERS - 1)
+		if (overlapped_index >= 0 && overlapped_index < NUMBER_OF_OVERLAPPED_STRUCTURES)
+			BIT_VECTOR_SET_FLAG(in_use_flags, overlapped_index, FALSE);
+
+		/* port: the header's writes (_raw_write_offset) are writes too */
+		if (overlapped_index >= _write_buffer_base && overlapped_index <= _raw_write_offset)
 			cache_copy_set_flag(_copy_write_failed_bit);
 		else
 			cache_copy_set_flag(_copy_read_failed_bit);
@@ -1209,11 +1225,13 @@ static void cache_copy_issue_read(
 
 	if (!issued)
 	{
-		match_vassert(
+		/* port: fails the copy, not the game; nothing will complete it */
+		match_vwarn(
 			"c:\\halo\\SOURCE\\cache\\cache_files_decompress_windows.c",
 			1369,
 			FALSE,
 			"couldn't issue an asynchronous read");
+		BIT_VECTOR_SET_FLAG(self->overlapped_in_use_flags, overlapped_index, FALSE);
 		cache_copy_set_flag(_copy_read_failed_bit);
 	}
 
@@ -1266,11 +1284,13 @@ static void cache_copy_issue_write(
 
 	if (!issued)
 	{
-		match_vassert(
+		/* port: fails the copy, not the game; nothing will complete it */
+		match_vwarn(
 			"c:\\halo\\SOURCE\\cache\\cache_files_decompress_windows.c",
 			1441,
 			FALSE,
 			"couldn't issue an asynchronous write");
+		BIT_VECTOR_SET_FLAG(self->overlapped_in_use_flags, overlapped_index, FALSE);
 		cache_copy_set_flag(_copy_write_failed_bit);
 	}
 
@@ -1434,8 +1454,15 @@ static void cache_copy_initialize_read_data(
 		1003,
 		global_self->async_write_bytes_left==0);
 
+	/* port: a file whose header could not be blanked may still name the map it
+	held, so nothing more is written to it */
+	if (self->flags & ALL_COPY_FAILURE_FLAGS)
+		return;
+
 	cache_copy_issue_read_raw(self, &self->header, sizeof(self->header), 0);
 	cache_copy_block_on_raw_read(self);
+	if (self->flags & ALL_COPY_FAILURE_FLAGS)
+		return;
 
 	cache_file_header_verify(&self->header, "blah", TRUE);
 
@@ -1462,9 +1489,9 @@ static void cache_copy_issue_initial_reads(
 			1046,
 			!BIT_VECTOR_TEST_FLAG(self->overlapped_in_use_flags, overlapped_index));
 
+		/* port: issuing the read marks it in use; the original marked it again
+		here, which left a read that was not issued in use for good */
 		cache_copy_issue_read_by_index(self, overlapped_index);
-
-		BIT_VECTOR_SET_FLAG(self->overlapped_in_use_flags, overlapped_index, TRUE);
 	}
 
 	return;
@@ -1705,11 +1732,15 @@ static unsigned long __stdcall simple_cache_copy_thread(
 			cache_copy_initialize_zlib(self);
 			decompressor_timer_stop(_decompressor_timer_setup);
 
-			/* port: a header that is not a map's is a bad file, so the copy
-			fails (it ended as if it had worked, and the map was precached
-			again, or, of no size, seemed never to end) */
-			if (!cache_file_header_verify(&self->header, "cache decompressed", TRUE))
+			if (self->flags & ALL_COPY_FAILURE_FLAGS)
 			{
+				/* port: the blank header was not written, or the map's not read */
+			}
+			else if (!cache_file_header_verify(&self->header, "cache decompressed", TRUE))
+			{
+				/* port: a header that is not a map's is a bad file, so the copy
+				fails (it ended as if it had worked, and the map was precached
+				again, or, of no size, seemed never to end) */
 				cache_copy_set_flag(_copy_bad_file_bit);
 			}
 			else
@@ -1770,7 +1801,7 @@ static unsigned long __stdcall simple_cache_copy_thread(
 							match_assert(
 								"c:\\halo\\SOURCE\\cache\\cache_files_decompress_windows.c",
 								849,
-								any_bit_vector_flag_set(self->overlapped_completed_flags, BIT_VECTOR_SIZE_IN_LONGS(NUMBER_OF_OVERLAPPED_STRUCTURES)));
+								(self->flags & ALL_COPY_FAILURE_FLAGS) || any_bit_vector_flag_set(self->overlapped_completed_flags, BIT_VECTOR_SIZE_IN_LONGS(NUMBER_OF_OVERLAPPED_STRUCTURES)));
 
 							cache_copy_update_write_buffers(self);
 							cache_copy_run_decompression(self);
@@ -1799,7 +1830,10 @@ static unsigned long __stdcall simple_cache_copy_thread(
 				if (!self->write_bytes_left)
 				{
 					cache_copy_wait_for_async_io(self);
-					cache_copy_issue_write_raw(self, &self->header, sizeof(self->header), 0);
+					/* port: the header makes the file a map, so it follows only
+					when every write before it worked */
+					if (!(self->flags & ALL_COPY_FAILURE_FLAGS))
+						cache_copy_issue_write_raw(self, &self->header, sizeof(self->header), 0);
 				}
 			}
 

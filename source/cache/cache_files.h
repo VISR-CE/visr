@@ -158,6 +158,10 @@ boolean cache_files_precache_map_loaded(
 short cache_files_precache_map_status(
 	real *progress);
 
+/* port: the last precache was refused or failed for want of storage */
+boolean cache_files_precache_storage_full(
+	void);
+
 void cache_files_precache_map_end(
 	void);
 void cache_files_precache_map_queue_end(

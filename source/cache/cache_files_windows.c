@@ -288,7 +288,7 @@ struct cache_file_runtime_globals
 {
 	struct cached_map_file cached_map_files[NUMBER_OF_CACHED_MAP_FILES];
 	boolean copy_in_progress;
-	byte reserved3049;
+	boolean storage_full; /* port: the last precache ended for want of storage (was unused) */
 	short copying_to_map_file_index;
 	char copying_to_map_file_name[32];
 	short open_map_file_index;
@@ -415,8 +415,11 @@ static void cache_requests_flush(
 	void);
 static struct cached_map_file *cached_map_file_get(
 	short map_file_index);
-static void cached_map_file_invalidate(
+static void cached_map_file_discard(
 	short map_file_index);
+static boolean cached_map_file_open(
+	short map_file_index,
+	boolean *stale_files_deleted);
 static short cached_map_files_find_map(
 	const char *map_name);
 
@@ -600,6 +603,7 @@ boolean cache_files_precache_map_begin(
 {
 	const char *cache_map_name = tag_name_strip_path(map_name);
 
+	cache_file_globals.storage_full = FALSE;
 	/* port: a Halo Custom Edition map (custom_maps\<name>) this machine has
 	not is missing, as a map not on the DVD is: never the game's own map of
 	its file name (port/linux/game/custom_edition_cache.c) */
@@ -657,6 +661,20 @@ boolean cache_files_precache_map_begin(
 				}
 
 				return FALSE;
+			}
+			/* port: a cache file lost to a full disk (cached_map_file_discard)
+			is made again, now that there may be room for it */
+			if (cached_map_file_get(map_file_index)->file == INVALID_HANDLE_VALUE)
+			{
+				boolean stale_files_deleted = TRUE;
+
+				if (!cached_map_file_open(map_file_index, &stale_files_deleted))
+				{
+					error(_error_silent, "no room to make the cache file for map '%s'", cache_map_name);
+					cache_file_globals.storage_full = TRUE;
+
+					return FALSE;
+				}
 			}
 			/* port: a movie still playing holds the texture cache's stolen
 			memory (bink_playback.c); a precache begun under it, the lobby's
@@ -727,17 +745,38 @@ void cache_files_initialize(
 	return;
 }
 
+/* port: whether the last precache begun was refused, or failed, because its
+cache file could not be written: the storage is full. The disc is fine, so the
+damaged disc screen, which never ends, is not for it */
+boolean cache_files_precache_storage_full(
+	void)
+{
+	return cache_file_globals.storage_full;
+}
+
 void cache_files_precache_map_end(
 	void)
 {
+	real progress;
+
 	match_assert(
 		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 		1031,
 		cache_file_globals.copy_in_progress);
 	cache_copy_end();
 	texture_cache_return_memory();
-	cached_map_file_set_modification_date(cache_file_globals.copying_to_map_file_index);
-	cached_map_file_read_header(cache_file_globals.copying_to_map_file_index);
+	/* port: a map that could not all be written leaves no partial file
+	behind: its space goes back to the player */
+	if (cache_copy_get_status(&progress) == _cache_copy_write_failure)
+	{
+		cache_file_globals.storage_full = TRUE;
+		cached_map_file_discard(cache_file_globals.copying_to_map_file_index);
+	}
+	else
+	{
+		cached_map_file_set_modification_date(cache_file_globals.copying_to_map_file_index);
+		cached_map_file_read_header(cache_file_globals.copying_to_map_file_index);
+	}
 	cache_file_globals.copy_in_progress = FALSE;
 	cache_file_globals.copying_to_map_file_index = NONE;
 
@@ -937,7 +976,9 @@ short cache_files_precache_map_status(
 			break;
 
 		case _cache_copy_write_failure:
-			cached_map_file_invalidate(cache_file_globals.copying_to_map_file_index);
+			/* port: the cache file itself goes when the precache ends
+			(cache_files_precache_map_end), once the copy's thread is done with it */
+			cache_file_globals.storage_full = TRUE;
 			status = _cached_map_file_failed;
 			break;
 
@@ -1026,16 +1067,84 @@ static void cache_files_verify_language(
 	return;
 }
 
+/* port: opens a cache file, made anew at its size when there is none of that
+size (its own function: a precache makes one again too). A disk with no room
+for it leaves the cache file closed and gone, and the game running: a map that
+needs it is refused (cache_files_precache_map_begin) */
+static boolean cached_map_file_open(
+	short map_file_index,
+	boolean *stale_files_deleted)
+{
+	struct cached_map_file *map_file = cached_map_file_get(map_file_index);
+	struct cache_file_header blank_header;
+	char path[256];
+	OVERLAPPED overlapped;
+	volatile boolean completion_flag;
+	long size;
+
+	cached_map_file_get_path(map_file_index, path);
+	size = cached_map_file_get_size(map_file_index);
+	map_file->file = CreateFileA(
+		path,
+		GENERIC_READ | GENERIC_WRITE,
+		0,
+		NULL,
+		OPEN_ALWAYS,
+		FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED,
+		NULL);
+	if (map_file->file == INVALID_HANDLE_VALUE)
+	{
+		match_vwarn(
+			"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
+			823,
+			FALSE,
+			csprintf(temporary, "couldn't open or create new cache file (#%d)", GetLastError()));
+
+		return FALSE;
+	}
+	if (GetLastError() == ERROR_ALREADY_EXISTS &&
+		GetFileSize(map_file->file, NULL) == (unsigned long)size)
+	{
+		return TRUE;
+	}
+
+	if (!*stale_files_deleted)
+	{
+		cached_map_files_delete(map_file_index);
+		*stale_files_deleted = TRUE;
+	}
+
+	memset(&blank_header, 0, sizeof(struct cache_file_header));
+	completion_flag = FALSE;
+	cached_map_issue_async_write(
+		map_file->file,
+		&overlapped,
+		&blank_header,
+		sizeof(struct cache_file_header),
+		0,
+		&completion_flag,
+		cache_file_blocking_io_completion_routine);
+	if (cached_map_block_on_async_request(&completion_flag) &&
+		SetFilePointer(map_file->file, size, NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER &&
+		SetEndOfFile(map_file->file))
+	{
+		return TRUE;
+	}
+	match_vwarn(
+		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
+		811,
+		FALSE,
+		csprintf(temporary, "setup for new cache file failed (#%d)", GetLastError()));
+	cached_map_file_discard(map_file_index);
+
+	return FALSE;
+}
+
 static void cache_files_open_cache_files(
 	void)
 {
-	struct cache_file_header blank_header;
 	struct cache_file_header dvd_header;
-	char path[256];
-	OVERLAPPED overlapped;
-	boolean deleted_stale_cache_files = FALSE;
-	volatile boolean completion_flag;
-	boolean valid;
+	boolean stale_files_deleted = FALSE;
 	short map_file_index;
 
 	cached_map_files_delete(NUMBER_OF_CACHED_MAP_FILES);
@@ -1044,86 +1153,12 @@ static void cache_files_open_cache_files(
 		map_file_index++)
 	{
 		struct cached_map_file *map_file = cached_map_file_get(map_file_index);
-		long size;
-		HANDLE file;
 
-		valid = FALSE;
-		cached_map_file_get_path(map_file_index, path);
-		size = cached_map_file_get_size(map_file_index);
-		file = CreateFileA(
-			path,
-			GENERIC_READ | GENERIC_WRITE,
-			0,
-			NULL,
-			OPEN_ALWAYS,
-			FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED,
-			NULL);
-		if (file != INVALID_HANDLE_VALUE)
+		if (cached_map_file_open(map_file_index, &stale_files_deleted))
 		{
-			if (GetLastError() == ERROR_ALREADY_EXISTS &&
-				GetFileSize(file, NULL) == (unsigned long)size)
-			{
-				valid = TRUE;
-			}
-			else
-			{
-				if (!deleted_stale_cache_files)
-				{
-					cached_map_files_delete(map_file_index);
-					deleted_stale_cache_files = TRUE;
-				}
-
-				completion_flag = FALSE;
-				cached_map_issue_async_write(
-					file,
-					&overlapped,
-					&blank_header,
-					sizeof(struct cache_file_header),
-					0,
-					&completion_flag,
-					cache_file_blocking_io_completion_routine);
-				cached_map_block_on_async_request(&completion_flag);
-				if (completion_flag &&
-					SetFilePointer(file, size, NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER &&
-					SetEndOfFile(file))
-				{
-					valid = TRUE;
-				}
-				else
-				{
-					valid = FALSE;
-					match_vassert(
-						"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
-						811,
-						FALSE,
-						csprintf(temporary, "setup for new cache file failed (#%d)", GetLastError()));
-				}
-			}
-		}
-		else
-		{
-			match_vassert(
-				"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
-				823,
-				FALSE,
-				csprintf(temporary, "couldn't open or create new cache file (#%d)", GetLastError()));
-		}
-
-		if (!valid && file != INVALID_HANDLE_VALUE)
-		{
-			CloseHandle(file);
-			file = INVALID_HANDLE_VALUE;
-		}
-
-		map_file->file = file;
-		if (valid)
-		{
-			char *cache_map_name = cached_map_file_get(map_file_index)->header.name;
-
 			cached_map_file_read_header(map_file_index);
-			if (cache_file_read_header_from_dvd(cache_map_name, &dvd_header) &&
-				map_file->header.checksum == dvd_header.checksum &&
-				valid)
+			if (cache_file_read_header_from_dvd(map_file->header.name, &dvd_header) &&
+				map_file->header.checksum == dvd_header.checksum)
 			{
 				continue;
 			}
@@ -1420,13 +1455,12 @@ static void CALLBACK cache_file_blocking_io_completion_routine(
 {
 	match_assert(
 		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
-		1405,
-		error_code==ERROR_SUCCESS);
-	match_assert(
-		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 		1406,
 		overlapped->hEvent);
-	*(volatile boolean *)overlapped->hEvent = TRUE;
+	/* port: an error ends the wait (cached_map_block_on_async_request), and not
+	the game: the caller gives up its cache file */
+	*(volatile boolean *)overlapped->hEvent =
+		(boolean)(error_code == ERROR_SUCCESS ? TRUE : _cache_file_read_failed);
 
 	return;
 }
@@ -1555,7 +1589,7 @@ static boolean cached_map_block_on_async_request(
 			break;
 		}
 	}
-	completed = *completion_flag;
+	completed = *completion_flag == TRUE;
 
 	return completed;
 }
@@ -1601,8 +1635,7 @@ static void cached_map_file_read_header(
 		0,
 		&completion_flag,
 		cache_file_blocking_io_completion_routine);
-	cached_map_block_on_async_request(&completion_flag);
-	if (completion_flag)
+	if (cached_map_block_on_async_request(&completion_flag))
 	{
 		if (!cache_file_header_verify(&map_file->header, path, FALSE))
 		{
@@ -1612,12 +1645,12 @@ static void cached_map_file_read_header(
 	}
 	else
 	{
-		match_vassert(
+		match_vwarn(
 			"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 			1121,
 			FALSE,
 			csprintf(temporary, "couldn't read header from cache file (#%d)", GetLastError()));
-		cached_map_file_invalidate(map_file_index);
+		cached_map_file_discard(map_file_index);
 	}
 
 	return;
@@ -1705,10 +1738,21 @@ static struct cached_map_file *cached_map_file_get(
 	return cache_file_globals.cached_map_files + map_file_index;
 }
 
-static void cached_map_file_invalidate(
+/* port: a cache file that cannot be used is closed and deleted, and names no
+map (it was only forgotten, still open and still filling the disk) */
+static void cached_map_file_discard(
 	short map_file_index)
 {
-	cached_map_file_get(map_file_index)->file = INVALID_HANDLE_VALUE;
+	struct cached_map_file *map_file = cached_map_file_get(map_file_index);
+	char path[256];
+
+	if (map_file->file != INVALID_HANDLE_VALUE)
+		CloseHandle(map_file->file);
+	map_file->file = INVALID_HANDLE_VALUE;
+	memset(&map_file->header, 0, sizeof(struct cache_file_header));
+	memset(&map_file->last_modification_date, 0, sizeof(FILETIME));
+	cached_map_file_get_path(map_file_index, path);
+	DeleteFileA(path);
 
 	return;
 }

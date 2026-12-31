@@ -18,7 +18,7 @@ def test_blocking_cache_poll_keeps_loading_frames_on_consecutive_refreshes():
     cache_poll = cache_source[cache_start:cache_end]
 
     game_source = (ROOT / "source/game/game.c").read_text()
-    map_loader = game_source[game_source.index("void game_precache_new_map("):]
+    map_loader = game_source[game_source.index("boolean game_precache_new_map("):]
     loop_start = map_loader.index("\t\t\tdo\n")
     loop_end = map_loader.index("\n\t\t\twhile (!map_status);", loop_start) + len(
         "\n\t\t\twhile (!map_status);"

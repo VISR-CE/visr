@@ -1153,6 +1153,9 @@ boolean cache_files_map_present(
 boolean cache_files_give_time_to_precache(
 	char const *map_name)
 {
+	/* port: the map there was no room to prepare, not tried again at each
+	call: the load at the game's start tries once more, and tells the player */
+	static char storage_full_map_name[256];
 	boolean result = FALSE;
 
 	/* port: no map named yet is nothing to precache. A client joining over
@@ -1184,16 +1187,24 @@ boolean cache_files_give_time_to_precache(
 			real progress;
 			short status = cache_files_precache_map_status(&progress);
 
-			if (status == 2)
+			if (status == 2 && !cache_files_precache_storage_full())
 				display_error_damaged_media();
-			else if (status == 1)
+			else if (status != 0)
 				cache_files_precache_map_end();
+			if (cache_files_precache_storage_full())
+				csstrncpy(storage_full_map_name, map_name, NUMBEROF(storage_full_map_name) - 1);
 		}
-		else
+		else if (csstrcmp(storage_full_map_name, map_name))
 		{
+			storage_full_map_name[0] = 0;
 			cache_files_precache_set_priority(0);
 			if (!cache_files_precache_map_begin(map_name, FALSE))
-				display_error_damaged_media();
+			{
+				if (cache_files_precache_storage_full())
+					csstrncpy(storage_full_map_name, map_name, NUMBEROF(storage_full_map_name) - 1);
+				else
+					display_error_damaged_media();
+			}
 		}
 	}
 
