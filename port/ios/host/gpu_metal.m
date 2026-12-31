@@ -6,6 +6,7 @@
 #include "host_perf_hooks.h"
 #include "host_perf_metal.h"
 #include "dynamic_resolution.h"
+#include "host_development_env.h"
 /*
 GPU_METAL.M
 
@@ -385,8 +386,8 @@ static void msaa_options(void)
 	if (msaa_options_read)
 		return;
 	msaa_options_read = 1;
-	keep = getenv("HALO_MSAA_KEEP_SAMPLES");
-	direct = getenv("HALO_MSAA_FILL_DIRECT");
+	keep = host_development_getenv("HALO_MSAA_KEEP_SAMPLES");
+	direct = host_development_getenv("HALO_MSAA_FILL_DIRECT");
 	msaa_keep_samples = keep && *keep == '1';
 	msaa_fill_direct = direct && *direct == '1';
 	msaa_stencil_export = metal_pass(METAL_PASS_MSAA_STENCIL_FILL);
@@ -2256,7 +2257,7 @@ static BOOL texture_make_linear(MetalTexture *record)
 		return YES;
 	if (!record->texture || description->type != GPU_TEXTURE_2D || description->format != GPU_FORMAT_BGRA8 ||
 		description->usage != GPU_USAGE_RENDER_TARGET || description->foveated_eye || record->levels != 1 ||
-		record->view_parent || getenv("HALO_METAL_NO_TILE_VIEWS"))
+		record->view_parent || host_development_getenv("HALO_METAL_NO_TILE_VIEWS"))
 		return NO;
 	alignment = [device minimumLinearTextureAlignmentForPixelFormat:MTLPixelFormatBGRA8Unorm];
 	if (!alignment)
@@ -5090,7 +5091,7 @@ static struct warm_formats warm_formats_now(void)
 
 	if (!more_read)
 	{
-		const char *more = getenv("HALO_MSAA_WARM");
+		const char *more = host_development_getenv("HALO_MSAA_WARM");
 
 		for (; more && *more; more++)
 		{
@@ -6437,7 +6438,7 @@ static int traced_cpu_bounds(void)
 	static int flag = -1;
 
 	if (flag < 0)
-		flag = getenv("HALO_RT_CPU_BOUNDS") != NULL;
+		flag = host_development_getenv("HALO_RT_CPU_BOUNDS") != NULL;
 	return flag;
 }
 
@@ -6982,7 +6983,7 @@ static void traced_light_bind(void)
 	struct traced_shadows_light light = traced_lights.light;
 
 	if (traced_lights.ab < 0)
-		traced_lights.ab = getenv("HALO_RT_LIGHT_AB") != NULL;
+		traced_lights.ab = host_development_getenv("HALO_RT_LIGHT_AB") != NULL;
 	light.skip = traced_lights.ab && ((frames / 300) & 1) ? 1.0f : 0.0f;
 	/* (the pass's rate map, for a lit point rebuilt from depth on a foveated pass; a stand-in on any other, which
 	the shader declares but does not read) */
@@ -9679,7 +9680,7 @@ static void gpu_metal_frame_start(void)
 		static unsigned long resolve_count;
 
 		if (rt_gpu_log < 0)
-			rt_gpu_log = getenv("HALO_RT_GPU_LOG") != NULL;
+			rt_gpu_log = host_development_getenv("HALO_RT_GPU_LOG") != NULL;
 		if (rt_gpu_log && counted)
 		{
 			uint32_t resolves = atomic_exchange_explicit(&traced_resolves_logged, 0, memory_order_relaxed);
@@ -11321,7 +11322,7 @@ static BOOL ssao_timing_on(void)
 		id<MTLCounterSet> timestamps = nil;
 
 		ssao_timing.state = -1;
-		if (!getenv("HALO_SSAO_TIMING") || !metal_feature(METAL_FEATURE_COUNTER_SAMPLING_STAGE))
+		if (!host_development_getenv("HALO_SSAO_TIMING") || !metal_feature(METAL_FEATURE_COUNTER_SAMPLING_STAGE))
 			return NO;
 		for (id<MTLCounterSet> set in device.counterSets)
 			if ([set.name isEqualToString:MTLCommonCounterSetTimestamp])
@@ -13668,7 +13669,7 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 			and measuring; a GPU without relaxed math compiles relaxed as safe. */
 			BOOL relaxed_available = metal_feature(METAL_FEATURE_RELAXED_MATH);
 			char wanted[16] = "";
-			const char *math = getenv("HALO_METAL_PIXEL_MATH");
+			const char *math = host_development_getenv("HALO_METAL_PIXEL_MATH");
 			FILE *file = math ? NULL : fopen("metal-pixel-math", "r");
 
 			if (math)

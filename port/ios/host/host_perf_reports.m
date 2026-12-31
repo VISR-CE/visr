@@ -9,6 +9,7 @@
 #import "host_benchmark.h"
 #import "host_profile.h"
 #import "host_perf_hooks.h"
+#include "host_development_env.h"
 #import "host_map_identity.h"
 #import "host_perf_metal.h"
 #include "ios_host.h"
@@ -429,7 +430,7 @@ static void trim(void) {
 }
 static void deliver(void) {
 #if HALO_PERF_REPORTS_TESTING
-    if(getenv("HALO_PERF_REPORTS_TEST_OVERRIDE") && !strcmp(getenv("HALO_PERF_REPORTS_TEST_OVERRIDE"),"1"))return;
+    if(host_development_getenv("HALO_PERF_REPORTS_TEST_OVERRIDE") && !strcmp(host_development_getenv("HALO_PERF_REPORTS_TEST_OVERRIDE"),"1"))return;
 #endif
     if(!atomic_load(&menu) || atomic_load(&suspended) || !atomic_load(&enabled) || atomic_load(&runtime_suppressed) || host_benchmark_running())return;
     NSString *version=[NSString stringWithFormat:@"%@/%@",host_app_version_description(),[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]];
@@ -481,7 +482,7 @@ void host_perf_reports_start(const char *sha) {
 #endif
         if(getenv("HALO_RUNNER") || getenv("HALO_BENCHMARK_SUITE") || getenv("HALO_RENDER_REPLAY") || getenv("HALO_PROBE"))eligible=NO;
 #if HALO_PERF_REPORTS_TESTING
-        if(getenv("HALO_PERF_REPORTS_TEST_OVERRIDE") && !strcmp(getenv("HALO_PERF_REPORTS_TEST_OVERRIDE"),"1"))eligible=valid_guest;
+        if(host_development_getenv("HALO_PERF_REPORTS_TEST_OVERRIDE") && !strcmp(host_development_getenv("HALO_PERF_REPORTS_TEST_OVERRIDE"),"1"))eligible=valid_guest;
 #endif
         if(!eligible)return;
         host_map_identity_init();recorder=game_perf_create();if(!recorder)return;game_perf_set_enricher(recorder,enrich_frame,NULL);
@@ -517,7 +518,7 @@ void host_perf_reports_activate(const char *name,int suppressed) {
 #if HALO_PERF_REPORTS
     if(!worker)return;
 #if HALO_PERF_REPORTS_TESTING
-    if(getenv("HALO_PERF_REPORTS_TEST_OVERRIDE") && !strcmp(getenv("HALO_PERF_REPORTS_TEST_OVERRIDE"),"1"))suppressed=0;
+    if(host_development_getenv("HALO_PERF_REPORTS_TEST_OVERRIDE") && !strcmp(host_development_getenv("HALO_PERF_REPORTS_TEST_OVERRIDE"),"1"))suppressed=0;
 #endif
     if(host_benchmark_running())suppressed=1;
     atomic_store(&runtime_suppressed,suppressed!=0);

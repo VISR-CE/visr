@@ -10,6 +10,7 @@
 #include "host_log_redact.h"
 #include "host.h"
 #include "host_player_text.h"
+#include "host_development_env.h"
 #if HALO_PERF_REPORTS
 #import <CloudKit/CloudKit.h>
 #endif
@@ -239,13 +240,13 @@ static const char *preview_text(const char *kind) {
     return "";
 }
 int host_log_send_available(void) {
-    const char *kind = getenv("HALO_SEND_LOG_PREVIEW");
+    const char *kind = host_development_getenv("HALO_SEND_LOG_PREVIEW");
     if (!kind || !*kind) return 0;
     set_status(preview_text(kind));
     return 1;
 }
 void host_log_send_start(void) {
-    const char *kind = getenv("HALO_SEND_LOG_PREVIEW");
+    const char *kind = host_development_getenv("HALO_SEND_LOG_PREVIEW");
     set_status(kind && strcmp(kind, "ready") ? preview_text(kind) : player_text(_text_log_send_sign_in));
 }
 #else

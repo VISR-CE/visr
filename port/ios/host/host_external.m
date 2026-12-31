@@ -31,6 +31,7 @@
 #include "host_config.h"
 #include "host_profile.h"
 #include "host_player_text.h"
+#include "host_development_env.h"
 
 /* declared before the posture code (iPhone only) that calls it */
 static void snapshot_output(int external,int width,int height,const char *reason);
@@ -721,7 +722,7 @@ static void * host_external_scene_main(void) {
 }
 int host_external_size(int *width,int *height) {
 #if TARGET_OS_MACCATALYST
-    const char *test=getenv("HALO_TEST_OUTPUT_SIZES");
+    const char *test=host_development_getenv("HALO_TEST_OUTPUT_SIZES");
     if(test && *test) {
         int count=0,w=0,h=0;
         if(!host_external_mode_parse(test,0,&w,&h,&count))host_fatal("Invalid HALO_TEST_OUTPUT_SIZES");
