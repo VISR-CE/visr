@@ -71,6 +71,8 @@ int host_sdl_audio_open_count(void);
 int host_thread_count(void);
 /* host_sdl.c: a stream that should be playing has had no callback for over 1.5 s (now: SDL_GetTicksNS); -1 as above. */
 int host_sdl_audio_stalled(unsigned long long now);
+/* A system interruption (a call, Siri, an alarm) holds the sound: no sound device is opened until it is over. Any thread. */
+int host_external_audio_interrupted(void);
 /* host_sdl.c: the last open of a sound device failed and none has worked since; takes no lock. */
 int host_sdl_audio_open_refused(void);
 /* host_sdl.c: a refused open is worth another try now; takes no lock. */

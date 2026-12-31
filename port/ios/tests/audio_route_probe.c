@@ -153,5 +153,10 @@ int main(void) {
     while(!POLL(0,1,1,0))assert(now-ended<=301*S);
     assert(now-ended>=300*S);
     puts("PASS: a refused open waits for a call's end, and for the player or 5 minutes under another app's sound");
+    /* a call that ends without notice: the hold waited out the other app's sound, so one try follows at once */
+    for(int i=0;i<4*30;i++)assert(!POLL(1,1,1,0));
+    host_audio_open_hold_over(&opening);
+    assert(POLL(0,1,1,0));assert(!POLL(0,1,1,0));
+    puts("PASS: a hold let go without the system's notice is one try, with no second wait");
 #undef POLL
 }

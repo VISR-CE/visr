@@ -258,6 +258,7 @@ static _Atomic int audio_open_changed;
    number, so letting one go never lets go of another that began meanwhile. Its end clears it; when no end comes,
    audio_hold_poll does (host_audio_hold_ask has the rule, and why becoming active alone does not). */
 static _Atomic int audio_interrupted;
+int host_external_audio_interrupted(void) { return atomic_load(&audio_interrupted)!=0; }
 static UILabel *playing_label;
 static IMP original_configuration[2];
 static Class configuration_class[2];
@@ -558,7 +559,7 @@ void host_external_install(void) {
             /* (a disconnect during a call leaves the call's own hold; any other beginning is a new one) */
             if(interrupted && !disconnected)interrupted=atomic_fetch_add(&interruptions,1)+1;
             atomic_store(&audio_interrupted,interrupted);
-            if(recover){atomic_store(&audio_recover,1);atomic_store(&audio_changed,1);}
+            if(recover){atomic_store(&audio_recover,1);atomic_store(&audio_open_changed,1);atomic_store(&audio_changed,1);}
         }];
     [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionMediaServicesWereResetNotification object:nil queue:nil
         usingBlock:^(NSNotification *note){
@@ -892,6 +893,8 @@ static int audio_activate_held(const char *why) {
     }
     return 1;
 }
+/* what audio_open_poll knows of a sound device that would not open */
+static struct host_audio_open audio_opening;
 /* 1 when the rest of the poll waits for the next frame: a reopen has just been queued, or the streams are in use. */
 static int audio_hold_poll(unsigned long long now) {
     static struct host_audio_hold hold;
@@ -906,8 +909,14 @@ static int audio_hold_poll(unsigned long long now) {
     if(!host_audio_hold_ask(&hold,now,token,
         token && UIApplication.sharedApplication.applicationState==UIApplicationStateActive,
         token && session.secondaryAudioShouldBeSilencedHint))return 0;
-    /* (sound off: the session belongs to other apps) */
-    if(!open)return 0;
+    /* (no stream to bring back: the sound is off, or its device was refused. The session is left to other apps; the
+       waiting is over all the same, and the next open finds out whether the system agrees) */
+    if(!open) {
+        if(!atomic_compare_exchange_strong(&audio_interrupted,&token,0))return 0;
+        host_audio_open_hold_over(&audio_opening);
+        host_logf(HOST_LOG_INFO,"audio route: the interruption's end never came; the sound device may be opened again");
+        return 0;
+    }
     if(stalled) {
         atomic_store(&audio_hold_asked,token);
         host_sdl_audio_reopen("an interruption ended without notice",audio_activate_held,NULL);
@@ -919,12 +928,11 @@ static int audio_hold_poll(unsigned long long now) {
 }
 /* A sound device that would not open, whichever thread asked: says when the game may try again. */
 static void audio_open_poll(unsigned long long now,int interrupted) {
-    static struct host_audio_open opening;
     static unsigned long long polled;
     if(now-polled<250*SDL_NS_PER_MS)return;
     polled=now;
     int refused=host_sdl_audio_open_refused();
-    if(host_audio_open_due(&opening,now,refused,interrupted,
+    if(host_audio_open_due(&audio_opening,now,refused,interrupted,
         refused && UIApplication.sharedApplication.applicationState==UIApplicationStateActive,
         refused && AVAudioSession.sharedInstance.secondaryAudioShouldBeSilencedHint,
         atomic_exchange(&audio_open_changed,0),host_sdl_audio_returns()))
@@ -1174,8 +1182,9 @@ static void host_external_poll_main(int between_frames) {
     host_ios_touch_posture_changed();
 #endif
     safe_insets_refresh();
-    /* (a change during a reopen waits for its end: the reopen itself changes the route's rate) */
-    if(!host_sdl_audio_reopening() && atomic_exchange(&audio_changed,0)) {
+    /* (a change during a reopen waits for its end: the reopen itself changes the route's rate. One during a system
+       interruption waits for that: nothing opens the sound device while one holds it) */
+    if(!host_sdl_audio_reopening() && !host_external_audio_interrupted() && atomic_exchange(&audio_changed,0)) {
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST
         AVAudioSession *audio=AVAudioSession.sharedInstance;
         int recover=atomic_exchange(&audio_recover,0);

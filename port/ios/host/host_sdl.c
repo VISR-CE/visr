@@ -1580,9 +1580,17 @@ void host_sdl_audio_pause(int paused)
 
 uint32_t host_sdl_open_audio_stream(uint32_t device, const void *spec, uint32_t callback, uint32_t userdata)
 {
-	struct audio_binding *binding = SDL_calloc(1, sizeof(*binding));
+	struct audio_binding *binding;
 	SDL_AudioStream *stream;
 
+	/* (refused like an open the system refuses, so the same rule says when to try again: host_audio_open_due) */
+	if (host_external_audio_interrupted())
+	{
+		SDL_SetError("a system interruption holds the sound");
+		audio_open_result(0);
+		return 0;
+	}
+	binding = SDL_calloc(1, sizeof(*binding));
 	if (!binding)
 		return 0;
 	binding->callback = callback;

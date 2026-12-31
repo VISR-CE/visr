@@ -72,6 +72,9 @@ static inline int host_audio_hold_ask(struct host_audio_hold *state,uint64_t now
    host_audio_hold_ask. A return counts for 5 s, so one just before the end's notice is not lost and one early in a
    call is.
 
+   host_audio_open_hold_over: a hold let go because its interruption's end never came. host_audio_hold_ask has then
+   waited out the other app's sound, so this rule does not wait for it a second time.
+
    refused: the last open failed and none has worked since; changed: the route changed since the last call; returns:
    a count of returns to the foreground (becoming active is noticed here). Asked regularly while refused. */
 struct host_audio_open {
@@ -99,4 +102,7 @@ static inline int host_audio_open_due(struct host_audio_open *state,uint64_t now
     if(!state->reason && !state->returned && now-state->tried<60*second)return 0;
     state->reason=state->returned=0;state->tried=now;
     return 1;
+}
+static inline void host_audio_open_hold_over(struct host_audio_open *state) {
+    state->interrupted=0;state->reason=1;state->active_total=300*1000000000ull;
 }

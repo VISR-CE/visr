@@ -78,6 +78,10 @@ void host_audio_session_release(void) { atomic_fetch_add(&releases, 1); }
 /* fake: there is no audio session here */
 void host_audio_session_describe(char *text, size_t size) { if (size) text[0] = 0; }
 
+static atomic_int interrupted;
+/* fake: the system's notices come from the tests */
+int host_external_audio_interrupted(void) { return atomic_load(&interrupted); }
+
 static atomic_int stop;
 static struct thread_passes passes;
 
@@ -270,6 +274,22 @@ static void test_poll_beside_a_reopen(void)
 	host_sdl_destroy_audio_stream(handle);
 }
 
+/* A call is under way when the sound is turned on. The class: nothing opens the device while an interruption holds
+   it, and what was refused then counts as a refused open, so the poll's rule for those says when to try again. */
+static void test_open_during_an_interruption(void)
+{
+	const SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, 48000 };
+	int opens = atomic_load(&device_opens);
+
+	atomic_store(&interrupted, 1);
+	expect(!host_sdl_open_audio_stream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, 1, 0), "an open during a call is refused");
+	expect(atomic_load(&device_opens) == opens, "the system is not asked for the device during a call");
+	expect(host_sdl_audio_open_refused(), "the poll knows of the refused open");
+	atomic_store(&interrupted, 0);
+	host_sdl_destroy_audio_stream(playing_stream());
+	expect(!host_sdl_audio_open_refused(), "an open after the call works");
+}
+
 int main(void)
 {
 	pthread_t game;
@@ -280,6 +300,7 @@ int main(void)
 	test_failed_reopen();
 	test_reopen_beside_the_caller();
 	test_poll_beside_a_reopen();
+	test_open_during_an_interruption();
 	assert(!pthread_create(&game, NULL, game_thread, &passes.passes[0]));
 	thread_passes_start(&passes, 1);
 	for (int step = 0; thread_passes_continue(&passes, step, 60); step++)
