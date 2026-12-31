@@ -9399,6 +9399,37 @@ static void ui_mouse_note_target(
 	return;
 }
 
+/* does this target only hold others? A container that passes its events on and
+handles none itself is not something to tap: it can be as large as the screen,
+and an A for it goes to whichever child has the focus */
+static boolean ui_mouse_target_is_group(
+	struct ui_mouse_target const *target)
+{
+	struct ui_widget_definition *definition;
+	struct widget_instance *widget;
+	short index;
+
+	if (target->kind != _ui_mouse_target_item || !target->widget)
+		return FALSE;
+	definition = ui_widget_definition_get(target->widget->definition_tag_index);
+	if (definition->event_handlers.count > 0 ||
+		!TEST_FLAG(definition->flags, _widget_pass_unhandled_events_to_children_bit))
+	{
+		return FALSE;
+	}
+	for (index = 0; index < ui_mouse_target_count; index++)
+	{
+		if (ui_mouse_targets[index].kind != _ui_mouse_target_item || !ui_mouse_targets[index].widget)
+			continue;
+		for (widget = ui_mouse_targets[index].widget->parent; widget; widget = widget->parent)
+		{
+			if (widget == target->widget)
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /* the squared distance from a point to a rectangle, 0 inside it */
 static long ui_mouse_distance_squared(
 	short x,
@@ -9425,6 +9456,8 @@ static struct ui_mouse_target *ui_mouse_target_at(
 	{
 		rectangle2d const *bounds = &ui_mouse_targets[index].bounds;
 
+		if (ui_pointer_is_finger() && ui_mouse_target_is_group(&ui_mouse_targets[index]))
+			continue;
 		if (x >= bounds->x0 && x < bounds->x1 && y >= bounds->y0 && y < bounds->y1)
 			return &ui_mouse_targets[index];
 		if (ui_pointer_is_finger())
@@ -9456,6 +9489,7 @@ static struct ui_mouse_target *ui_mouse_target_at(
 			if ((ui_mouse_targets[index].kind != _ui_mouse_target_item &&
 					ui_mouse_targets[index].kind != _ui_mouse_target_button &&
 					ui_mouse_targets[index].kind != _ui_mouse_target_action) ||
+				ui_mouse_target_is_group(&ui_mouse_targets[index]) ||
 				x < bounds->x0 || x >= bounds->x1 || distance > half)
 			{
 				continue;

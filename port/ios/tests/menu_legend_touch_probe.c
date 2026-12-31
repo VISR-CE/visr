@@ -90,6 +90,7 @@ static void rasterizer_psuedo_dynamic_screen_quad_draw(struct rasterizer_dynamic
 /* SLICE */
 /* DRAW */
 /* NOTE */
+static boolean ui_mouse_target_is_group(struct ui_mouse_target const *target) { (void)target; return 0; }
 /* SEARCH */
 int main(void) {
  struct widget_instance parent={0};

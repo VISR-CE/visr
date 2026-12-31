@@ -73,6 +73,7 @@ static void ui_mouse_give_focus(struct widget_instance *w) {(void)w;}
 static int step_to_slot_calls;
 static short ui_mouse_radius;
 static boolean ui_pointer_is_finger(void) { return ui_mouse_radius > 0; }
+static boolean ui_mouse_target_is_group(struct ui_mouse_target const *target) { (void)target; return 0; }
 static void ui_mouse_step_list_to_slot(struct widget_instance *slot) {(void)slot;step_to_slot_calls++;}
 static int drawn[64],drawn_count;
 static void ui_carousel_rebind(struct widget_instance *w) { int slot=0; for(struct widget_instance*c=w->child;c;c=c->next) c->bound=ui_widget_port_carousel_first(w)+slot++; }
