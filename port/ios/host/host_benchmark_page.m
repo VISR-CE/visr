@@ -266,7 +266,7 @@ static NSString *local_address(void) {
         ]];
 #if !TARGET_OS_TV
     UIButton *done = [UIButton buttonWithType:UIButtonTypeSystem];
-    [done setTitle:host_player_text(_text_benchmark_done) forState:UIControlStateNormal];
+    [done setTitle:host_player_text(_text_common_done) forState:UIControlStateNormal];
     [done addTarget:self action:@selector(done:) forControlEvents:UIControlEventPrimaryActionTriggered];
     [done.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [stack addArrangedSubview:done];
@@ -326,9 +326,9 @@ static NSString *local_address(void) {
     text.numberOfLines = 0;
     text.textAlignment = NSTextAlignmentCenter;
 #if TARGET_OS_TV
-    stop.text = @"Choose Finish or press Back to save available data and return to the menu.";
+    stop.text = host_player_text(_text_benchmark_stop_tv);
 #else
-    stop.text = @"Leave the device alone until the benchmark says it has finished.";
+    stop.text = host_player_text(_text_benchmark_stop);
 #endif
     stop.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCallout];
     stop.textColor = UIColor.grayColor;

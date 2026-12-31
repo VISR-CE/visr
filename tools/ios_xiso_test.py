@@ -16,17 +16,17 @@ BUILD=ROOT/'build/ios/xiso-tests'
 BUILD.mkdir(parents=True,exist_ok=True)
 PROBE=BUILD/'probe'
 subprocess.run(['xcrun','clang','-std=c11','-Wall','-Wextra','-Werror','-g',
-    '-fsanitize=address,undefined','-Iport/runtime','-framework','CoreFoundation','port/runtime/xiso.c',
+    '-fsanitize=address,undefined','-Iport/runtime','-framework','CoreFoundation','port/runtime/xiso.c','port/linux/src/player_text.c',
     'port/ios/tests/xiso_probe.c','-o',str(PROBE)],cwd=ROOT,check=True)
 # the same importer as the builds that play the game's movies compile it
 MOVIE_PROBE=BUILD/'probe-movies'
 subprocess.run(['xcrun','clang','-std=c11','-Wall','-Wextra','-Werror','-g','-DHALO_BINK=1',
-    '-fsanitize=address,undefined','-Iport/runtime','-framework','CoreFoundation','port/runtime/xiso.c',
+    '-fsanitize=address,undefined','-Iport/runtime','-framework','CoreFoundation','port/runtime/xiso.c','port/linux/src/player_text.c',
     'port/ios/tests/xiso_probe.c','-o',str(MOVIE_PROBE)],cwd=ROOT,check=True)
 # the reader of the desktop builds, over the C library in place of SDL
 LINUX_PROBE=BUILD/'probe-linux'
 subprocess.run(['xcrun','clang','-std=gnu11','-Wall','-Wextra','-Werror','-g','-fsanitize=address,undefined',
-    '-Dst_atim=st_atimespec','-Dst_mtim=st_mtimespec','-Dst_ctim=st_ctimespec','-Iport/ios/tests/sdl_files','port/linux/src/xiso.c','port/linux/src/posix_files.c','port/ios/tests/linux_xiso_probe.c',
+    '-Dst_atim=st_atimespec','-Dst_mtim=st_mtimespec','-Dst_ctim=st_ctimespec','-Iport/ios/tests/sdl_files','port/linux/src/xiso.c','port/linux/src/player_text.c','port/linux/src/posix_files.c','port/ios/tests/linux_xiso_probe.c',
     '-o',str(LINUX_PROBE)],cwd=ROOT,check=True)
 NAMES=['ui.map','a10.map','a30.map','a50.map','b30.map','b40.map','c10.map','c20.map','c40.map','d20.map','d40.map']
 MAGIC=b'MICROSOFT*XBOX*MEDIA'

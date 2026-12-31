@@ -7,6 +7,8 @@
 #include "halo_network_version.h"
 #include "halo_network_content.h"
 #include "halo_network_join_wire.h"
+#include "halo_code_text.h"
+#include "halo_player_text.h"
 /* Exercise the new browser contract independently of the version bump. */
 #undef HALO_PORT_NETWORK_VERSION
 #define HALO_PORT_NETWORK_VERSION 38

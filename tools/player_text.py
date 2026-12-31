@@ -11,6 +11,7 @@ To add text: an entry in `code.toml`, both commands above, and in the code (`por
 `player_text(_text_<area>_<name>)`, `player_text_wide` for the game's UTF-16, or `player_text_fill` with its values.
 Objective-C has `host_player_text` and `host_player_text_filled` (`port/ios/host/host_player_text.h`). Text that depends on a count is
 two entries, `<name>_one` and `<name>_many`; a sentence is never put together from parts. Log lines stay in the code.
+The game's text drawing breaks a line at `\\r`, so a menu's text has `\\r\\n` where a native page's has `\\n`.
 """
 
 import argparse
@@ -23,13 +24,13 @@ SOURCE = ROOT / 'port/assets/strings/code.toml'
 HEADER = ROOT / 'port/linux/include/halo_player_text_list.h'
 
 TABLE = re.compile(r'\[(code\.[a-z0-9_]+)\]')
-LEAF = re.compile(r'([a-z0-9_]+) = "((?:[^"\\]|\\["\\n])*)"')
+LEAF = re.compile(r'([a-z0-9_]+) = "((?:[^"\\]|\\["\\nr])*)"')
 PLACEHOLDER = re.compile(r'\{[a-z][a-z0-9_]*\}')
 TRIGRAPH = re.compile(r"\?\?[=/'()!<>-]")
 
 
 def unquote(value):
-    return re.sub(r'\\(.)', lambda match: '\n' if match.group(1) == 'n' else match.group(1), value)
+    return re.sub(r'\\(.)', lambda match: {'n': '\n', 'r': '\r'}.get(match.group(1), match.group(1)), value)
 
 
 def values(english):
@@ -82,7 +83,7 @@ def shown(expression):
 
 def c_string(text):
     """A C string literal. Other bytes than ASCII are octal, which ends after three digits where hex would not."""
-    escaped = {'\\': '\\\\', '"': '\\"', '\n': '\\n'}
+    escaped = {'\\': '\\\\', '"': '\\"', '\n': '\\n', '\r': '\\r'}
     return '"' + ''.join(escaped.get(chr(byte)) or (chr(byte) if 0x20 <= byte < 0x7f else f'\\{byte:03o}')
                          for byte in text.encode()) + '"'
 

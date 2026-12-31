@@ -7,9 +7,10 @@ its next frame, port/ios/host/host_lifecycle.m), so internet play's peer
 says it is away and how long it is waited for (p2p.c, network.background_grace):
 the host waits for a joiner that long rather than dropping it at 15 seconds
 (network_server_manager.c), and a connection to it waits as long
-(network_connection.c). The players see it here: "NAME's game is in the
-background", "NAME is back", or "NAME did not come back in time", on each
-local player's screen (hud_print_message). A joiner sees its host's.
+(network_connection.c). The players see it here: "NAME is away: waiting
+up to N s", "NAME is back", or "NAME did not come back in time", on each
+local player's screen (hud_print_message, which keeps 62 characters). A
+joiner sees its host's.
 */
 
 /* ---------- headers */
@@ -22,10 +23,10 @@ local player's screen (hud_print_message). A joiner sees its host's.
 #include "interface/hud_messaging.h"
 #include "interface/player_ui.h"
 #include "interface/ui_widget.h"
-#include "text/unicode.h" /* usnprintf is variadic: an undeclared call passes its arguments in registers */
 #include "networking/network_game_globals.h"
 #include "networking/network_client_manager.h"
 #include "network_away.h"
+#include "halo_player_text.h"
 #include "../src/p2p.h" /* port: port/linux/src/p2p.c */
 #include "../src/p2p_away.h"
 
@@ -127,6 +128,21 @@ void network_away_game_lost(
 		"from the main menu");
 }
 
+/* what the HUD says of a machine that went away: waited for (seconds are left), back (0), or given up (less) */
+static void away_notice_text(
+	wchar_t *text,
+	size_t size,
+	wchar_t const *name,
+	long seconds,
+	enum player_text_entry waiting,
+	enum player_text_entry back,
+	enum player_text_entry gone)
+{
+	player_text_fill_wide((unsigned short *)text, size, seconds > 0 ? waiting : seconds == 0 ? back : gone,
+		PLAYER_TEXT_WIDE("player", (unsigned short const *)name),
+		PLAYER_TEXT_NUMBER("seconds", seconds));
+}
+
 void network_away_update(
 	boolean main_menu_loaded)
 {
@@ -137,7 +153,7 @@ void network_away_update(
 	while (p2p_take_away_notice(&notice))
 	{
 		wchar_t name[32];
-		wchar_t text[128];
+		wchar_t text[256];
 		short local_index;
 
 		if (!game_in_progress())
@@ -146,29 +162,20 @@ void network_away_update(
 		}
 		if (notice.is_host)
 		{
-			ustrncpy(name, L"The host", NUMBEROF(name) - 1);
-			name[NUMBEROF(name) - 1] = 0;
+			away_notice_text(text, NUMBEROF(text), NULL, notice.seconds, _text_away_host_waiting,
+				_text_away_host_back, _text_away_host_gone);
 		}
-		else if (!global_network_game_server_get() ||
-			!network_game_server_port_machine_name_at_address(notice.address, name, NUMBEROF(name)))
+		else if (global_network_game_server_get() &&
+			network_game_server_port_machine_name_at_address(notice.address, name, NUMBEROF(name)))
 		{
-			ustrncpy(name, L"A player", NUMBEROF(name) - 1);
-			name[NUMBEROF(name) - 1] = 0;
-		}
-		if (notice.seconds > 0)
-		{
-			usnprintf(text, NUMBEROF(text) - 1, L"%s's game is in the background: waiting up to %d seconds",
-				name, notice.seconds);
-		}
-		else if (notice.seconds == 0)
-		{
-			usnprintf(text, NUMBEROF(text) - 1, L"%s is back", name);
+			away_notice_text(text, NUMBEROF(text), name, notice.seconds, _text_away_player_waiting,
+				_text_away_player_back, _text_away_player_gone);
 		}
 		else
 		{
-			usnprintf(text, NUMBEROF(text) - 1, L"%s did not come back in time", name);
+			away_notice_text(text, NUMBEROF(text), NULL, notice.seconds, _text_away_someone_waiting,
+				_text_away_someone_back, _text_away_someone_gone);
 		}
-		text[NUMBEROF(text) - 1] = 0;
 		for (local_index = 0; local_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_index++)
 		{
 			if (local_player_get_player_index(local_index) != NONE)

@@ -140,7 +140,7 @@ def extract(menus=MENUS):
 
 
 def toml_quote(value):
-    return '"' + value.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n') + '"'
+    return '"' + value.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n').replace('\r', '\\r') + '"'
 
 
 def render(entries):

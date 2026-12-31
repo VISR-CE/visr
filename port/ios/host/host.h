@@ -46,6 +46,10 @@ int host_errno(void);
 /* logs, shows the message to the player and terminates: for a stop the player
 should read (no game data, a device that cannot run the game) */
 void host_fatal(const char *format, ...) __attribute__((format(printf, 1, 2), noreturn));
+/* host_fatal with the catalog's text in the box (halo_player_text.h), and what happened in English, printf's way, in
+the log: the text comes with what it was filled with, so the log's copy of the box is private */
+#define host_fatal_text(shown, ...) \
+	(host_logf(HOST_LOG_ERROR, __VA_ARGS__), host_fatal(HOST_LOG_PRIVATE, shown))
 /* a bug: logs the message and the stack, its guest frames named, then crashes
 natively, the message packed into the crash report's registers (host_crash.c) */
 void host_crash(const char *format, ...) __attribute__((format(printf, 1, 2), noreturn));

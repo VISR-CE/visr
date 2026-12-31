@@ -58,13 +58,13 @@ MUTANTS: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {
           "\t\tif (base[0])\n\t\t{\n\t\t\t/* the cloud moved on")], RANDOM),
     "one-copy-kept": (
         "only one set-aside copy of a unit is kept",
-        [("\t\tif (newer >= CLOUD_MAX_COPIES && !copy_awaited(engine, record))", "\t\tif (newer >= 1)")], RANDOM),
+        [("\t\tif (newer >= most && !copy_awaited(engine, record))", "\t\tif (newer >= 1)")], RANDOM),
     "copies-by-clock": (
         "copies are ordered by the clock of the device that made them, which may be set back",
         [('\t\t\tmeta_number(engine->records[i].meta, "copied") >= when)', "\t\t\t0)")], SCENARIOS),
     "awaited-copy-pruned": (
         "the copy of a conflict nobody answered makes room for newer copies",
-        [("newer >= CLOUD_MAX_COPIES && !copy_awaited(engine, record)", "newer >= CLOUD_MAX_COPIES")], SCENARIOS),
+        [("newer >= most && !copy_awaited(engine, record)", "newer >= most")], SCENARIOS),
     "swap-drops-current": (
         "\"Use the other one\" replaces the cloud's current version without setting it aside",
         [('\t\tstatus = unit_copy_cloud(engine, current, "swap");', "\t\tstatus = CLOUD_OK;")], RANDOM),

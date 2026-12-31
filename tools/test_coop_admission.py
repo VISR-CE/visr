@@ -81,8 +81,10 @@ static void network_game_server_drop_client_machine(void *s, void *m) { dropped+
 static int network_game_client_join_advertised = 1;
 static unsigned char network_game_client_join_flags = 0;
 static char const *halo_network_join_refusal_message(word code, int advertised, unsigned flags) { (void)advertised; (void)flags; return NULL; }
-static void platform_show_message(char const *title, char const *message) { assert(0); }
 static void display_error_text_when_main_menu_loaded(wchar_t const *text) { wcscpy(dialog,text); }
+enum { _text_multiplayer_no_late_joiners };
+static wchar_t const *player_text_wide(int entry) { assert(entry==_text_multiplayer_no_late_joiners); return L"The host is not accepting late joiners."; }
+static void show_join_refusal(char const *product, char const *reason) { (void)product; (void)reason; assert(0); }
 static void display_error_when_main_menu_loaded(int code) { standard_error=code; }
 static void network_game_abort(void) { aborted++; }
 static void network_game_client_reset(void *c, int all) { assert(all); reset++; }

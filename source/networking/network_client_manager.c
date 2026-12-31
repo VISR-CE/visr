@@ -401,6 +401,8 @@ void platform_show_message(char const *title, char const *message);
 #include "halo_delta_peer.h" /* port: optional handshake beside the game */
 #include "halo_network_join_wire.h" /* port: join padding and refusals */
 #include "halo_network_content.h" /* port: game-kind refusal */
+#include "halo_code_text.h" /* port: the catalog's refusals */
+#include "halo_player_text.h" /* port: the catalog's text in code */
 
 /* ---------- constants */
 
@@ -1363,12 +1365,32 @@ boolean network_game_client_idle(
 	return success;
 }
 
+/* port: the box that says why a game cannot be joined, in the player's
+language: a reason of the catalog's (halo_code_text.h) by its ID, since no
+menu may be up; any other as it is */
+static void show_join_refusal(
+	char const *product,
+	char const *reason)
+{
+	char title[80];
+	char message[600];
+	int entry = halo_code_text_find(reason);
+
+	player_text_fill(title, sizeof(title), _text_join_refusal_title, PLAYER_TEXT_STRING("product", product));
+	if (entry >= 0)
+	{
+		player_text_copy(message, sizeof(message), halo_code_text_id(entry), reason);
+		reason = message;
+	}
+	platform_show_message(title, reason);
+}
+
 /* port: tell the player why the game cannot be joined; the caller then
 fails the join */
 void network_game_client_refuse_join(
 	char const *reason)
 {
-	platform_show_message("VISR: cannot join this game", reason);
+	show_join_refusal("VISR", reason);
 	display_error_when_main_menu_loaded(_error_network_failed_to_join_game);
 }
 
@@ -1901,7 +1923,7 @@ boolean network_game_client_game_has_started(
 		halt */
 		network_event("failed to load the necessary game data: leaving the game");
 		display_error_text_when_main_menu_loaded(
-			L"Couldn't load this map. It may be missing or different from the host's.");
+			(wchar_t const *)player_text_wide(_text_multiplayer_map_not_loaded));
 		main_goto_main_menu();
 		network_game_abort();
 		network_game_client_reset(client, TRUE);
@@ -2567,7 +2589,7 @@ void network_game_client_rejected_by_game(
 		rejection_code,
 		reason);
 	if (message)
-		platform_show_message("VISR: cannot join this game", message);
+		show_join_refusal("VISR", message);
 	/* port: the join went to the pregame screen at once (and a machine
 	refused a game in progress, network_game_server_refuse_late_joiner, is in
 	it): with no game behind it, it is left for the main menu, which says
@@ -2576,7 +2598,7 @@ void network_game_client_rejected_by_game(
 	text also says full; explain the refusal in the game's own dialog. */
 	if (rejection_code == _rejection_code_game_is_closed)
 		display_error_text_when_main_menu_loaded(
-			L"The host is not accepting late joiners.");
+			(wchar_t const *)player_text_wide(_text_multiplayer_no_late_joiners));
 	else
 		display_error_when_main_menu_loaded(
 			rejection_code == _rejection_code_game_is_full ?
@@ -3407,7 +3429,7 @@ boolean network_game_client_advertised_game_compatible(
 	unsigned int ours = HALO_PORT_NETWORK_VERSION;
 	unsigned int theirs;
 	boolean distributed;
-	char message[400];
+	char message[600];
 
 	if (game_index < 0 || game_index >= MAXIMUM_NETWORK_ADVERTISED_GAMES)
 		return FALSE;
@@ -3421,7 +3443,7 @@ boolean network_game_client_advertised_game_compatible(
 		if (tell)
 		{
 			network_event("not joining a host of network version %u: it needs Enemy Vehicle Entry", theirs);
-			platform_show_message("VISR: cannot join this game", HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE);
+			show_join_refusal("VISR", HALO_NETWORK_ENEMY_VEHICLE_ENTRY_MESSAGE);
 		}
 		return FALSE;
 	}
@@ -3432,7 +3454,7 @@ boolean network_game_client_advertised_game_compatible(
 		if (reason)
 		{
 			if (tell)
-				platform_show_message("VISR: cannot join this game", reason);
+				show_join_refusal("VISR", reason);
 			return FALSE;
 		}
 		if (tell)
@@ -3442,31 +3464,23 @@ boolean network_game_client_advertised_game_compatible(
 	}
 	if (halo_network_version_joinable(ours, theirs))
 	{
-		csprintf(message,
-			"The host is using the lockstep network code, which this version no longer has.\n\n"
-			"Ask the host to update the game.");
+		snprintf(message, sizeof(message), "%s", player_text(_text_join_refusal_lockstep));
 	}
 	else if (theirs > ours)
 	{
-		csprintf(message,
-			"The host is using a newer version of the network code than you.\n\n"
-			"You are on version %u. The host is on version %u.\n\n"
-			"Update the game to join this host.",
-			ours, theirs);
+		player_text_fill(message, sizeof(message), _text_join_refusal_host_newer,
+			PLAYER_TEXT_NUMBER("ours", ours), PLAYER_TEXT_NUMBER("theirs", theirs));
 	}
 	else
 	{
-		csprintf(message,
-			"The host is using an older version of the network code than you.\n\n"
-			"You are on version %u. The host is on version %u.\n\n"
-			"Ask the host to update the game.",
-			ours, theirs);
+		player_text_fill(message, sizeof(message), _text_join_refusal_host_older,
+			PLAYER_TEXT_NUMBER("ours", ours), PLAYER_TEXT_NUMBER("theirs", theirs));
 	}
 	if (tell)
 	{
 		network_event("not joining a host of network version %u%s (this machine's is %u)", theirs,
 			distributed ? "" : " with the lockstep netcode", ours);
-		platform_show_message("Halo: cannot join this game", message);
+		show_join_refusal("Halo", message);
 	}
 	return FALSE;
 }

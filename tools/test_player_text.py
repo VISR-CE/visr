@@ -31,7 +31,7 @@ ENTRY = re.compile(r'\b_text_[a-z0-9_]+\b')
 def written(literal):
     """What a C or Objective-C literal's source says: its escapes undone."""
     said = re.sub(rb'\\(?:x([0-9a-fA-F]{2})|(.))', lambda match: bytes([int(match.group(1), 16)]) if match.group(1)
-                  else {b'n': b'\n', b't': b'\t'}.get(match.group(2), match.group(2)), literal.encode())
+                  else {b'n': b'\n', b'r': b'\r', b't': b'\t'}.get(match.group(2), match.group(2)), literal.encode())
     return said.decode()
 
 
@@ -127,7 +127,7 @@ PROBE = r"""
 #include "halo_player_text.h"
 #include "translation.h"
 
-static void narrow(const char *label, const char *text) { printf("%s\t", label); for (; *text; text++) printf(*text == '\n' ? "\\n" : "%c", *text); puts(""); }
+static void narrow(const char *label, const char *text) { printf("%s\t", label); for (; *text; text++) printf(*text == '\n' ? "\\n" : *text == '\r' ? "\\r" : "%c", *text); puts(""); }
 static void wide(const char *label, const unsigned short *text) { printf("%s\t", label); while (*text) printf("%04x", *text++); puts(""); }
 
 int main(int count, char **arguments)
@@ -164,7 +164,7 @@ int main(int count, char **arguments)
 	return 0;
 }
 """
-PROBE_TEXTS = '[code.probe]\npair = "{first} then {second}"\naccent = "abc’def"\nlines = "One\\ntwo {left} \\"q\\""\n'
+PROBE_TEXTS = '[code.probe]\npair = "{first} then {second}"\naccent = "abc’def"\nlines = "One\\ntwo {left} \\"q\\""\nmenu = "One\\r\\ntwo"\n'
 
 
 @pytest.fixture(scope='module')
@@ -200,9 +200,9 @@ def utf16(text):
 
 def test_english(probe):
     lines = probe[0]()
-    texts = ['{first} then {second}', 'abc’def', 'One\\ntwo {left} "q"']
+    texts = ['{first} then {second}', 'abc’def', 'One\\ntwo {left} "q"', 'One\\r\\ntwo']
     assert [line[1] for line in lines if line[0] == 'n'] == texts
-    assert [line[1] for line in lines if line[0] == 'w'] == [utf16(text.replace('\\n', '\n')) for text in texts]
+    assert [line[1] for line in lines if line[0] == 'w'] == [utf16(text.replace('\\n', '\n').replace('\\r', '\r')) for text in texts]
     assert all(line[1] == '1' for line in lines if line[0] == 'same')
     assert one(lines, 'pair') == ('{second} then -7',)  # a value is not read for names again
     assert one(lines, 'widevalue') == ('Zé😀 then ',)

@@ -179,7 +179,7 @@ public func host_theater_ornament(_ controller: UnsafeMutableRawPointer?, _ show
                 Button {
                     host_theater_enter()
                 } label: {
-                    Label("Enter VR", systemImage: "visionpro")
+                    Label(String(cString: host_theater_enter_text()), systemImage: "visionpro")
                 }
                 .controlSize(.large)
                 .padding(12)
@@ -190,7 +190,7 @@ public func host_theater_ornament(_ controller: UnsafeMutableRawPointer?, _ show
                 .hoverEffect { effect, isActive, _ in
                     effect.opacity(isActive ? 1.0 : 0.12)
                 }
-                .accessibilityHint("Plays the game around you in the headset")
+                .accessibilityHint(String(cString: host_theater_enter_hint()))
                 // a clear gap below the window's edge, as a toolbar ornament has
                 .padding(.top, 24)
             }

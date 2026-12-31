@@ -68,6 +68,7 @@ what it says it has grows.
 #include "custom_edition_cache.h"
 #include "custom_edition_maps.h"
 #include "map_share.h"
+#include "halo_player_text.h"
 #include "../src/p2p.h"
 
 #include <stdio.h>
@@ -1804,6 +1805,8 @@ static void download_offered(
 	struct distributed_map_share_offer const *offer,
 	struct distributed_map_share_offer_file const *files)
 {
+	/* (an offer of another map, and one without the map asked for) */
+	static char const offer_not_of_map[] = "The host's offer was not of this map.";
 	struct download *download = &map_share_globals.download;
 	char const *name = tag_name_strip_path(download->level_name);
 	byte offered = 0;
@@ -1844,7 +1847,7 @@ static void download_offered(
 			(file->kind == _map_share_file_map && map_share_hash_version(file->hash) != download->version))
 		{
 			download->file_count = index;
-			download_fail("The host's offer was not of this map.");
+			download_fail(offer_not_of_map);
 			return;
 		}
 		offered |= (byte)FLAG(file->kind);
@@ -1880,7 +1883,7 @@ static void download_offered(
 	be downloaded, and the game still not joined) */
 	if (TEST_FLAG(download->wanted, _map_share_file_map) && !TEST_FLAG(offered, _map_share_file_map))
 	{
-		download_fail("The host's offer was not of this map.");
+		download_fail(offer_not_of_map);
 		return;
 	}
 	/* port (this port's, not upstream's): not without room for it. The files'
@@ -1897,11 +1900,11 @@ static void download_offered(
 
 			if (free_bytes < needed)
 			{
-				static char reason[160];
+				static char reason[320];
 
-				snprintf(reason, sizeof(reason),
-					"There is not enough free space for it: it needs %lu MB and %lu MB are free.",
-					(unsigned long)((needed + 0xFFFFF) >> 20), (unsigned long)(free_bytes >> 20));
+				player_text_fill(reason, sizeof(reason), _text_map_share_no_space,
+					PLAYER_TEXT_NUMBER("needed", (needed + 0xFFFFF) >> 20),
+					PLAYER_TEXT_NUMBER("free", free_bytes >> 20));
 				download_fail(reason);
 				return;
 			}
