@@ -65,14 +65,19 @@ int host_auto_pause_press(void)
     return 1;
 }
 
-int host_auto_pause_start(int allow_pause)
+int host_auto_pause_read(struct host_touch_latch *latch, int allow_pause)
 {
     /* first read of a press: the game may have moved on since the gate granted it */
-    if (atomic_load(&start_latch.state) == host_touch_pending && !host_auto_pause_stands(&auto_pause, allow_pause)) {
-        atomic_store(&start_latch.state, 0);
+    if (atomic_load(&latch->state) == host_touch_pending && !host_auto_pause_stands(&auto_pause, allow_pause)) {
+        atomic_store(&latch->state, 0);
         return 0;
     }
-    return host_touch_latch_read(&start_latch);
+    return host_touch_latch_read(latch);
+}
+
+int host_auto_pause_start(int allow_pause)
+{
+    return host_auto_pause_read(&start_latch, allow_pause);
 }
 
 void host_auto_pause_input_frame(void)

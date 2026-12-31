@@ -154,7 +154,9 @@ static inline void host_auto_pause_back(struct host_auto_pause *pause, int who)
    host_auto_pause_press holds Start for player one until one whole input frame of the game has
    read it (host_auto_pause_start, the game's thread, from XInputGetState); host_auto_pause_input_frame
    ends that frame. The read is told what Start would do now (halo_external_pause_allowed): a granted press
-   that would no longer do what it was granted for is dropped there, unread. Nothing but the read clears a
+   that would no longer do what it was granted for is dropped there, unread. host_auto_pause_read is that
+   read for any latch a granted press may be in: the touch pad's reads its own through it (host_touch.m), where
+   the player's own press, which nothing granted, always stands. Nothing but the read clears a
    press: not a touch reset, and not frames the game doesn't draw, so a press made with the headset off is
    still there when it is worn again.
    A replay owns the input (host_auto_pause_replay): under one, a press is refused and returns 0. */
@@ -165,6 +167,8 @@ void host_lifecycle_pause_back(int who);
 int host_lifecycle_scene_inactive(int put_away);
 int host_auto_pause_press(void);
 void host_auto_pause_replay(int active);
+struct host_touch_latch;
+int host_auto_pause_read(struct host_touch_latch *latch, int allow_pause);
 int host_auto_pause_start(int allow_pause);
 void host_auto_pause_input_frame(void);
 

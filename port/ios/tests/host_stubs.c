@@ -616,6 +616,8 @@ __attribute__((weak)) void host_auto_pause_input_frame(void)
 { }
 __attribute__((weak)) int host_auto_pause_press(void)
 { fprintf(stderr, "host_stubs: probe called host_auto_pause_press without defining it\n"); abort(); }
+__attribute__((weak)) int host_auto_pause_read(struct host_touch_latch *latch, int allow_pause)
+{ fprintf(stderr, "host_stubs: probe called host_auto_pause_read without defining it\n"); abort(); }
 __attribute__((weak)) void host_auto_pause_replay(int active)
 { }
 __attribute__((weak)) int host_auto_pause_start(int allow_pause)
