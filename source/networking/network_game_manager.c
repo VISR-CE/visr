@@ -878,7 +878,11 @@ boolean network_game_create_game_objects(
 /* ---------- private code */
 
 /* port: use the host's settings even when this machine's config differs.
-Older hosts leave these bits zero, preserving the Xbox defaults. */
+Older hosts leave these bits zero, preserving the Xbox defaults. They are read
+from any host: nothing in a join says which port the host is (the Delta peer
+handshake is optional, and its platform is a claim that other ports share), and
+the bits only choose this machine's death camera and whether its menu offers
+a team change, which the host may still refuse. */
 boolean network_game_allow_follow_camera(
 	void)
 {
