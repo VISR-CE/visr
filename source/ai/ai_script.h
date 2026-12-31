@@ -68,6 +68,9 @@ void ai_scripting_retreat(
 	long ai_reference);
 void ai_scripting_erase_all(
 	void);
+boolean ai_index_valid(
+	long ai_reference,
+	struct scenario const *scenario);
 void ai_index_to_string(
 	long ai_reference,
 	struct scenario *scenario,

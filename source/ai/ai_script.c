@@ -692,6 +692,36 @@ void ai_script_dispose_from_old_map(
 	return;
 }
 
+/* port: whether a script's AI reference is one its scenario has: none, an
+encounter, or a platoon or squad of one. A map's compiled scripts can hold any
+number, and encounter_get and the definition lookups halt on one they lack */
+boolean ai_index_valid(
+	long ai_reference,
+	struct scenario const *scenario)
+{
+	struct encounter_definition const *encounter_definition;
+	long encounter_index = ai_reference & UNSIGNED_SHORT_MAX;
+	long element_index = (ai_reference >> 16) & UNSIGNED_CHAR_MAX;
+
+	if (ai_reference == NONE)
+		return TRUE;
+	if (encounter_index >= scenario->ai_encounters.count)
+		return FALSE;
+
+	encounter_definition = TAG_BLOCK_GET_ELEMENT(
+		&scenario->ai_encounters,
+		encounter_index,
+		struct encounter_definition);
+
+	switch ((unsigned long)ai_reference >> 30)
+	{
+	case _ai_reference_type_encounter: return TRUE;
+	case _ai_reference_type_platoon: return element_index < encounter_definition->platoons.count;
+	case _ai_reference_type_squad: return element_index < encounter_definition->squads.count;
+	default: return FALSE;
+	}
+}
+
 void ai_index_to_string(
 	long ai_reference,
 	struct scenario *scenario,

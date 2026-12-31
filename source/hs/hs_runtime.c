@@ -2137,12 +2137,16 @@ static boolean hs_scenario_index_argument_valid(
 	case _hs_type_ai_command_list: block_offset = offsetof(struct scenario, ai_command_lists); break;
 	case _hs_type_starting_profile: block_offset = offsetof(struct scenario, starting_profiles); break;
 	case _hs_type_conversation: block_offset = offsetof(struct scenario, ai_conversations); break;
+	/* a script may name no AI, and each function answers that itself */
+	case _hs_type_ai: if (value == NONE) return TRUE; block_offset = offsetof(struct scenario, ai_encounters); break;
 	default: return TRUE;
 	}
 
 	/* only a type that indexes a scenario block asks for the scenario */
 	scenario = global_scenario_try_and_get();
 	if (!scenario) return FALSE;
+	/* an AI reference packs a squad or platoon above its encounter */
+	if (type == _hs_type_ai) return ai_index_valid(value, scenario);
 	block = (struct tag_block const *)((byte const *)scenario + block_offset);
 
 	return index>=0 && index<block->count;

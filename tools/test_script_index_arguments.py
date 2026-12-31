@@ -20,6 +20,7 @@ from probekit import cc, source as probe_source
 
 RUNTIME = "source/hs/hs_runtime.c"
 HS_HEADER = "source/hs/hs.h"
+AI = "source/ai/ai_script.c"
 
 INDEX_TYPES = ("trigger_volume", "cutscene_flag", "cutscene_camera_point", "cutscene_title", "cutscene_recording",
                "device_group", "ai_command_list", "starting_profile", "conversation")
@@ -29,6 +30,8 @@ PRELUDE = r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+/* the game's long is 32 bits */
+#define long int
 typedef unsigned char boolean;
 typedef unsigned char byte;
 #define TRUE 1
@@ -38,8 +41,10 @@ struct tag_block { long count; void *address; };
 struct scenario
 {
     struct tag_block trigger_volumes, cutscene_flags, cutscene_camera_points, cutscene_chapter_titles,
-        recorded_animations, device_groups, ai_command_lists, starting_profiles, ai_conversations;
+        recorded_animations, device_groups, ai_command_lists, starting_profiles, ai_conversations,
+        ai_encounters;
 };
+struct encounter_definition { struct tag_block platoons, squads; };
 static struct scenario scenario;
 static boolean scenario_loaded;
 static int scenario_asked;
@@ -47,6 +52,14 @@ static struct scenario *global_scenario_try_and_get(void)
 {
     scenario_asked++;
     return scenario_loaded ? &scenario : NULL;
+}
+#define UNSIGNED_SHORT_MAX 0xffff
+#define UNSIGNED_CHAR_MAX 0xff
+#define TAG_BLOCK_GET_ELEMENT(block, index, type) ((type *)element((block), (index), sizeof(type)))
+static void *element(struct tag_block const *block, long index, size_t size)
+{
+    if (index < 0 || index >= block->count) { puts("an element past its block was read"); exit(1); }
+    return (byte *)block->address + (size_t)index * size;
 }
 typedef boolean (*hs_function_parse_proc)(short function_index, long expression_index);
 typedef void (*hs_evaluate_procedure)(short function_index, long thread_index, boolean initialize);
@@ -101,14 +114,23 @@ static void expect(char const *what, int got, int wanted)
     if (got != wanted) { printf("%s: %s\n", what, wanted ? "the call was skipped" : "the call ran"); exit(1); }
 }
 
+/* a script's reference to an encounter, or to a platoon or squad of one */
+static long ai(int kind, int member, int encounter)
+{
+    return (long)(int)((unsigned)kind << 30 | (unsigned)member << 16 | (unsigned)encounter);
+}
+
 int main(int argc, char **argv)
 {
     static short const types[] = { INDEX_TYPES };
     struct tag_block *blocks = (struct tag_block *)&scenario;
+    /* the first encounter has one platoon and three squads, the second none */
+    static struct encounter_definition encounters[2] = { { { 1, NULL }, { 3, NULL } } };
     unsigned index;
 
     (void)argc;
     for (index = 0; index < sizeof(scenario) / sizeof(struct tag_block); index++) blocks[index].count = 2;
+    scenario.ai_encounters.address = encounters;
     scenario_loaded = TRUE;
     values_ready = TRUE;
     if (strcmp(argv[1], "valid") == 0)
@@ -118,6 +140,10 @@ int main(int argc, char **argv)
             expect("first element", call(types[index], 0), 1);
             expect("last element", call(types[index], 1), 1);
         }
+        expect("no AI", call(_hs_type_ai, NONE), 1);
+        expect("an encounter", call(_hs_type_ai, ai(_ai_reference_type_encounter, 0, 1)), 1);
+        expect("a platoon", call(_hs_type_ai, ai(_ai_reference_type_platoon, 0, 0)), 1);
+        expect("a squad", call(_hs_type_ai, ai(_ai_reference_type_squad, 2, 0)), 1);
         /* a number is not an index, whatever it holds, and checking it does not ask for the scenario: most
         arguments of most calls are numbers and objects, and this runs for every one of them */
         scenario_asked = 0;
@@ -141,7 +167,15 @@ int main(int argc, char **argv)
             /* the index is the low word, as the functions read it */
             expect("negative", call(types[index], 0x8000), 0);
         }
+        expect("an encounter past the block", call(_hs_type_ai, ai(_ai_reference_type_encounter, 0, 2)), 0);
+        expect("an encounter far past it", call(_hs_type_ai, ai(_ai_reference_type_encounter, 0, 0xffff)), 0);
+        expect("a platoon past its encounter's", call(_hs_type_ai, ai(_ai_reference_type_platoon, 1, 0)), 0);
+        expect("a squad past its encounter's", call(_hs_type_ai, ai(_ai_reference_type_squad, 3, 0)), 0);
+        expect("a squad of an encounter without any", call(_hs_type_ai, ai(_ai_reference_type_squad, 0, 1)), 0);
+        expect("a squad of no encounter", call(_hs_type_ai, ai(_ai_reference_type_squad, 0, 2)), 0);
+        expect("no kind of reference", call(_hs_type_ai, ai(3, 0, 0)), 0);
         scenario_loaded = FALSE;
+        expect("an encounter without a scenario", call(_hs_type_ai, 0), 0);
         expect("no scenario", call(types[0], 0), 0);
     }
     return 0;
@@ -152,12 +186,15 @@ int main(int argc, char **argv)
 def probe() -> str:
     runtime = probe_source.read(RUNTIME)
     checked = [name for name in ("hs_scenario_index_argument_valid",) if probe_source.defined_in(runtime, name)]
+    ai_checked = [name for name in ("ai_index_valid",) if probe_source.defined_in(probe_source.read(AI), name)]
     types = ", ".join(f"_hs_type_{name}" for name in INDEX_TYPES)
     return "\n".join((
         PRELUDE,
         probe_source.enumeration(HS_HEADER, "_hs_type_trigger_volume"),
         probe_source.structure(HS_HEADER, "hs_function_definition"),
         STORE,
+        probe_source.enumeration(AI, "_ai_reference_type_encounter"),
+        *(probe_source.function(AI, name) for name in ai_checked),
         *(probe_source.function(RUNTIME, name) for name in (*checked, "hs_macro_function_evaluate")),
         f"#define INDEX_TYPES {types}",
         TESTS,
