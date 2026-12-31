@@ -162,14 +162,18 @@ void game_time_initialize_for_new_map(
 	match_assert("c:\\halo\\SOURCE\\game\\game_time.c", 131, game_time_globals && !game_time_globals->initialized);
 	memset(game_time_globals, 0, sizeof(*game_time_globals));
 	game_time_globals->initialized = TRUE;
-	/* port: the session's tick rate is decided here and held outside the saved game state.
-	   Nothing bears on it yet (no setting, profile cap, host offer or recording rate), and
-	   this build's limit is 30, so every session is 30 and has one fast step a tick. */
+	/* port: the session's tick rate begins here and is held outside the saved game state.
+	   This is a session this device decides, and nothing bears on it yet (no setting or
+	   profile cap), and this build's limit is 30, so every session is 30 and has one fast
+	   step a tick. A local rate is never refused; a joined game or a replay asks
+	   halo_tick_rate_accept_session first and does not load its map on a refusal. */
 	{
-		struct halo_tick_rate_request tick_rate_request;
+		struct halo_tick_rate_local tick_rate_local;
+		int tick_rate_began;
 
-		memset(&tick_rate_request, 0, sizeof(tick_rate_request));
-		halo_tick_rate_session_begin(halo_tick_rate_resolve(&tick_rate_request));
+		memset(&tick_rate_local, 0, sizeof(tick_rate_local));
+		tick_rate_began = halo_tick_rate_session_begin(halo_tick_rate_resolve_local(&tick_rate_local));
+		vassert(tick_rate_began, "the tick rate of a local session was refused");
 	}
 
 	return;
