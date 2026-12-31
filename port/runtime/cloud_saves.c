@@ -2482,6 +2482,13 @@ static void unit_sync(struct cloud_engine *engine, struct unit *unit, int remova
 				engine->pending = 1;
 				return;
 			}
+			/* (as far as can be told: the saves may have been deleted from iCloud and uploaded again by a device that
+			   was behind this one, and then this version is nowhere else. One that is further along than the cloud's is
+			   set aside first, without a word: the other device may as well have gone back to an older save) */
+			summary_from_meta(cloud.meta, &cloud_summary);
+			if (cloud_summary_compare(unit->summary, &cloud_summary) > 0 &&
+				!store_ok(engine, unit_copy_local(engine, unit, "update"), "setting aside", unit->name))
+				return;
 			status = unit_download(engine, slot, unit->saved_game, &cloud);
 			if (status == CLOUD_CHANGED)
 			{

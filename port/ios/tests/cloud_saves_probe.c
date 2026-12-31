@@ -1486,6 +1486,63 @@ static void test_questions_are_asked_until_answered(void)
 	}
 }
 
+/* The class of bug: "in step with iCloud" remembered past the zone it was true of. The saves are deleted from iCloud and a
+   device that is behind uploads its own again: the one ahead takes that for news, and must not lose its version to it.
+   The set-aside copy has to be one the released build reads as well. */
+static void test_saves_uploaded_again_by_a_device_behind(void)
+{
+	struct device ahead, behind;
+	int updated, older, copies, told = 0;
+
+	/* updated 1: both synced with the released build until now; older 1: the device behind still does */
+	for (updated = 0; updated < 2; updated++)
+		for (older = 0; older < 2; older++)
+		{
+			char hash[sizeof(cloud.records[0].record.hash)];
+
+			cloud_reset();
+			device_make(&ahead, "iPhone");
+			device_make(&behind, "Vision Pro");
+			put_profile(&ahead, SLOT, "Chief", 2, 1, 100);
+			CHECK((updated ? released_launch(&ahead, &told) : launch(&ahead)) == CLOUD_STATE_IDLE);
+			CHECK((updated || older ? released_launch(&behind, &told) : launch(&behind)) == CLOUD_STATE_IDLE);
+			put_profile(&ahead, SLOT, "Chief", 5, 2, 50);
+			CHECK((updated ? released_launch(&ahead, &told) : launch(&ahead)) == CLOUD_STATE_IDLE && !told);
+			strcpy(hash, cloud_hash("slot-" SLOT));
+			fake_delete_zone(NULL);
+			if (older)
+			{
+				/* (without its state file the released build begins the zone again and asks nothing) */
+				unlink(behind.state_path);
+				CHECK(released_launch(&behind, &told) == CLOUD_STATE_IDLE && !told);
+			}
+			else
+			{
+				device_restart(&behind);
+				CHECK(launch(&behind) == CLOUD_STATE_CLOUD_DELETED);
+				cloud_engine_answer(behind.engine, 1);
+				CHECK(launch(&behind) == CLOUD_STATE_IDLE);
+			}
+			CHECK(cloud_copies("slot-" SLOT) == 0 && strcmp(cloud_hash("slot-" SLOT), hash));
+			device_restart(&ahead);
+			CHECK(launch(&ahead) == CLOUD_STATE_IDLE && cloud_copies("slot-" SLOT) == 1);
+			/* "Use the other one" brings it back, here and on the other device */
+			device_restart(&ahead);
+			CHECK(cloud_engine_restore_copy(ahead.engine, "slot-" SLOT) == CLOUD_OK);
+			CHECK(launch(&ahead) == CLOUD_STATE_IDLE && file_variation(&ahead, SLOT, "blam.sav") == 2);
+			CHECK((older ? released_launch(&behind, &told) : launch(&behind)) == CLOUD_STATE_IDLE && !told);
+			CHECK(file_variation(&behind, SLOT, "blam.sav") == 2 && !strcmp(cloud_hash("slot-" SLOT), hash));
+			/* and progress on one device replaces the other's version without a copy, as ever */
+			copies = cloud_copies("slot-" SLOT);
+			put_profile(&behind, SLOT, "Chief", 6, 3, 10);
+			CHECK((older ? released_launch(&behind, &told) : launch(&behind)) == CLOUD_STATE_IDLE && !told);
+			device_restart(&ahead);
+			CHECK(launch(&ahead) == CLOUD_STATE_IDLE && file_variation(&ahead, SLOT, "blam.sav") == 3);
+			CHECK(cloud_copies("slot-" SLOT) == copies);
+			device_end(&ahead); device_end(&behind);
+		}
+}
+
 static void test_newer_format(void)
 {
 	struct device a, b;
@@ -2761,6 +2818,7 @@ int main(int argc, char **argv)
 		{ "account switched", test_account_switched },
 		{ "cloud data deleted", test_cloud_data_deleted },
 		{ "questions are asked until answered", test_questions_are_asked_until_answered },
+		{ "saves uploaded again by a device behind", test_saves_uploaded_again_by_a_device_behind },
 		{ "a newer format", test_newer_format },
 		{ "a delete reaches the others", test_delete_reaches_the_others },
 		{ "a delete noted before a crash", test_delete_noted_before_a_crash },
