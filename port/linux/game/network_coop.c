@@ -2734,6 +2734,62 @@ boolean network_coop_vote_skip(
 	return TRUE;
 }
 
+/* the seats, of any machine, that name this absolute player slot, whichever
+player is in it; with NONE, every seat taken */
+static short coop_seats_of_slot(
+	short slot)
+{
+	short count = 0;
+	short machine_index;
+	short local_player_index;
+
+	for (machine_index = 0; machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; machine_index++)
+	{
+		long *players = machine_get_player_list(machine_index);
+
+		for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
+		{
+			if (players[local_player_index] != NONE &&
+				(slot == NONE || DATUM_INDEX_TO_ABSOLUTE_INDEX(players[local_player_index]) == slot))
+			{
+				count++;
+			}
+		}
+	}
+	return count;
+}
+
+/* host, after a revert: the game state loaded holds the players of the time
+it was saved, the machines' seats (not game state) those of now. A player who
+left in between came back with a living unit, no machine and no quit time: a
+Chief nobody controls standing where the game was saved, counted among the
+living, respawned when killed, and holding his slot from everybody
+(network_game_player_slot_held) for the rest of the game. He quits again here,
+as he did when he left: his unit dies and his datum stays, quit, for the slot
+to be reused. A player seated in a slot is left alone, whichever datum the
+game state has there. */
+static void coop_reconcile_departures(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	/* (never everybody, should no machine have a seat yet) */
+	if (!coop_seats_of_slot(NONE))
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (!player->quit_out_of_game &&
+			!coop_seats_of_slot(DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index)))
+		{
+			player->quit_out_of_game_time = game_time_get();
+			error(_error_silent, "co-op: restored departed player %lx quits", iterator.datum_index);
+		}
+	}
+	remove_quitting_players_from_game();
+}
+
 /* The host reverted its game state, clock included. The clock is
 put back, since clients and the netcode expect it to only go forward, and
 the script threads' wake times move by the same amount so they still wake
@@ -2758,6 +2814,8 @@ void network_coop_reverted(
 		game_state_port_restamp_revert_time();
 		hs_runtime_port_shift_sleep_times(ticks);
 	}
+	/* (before the objects are told of: his unit's death goes with them) */
+	coop_reconcile_departures();
 	host_attachments_restore();
 	network_objects_coop_reverted();
 	/* (the dropships' riders kept are of the game state reverted from) */

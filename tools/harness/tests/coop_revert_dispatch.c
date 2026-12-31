@@ -2,7 +2,7 @@
 enum { _error_silent, _coop_event_reverted };
 static boolean host;
 static long tick;
-static int repaired, refreshed;
+static int repaired, refreshed, reconciled;
 static boolean coop_host(void) { return host; }
 static long game_time_get(void) { return tick; }
 static void game_time_set_distributed(long now) { tick = now; }
@@ -15,18 +15,20 @@ static void network_distributed_reverted(void) { CHECK(refreshed > 0, "epoch adv
 #define error(...) ((void)0)
 static void event_new(int kind) { }
 static void host_attachments_restore(void) { }
+static void coop_reconcile_departures(void) { CHECK(tick == 300, "departures reconciled before clock repair"); reconciled++; }
 static void network_objects_coop_reverted(void)
 {
-	CHECK(tick == 300, "object state sent before clock repair"); refreshed++;
+	CHECK(tick == 300, "object state sent before clock repair");
+	CHECK(reconciled == refreshed + 1, "object state sent before the departed quit"); refreshed++;
 }
 #include "under_test.inc"
 int main(int argc, char **argv)
 {
 	tick = 100; host = FALSE; network_coop_reverted(300);
-	CHECK(!refreshed && tick == 100, "client or local game changed");
+	CHECK(!refreshed && !reconciled && tick == 100, "client or local game changed");
 	host = TRUE; network_coop_reverted(300);
 	CHECK(refreshed == 1 && repaired == 1, "host did not refresh restored objects");
 	network_coop_reverted(300);
-	CHECK(refreshed == 2 && repaired == 1, "same-tick revert omitted refresh");
+	CHECK(refreshed == 2 && reconciled == 2 && repaired == 1, "same-tick revert omitted refresh");
 	return 0;
 }
