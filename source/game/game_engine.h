@@ -124,6 +124,23 @@ struct oddball_variant
 	long ball_spawn_count;
 };
 
+/* port: from game_engine_race.c, for game_engine_variant_cleanup */
+enum race_type
+{
+	_race_type_normal = 0,
+	_race_type_any_order,
+	_race_type_flag_rally,
+	NUMBER_OF_RACE_TYPES
+};
+
+enum race_team_scoring
+{
+	_race_team_scoring_minimum = 0,
+	_race_team_scoring_maximum,
+	_race_team_scoring_sum,
+	NUMBER_OF_RACE_TEAM_SCORING_TYPES
+};
+
 struct race_variant
 {
 	long race_type;
