@@ -10,6 +10,10 @@ void host_save_writer_start(const char *save_root);
 void host_save_writer_unlinking(const char *path);
 /* waits, at most seconds, for a saved game, a profile or a game type that is being written or about to be */
 void host_save_writer_wait(double seconds);
+/* How long leaving the app waits for one. A slow or busy device has taken more than two seconds over the full sync
+   alone, and a save given up on is lost. Nothing waits when nothing is being written, and a system that ends the app
+   sooner leaves what giving up sooner would have. */
+#define HOST_SAVE_WRITER_LEAVING_SECONDS 10
 /* The app is leaving the foreground: a thread of its own (never the caller's, which is the main thread) waits,
    at most seconds, for what is being written, and the log says whether anything still was. It starts no write
    and does not hold the app awake: the caller's background task does that, and a write cut short by a

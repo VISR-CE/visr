@@ -540,7 +540,7 @@ static void cloud_scan(void (^then)(void)) {
     dispatch_async(cloud_queue, ^{
         /* the app is leaving the screen or was asked to look now: a checkpoint being written to the saved
            game is waited for here, on this queue, never on the main thread (the game may still run) */
-        host_save_writer_wait(2);
+        host_save_writer_wait(HOST_SAVE_WRITER_LEAVING_SECONDS);
         cloud_pass_paced(CLOUD_PASS_RUNNING, 1);
         if (then) then();
     });

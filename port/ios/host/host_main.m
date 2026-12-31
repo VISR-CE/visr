@@ -172,7 +172,7 @@ void host_exit(int code) {
     host_turn_warp_leaving();
     host_spatial_rumble_hold(1);
     /* a checkpoint being written to the saved game finishes first: the game has stopped, so this wait holds nothing up */
-    host_save_writer_wait(2);
+    host_save_writer_wait(HOST_SAVE_WRITER_LEAVING_SECONDS);
 #if TARGET_OS_TV
     host_defaults_backup_leaving();
 #endif

@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include "host_main_thread.h"
 #include "host_quit_signals.h"
+#include "host_save_writer.h"
 
 #ifndef HALO_NATIVE_MAC
 #define HALO_NATIVE_MAC 1
@@ -61,7 +62,7 @@ static void host_logf(int priority, const char *format, ...) { (void)priority; (
 static void host_spatial_rumble_hold(int held) { assert(host_on_main_thread() && held); }
 /* fake: a clean quit stops the presenter first, on the main thread */
 static void host_turn_warp_leaving(void) { assert(host_on_main_thread()); }
-static void host_save_writer_wait(double seconds) { assert(host_on_main_thread() && seconds == 2); }
+void host_save_writer_wait(double seconds) { assert(host_on_main_thread() && seconds == HOST_SAVE_WRITER_LEAVING_SECONDS); }
 static void host_cloud_saves_leaving(int seconds) { assert(host_on_main_thread() && seconds == 3); }
 #if TARGET_OS_TV
 static void host_defaults_backup_leaving(void) { assert(host_on_main_thread()); }
