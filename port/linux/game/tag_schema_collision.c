@@ -571,12 +571,32 @@ static struct tag_schema_field const mass_point_fields[] =
 static struct tag_schema_definition const mass_point_schema =
 	TAG_SCHEMA_DEFINITION(mass_point, struct mass_point_definition, mass_point_fields);
 
+/* A physics without a radius is run by its mass points (physics_update_new),
+which divides the total force by the mass and halts on a mass that is not above
+zero; nothing sensible moves with no mass, and the weight and the forces both
+scale with it, so 1 lets the object fall and rest. A physics with a radius
+(physics_update_old) skips a zero mass itself and is left alone. */
+static boolean physics_mass_check(
+	struct tag_validation *validation,
+	void *base)
+{
+	struct physics_definition *physics = base;
+
+	if (!(physics->radius > 0.0f) && !(physics->mass > 0.0f))
+	{
+		tag_validate_correct(validation, "the physics has no radius and a mass of %g: mass 1", (double)physics->mass);
+		physics->mass = 1.0f;
+	}
+	return TRUE;
+}
+
 static struct tag_schema_field const physics_fields[] =
 {
 	TAG_SCHEMA_BLOCK(struct physics_definition, inertial_matrix, inertial_matrix_schema, NUMBER_OF_INERTIAL_MATRICES),
 	TAG_SCHEMA_BLOCK(struct physics_definition, powered_mass_points, powered_mass_point_schema,
 		MAXIMUM_POWERED_MASS_POINTS_PER_PHYSICS),
 	TAG_SCHEMA_BLOCK(struct physics_definition, mass_points, mass_point_schema, MAXIMUM_MASS_POINTS_PER_PHYSICS),
+	TAG_SCHEMA_CHECK(physics_mass_check),
 	TAG_SCHEMA_END
 };
 
