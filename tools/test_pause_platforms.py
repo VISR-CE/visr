@@ -131,6 +131,15 @@ int main(void) {
         self.assertIn("host_lifecycle_scene_inactive",
                       probe_source.called_names(probe_source.body("port/ios/host/host_theater.m", "window_park")))
 
+    def test_a_scene_that_goes_takes_its_absence_back(self):
+        """A scene destroyed while the player is away is never active again, and the scene that replaces it
+        is another object: the absence is taken back when the scene disconnects, in the same loop that takes
+        it back when the scene is active (one "back" in the file, the test above)."""
+        text = masked("port/ios/host/host_lifecycle.m")
+        loop = text[text.index("UISceneDidDisconnectNotification"):]
+        self.assertIn("UISceneDidActivateNotification", text[:text.index("UISceneDidDisconnectNotification")][-80:])
+        self.assertIn("host_lifecycle_pause_back", probe_source.called_names(loop[:loop.index("}];")]))
+
     def test_a_layer_that_closes_takes_its_absence_back(self):
         """A layer that pauses and is then invalidated never runs another frame, so the branch that closes the
         space says the player is back as well as the running frame does."""
