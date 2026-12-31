@@ -71,7 +71,7 @@ typedef struct { unsigned short wButtons; } XINPUT_GAMEPAD;
 static int pause_port, allowed, pressed, told = -1; /* fake: the game's answers and the host's latch */
 int halo_external_pause_allowed(void) { return allowed; }
 short halo_external_pause_port(void) { return (short)pause_port; }
-int host_auto_pause_start(int allow_pause) { int was = pressed; told = allow_pause; pressed = 0; return was; }
+int host_auto_pause_start(int allow_pause) { int was = pressed; told = allow_pause; pressed = 0; return was; } /* fake: the latch this test sets */
 __FUNCTION__
 static unsigned short read_port(int port) {
     XINPUT_GAMEPAD pad = { HELD };
