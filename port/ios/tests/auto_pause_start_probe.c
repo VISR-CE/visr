@@ -1,0 +1,88 @@
+/* The host's Start for a player taken away from the game (host_auto_pause.c), as Apple TV, Vision Pro and the Mac
+   press it: one press per pause whatever reports the event and however often, none where Start would not pause, and
+   the press waits for the game to read it. */
+#include "host_auto_pause.h"
+#include <assert.h>
+
+/* the platform's Start for player one, as host_tv.m and the Mac define it */
+int host_ios_touch_pause(void) { return host_auto_pause_press(); }
+
+/* one game frame: input is polled, the game reads player one's pad, and the frame reports what Start would do next */
+static int frame(int allow_pause)
+{
+	int start;
+
+	host_auto_pause_input_frame();
+	start = host_auto_pause_start();
+	host_lifecycle_pause_frame(allow_pause);
+	return start;
+}
+
+static void settle(int allow_pause)
+{
+	for (int count = 0; count <= HOST_AUTO_PAUSE_SETTLE_FRAMES; count++)
+		assert(!frame(allow_pause));
+}
+
+int main(void)
+{
+	int presses = 0;
+
+	/* no frame yet, then a menu, a loading screen or a cutscene: nothing to pause, and no press left waiting */
+	assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+	assert(!frame(0));
+	assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+	assert(!frame(0));
+
+	/* a network game offers its menu only: a caller that needs the game to stop does not press */
+	assert(!frame(HOST_AUTO_PAUSE_MENU));
+	assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+	assert(!frame(HOST_AUTO_PAUSE_MENU));
+
+	/* a local game: the app resigns, then is hidden, then its window is covered, all for one event */
+	assert(!frame(HOST_AUTO_PAUSE_STOPS));
+	assert(host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+	assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+	assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+	/* Start is down for one read and up at the next, so the game sees one press */
+	presses += frame(HOST_AUTO_PAUSE_STOPS) != 0;
+	assert(presses == 1);
+	assert(!frame(0));
+	/* the pause menu is up while the player is away: later events add nothing */
+	assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+	settle(0);
+
+	/* the player closes the menu and plays on: nothing reopens it */
+	settle(HOST_AUTO_PAUSE_STOPS);
+
+	/* taken away again with no frames drawn (the headset is off): the request repeats while it lasts, the press
+	   waits, and the game reads it once on the way back */
+	assert(host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+	for (int recheck = 0; recheck < 100; recheck++)
+		assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+	host_auto_pause_input_frame();
+	host_auto_pause_input_frame();
+	assert(frame(HOST_AUTO_PAUSE_STOPS));
+	assert(!frame(0));
+	settle(0);
+
+	/* a replay owns the input: the host does not press into it */
+	settle(HOST_AUTO_PAUSE_STOPS);
+	host_auto_pause_replay(1);
+	assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+	settle(HOST_AUTO_PAUSE_STOPS);
+	host_auto_pause_replay(0);
+	assert(host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+	assert(frame(HOST_AUTO_PAUSE_STOPS));
+
+	/* The Mac: out of sight always pauses; another app in front with the game in view pauses unless a controller
+	   could still play it, which needs input delivered in the background. */
+	for (int visible = 0; visible < 2; visible++)
+		for (int pads = 0; pads < 3; pads++)
+			for (int background = 0; background < 2; background++) {
+				assert(host_auto_pause_mac_wanted(HOST_AUTO_PAUSE_MAC_UNSEEN, visible, pads, background));
+				assert(host_auto_pause_mac_wanted(HOST_AUTO_PAUSE_MAC_INACTIVE, visible, pads, background) ==
+					!(visible && pads && background));
+			}
+	return 0;
+}
