@@ -1430,18 +1430,6 @@
           ],
           "x-tier": "player"
         },
-        "ui_redraw_pictures": {
-          "type": "string",
-          "default": "original",
-          "description": "With display.ui_redraw, the console and controller pictures: \"original\" (default) the game's own.",
-          "x-environment": "HALO_UI_REDRAW_PICTURES",
-          "x-environment-style": "value",
-          "x-platforms": [
-            "apple",
-            "desktop"
-          ],
-          "x-tier": "player"
-        },
         "upscaled_textures": {
           "type": "boolean",
           "default": true,

@@ -1090,10 +1090,6 @@ static const struct config_setting config_settings[] =
 		"Draw the menus' frames, rows and dialogs at the display's resolution,\n"
 		"rebuilt on this device from your copy of the game's menus, and their text\n"
 		"with Overpass. The main menu and the loading screens keep their look.", _tier_player },
-	{ "display.ui_redraw_pictures", _config_string, "\"original\"", "HALO_UI_REDRAW_PICTURES", _environment_value,
-		_platform_all,
-		"With display.ui_redraw, the console and controller pictures: \"original\"\n"
-		"(default) the game's own.", _tier_player },
 	{ "display.upscaled_textures", _config_boolean, "true", "HALO_UPSCALED_TEXTURES", _environment_value, _platform_all,
 		"Draw upscaled textures (made on this device from your copy of the game)\n"
 		"where they exist; false draws the maps' own. A device profile that sets\n"

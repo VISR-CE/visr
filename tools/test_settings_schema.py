@@ -158,6 +158,23 @@ def test_source_edits_require_schema_and_document_regeneration(tmp_path, monkeyp
     assert schema.main(['--check']) == 0
 
 
+def test_every_setting_is_read_by_the_game():
+    """a setting whose name appears only in the table does nothing for a player who sets it"""
+    names = set(schema.config_settings())
+    text = []
+    for folder in ('source', 'port'):
+        for path in sorted((schema.ROOT / folder).rglob('*')):
+            if (path.suffix not in ('.c', '.h', '.m', '.mm', '.swift', '.cpp', '.inc') or not path.is_file()
+                    or path.name == 'setting_environment.h' or 'tests' in path.parts):
+                continue
+            content = path.read_text(errors='replace')
+            if path.name == 'port_config.c':
+                content = re.sub(r'\{\s*"[\w.]+"\s*,\s*_config_', '', content)
+            text.append(content)
+    used = set(re.findall(r'"([a-z_]+\.[a-z0-9_]+)"', '\n'.join(text)))
+    assert sorted(names - used) == [], 'nothing reads these settings: remove them from the table'
+
+
 def test_full_rate_players_range():
     validator = pytest.importorskip('jsonschema').Draft202012Validator(
         schema.profile_value('network.full_rate_players', schema.profile_check.profile_keys()['network.full_rate_players'],
