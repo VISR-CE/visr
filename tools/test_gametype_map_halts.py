@@ -477,11 +477,11 @@ def test_those_globals_halted_before():
 
 
 def test_the_stick_look_takes_both_through_the_helpers():
-    """The helpers are only a fix where the stick look uses them, with no assertion left in front."""
-    body = probe_source.mask(probe_source.body(CONTROL, "get_local_player_input_blob"), strings=False)
-    assert probe_source.calls_in_order(body, "player_look_function", "player_look_function", "player_look_acceleration")
-    assert "look_function.count>1" not in body and "look_acceleration_time>0" not in body
-    assert "/ constants->look_acceleration_time" not in body.replace("\n", " ")
+    """The helpers are only a fix where the stick look uses them, with neither assertion left in front."""
+    for helper in ("player_look_function(", "player_look_acceleration("):
+        probe_source.assert_reaches(CONTROL, "get_local_player_input_blob", helper)
+    for assertion in ("constants->look_function.count>1)", "constants->look_acceleration_time>0.0f)"):
+        assert not probe_source.reach_contains(CONTROL, "get_local_player_input_blob", assertion)
 
 
 # ---------- a race game type's team scoring
@@ -549,8 +549,11 @@ VARIANT_FIX = "if (!VALID_INDEX(variant->game_engine_variant.race.team_scoring, 
 
 
 def variant_probe() -> str:
-    header = probe_source.read(ENGINE_HEADER)
-    structures = header[header.index("struct universal_variant"):header.index("typedef char verify_game_variant_size")]
+    structures = "\n".join(
+        [probe_source.enumeration(ENGINE_HEADER, "MAXIMUM_ODDBALLS"), probe_source.enumeration(ENGINE_HEADER, "_race_type_flag_rally"),
+         probe_source.enumeration(ENGINE_HEADER, "_race_team_scoring_sum")]
+        + [probe_source.structure(ENGINE_HEADER, name + "_variant") for name in ("universal", "ctf", "slayer", "king", "oddball", "race")]
+        + [probe_source.structure(ENGINE_HEADER, "game_engine_variant", kind="union"), probe_source.structure(ENGINE_HEADER, "game_variant")])
     return VARIANT_PROBE.replace("@ENGINE_TYPES@", probe_source.enumeration(ENGINE_HEADER, "game_engine_race")).replace(
         "@VARIANT_STRUCTURES@", structures).replace(
         "@PRODUCTION@", functions(ENGINE, "game_engine_variant_cleanup")).replace(
