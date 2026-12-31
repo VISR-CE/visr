@@ -68,7 +68,7 @@ static boolean game_in_progress(void) { return clock_exists; }
 '''
 
 STORE = r'''
-enum { NODE_COUNT = 16, CALL_SLEEP = 0, CALL_SLEEP_UNTIL, CALL_TIME, CALL_COUNT };
+enum { NODE_COUNT = 512, CALL_SLEEP = 0, CALL_SLEEP_UNTIL, CALL_TIME, CALL_COUNT };
 static struct hs_runtime_globals hs_runtime_globals = { TRUE, NONE };
 static struct hs_thread_datum threads[2];
 static struct data_array thread_array = { 2, sizeof(struct hs_thread_datum), threads };
@@ -166,6 +166,15 @@ int main(int argc, char **argv)
     }
     else if (!strcmp(argv[1], "game_time"))
         expression = call(CALL_TIME, NONE, NONE);
+    else if (!strcmp(argv[1], "deep"))
+    {
+        /* calls nested further than a thread's stack holds, as a map's scripts may be */
+        long depth;
+
+        expression = call(CALL_TIME, NONE, NONE);
+        for (depth = 0; depth < 200; depth++)
+            expression = call(CALL_SLEEP, expression, NONE);
+    }
     else
     {
         /* the call is another's argument, so its caller's frame waits on it */
@@ -174,6 +183,14 @@ int main(int argc, char **argv)
     }
 
     thread = run(expression);
+    if (!strcmp(argv[1], "deep"))
+    {
+        /* the thread is ended and its frames let go; nothing is written past its stack and the game goes on */
+        assert(thread_deleted && messages == 1);
+        assert(thread->stack == (struct hs_stack_frame *)thread->stack_data && !thread->flags);
+        assert(!thread->sleep_until);
+        return 0;
+    }
     if (!clock_exists)
     {
         assert(thread_deleted && messages == 1);
@@ -247,4 +264,10 @@ def binary():
 @pytest.mark.parametrize("script", ("sleep", "sleep_until", "sleep_until-options", "game_time", "nested"))
 def test_script_that_reads_the_clock(binary, script, clock):
     result = subprocess.run([str(binary), script, clock], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_script_nested_past_its_stack_ends(binary):
+    """Calls nested deeper than a thread's stack end the thread; the original halted the game ("stack overflow.")."""
+    result = subprocess.run([str(binary), "deep", "level"], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
     assert result.returncode == 0, result.stdout + result.stderr
