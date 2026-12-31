@@ -449,10 +449,9 @@ boolean recorded_animation_apply_event_stream(
 				return recorded_animation_stream_damaged();
 			time_delta = *((byte const *)header + 1);
 			header_size = 2;
-			match_assert(
-				"c:\\halo\\SOURCE\\cutscene\\recorded_animation_playback.c",
-				0x12D,
-				time_delta>1&&time_delta<=UNSIGNED_CHAR_MAX);
+			/* port: January asserts this (0x12D) and the word form's range (0x132) */
+			if (time_delta <= 1)
+				return recorded_animation_stream_damaged();
 			break;
 
 		case _time_delta_word:
@@ -460,22 +459,13 @@ boolean recorded_animation_apply_event_stream(
 				return recorded_animation_stream_damaged();
 			memcpy(&time_delta, (byte const *)header + 1, sizeof(time_delta));
 			header_size = 3;
-			match_assert(
-				"c:\\halo\\SOURCE\\cutscene\\recorded_animation_playback.c",
-				0x132,
-				time_delta>UNSIGNED_CHAR_MAX);
+			if (time_delta <= UNSIGNED_CHAR_MAX)
+				return recorded_animation_stream_damaged();
 			break;
 
-		/* time_delta is left unassigned only by this default arm. Not reached unassigned: the
-		 * arm's assertion failure calls system_exit, which does not return in January
-		 * (0x47c960 jumps to halt_and_catch_fire 0x4f21c0, which loops or calls exit).
-		 * Source-policy approval pending (2026-09-27 audit). */
+		/* port: January asserts here (0x135) */
 		default:
-			match_assert(
-				"c:\\halo\\SOURCE\\cutscene\\recorded_animation_playback.c",
-				0x135,
-				!"unreachable");
-			break;
+			return recorded_animation_stream_damaged();
 		}
 
 		if (*ticks < time_delta || header->event_type == _playback_end)
