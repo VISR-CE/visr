@@ -4,8 +4,9 @@
 The class: an event that takes the player away from a game in play (the scene stops being the active one for Control
 Center, the app switcher, a call or the lock button; the display the game was on is unplugged) while the game plays
 on. The host can only press Start, and two presses for one event open the pause menu and close it again, so every
-such request goes through `host_auto_pause.h`: granted only when the game's last frame said Start would pause, and
-once per pause."""
+such request goes through `host_auto_pause.h`: granted only when the game's last frame said a Start press would do as much as the caller needs
+(open the pause menu, or open it and stop the game), and once per pause. `test_touch_pause.py` runs the path from a
+granted request to the Start the game reads."""
 import pathlib
 import sys
 import unittest
@@ -27,13 +28,13 @@ class AutoPauseTests(unittest.TestCase):
         press beside it could be the second one."""
         callers = []
         for path in sorted(HOST.glob("*.m")) + sorted(HOST.glob("*.c")):
-            if "host_ios_touch_pause();" in probe_source.mask(path.read_text()):
+            if "host_ios_touch_pause()" in probe_source.mask(path.read_text()):
                 callers.append(path.name)
         self.assertEqual(callers, ["host_lifecycle.m", "host_touch.m"])
         touch = probe_source.mask((HOST / "host_touch.m").read_text())
-        self.assertEqual(touch.count("host_ios_touch_pause();"), 1, "the player's button, and nothing else there")
-        body = probe_source.body("port/ios/host/host_lifecycle.m", "host_lifecycle_pause_request")
-        self.assertEqual(probe_source.called_names(body), ["host_auto_pause_request", "host_ios_touch_pause"])
+        self.assertEqual(touch.count("host_ios_touch_pause()"), 1, "the player's button, and nothing else there")
+        lifecycle = probe_source.mask((HOST / "host_lifecycle.m").read_text())
+        self.assertEqual(lifecycle.count("host_ios_touch_pause()"), 1, "the gate's press (test_touch_pause.py runs it)")
 
     def test_the_game_reports_each_frame(self):
         body = probe_source.body("port/ios/host/host_external.m", "host_external_commit", which="external_commit_threaded")

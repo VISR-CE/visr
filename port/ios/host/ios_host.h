@@ -104,7 +104,8 @@ void host_menu_gaze_note_surface(const float frame_to_origin[16], const float ce
 void host_menu_gaze_spatial_event(intptr_t id, int phase, int has_ray, const float *ray, int has_hand,
     const float *hand);
 void host_touch_replay_active(int active);
-void host_ios_touch_pause(void);
+/* Presses Start for the host; 1 if it pressed (0 under a replay, and where there is no such press). */
+int host_ios_touch_pause(void);
 /* whether this iOS binary runs on a Mac ("Designed for iPad"), where there is a mouse to hold */
 int host_ios_app_on_mac(void);
 /* debug.frame_counter (host_frame_counter.m): a label in the window's corner
@@ -116,9 +117,10 @@ app that submits GPU work in the background and a closed visionOS window only
 backgrounds the app */
 void host_lifecycle_install(void);
 /* The pause for a player taken away from a game (host_auto_pause.h): the game reports each
-   frame whether Start would pause, and a request presses Start at most once per pause. */
+   frame what Start would do (0, HOST_AUTO_PAUSE_MENU or HOST_AUTO_PAUSE_STOPS), and a request for at least
+   one of those presses Start at most once per pause; 1 if Start was pressed. */
 void host_lifecycle_pause_frame(int allow_pause);
-int host_lifecycle_pause_request(void);
+int host_lifecycle_pause_request(int at_least);
 /* before_waiting (may be NULL): runs once when the hold is about to wait (with the encode thread, the queue's drain,
 so the frame's records reach the GPU before the wait and not during it) */
 void host_lifecycle_hold(void (*before_waiting)(void));

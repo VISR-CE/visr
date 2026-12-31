@@ -31,7 +31,7 @@ app launch on, the controls stay hidden and take no touches */
 static atomic_int gameplay_active;
 static BOOL touch_overlay_off(void) { return atomic_load(&menu_up)!=0||atomic_load(&gameplay_active)==0; }
 int host_ios_touch_blocked(void) { return host_touch_replay_blocked(&replay_gate); }
-/* a press of Start the host makes (host_ios_touch_pause) */
+/* a press of Start the host makes (host_ios_touch_pause; 1 if it pressed, 0 under a replay) */
 static struct host_touch_latch pause_latch;
 static struct host_touch_latch button_latches[SDL_GAMEPAD_BUTTON_COUNT];
 static struct host_touch_latch trigger_latches[2];
@@ -40,7 +40,11 @@ int host_ios_app_on_mac(void)
     if(@available(iOS 14.0,*)) return NSProcessInfo.processInfo.isiOSAppOnMac?1:0;
     return 0;
 }
-void host_ios_touch_pause(void) { if (!host_touch_replay_blocked(&replay_gate)) host_touch_latch_press(&pause_latch); }
+int host_ios_touch_pause(void) {
+    if (host_touch_replay_blocked(&replay_gate)) return 0;
+    host_touch_latch_press(&pause_latch);
+    return 1;
+}
 static SDL_Joystick *touch_joystick;
 /* the touch controls' pad and the hardware controller it merges (host_gamepad_merge.h) */
 static struct host_gamepad_merge merge;
@@ -160,18 +164,24 @@ void host_ios_touch_frame(void) {
         else host_touch_latch_frame(&trigger_latches[i]);
     }
 }
+/* Lets go of everything the player's fingers hold. The host's own press of Start is not a touch and stays: the app
+   resigning asks for both this and that press (host_lifecycle.m) in one turn of the run loop, in either order. */
 void host_ios_touch_reset(void) {
     for(int i=0;i<SDL_GAMEPAD_BUTTON_COUNT;i++)atomic_store(&button_latches[i].state,0);
     for(int i=0;i<2;i++)atomic_store(&trigger_latches[i].state,0);
-    atomic_store(&pause_latch.state,0);
     for(int i=0;i<SDL_GAMEPAD_BUTTON_COUNT;i++)button_state(i,NO);
     for(int i=0;i<SDL_GAMEPAD_AXIS_COUNT;i++)axis_state(i,i>=SDL_GAMEPAD_AXIS_LEFT_TRIGGER?-1:0);
     host_pad_latch_reset();
 }
+/* a replay owns the pad: nothing pressed before it, the host's Start included, reaches it */
+static void touch_replay_reset(void) {
+    host_ios_touch_reset();
+    atomic_store(&pause_latch.state,0);
+}
 
 void host_touch_replay_active(int active) {
     host_menu_pointer_block(active);
-    if(host_touch_replay_set(&replay_gate,active,host_ios_touch_reset))
+    if(host_touch_replay_set(&replay_gate,active,touch_replay_reset))
         dispatch_async(dispatch_get_main_queue(),^{ touch_replay_ui_update(); });
 }
 
@@ -396,7 +406,7 @@ static void touch_latency_watch(void) {
     self.posturePause.hidden=!host_touch_posture_pause_shown(self.laptop,pauses,
         self.posturePause.bounds.size.width,self.posturePause.bounds.size.height);
 }
-- (void)posturePausePressed { host_ios_touch_pause(); }
+- (void)posturePausePressed { (void)host_ios_touch_pause(); }
 - (void)updatePosture {
     struct host_posture_layout layout;
     host_posture_layout_snapshot(&layout);

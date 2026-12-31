@@ -248,7 +248,7 @@ void host_ios_touch_initialize(void) {}
 void host_ios_touch_attach(SDL_Window *window) { host_macos_window_ready(window); }
 void host_ios_touch_reset(void) { host_pad_latch_reset(); }
 void host_touch_replay_active(int active) { host_menu_pointer_block(active); }
-void host_ios_touch_pause(void) {}
+int host_ios_touch_pause(void) { return 0; }
 /* (no touch controls on the Mac; host_sdl.c forwards VISR_TOUCH_GAMEPLAY on every platform) */
 void host_ios_touch_gameplay_changed(int gameplay) { (void)gameplay; }
 /* (no virtual pad: every controller has a port of its own) */
