@@ -4575,7 +4575,7 @@ static boolean server_settings_initialize(struct widget_instance *list)
 		struct player_profile profile;
 
 		player_ui_get_active_player_profile(0, &profile);
-		ustrncpy(multiplayer.game_name, profile.player_name, NUMBEROF(multiplayer.game_name) - 1);
+		ustrncpy_terminated(multiplayer.game_name, profile.player_name, NUMBEROF(multiplayer.game_name));
 	}
 	if (spinner)
 		spinner->parameters.list.selected_index = *server_settings_maximum_players_index();
