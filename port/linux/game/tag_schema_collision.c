@@ -1311,6 +1311,57 @@ static void structure_vertex_buffer_check(
 	return;
 }
 
+/* a material's surfaces draw, and take their light, with its shader
+(structure_render.c, object_lights.c), and there is no drawing with none: a
+material without a shader has no surfaces. */
+static void structure_material_shader_check(
+	struct tag_validation *validation,
+	struct structure_material *material,
+	short lightmap_index,
+	short material_index)
+{
+	if (material->surface_count && material->shader.index == NONE)
+	{
+		tag_validate_correct(validation, "lightmap %d's material %d has surfaces and no shader: no surfaces",
+			lightmap_index, material_index);
+		material->first_surface_index = 0;
+		material->surface_count = 0;
+	}
+
+	return;
+}
+
+/* a mirror the camera sees reflects as its shader says
+(structure_visibility.c), and there is no reflecting with none: a mirror
+without a shader is no mirror of its cluster's. */
+static void structure_cluster_mirrors_check(
+	struct tag_validation *validation,
+	struct structure_cluster_schema *cluster,
+	short cluster_index)
+{
+	struct structure_mirror *mirrors = cluster->mirrors.address;
+	long kept_count = 0;
+	long index;
+
+	for (index = 0; index < cluster->mirrors.count; index++)
+	{
+		if (mirrors[index].shader.index == NONE)
+		{
+			tag_validate_correct(validation, "cluster %d's mirror %ld has no shader: no mirror",
+				cluster_index, index);
+			continue;
+		}
+		if (kept_count != index)
+		{
+			mirrors[kept_count] = mirrors[index];
+		}
+		kept_count++;
+	}
+	cluster->mirrors.count = kept_count;
+
+	return;
+}
+
 /* a material's surfaces and vertices: its surfaces the bsp's, its vertices
 in its compressed data (each vertex, then each lightmap vertex: structures.c,
 object_lights.c, structure_visibility.c read them there) and its buffers,
@@ -1348,6 +1399,7 @@ static void structure_material_check(
 		material->first_surface_index = 0;
 		material->surface_count = 0;
 	}
+	structure_material_shader_check(validation, material, lightmap_index, material_index);
 	/* (a Custom Edition map's tools leave a lightmap vertex type of 0 or 2
 	whatever its vertices are; its vertices are uncompressed, and their types
 	this build's once they are compressed: custom_edition_geometry.c) */
@@ -1451,6 +1503,7 @@ static void structure_cluster_check(
 	long count = cluster->surface_indices.count;
 	long index;
 
+	structure_cluster_mirrors_check(validation, cluster, cluster_index);
 	/* (a fog plane's index and the sign bit, or a fog region's) */
 	if (cluster->fog_designator != NONE &&
 		(cluster->fog_designator & SHORT_MIN ?
