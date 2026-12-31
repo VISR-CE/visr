@@ -327,7 +327,10 @@ for sanitizer in ('thread', 'address,undefined'):
         f'-I{BUILD}', *sdl_headers])
 probe('audio-probe', ['port/ios/tests/audio_probe.c'],
     flags=['-O2', '-DHALO_IOS=1', '-Iport/ios/host', '-Iport/ios/host', '-Iport/runtime/include', '-Wl,-dead_strip',
-    *sdl_flags])
+    *sdl_flags], run=False)
+# once with each audio.worker_priority
+for priority in ('interactive', 'realtime', 'default'):
+    execute([BUILD / 'audio-probe'], env={**os.environ, 'HALO_AUDIO_WORKER_PRIORITY': priority})
 # the stream table shared by the game thread and main (host_sdl.c, audio_life_lock), under the thread sanitizer
 probe('audio-life-probe', ['port/ios/tests/audio_life_probe.c'], includes=['port/ios/host', 'port/runtime/include', *sdl['includes']],
     defines=['HALO_IOS=1'], libs=sdl['libs'], options=['-O1', '-g', '-fsanitize=thread', '-Wl,-dead_strip', *sdl['options']])

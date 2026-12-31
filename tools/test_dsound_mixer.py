@@ -17,13 +17,27 @@ BROKEN = {
     # a channel's next sound starts among the last one's frames
     "reuse": ("\t\tstream->cursor = 0;\n\t\tresampler_reset(stream);", "\t\tstream->cursor = 0;"),
     # a stopped sound plays on from the frames it had taken
-    "stop": ("\tstream->cursor = 0;\n\tresampler_reset(stream);", "\tstream->cursor = 0;"),
+    "stop": ("\tvoice_cut(stream);\n\tresampler_reset(stream);", "\tvoice_cut(stream);"),
+    # a voice stopped among its samples goes straight to silence: a click
+    "cut": ("\tvoice_cut(stream);\n\tresampler_reset(stream);", "\tresampler_reset(stream);"),
     # a voice's frames land one frame late on the bus
     "bus": ("bus_clock += frames;", "bus_clock += frames + 1;"),
     # an hour's suspension is mixed at once when the app is back
     "clock": ("> SILENT_CLOCK_MAXIMUM_LATE_MS)", "< 0)"),
     # a launch with the music off opens the device for the music first
     "open": ('\t\t\taudio_music_open = config_boolean("audio.music_enabled");\n', ""),
+    # a silent render leaves the device, and the platform's audio session with it, open
+    "hold": ("int hold = capture_mute;", "int hold = 0;"),
+    # a device refused at launch leaves the run silent
+    "refused": ("if (device_refused && audio_backend.chances() != device_chance)", "if (0)"),
+    # a refused device is tried again with no reason to
+    "refused blind": ("if (device_refused && audio_backend.chances() != device_chance)", "if (device_refused)"),
+    # a chance that comes during a failing try is lost
+    "refused chance": ("device_chance = chance;", "device_chance = audio_backend.chances();"),
+    # a channel's next sound cuts off the last frames of the one before
+    "dry": ("\t\tvoice_cut(stream);\n\t\tstream->cursor = 0;", "\t\tstream->cursor = 0;"),
+    # a device that opens plays the end of a sound that only the clock had mixed
+    "forget": ("\t\t\tcuts_forget();\n", ""),
 }
 
 
@@ -52,5 +66,5 @@ def test_broken_mixer_fails(tmp_path, case):
     assert whole in text
     mixer = tmp_path / "mixer.c"
     mixer.write_text(text.replace(whole, broken))
-    result = subprocess.run([build(tmp_path / "probe", mixer), case], capture_output=True, text=True)
+    result = subprocess.run([build(tmp_path / "probe", mixer), case.split()[0]], capture_output=True, text=True)
     assert result.returncode == 1, f"the {case} case missed it: {result.stdout[-400:]}"

@@ -60,14 +60,24 @@ void host_external_output_resize(void *layer, int width, int height);
 /* host_sdl.c: close and reopen the output streams (and so the device) after an audio route change. */
 void host_sdl_audio_route_changed(void);
 /* host_sdl.c: the same on a queue of its own, after `activate` made the audio session active; `done` (or NULL) runs
-   last. Returns at once. With no stream open only `done` runs. `why` is a string literal. */
-void host_sdl_audio_reopen(const char *why, void (*activate)(const char *why), void (*done)(void));
+   last. An `activate` that returns 0 leaves the streams as they are. With no stream open only `done` runs. `why` is a string literal.
+   Returns at once: 1 when queued, 0 while another one is under way. */
+int host_sdl_audio_reopen(const char *why, int (*activate)(const char *why), void (*done)(void));
 /* host_sdl.c: 1 from a reopen's request to its end; takes no lock. */
 int host_sdl_audio_reopening(void);
+/* host_sdl.c, for the main thread's poll: these never wait. -1 while the streams are being opened, closed or reopened. */
 int host_sdl_audio_any_open(void);
 int host_sdl_audio_open_count(void);
 int host_thread_count(void);
-/* host_sdl.c: a stream that should be playing has had no callback for over 1.5 s (now: SDL_GetTicksNS). */
+/* host_sdl.c: a stream that should be playing has had no callback for over 1.5 s (now: SDL_GetTicksNS); -1 as above. */
 int host_sdl_audio_stalled(unsigned long long now);
-/* host_sdl.c: every stream's stall clock starts now. */
+/* A system interruption (a call, Siri, an alarm) holds the sound: no sound device is opened until it is over. Any thread. */
+int host_external_audio_interrupted(void);
+/* host_sdl.c: the last open of a sound device failed and none has worked since; takes no lock. */
+int host_sdl_audio_open_refused(void);
+/* host_sdl.c: a refused open is worth another try now; takes no lock. */
+void host_sdl_audio_open_chance(void);
+/* host_sdl.c: how many times the app has come back to the foreground; takes no lock. */
+int host_sdl_audio_returns(void);
+/* host_sdl.c: every stream's stall clock starts now; takes no lock. */
 void host_sdl_audio_touch(void);

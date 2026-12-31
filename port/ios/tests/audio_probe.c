@@ -23,6 +23,42 @@ void host_config_string(const char *name, const char *fallback, char *out, size_
 }
 int host_audio_output_up(void) { return panel_open; }
 
+/* The worker's scheduling as the kernel sees it, read on the worker inside each callback. */
+static qos_class_t worker_class;
+static _Atomic uint32_t worker_period;
+
+static void worker_scheduling_read(void)
+{
+    thread_time_constraint_policy_data_t policy;
+    mach_msg_type_number_t count = THREAD_TIME_CONSTRAINT_POLICY_COUNT;
+    boolean_t defaults = FALSE;
+    mach_port_t self = mach_thread_self();
+
+    assert(pthread_get_qos_class_np(pthread_self(), &worker_class, NULL) == 0);
+    assert(thread_policy_get(self, THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t)&policy, &count, &defaults) == KERN_SUCCESS);
+    mach_port_deallocate(mach_task_self(), self);
+    assert(defaults || (policy.computation <= policy.constraint && policy.constraint <= policy.period));
+    atomic_store(&worker_period, defaults ? 0 : policy.period);
+}
+
+/* Whether the worker is scheduled as audio.worker_priority asks, in realtime with the period of the device that the
+   stream is on now. */
+static int worker_scheduled(uint32_t handle)
+{
+    const char *mode = getenv("HALO_AUDIO_WORKER_PRIORITY");
+    mach_timebase_info_data_t timebase;
+    SDL_AudioSpec device;
+    int frames = 0;
+
+    if (!mode || strcmp(mode, "realtime"))
+        return !atomic_load(&worker_period) && (worker_class == QOS_CLASS_USER_INTERACTIVE) == (!mode || strcmp(mode, "default"));
+    assert(SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(handle_get(handle, _handle_audio)), &device, &frames));
+    mach_timebase_info(&timebase);
+    double period_ms = (double)atomic_load(&worker_period) * timebase.numer / timebase.denom / 1.0e6;
+    double buffer_ms = 1000.0 * frames / device.freq;
+    return period_ms > buffer_ms * 0.999 && period_ms < buffer_ms * 1.001;
+}
+
 static unsigned produced;
 static unsigned callbacks;
 
@@ -62,6 +98,7 @@ uint32_t host_call_guest(uint32_t callback, uint32_t userdata, uint32_t stream,
 {
     (void)callback; (void)userdata; (void)total;
     ++callbacks;
+    worker_scheduling_read();
     while (additional)
     {
         float buffer[256];
@@ -109,6 +146,7 @@ int main(void)
             assert(output[i] == (float)(consumed++ % 251) / 251.0f);
     }
     assert(callbacks == 100);
+    assert(worker_scheduled(handle));
     assert(consumed == produced);
     /* Route replacement keeps the guest handle and PCM source format. (The old stream is freed before the new one
        is made, so the new one may have its address: the device it is bound to tells them apart.) */
@@ -142,6 +180,8 @@ int main(void)
         assert(SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(handle_get(handle,_handle_audio)),&device_spec,&after));
         assert(after!=before && (after==2048 || after==1536));
         assert(!SDL_AudioStreamDevicePaused(handle_get(handle,_handle_audio)));
+        /* and the worker keeps the new buffer's time from its next callback on */
+        assert(TEST_WAIT_UNTIL(worker_scheduled(handle)));
         SDL_ResetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES);
     }
     /* A stream that should be playing with no callback for 1.5 s is stalled; a paused one never is, and a resume
