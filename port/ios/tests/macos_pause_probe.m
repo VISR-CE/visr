@@ -19,7 +19,7 @@ static int frame(int allow_pause)
 	int start;
 
 	host_auto_pause_input_frame();
-	start = host_auto_pause_start();
+	start = host_auto_pause_start(allow_pause);
 	host_lifecycle_pause_frame(allow_pause);
 	return start;
 }

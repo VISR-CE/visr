@@ -2396,8 +2396,9 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		{
 			/* the host's Start for a player taken away from the game
 			(host_auto_pause.h): not a controller's, so it changes no glyphs */
-			int host_auto_pause_start(void);
-			if (host_auto_pause_start())
+			int halo_external_pause_allowed(void);
+			int host_auto_pause_start(int allow_pause);
+			if (host_auto_pause_start(halo_external_pause_allowed()))
 				state->Gamepad.wButtons |= XINPUT_GAMEPAD_START;
 		}
 #endif

@@ -13,7 +13,12 @@ static atomic_int replay;
 /* the gate granted a pause: the one place the host presses Start */
 static int granted_press(int granted)
 {
-    return granted ? host_ios_touch_pause() : 0;
+    if (!granted)
+        return 0;
+    if (host_ios_touch_pause())
+        return 1;
+    atomic_store(&auto_pause.granted, 0); /* not pressed (a replay owns the input): nothing waits to be read */
+    return 0;
 }
 
 void host_lifecycle_pause_frame(int allow_pause)
@@ -50,8 +55,13 @@ int host_auto_pause_press(void)
     return 1;
 }
 
-int host_auto_pause_start(void)
+int host_auto_pause_start(int allow_pause)
 {
+    /* first read of a press: the game may have moved on since the gate granted it */
+    if (atomic_load(&start_latch.state) == host_touch_pending && !host_auto_pause_stands(&auto_pause, allow_pause)) {
+        atomic_store(&start_latch.state, 0);
+        return 0;
+    }
     return host_touch_latch_read(&start_latch);
 }
 

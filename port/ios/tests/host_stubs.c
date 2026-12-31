@@ -618,7 +618,7 @@ __attribute__((weak)) int host_auto_pause_press(void)
 { fprintf(stderr, "host_stubs: probe called host_auto_pause_press without defining it\n"); abort(); }
 __attribute__((weak)) void host_auto_pause_replay(int active)
 { }
-__attribute__((weak)) int host_auto_pause_start(void)
+__attribute__((weak)) int host_auto_pause_start(int allow_pause)
 { int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
 __attribute__((weak)) void host_benchmark_compile(double seconds)
 { }
@@ -1189,6 +1189,10 @@ __attribute__((weak)) int host_lifecycle_in_background(void)
 __attribute__((weak)) void host_lifecycle_install(void)
 { }
 __attribute__((weak)) void host_lifecycle_layer_paused(void)
+{ }
+__attribute__((weak)) int host_lifecycle_pause_away(int who, int at_least)
+{ fprintf(stderr, "host_stubs: probe called host_lifecycle_pause_away without defining it\n"); abort(); }
+__attribute__((weak)) void host_lifecycle_pause_back(int who)
 { }
 __attribute__((weak)) void host_lifecycle_pause_frame(int allow_pause)
 { }

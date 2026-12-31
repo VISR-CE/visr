@@ -49,6 +49,7 @@ struct host_auto_pause {
     atomic_int away;    /* HOST_AUTO_PAUSE_AWAY_ bits: why the player is not at the game; 0 when they are */
     atomic_int want;    /* the least the pause of this absence has to do */
     atomic_int asked;   /* this absence has had its press, or one is being asked for */
+    atomic_int granted; /* what the press not yet read was granted to do; 0 once it has been read */
 };
 
 /* why the player is away */
@@ -83,7 +84,22 @@ static inline int host_auto_pause_request(struct host_auto_pause *pause, int at_
             return 0;
     } while (!atomic_compare_exchange_weak(&pause->allowed, &allowed, 0));
     atomic_store(&pause->settle, HOST_AUTO_PAUSE_SETTLE_FRAMES);
+    atomic_store(&pause->granted, at_least);
     return 1;
+}
+
+/* (the game's thread) The granted press is about to be read, and Start would now do allow_pause. 0 when that is
+   less than the press was granted for: the caller drops the press, and a player who is still away is asked again
+   by the first frame that allows it. A press nobody granted (the player's own) always stands. */
+static inline int host_auto_pause_stands(struct host_auto_pause *pause, int allow_pause)
+{
+    int granted = atomic_exchange(&pause->granted, 0);
+
+    if (granted <= 0 || allow_pause >= granted)
+        return 1;
+    atomic_store(&pause->settle, 0);
+    atomic_store(&pause->asked, 0);
+    return 0;
 }
 
 /* the one press of an absence: asked for when the player leaves and on every frame until it is granted */
@@ -131,8 +147,10 @@ static inline void host_auto_pause_back(struct host_auto_pause *pause, int who)
 
    host_auto_pause_press holds Start for player one until one whole input frame of the game has
    read it (host_auto_pause_start, the game's thread, from XInputGetState); host_auto_pause_input_frame
-   ends that frame. Nothing but the read clears a press: not a touch reset, and not frames the
-   game doesn't draw, so a press made with the headset off is still there when it is worn again.
+   ends that frame. The read is told what Start would do now (halo_external_pause_allowed): a granted press
+   that would no longer do what it was granted for is dropped there, unread. Nothing but the read clears a
+   press: not a touch reset, and not frames the game doesn't draw, so a press made with the headset off is
+   still there when it is worn again.
    A replay owns the input (host_auto_pause_replay): under one, a press is refused and returns 0. */
 void host_lifecycle_pause_frame(int allow_pause);
 int host_lifecycle_pause_request(int at_least);
@@ -140,7 +158,7 @@ int host_lifecycle_pause_away(int who, int at_least);
 void host_lifecycle_pause_back(int who);
 int host_auto_pause_press(void);
 void host_auto_pause_replay(int active);
-int host_auto_pause_start(void);
+int host_auto_pause_start(int allow_pause);
 void host_auto_pause_input_frame(void);
 
 /* The Mac, where a game that isn't the active app may still be in view. The window's occlusion state says

@@ -59,8 +59,9 @@ class PausePlatformsTests(unittest.TestCase):
 
     def test_the_game_reads_the_press_as_player_one(self):
         text = masked("port/linux/src/xinput_sdl.c")
-        self.assertEqual(text.count("host_auto_pause_start()"), 1)
-        use = text.index("host_auto_pause_start()")
+        read = "host_auto_pause_start(halo_external_pause_allowed())"
+        self.assertEqual(text.count(read), 1)
+        use = text.index(read)
         self.assertIn("XINPUT_GAMEPAD_START", text[use:use + 120])
         # inside the first player's Apple block: the nearest branch on the port above it is port 0's
         above = text[:use]

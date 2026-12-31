@@ -13,7 +13,7 @@ static int frame(int allow_pause)
 	int start;
 
 	host_auto_pause_input_frame();
-	start = host_auto_pause_start();
+	start = host_auto_pause_start(allow_pause);
 	host_lifecycle_pause_frame(allow_pause);
 	return start;
 }
@@ -93,6 +93,28 @@ int main(void)
 	assert(!host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP, HOST_AUTO_PAUSE_STOPS));
 	settle(0);
 	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
+	settle(HOST_AUTO_PAUSE_STOPS);
+
+	/* granted, but when the game reads its pad Start would no longer stop the game (a menu opened, a load began):
+	   the press is dropped unread, and the player who is still away is asked again by the first frame that allows it */
+	assert(host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP, HOST_AUTO_PAUSE_STOPS));
+	assert(!frame(0));
+	assert(!frame(HOST_AUTO_PAUSE_MENU));
+	assert(!frame(HOST_AUTO_PAUSE_STOPS));
+	assert(frame(HOST_AUTO_PAUSE_STOPS));
+	assert(!frame(0));
+	settle(0);
+	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
+	settle(HOST_AUTO_PAUSE_STOPS);
+	/* dropped, and the player is back before a frame could ask again: no pause */
+	assert(host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP, HOST_AUTO_PAUSE_STOPS));
+	assert(!frame(0));
+	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
+	settle(HOST_AUTO_PAUSE_STOPS);
+	/* a press the gate did not grant (the player's own) is read whatever Start would do */
+	assert(host_auto_pause_press());
+	assert(frame(0));
+	assert(!frame(0));
 	settle(HOST_AUTO_PAUSE_STOPS);
 
 	/* The Mac: out of sight is away whatever else is true; in view and in front is not; in view behind another
