@@ -12,6 +12,7 @@ loop until the scene returns; the game resumes where it was. With
 #include "host_socket_revival.h"
 #include "host_config.h"
 #include "host_game_thread.h"
+#include "host_auto_pause.h"
 #include "host_main_thread.h"
 #include "host_lifecycle_state.h"
 #include "host_lifecycle_wait.h"
@@ -186,6 +187,20 @@ static void lifecycle_event(enum host_lifecycle_event event) {
     atomic_store(&hold_suspect,suspect);
 }
 
+/* The pause for a player taken away from a game (host_auto_pause.h). */
+static struct host_auto_pause auto_pause;
+
+/* (the game's thread, each frame) what a Start press would do: 0, HOST_AUTO_PAUSE_MENU or HOST_AUTO_PAUSE_STOPS */
+void host_lifecycle_pause_frame(int allow_pause) {
+    host_auto_pause_frame(&auto_pause,allow_pause);
+}
+
+/* (any thread) Presses Start once for a game in play where that does at_least as much; 1 if it pressed. */
+int host_lifecycle_pause_request(int at_least) {
+    if(!host_auto_pause_request(&auto_pause,at_least))return 0;
+    return host_ios_touch_pause();
+}
+
 void host_lifecycle_install(void) {
     if(host_game_thread_enabled() && !host_on_main_thread()){
         host_main_sync(^{ host_lifecycle_install(); });
@@ -208,6 +223,15 @@ void host_lifecycle_install(void) {
         usingBlock:^(NSNotification *notification){
             lifecycle_event(host_scene_is_games((__bridge void *)notification.object)?
                 HOST_LIFECYCLE_GAME_FOREGROUND:HOST_LIFECYCLE_RECHECK);
+        }];
+    /* Control Center, the app switcher, a call or the lock button over a game that Start stops: the
+       player comes back to the pause menu, not to a game that went on without them. A network game
+       cannot stop, so it is left alone. */
+    [center addObserverForName:UISceneWillDeactivateNotification object:nil queue:nil
+        usingBlock:^(NSNotification *notification){
+            if(host_scene_is_games((__bridge void *)notification.object) &&
+                    host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS))
+                host_logf(HOST_LOG_INFO,"lifecycle: the game's scene is no longer active; paused");
         }];
     for(NSNotificationName name in @[UISceneDidActivateNotification,UIApplicationDidBecomeActiveNotification,
         UIApplicationDidEnterBackgroundNotification])

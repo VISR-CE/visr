@@ -50,6 +50,8 @@ def test_paused_touch_input_and_shared_hardware():
                        if line.startswith("static atomic_int glyph_touch_active"))
     primary_pad = next(line for line in source.splitlines() if line.startswith("static SDL_Gamepad *primary_pad("))
     pause = probe_source.inline("port/ios/host/host_touch.m", "host_ios_touch_pause")
+    gate = "\n".join(probe_source.inline("port/ios/host/host_lifecycle.m", name)
+                     for name in ("host_lifecycle_pause_frame", "host_lifecycle_pause_request"))
     if not cc.available():
         raise SkipTest("A C compiler is required for the touch pause probe")
     harness = r'''
@@ -116,6 +118,9 @@ __SETTERS__
 __READER__
 __FRAME_RESET__
 __PAUSE__
+#include "host_auto_pause.h"
+static struct host_auto_pause auto_pause;
+__GATE__
 /* every button, as sdl_gamepad_state reads the pad */
 static unsigned pad_read(void) {
     unsigned down = 0;
@@ -207,12 +212,65 @@ int main(void) {
     host_ios_touch_pause(); sheet_up = 1; host_ios_touch_frame(); sheet_up = 0; host_ios_touch_frame();
     (void)pad_read();
     assert(pad_read() == 1u << SDL_GAMEPAD_BUTTON_START);
-    /* Reset and a replay drop it. */
-    host_ios_touch_pause(); host_ios_touch_reset();
+    host_ios_touch_frame();
     assert(pad_read() == 0);
-    atomic_store(&replay_gate.active, 1); host_ios_touch_pause();
+    /* Letting go of the touches keeps the host's press, whichever comes first: the app resigning asks for both in
+       one turn of the run loop. Start reads pressed for one frame, once. */
+    assert(host_ios_touch_pause()); host_ios_touch_reset();
+    assert(pad_read() == 1u << SDL_GAMEPAD_BUTTON_START);
+    assert(pad_read() == 1u << SDL_GAMEPAD_BUTTON_START);
+    host_ios_touch_frame();
+    assert(pad_read() == 0);
+    host_ios_touch_reset(); assert(host_ios_touch_pause());
+    assert(pad_read() == 1u << SDL_GAMEPAD_BUTTON_START);
+    host_ios_touch_frame();
+    assert(pad_read() == 0);
+    host_ios_touch_frame();
+    assert(pad_read() == 0);
+    /* A replay drops it, and refuses one made under it. */
+    assert(host_ios_touch_pause()); touch_replay_reset();
+    assert(pad_read() == 0);
+    atomic_store(&replay_gate.active, 1); assert(!host_ios_touch_pause());
     atomic_store(&replay_gate.active, 0);
     assert(pad_read() == 0);
+    /* The host's own request (host_lifecycle.m) reaches Start only where a press does as much as the caller needs.
+       A game Start stops: the scene losing its place pauses it, and the touches let go in the same turn. */
+    host_lifecycle_pause_frame(HOST_AUTO_PAUSE_STOPS);
+    assert(host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS)); host_ios_touch_reset();
+    assert(pad_read() == 1u << SDL_GAMEPAD_BUTTON_START);
+    host_ios_touch_frame();
+    assert(pad_read() == 0);
+    host_lifecycle_pause_frame(HOST_AUTO_PAUSE_STOPS); /* not taken yet: no second press */
+    assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+    assert(pad_read() == 0);
+    host_lifecycle_pause_frame(0);
+    host_ios_touch_reset(); host_lifecycle_pause_frame(HOST_AUTO_PAUSE_STOPS); /* the other order */
+    assert(host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+    assert(pad_read() == 1u << SDL_GAMEPAD_BUTTON_START);
+    host_ios_touch_frame();
+    assert(pad_read() == 0);
+    host_lifecycle_pause_frame(0);
+    /* A network game goes on under its menu: left alone by a caller that wants the game stopped, and the level is
+       still there for one that only wants the menu (a display unplugged). */
+    host_lifecycle_pause_frame(HOST_AUTO_PAUSE_MENU);
+    assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+    assert(pad_read() == 0);
+    assert(host_lifecycle_pause_request(HOST_AUTO_PAUSE_MENU));
+    assert(pad_read() == 1u << SDL_GAMEPAD_BUTTON_START);
+    host_ios_touch_frame();
+    assert(pad_read() == 0);
+    /* A menu, loading or a cutscene: nothing. */
+    host_lifecycle_pause_frame(0);
+    assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_MENU));
+    assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+    assert(pad_read() == 0);
+    /* Under a replay the request says it did not press. */
+    host_lifecycle_pause_frame(HOST_AUTO_PAUSE_STOPS);
+    atomic_store(&replay_gate.active, 1);
+    assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+    atomic_store(&replay_gate.active, 0);
+    assert(pad_read() == 0);
+    host_lifecycle_pause_frame(0);
     /* A new press after a read must survive the next poll even if it was
        released before that poll. */
     button_state(SDL_GAMEPAD_BUTTON_SOUTH, YES); button_state(SDL_GAMEPAD_BUTTON_SOUTH, NO);
@@ -319,7 +377,7 @@ int main(void) {
         executable = Path(temporary) / "touch_pause"
         probe.write_text(harness.replace("__READER__", reader).replace("__GLYPH_STATE__", glyph_state)
                          .replace("__LATCHES__", latches).replace("__SETTERS__", setters)
-                         .replace("__PAUSE__", pause)
+                         .replace("__PAUSE__", pause).replace("__GATE__", gate)
                          .replace("__FRAME_RESET__", frame_reset).replace("__PRIMARY_PAD__", primary_pad))
         # SDL itself is not needed (nor installed on every CI runner): host_gamepad_merge.h gets these few names
         (Path(temporary) / "SDL3").mkdir()

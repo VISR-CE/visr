@@ -33,6 +33,8 @@ int host_external_active(void);
 int host_display_supports_portrait(void);
 /* Fractions of the window: left, right, top, bottom; zero on an external display. */
 void host_external_safe_insets(float *insets);
+/* allow_pause: what a Start press would do now (0 nothing wanted, 1 open the pause menu over a game that goes on,
+2 open it and stop the game; port/ios/host/host_auto_pause.h) */
 void host_external_commit(int allow_pause);
 /* dynamic resolution (port/ios/host/host_perf_hooks.c): asked between frames
 (d3d8_device.c's screen_mode_choose) with the lines the scene would render at
