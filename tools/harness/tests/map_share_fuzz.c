@@ -38,7 +38,11 @@ enum
 {
 	FAKE_FILES = 2,
 	FRAMES_PER_DOWNLOAD = 600,
-	PENDING_BYTES = 0x10000,
+	/* (the bytes not read yet: room for all a machine was asked for at
+	once, of which the frames of the fuzz take a part) */
+	PENDING_BYTES = 0x100000,
+	FUZZ_PENDING_BYTES = 0x10000,
+	HONEST_UPDATES = 1000,
 };
 
 /* the fake world: a clock, the bytes the other end sent that were not read
@@ -51,6 +55,8 @@ static long fake_pending_read;
 /* (one frame in this many is a random one: few in most downloads, so that
 they get to their end, and many in the others) */
 static long fake_noise = 400;
+/* (a read gives all there is room for, not a part of it) */
+static boolean fake_whole_reads;
 static boolean fake_ended;
 static const unsigned long fake_sizes[FAKE_FILES] = {2 * MAP_SHARE_PIECE_BYTES + 1000, 700};
 static struct map_share_file fake_catalog_file;
@@ -177,7 +183,7 @@ static short read_endpoint(struct transport_endpoint *endpoint, void *buffer, sh
 	if (bytes <= 0)
 		return _transport_result_operation_would_block;
 	/* (in the parts a connection gives them in) */
-	part = 1 + fake_below(fake_below(4) ? 0x4000 : 9);
+	part = fake_whole_reads ? bytes : 1 + fake_below(fake_below(4) ? 0x4000 : 9);
 	bytes = MIN(MIN(bytes, (long)size), part);
 	memcpy(buffer, fake_pending + fake_pending_read, (size_t)bytes);
 	fake_pending_read += bytes;
@@ -551,6 +557,163 @@ static void fake_checks(unsigned long seed, long download_number, long frame)
 	}
 }
 
+/* what was read goes from the bytes not read yet */
+static void fake_pending_compact(void)
+{
+	memmove(fake_pending, fake_pending + fake_pending_read, (size_t)(fake_pending_size - fake_pending_read));
+	fake_pending_size -= fake_pending_read;
+	fake_pending_read = 0;
+}
+
+/* a download whose files have their hashes, and one machine the host named */
+static struct connection *fake_plain_download_begin(void)
+{
+	struct download *download = &map_share_globals.download;
+	struct connection *connection;
+	short index;
+	long piece;
+
+	fake_download_begin();
+	for (index = 0; index < FAKE_FILES; index++)
+	{
+		struct download_file *file = &download->files[index];
+
+		if (file->state == _file_transferring)
+			continue;
+		for (piece = 0; piece < file->piece_count; piece++)
+			fake_piece_hash(index, piece, file->hashes_coming + piece * MAP_SHARE_HASH_BYTES);
+		file->piece_hashes = file->hashes_coming;
+		file->hashes_coming = NULL;
+		file->state = _file_transferring;
+	}
+	connection = fake_connection_new(0);
+	if (!connection->outgoing)
+	{
+		connection->outgoing = TRUE;
+		connection->file_count = FAKE_FILES;
+		for (index = 0; index < FAKE_FILES; index++)
+			memcpy(connection->file_hashes[index], download->files[index].hash, MAP_SHARE_HASH_BYTES);
+	}
+	connection->source = 0;
+	return connection;
+}
+
+static void fake_hello_and_states(void)
+{
+	struct download *download = &map_share_globals.download;
+	short file;
+
+	put_long(fake_body, FRAME_MAGIC);
+	fake_body[4] = FRAME_VERSION;
+	fake_body[5] = FAKE_FILES;
+	for (file = 0; file < FAKE_FILES; file++)
+		memcpy(fake_body + 6 + file * MAP_SHARE_HASH_BYTES, download->files[file].hash, MAP_SHARE_HASH_BYTES);
+	fake_frame(_frame_hello, fake_body, 6 + FAKE_FILES * MAP_SHARE_HASH_BYTES);
+	for (file = 0; file < FAKE_FILES; file++)
+	{
+		fake_body[0] = (byte)file;
+		fake_body[1] = _have_all;
+		fake_frame(_frame_state, fake_body, 2);
+	}
+}
+
+/* a machine that answers at once and in full: each piece asked of it, whole,
+before the next update. The updates the download takes, which a limit on the
+frames of one update must not add to; NONE if it does not end */
+static long fake_honest_download(void)
+{
+	struct download *download = &map_share_globals.download;
+	struct connection *connection = fake_plain_download_begin();
+	boolean answered[FAKE_FILES][8];
+	long updates;
+	short index;
+
+	memset(answered, 0, sizeof(answered));
+	fake_whole_reads = TRUE;
+	fake_hello_and_states();
+	for (updates = 1; updates <= HONEST_UPDATES && connection->used && !fake_ended; updates++)
+	{
+		fake_pending_compact();
+		for (index = 0; index < connection->request_count; index++)
+		{
+			struct request *request = &connection->requests[index];
+			unsigned long start = (unsigned long)request->piece * MAP_SHARE_PIECE_BYTES;
+			unsigned long piece_bytes = MIN(MAP_SHARE_PIECE_BYTES, fake_sizes[request->file] - start);
+			unsigned long offset;
+			short file;
+
+			if (answered[request->file][request->piece])
+				continue;
+			answered[request->file][request->piece] = TRUE;
+			for (offset = 0; offset < piece_bytes; offset += MAP_SHARE_BLOCK_BYTES)
+			{
+				unsigned long bytes = MIN(MAP_SHARE_BLOCK_BYTES, piece_bytes - offset);
+				unsigned long position;
+
+				for (file = 0; file < connection->file_count; file++)
+				{
+					if (connection->download_file[file] == request->file)
+						fake_body[0] = (byte)file;
+				}
+				put_long(fake_body + 1, (unsigned long)request->piece);
+				put_long(fake_body + 5, offset);
+				for (position = 0; position < bytes; position++)
+					fake_body[9 + position] = fake_byte_of(request->file, start + offset + position);
+				fake_frame(_frame_block, fake_body, 9 + (long)bytes);
+			}
+		}
+		connection_read(connection);
+		if (!connection->used)
+			break;
+		connection->output_size = 0;
+		connection_ask(connection);
+		if (download->files[0].have_count == download->files[0].piece_count &&
+			download->files[1].have_count == download->files[1].piece_count)
+		{
+			download_finish();
+		}
+	}
+	fake_whole_reads = FALSE;
+	if (!fake_ended)
+		updates = NONE;
+	fake_download_end();
+	return updates;
+}
+
+/* a machine that never stops: small frames, more of them than one update
+handles. The most frames one update handled, and whether the rest were all
+handled by later ones, none lost */
+static long fake_flood(boolean *whole)
+{
+	struct connection *connection = fake_plain_download_begin();
+	long frames = 4 * INPUT_BYTES / 5;
+	long most = 0;
+	long handled = 0;
+	long updates;
+	long index;
+
+	fake_whole_reads = TRUE;
+	fake_hello_and_states();
+	connection_read(connection);
+	for (index = 0; index < frames; index++)
+		fake_frame(_frame_keep_alive, fake_body, 0);
+	for (updates = 0; updates < frames && connection->used && handled < frames; updates++)
+	{
+		long before = fake_pending_size - fake_pending_read + connection->input_size;
+		long now;
+
+		connection_read(connection);
+		now = (before - (fake_pending_size - fake_pending_read + connection->input_size)) / 5;
+		handled += now;
+		if (now > most)
+			most = now;
+	}
+	*whole = connection->used && handled == frames && !connection->input_size;
+	fake_whole_reads = FALSE;
+	fake_download_end();
+	return most;
+}
+
 int main(int argc, char **argv)
 {
 	unsigned long seed = argc > 1 ? strtoul(argv[1], NULL, 10) : 1;
@@ -561,8 +724,25 @@ int main(int argc, char **argv)
 	long pieces = 0;
 	boolean right;
 	short reads;
+	long honest;
+	long flood;
+	boolean whole;
 
 	fake_random_state = seed ? seed : 1;
+	honest = fake_honest_download();
+	printf("honest %ld updates\n", honest);
+	flood = fake_flood(&whole);
+	if (honest == NONE || !whole)
+	{
+		printf("the plain download did not end, or frames were lost: honest %ld, flood whole %d\n", honest, (int)whole);
+		return CHECK_FAILED;
+	}
+	if (flood > MAXIMUM_FRAMES_PER_READ)
+	{
+		printf("one update handled %ld frames of one connection, more than %d\n", flood, (int)MAXIMUM_FRAMES_PER_READ);
+		return CHECK_FAILED;
+	}
+	printf("flood %ld frames in one update\n", flood);
 	for (download_number = 0; download_number < downloads; download_number++)
 	{
 		fake_download_begin();
@@ -585,7 +765,7 @@ int main(int argc, char **argv)
 					fake_any_frame();
 				else
 					right = TRUE;
-			} while (!fake_below(fake_noise) && fake_pending_size < PENDING_BYTES - 0x8010);
+			} while (!fake_below(fake_noise) && fake_pending_size < FUZZ_PENDING_BYTES - 0x8010);
 			/* (what it was sent goes, or now and then stays in its way) */
 			if (fake_below(10))
 				connection->output_size = 0;

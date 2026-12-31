@@ -3,6 +3,7 @@ functions it calls), fed changed and random frames under the address and undefin
 arrives, nothing is read or written out of bounds, and nothing of the download is left pointing at freed memory. The
 real code against the fake download of tools/harness/tests/map_share_fuzz.c."""
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -31,9 +32,15 @@ FUNCTIONS = ("put_long", "get_long", "elapsed", "current_file_with_hash", "downl
              "frame_hashes_request", "frame_hashes", "connection_read")
 
 # a check taken out of the code and the function it is in: the sanitizers must stop the run
+# the limit on the frames of one connection handled in one update, taken away
+FRAME_LIMIT = ("frames < MAXIMUM_FRAMES_PER_READ && ", "")
+# ... and made far too small, to show the count of updates below can see a limit
+FRAME_LIMIT_OF_ONE = ("frames < MAXIMUM_FRAMES_PER_READ && ", "frames < 1 && ")
+
 NEGATIVE_CONTROLS = {
     "block_past_piece": (("bytes > piece_bytes - offset || ", ""), "frame_block"),
     "hashes_past_file": (("count > file->piece_count - file->hashes_received)", "0)"), "frame_hashes"),
+    "frames_without_limit": (FRAME_LIMIT, "connection_read"),
 }
 
 
@@ -94,3 +101,24 @@ def test_negative_control(control, tmp_path):
     fault, faulty_function = NEGATIVE_CONTROLS[control]
     status, output = run(build(tmp_path, fault, faulty_function), *RUNS[0])
     assert status != 0, f"map_share.c with a fault ({control}) ran clean: the test cannot see it"
+
+
+def honest_updates(output):
+    """The updates the fixture's full-speed download took."""
+    found = re.search(r"^honest (\d+) updates$", output, re.MULTILINE)
+    assert found, output
+    return int(found.group(1))
+
+
+def test_frame_limit_does_not_slow_a_download(executable, tmp_path):
+    """A machine that answers every request whole before the next update is the
+    fastest a download can go. With the limit it must take the same number of
+    updates as without, and the count must be able to show a limit that is too
+    small."""
+    limited = honest_updates(run(executable, *RUNS[0])[1])
+    for name in ("unlimited", "one"):
+        (tmp_path / name).mkdir()
+    unlimited = honest_updates(run(build(tmp_path / "unlimited", FRAME_LIMIT, "connection_read"), *RUNS[0])[1])
+    one = honest_updates(run(build(tmp_path / "one", FRAME_LIMIT_OF_ONE, "connection_read"), *RUNS[0])[1])
+    assert limited == unlimited, f"the limit slows a download: {limited} updates, {unlimited} without it"
+    assert one > unlimited, "a limit of one frame an update did not slow the download: the count cannot see one"

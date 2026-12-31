@@ -117,6 +117,10 @@ enum
 	/* pieces asked of one connection at once, and of all of them; pieces
 	another machine may ask of this one at once */
 	REQUESTS_PER_CONNECTION = 2,
+	/* the frames of one connection handled in one update, the rest left
+	for the next: twice the blocks of the pieces asked of it at once, more
+	than a machine has to say between two updates */
+	MAXIMUM_FRAMES_PER_READ = 2 * REQUESTS_PER_CONNECTION * (MAP_SHARE_PIECE_BYTES / MAP_SHARE_BLOCK_BYTES),
 	MAXIMUM_PIECES_IN_FLIGHT = 16,
 	/* (of those, the pieces asked at once of the machines that connected
 	to this one, which the host did not name: the rest are kept for the
@@ -2713,6 +2717,8 @@ static void frame_hashes(
 static void connection_read(
 	struct connection *connection)
 {
+	long frames = 0;
+
 	for (;;)
 	{
 		long result;
@@ -2733,7 +2739,7 @@ static void connection_read(
 			if (!result && connection->input_size < 5)
 				return;
 		}
-		while (connection->used && connection->input_size - offset >= 5)
+		while (connection->used && frames < MAXIMUM_FRAMES_PER_READ && connection->input_size - offset >= 5)
 		{
 			unsigned long length = get_long(connection->input + offset);
 			byte type;
@@ -2751,6 +2757,7 @@ static void connection_read(
 			body = connection->input + offset + 5;
 			size = (long)length - 1;
 			offset += 4 + (long)length;
+			frames++;
 			/* (heard from: a whole frame, not a byte at a time) */
 			connection->heard_at = system_milliseconds();
 			if (type != _frame_hello && !connection->hello_heard)
@@ -2777,8 +2784,9 @@ static void connection_read(
 			csmemmove(connection->input, connection->input + offset, connection->input_size - offset);
 			connection->input_size -= offset;
 		}
-		/* (nothing more to read, or a frame not whole yet) */
-		if (connection->input_size < INPUT_BYTES)
+		/* (nothing more to read, a frame not whole yet, or enough of them
+		for one update) */
+		if (connection->input_size < INPUT_BYTES || frames >= MAXIMUM_FRAMES_PER_READ)
 			return;
 	}
 }
