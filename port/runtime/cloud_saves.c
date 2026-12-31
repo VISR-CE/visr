@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include <zlib.h>
 
@@ -34,6 +35,7 @@ void cloud_saves_set_save_io(const struct save_writer_io *io)
 #define PAYLOAD_MAGIC "VISRSAV1"
 #define MAX_BASES (CLOUD_MAX_SLOTS * 3)
 #define MAX_NOTICES 16
+#define DELETES_NOTE_SIZE 48  /* the name of a note of profiles removed on this device */
 #define STATE_HEADER "visr-cloud-saves\t1"
 
 /* ---------- SHA-256 */
@@ -733,6 +735,8 @@ struct cloud_engine
 	   stays until they have. They are read once: a note read again later would be measured against what the device
 	   holds by then, and would delete a profile made after it. */
 	int deletes_taken;
+	char deletes_note[DELETES_NOTE_SIZE];  /* the taken note's name, in the state file until the note is gone: an app
+	                                          that ended between the two does not read it again */
 	struct { char slot[CLOUD_SLOT_ID_SIZE], key[CLOUD_KEY_SIZE]; } keys[CLOUD_MAX_SLOTS];
 	int key_count;
 	/* What a profile's record holds without the save writer's own files (save_writer_owns_file), which earlier
@@ -1429,6 +1433,8 @@ static void state_save(struct cloud_engine *engine)
 	/* (an earlier build leaves this line out when it writes the file) */
 	if (!engine->older_bases)
 		fprintf(file, "rules\t2\n");
+	if (engine->deletes_note[0])
+		fprintf(file, "note\t%s\n", engine->deletes_note);
 	for (i = 0; i < engine->content_count; i++)
 		fprintf(file, "content\t%s\t%s\t%s\n", engine->contents[i].unit, engine->contents[i].record, engine->contents[i].content);
 	for (i = 0; i < engine->receiving_count; i++)
@@ -1458,7 +1464,8 @@ static void state_save(struct cloud_engine *engine)
 	if (engine->deletes_taken)
 	{
 		snprintf(temp, sizeof(temp), "%s.deleted.taken", engine->state_path);
-		unlink(temp);
+		if (unlink(temp) == 0 || errno == ENOENT)
+			engine->deletes_note[0] = 0;
 		engine->deletes_taken = 0;
 	}
 }
@@ -1502,6 +1509,8 @@ static void state_load(struct cloud_engine *engine)
 		count = split_fields(line, fields, 8);
 		if (!strcmp(fields[0], "device") && count == 2 && strlen(fields[1]) == 32)
 			copy_text(engine->device_id, sizeof(engine->device_id), fields[1]);
+		else if (!strcmp(fields[0], "note") && count == 2)
+			copy_text(engine->deletes_note, sizeof(engine->deletes_note), fields[1]);
 		else if (!strcmp(fields[0], "account") && count == 2)
 			copy_text(engine->account, sizeof(engine->account), fields[1]);
 		else if (!strcmp(fields[0], "paused") && count == 3)
@@ -3107,14 +3116,20 @@ static pthread_mutex_t deletes_file_lock = PTHREAD_MUTEX_INITIALIZER;
 
 void cloud_note_local_delete(const char *state_path, const char *slot)
 {
-	char path[1100], line[CLOUD_SLOT_ID_SIZE + 1];
+	static unsigned serial;
+	char path[1100], line[CLOUD_SLOT_ID_SIZE + DELETES_NOTE_SIZE + 3];
+	struct timespec now;
 	int fd;
 
 	if (!cloud_slot_id_valid(slot))
 		return;
 	snprintf(path, sizeof(path), "%s.deleted", state_path);
-	snprintf(line, sizeof(line), "%s\n", slot);
+	clock_gettime(CLOCK_REALTIME, &now);
 	pthread_mutex_lock(&deletes_file_lock);
+	/* the second line names the note (an earlier build passes over it): two notes never have the same name, also when
+	   they are about the same profile */
+	snprintf(line, sizeof(line), "%s\n#%llx-%lx-%x-%x\n", slot, (unsigned long long)now.tv_sec, (unsigned long)now.tv_nsec,
+		(unsigned)getpid(), ++serial);
 	fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
 	if (fd >= 0)
 	{
@@ -3127,7 +3142,7 @@ void cloud_note_local_delete(const char *state_path, const char *slot)
 
 static void deletes_take(struct cloud_engine *engine)
 {
-	char path[1100], taken[1100], line[64];
+	char path[1100], taken[1100], line[CLOUD_SLOT_ID_SIZE + DELETES_NOTE_SIZE + 3], note[DELETES_NOTE_SIZE] = "";
 	FILE *file;
 	int none;
 
@@ -3140,7 +3155,8 @@ static void deletes_take(struct cloud_engine *engine)
 		state_save(engine);
 		return;
 	}
-	/* one left by an app that ended before the state file was written is read again, against the same state file */
+	/* one left by an app that ended before the state file was written is read again, against the same state file. One
+	   whose name is in the state file was read, and only has to go. */
 	pthread_mutex_lock(&deletes_file_lock);
 	none = access(taken, F_OK) != 0 && rename(path, taken) != 0;
 	pthread_mutex_unlock(&deletes_file_lock);
@@ -3150,11 +3166,20 @@ static void deletes_take(struct cloud_engine *engine)
 	while (file && fgets(line, sizeof(line), file))
 	{
 		line[strcspn(line, "\r\n")] = 0;
+		if (line[0] == '#')
+			copy_text(note, sizeof(note), line + 1);
+	}
+	if (file)
+		rewind(file);
+	while (file && !(note[0] && !strcmp(note, engine->deletes_note)) && fgets(line, sizeof(line), file))
+	{
+		line[strcspn(line, "\r\n")] = 0;
 		cloud_engine_local_delete(engine, line);
 	}
 	if (!file)
 		return;
 	fclose(file);
+	copy_text(engine->deletes_note, sizeof(engine->deletes_note), note);
 	engine->deletes_taken = 1;
 	engine->dirty = 1;
 	state_save(engine);

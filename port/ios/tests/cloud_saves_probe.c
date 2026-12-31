@@ -8,6 +8,7 @@
 #include <assert.h>
 #include <dirent.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <ftw.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -1556,6 +1557,45 @@ static void test_delete_noted_with_full_storage(void)
 	device_end(&a); device_end(&b);
 }
 
+/* fake: the system's unlink, which leaves a taken note of deletions where it is while a test asks for that, as an app
+   does that ends right after it wrote the state file */
+static int taken_note_stays;
+
+int unlink(const char *path)
+{
+	static int (*system_unlink)(const char *);
+
+	if (!system_unlink)
+		*(void **)&system_unlink = dlsym(RTLD_NEXT, "unlink");
+	if (taken_note_stays && strstr(path, ".deleted.taken"))
+	{
+		errno = EIO;
+		return -1;
+	}
+	return system_unlink(path);
+}
+
+/* The state file has the deletion, but the note could not be removed. The player makes the profile anew, and the next
+   launch finds the note. */
+static void test_delete_noted_and_read_before_a_crash(void)
+{
+	struct device a, b;
+
+	two_in_step(&a, &b);
+	taken_note_stays = 1;
+	game_deletes(&a, SLOT);
+	CHECK(running(&a) == CLOUD_STATE_IDLE && cloud_is_deleted("slot-" SLOT));
+	put_profile(&a, SLOT, "Chief", 1, 7, 20);
+	CHECK(running(&a) == CLOUD_STATE_IDLE && !cloud_is_deleted("slot-" SLOT));
+	taken_note_stays = 0;
+	CHECK(launch(&a) == CLOUD_STATE_IDLE);
+	CHECK(has_file(&a, SLOT, "blam.sav") && file_variation(&a, SLOT, "blam.sav") == 7 && !cloud_is_deleted("slot-" SLOT));
+	/* the same profile deleted again is a new note */
+	game_deletes(&a, SLOT);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && cloud_is_deleted("slot-" SLOT) && !has_file(&a, SLOT, "blam.sav"));
+	device_end(&a); device_end(&b);
+}
+
 static void test_delete_loses_to_newer_progress(void)
 {
 	struct device a, b;
@@ -2573,6 +2613,7 @@ int main(int argc, char **argv)
 		{ "updated with the writer's files there", test_updated_with_the_writers_files_there },
 		{ "deleted while a pass takes the notes", test_deleted_while_a_pass_takes_the_notes },
 		{ "a delete noted with full storage", test_delete_noted_with_full_storage },
+		{ "a delete noted and read before a crash", test_delete_noted_and_read_before_a_crash },
 		{ "a copy that goes meanwhile", test_a_copy_that_goes_meanwhile },
 		{ "what cannot be read waits", test_what_cannot_be_read_waits },
 		{ "a deletion waits for a failed fetch", test_a_deletion_waits_for_a_failed_fetch },
