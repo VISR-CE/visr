@@ -1549,6 +1549,28 @@ static void stun_update(void)
 	}
 }
 
+/* whether this network's NAT gives each destination its own port, from the
+newest answer of every server (so the mark also goes when they agree again,
+as after a move to another network) */
+static void stun_judge_strict(void)
+{
+	unsigned short ports[MAXIMUM_STUN_SERVERS];
+	int index, count = 0, strict;
+
+	for (index = 0; index < p2p.stun_count && count < MAXIMUM_STUN_SERVERS; index++)
+	{
+		if (p2p.stun[index].has_mapped)
+			ports[count++] = p2p.stun[index].mapped.port;
+	}
+	strict = p2p_reach_strict(p2p.reported_symmetric, ports, count);
+	if (strict && !p2p.reported_symmetric)
+	{
+		platform_log("Internet play: this network's NAT gives each destination its own "
+			"port, so it can only connect to machines behind more lenient ones");
+	}
+	p2p.reported_symmetric = strict;
+}
+
 static void stun_received(const unsigned char *packet, int size, const struct sockaddr_in *from)
 {
 	int index;
@@ -1593,35 +1615,6 @@ static void stun_received(const unsigned char *packet, int size, const struct so
 				for (byte = 0; byte < 4; byte++)
 					ip[byte] ^= packet[4 + byte];
 			}
-			if (!server->has_mapped)
-			{
-				char text[32];
-				int other;
-
-				memcpy(&server->mapped.address, ip, 4);
-				memcpy(&server->mapped.port, port, 2);
-				server->has_mapped = 1;
-				platform_log("Internet play: this machine's public address is %s (from %s)",
-					address_text(server->mapped.address, server->mapped.port, text), server->host);
-				for (other = 0; other < p2p.stun_count; other++)
-				{
-					if (other != index && p2p.stun[other].has_mapped &&
-						p2p.stun[other].mapped.port != server->mapped.port && !p2p.reported_symmetric)
-					{
-						platform_log("Internet play: this network's NAT gives each destination its own "
-							"port, so it can only connect to machines behind more lenient ones");
-						p2p.reported_symmetric = 1;
-					}
-				}
-			}
-			else
-			{
-				memcpy(&server->mapped.address, ip, 4);
-				memcpy(&server->mapped.port, port, 2);
-			}
-			break;
-		}
-		offset += 4 + ((length + 3) & ~3);
 			/* (an answer naming an address nothing can be reached at is
 			not this machine's: it is neither kept nor given to players) */
 			if (!p2p_reach_mapped(((unsigned long)ip[0] << 24) | ((unsigned long)ip[1] << 16) |
@@ -1633,6 +1626,25 @@ static void stun_received(const unsigned char *packet, int size, const struct so
 				server->reported_unusable = 1;
 				break;
 			}
+			if (!server->has_mapped)
+			{
+				char text[32];
+
+				memcpy(&server->mapped.address, ip, 4);
+				memcpy(&server->mapped.port, port, 2);
+				server->has_mapped = 1;
+				platform_log("Internet play: this machine's public address is %s (from %s)",
+					address_text(server->mapped.address, server->mapped.port, text), server->host);
+			}
+			else
+			{
+				memcpy(&server->mapped.address, ip, 4);
+				memcpy(&server->mapped.port, port, 2);
+			}
+			stun_judge_strict();
+			break;
+		}
+		offset += 4 + ((length + 3) & ~3);
 	}
 }
 
@@ -1720,6 +1732,9 @@ static void network_resumed(unsigned long stopped)
 		p2p.stun[index].has_mapped = 0;
 		p2p.stun[index].attempts = 0;
 	}
+	/* (the network may be another one now: whether its NAT is strict is
+	found again from the new answers) */
+	p2p.reported_symmetric = 0;
 	/* (and the router's forwarding asked for again, for the socket opened
 	again and in case its lease lapsed during the stop) */
 	p2p.upnp_renew_now = 1;

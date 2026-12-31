@@ -776,6 +776,14 @@ required('port/linux/src/p2p.c',
     'if (p2p.upnp_forwarded && p2p_lease_over(p2p_now(), p2p.upnp_lease_time, p2p.upnp_lease_seconds))',
     'p2p.upnp_lease_seconds = posix_upnp_lease_seconds();',
     'the router did not renew the forwarding: %s')
+# the reach probe's call sites (reach-probe above)
+required('port/linux/src/p2p.c',
+    'return p2p_reach_candidate(network_long(candidate->address), candidate->port);',
+    'if (p2p_probe_allowed(&p2p.probes, peer->candidates[candidate].address, p2p_now()))',
+    'p2p_probe_answered(&p2p.probes, address, now);',
+    'if (!p2p_reach_mapped(((unsigned long)ip[0] << 24)',
+    'strict = p2p_reach_strict(p2p.reported_symmetric, ports, count);',
+    "found again from the new answers) */\n\tp2p.reported_symmetric = 0;")
 required('source/networking/network_server_manager.c',
          'if (network_game_server_client_machine_away(machine))\n\t\treturn FALSE;')
 required('source/networking/network_connection.c', '!network_connection_peer_away(connection))\n\t\t\t{')
