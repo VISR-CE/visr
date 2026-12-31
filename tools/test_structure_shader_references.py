@@ -125,6 +125,9 @@ int main(int argc, char **argv)
     if (kind == 'p' && where == 2) mirrors[1].plane.n.j = 0;
     if (kind == 'p' && where == 3) mirrors[1].plane.n.j = 1e30f;
     if (kind == 'p' && where == 4) mirrors[1].plane.d = NAN;
+    if (kind == 'p' && where == 5) mirrors[1].plane.n.j = 0.70710678f; /* a view along it has no direction */
+    if (kind == 'p' && where == 6) mirrors[1].plane.n.j = 1.001f;      /* not quite a unit, but a plane */
+    if (kind == 'p' && where == 7) mirrors[1].plane.n.j = 0.95f;
 
     for (index = 0; index < 3; index++)
     {
@@ -173,14 +176,14 @@ def binary():
     parts = [
         PRELUDE,
         "#define long int  /* the game's long is 32 bits */\n#define __inline static",
-        probe_source.function(REAL_MATH, "magnitude_squared3d"),
+        probe_source.inline(REAL_MATH, "dot_product3d"),
         probe_source.function(REAL_MATH, "valid_real"),
-        probe_source.function(REAL_MATH, "valid_realcmp"),
-        probe_source.function(REAL_MATH, "valid_real_normal3d"),
-        probe_source.function(REAL_MATH, "valid_real_plane3d"),
         "#undef __inline\n#undef long",
         probe_source.macro(DEFINITIONS_HEADER, FETCH),
         probe_source.function(SCHEMA, CLAMP),
+        probe_source.macro(SCHEMA, "MIRROR_NORMAL_COLLAPSE_MARGIN"),
+        probe_source.macro(SCHEMA, "MAXIMUM_MIRROR_NORMAL_LENGTH_SQUARED"),
+        probe_source.function(SCHEMA, "mirror_plane_reflects"),
         probe_source.function(SCHEMA, MIRRORS),
         probe_source.function(DEFINITIONS, SEARCH),
         MAIN,
@@ -255,11 +258,19 @@ def test_a_mirror_without_a_shader_is_dropped(binary):
     assert [line for line in lines if line.startswith("mirror ")] == ["mirror a shader 11", "mirror c shader 13"]
 
 
-@pytest.mark.parametrize("where", range(5), ids=["nan", "infinite", "zero", "long", "nan-distance"])
+@pytest.mark.parametrize("where", range(6), ids=["nan", "infinite", "zero", "long", "nan-distance", "half"])
 def test_a_mirror_whose_plane_is_no_plane_is_dropped(binary, where):
     lines = run(binary, "plane", where)
     assert [line for line in lines if line.startswith("mirror ")] == ["mirror a shader 11", "mirror c shader 13"]
     assert lines[-1] == "corrections 1"
+
+
+@pytest.mark.parametrize("where", [6, 7], ids=["long", "short"])
+def test_a_mirror_whose_normal_is_not_quite_a_unit_is_left_alone(binary, where):
+    lines = run(binary, "plane", where)
+    assert [line for line in lines if line.startswith("mirror ")] == [
+        "mirror a shader 11", "mirror b shader 12", "mirror c shader 13"]
+    assert lines[-1] == "corrections 0"
 
 
 @pytest.mark.parametrize("path,name", READERS)

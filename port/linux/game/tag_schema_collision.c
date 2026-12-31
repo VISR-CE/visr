@@ -1404,10 +1404,32 @@ static boolean structure_material_surfaces_clamp(
 	return TRUE;
 }
 
+/* whether the camera can be reflected about a plane (render_camera_mirror).
+Its normal need not be of length one: render_camera_build_frustum scales the
+reflected camera's axes itself, so one that is a little off reflects as any
+other. It halts only on a camera without three axes at right angles, which a
+normal gives that is not finite, whose length squared is within a two-hundredth of
+a half (looking along it then reflects to a direction too short to scale back
+up), or that is so long that the reflected forward and up come out alike. A normal of no length does not halt,
+but there is no projecting onto its plane, and so no picture. */
+#define MIRROR_NORMAL_COLLAPSE_MARGIN 0.0052f
+#define MAXIMUM_MIRROR_NORMAL_LENGTH_SQUARED 10000.0f
+
+static boolean mirror_plane_reflects(
+	real_plane3d const *plane)
+{
+	real length_squared = dot_product3d(&plane->n, &plane->n);
+
+	return valid_real(plane->d) &&
+		length_squared > 0.0f &&
+		length_squared < MAXIMUM_MIRROR_NORMAL_LENGTH_SQUARED &&
+		fabs(length_squared - 0.5f) > MIRROR_NORMAL_COLLAPSE_MARGIN;
+}
+
 /* a mirror the camera sees reflects as its shader says
-(structure_visibility.c), and there is no reflecting with none; the camera
-is reflected about its plane (render_camera_mirror), which halts on one that
-is no plane. A mirror without either is no mirror of its cluster's. */
+(structure_visibility.c), and there is no reflecting with none, nor about a
+plane that is none (above). A mirror without either is no mirror of its
+cluster's. */
 static void structure_cluster_mirrors_check(
 	struct tag_validation *validation,
 	struct structure_cluster_schema *cluster,
@@ -1425,7 +1447,7 @@ static void structure_cluster_mirrors_check(
 				cluster_index, index);
 			continue;
 		}
-		if (!valid_real_plane3d(&mirrors[index].plane))
+		if (!mirror_plane_reflects(&mirrors[index].plane))
 		{
 			tag_validate_correct(validation, "cluster %d's mirror %ld has no plane: no mirror",
 				cluster_index, index);
