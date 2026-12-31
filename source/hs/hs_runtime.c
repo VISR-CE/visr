@@ -279,6 +279,7 @@ symbols in this file:
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "saved games/game_state.h"
+#include "tag_files/tag_groups.h"
 #include "text/draw_string.h"
 #include "cseries/errors.h"
 #include "main/console.h"
@@ -2116,8 +2117,8 @@ void hs_return(
 }
 
 /* port: whether a script value of this type names an element its scenario
-has, or one of its enumeration's values. Every other type is always valid
-here. */
+has, one of its enumeration's values, or a tag of its kind. Every other type
+is always valid here. */
 static boolean hs_scenario_index_argument_valid(
 	short type,
 	long value)
@@ -2131,6 +2132,10 @@ static boolean hs_scenario_index_argument_valid(
 	it, store it or switch on it, and an unknown corner halts the HUD */
 	if (HS_TYPE_IS_ENUM(type))
 		return index>=0 && index<hs_enum_table[type-_hs_type_enum_game_difficulty].count;
+	/* a sound, an effect or another tag: tag_get halts on one the map does not
+	have, or has as another kind of tag */
+	if (HS_TYPE_IS_TAG_REFERENCE(type))
+		return tag_index_is_group(value, hs_tag_reference_type_group_tags[type-_hs_type_sound]);
 
 	switch (type)
 	{

@@ -5,7 +5,8 @@ The class: a map's compiled scripts are data the map supplies. An argument of a 
 cutscene flag, a trigger volume, a chapter title, a recorded animation, a device group, a command list, a starting
 profile, a conversation, a camera point) is an index into a scenario block, and the functions read the block with it.
 The compiler only writes the index of a name it found, so only a damaged map holds one outside its block. A value of an
-enumeration (a team, an AI state, an actor type, a HUD corner) comes from the map the same way.
+enumeration (a team, an AI state, an actor type, a HUD corner) comes from the map the same way, and so does a tag (a
+sound, an effect, an animation graph).
 
 The probe runs the real `hs_macro_function_evaluate` of `source/hs/hs_runtime.c`, which every script function gets its
 arguments from, over a scenario with two elements in each block.
@@ -62,6 +63,13 @@ static void *element(struct tag_block const *block, long index, size_t size)
     if (index < 0 || index >= block->count) { puts("an element past its block was read"); exit(1); }
     return (byte *)block->address + (size_t)index * size;
 }
+typedef unsigned int tag;
+/* a map with one tag, an effect */
+#define EFFECT_TAG 0x65660001
+static boolean tag_index_is_group(long tag_index, long group_tag)
+{
+    return tag_index == EFFECT_TAG && group_tag == 'effe';
+}
 typedef boolean (*hs_function_parse_proc)(short function_index, long expression_index);
 typedef void (*hs_evaluate_procedure)(short function_index, long thread_index, boolean initialize);
 '''
@@ -90,6 +98,10 @@ void hs_return(long thread_index, long value) { (void)thread_index; returns++; r
 ENUM_TABLE = r'''
 struct hs_enum_definition const hs_enum_table[] = { { 4, 0, NULL }, { 10, 0, NULL }, { 12, 0, NULL }, { 16, 0, NULL },
     { 5, 0, NULL } };
+'''
+
+TAG_TABLE = r'''
+tag const hs_tag_reference_type_group_tags[] = { 'snd!', 'effe', 'jpt!', 'lsnd', 'antr', 'actv', 'jpt!', 'obje' };
 '''
 
 TESTS = r'''
@@ -155,6 +167,7 @@ int main(int argc, char **argv)
             expect("first value", call((short)index, 0), 1);
             expect("last value", call((short)index, hs_enum_table[index - _hs_type_enum_game_difficulty].count - 1), 1);
         }
+        expect("an effect", call(_hs_type_effect, EFFECT_TAG), 1);
         /* a number is not an index, whatever it holds, and checking it does not ask for the scenario: most
         arguments of most calls are numbers and objects, and this runs for every one of them */
         scenario_asked = 0;
@@ -185,6 +198,12 @@ int main(int argc, char **argv)
             expect("no value", call((short)index, NONE), 0);
             expect("far past the values", call((short)index, 0x7fff), 0);
         }
+        for (index = _hs_type_sound; index <= _hs_type_object_definition; index++)
+        {
+            expect("no tag", call((short)index, NONE), 0);
+            expect("a tag the map does not have", call((short)index, 0x65660002), 0);
+            if (index != _hs_type_effect) expect("a tag of another kind", call((short)index, EFFECT_TAG), 0);
+        }
         expect("an encounter past the block", call(_hs_type_ai, ai(_ai_reference_type_encounter, 0, 2)), 0);
         expect("an encounter far past it", call(_hs_type_ai, ai(_ai_reference_type_encounter, 0, 0xffff)), 0);
         expect("a platoon past its encounter's", call(_hs_type_ai, ai(_ai_reference_type_platoon, 1, 0)), 0);
@@ -212,7 +231,9 @@ def probe() -> str:
         probe_source.structure(HS_HEADER, "hs_function_definition"),
         probe_source.structure(HS_HEADER, "hs_enum_definition"),
         "#define HS_TYPE_IS_ENUM(type) ((type)>=_hs_type_enum_game_difficulty && (type)<=_hs_type_enum_hud_corner)",
+        "#define HS_TYPE_IS_TAG_REFERENCE(type) ((type)>=_hs_type_sound && (type)<=_hs_type_object_definition)",
         ENUM_TABLE,
+        TAG_TABLE,
         STORE,
         probe_source.enumeration(AI, "_ai_reference_type_encounter"),
         *(probe_source.function(AI, name) for name in ai_checked),
@@ -229,7 +250,7 @@ def binary():
         output = Path(tmp) / "test"
         path.write_text(probe(), encoding="latin-1")
         cc.build([path], output=output, std="c11", extra_warnings=True, sanitize=True,
-                 relaxed=["unused-function"])
+                 relaxed=["unused-function", "multichar", "four-char-constants"])
         yield output
 
 
