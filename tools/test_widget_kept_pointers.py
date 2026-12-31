@@ -13,7 +13,6 @@ MENU = "port/linux/game/menu_functions.c"
 KEPT = "port/linux/include/ui_widget_kept.h"
 # only compared with the current screen's address, never read through
 COMPARED_ONLY = {"last_screen"}
-_POINTER = re.compile(r"^(?:static\s+)?struct\s+widget_instance\s*\*\s*(\w+)\s*(\[[^\]]*\])?\s*(?:=[^;]*)?;", re.MULTILINE)
 
 PRELUDE = r'''
 #pragma GCC diagnostic ignored "-Wunused-function"  /* the control below drops a list's only use of a let_go */
@@ -32,8 +31,8 @@ static struct widget_instance deleted, other;
 
 def lone_pointers(path):
     """(name, is an array) of each file-scope pointer to a widget."""
-    text = probe_source.mask(probe_source.read(path))
-    return [(match[1], bool(match[2])) for match in _POINTER.finditer(text) if match[1] not in COMPARED_ONLY]
+    return [(name, bool(dimensions)) for name, dimensions in
+            probe_source.file_scope_pointers_in(probe_source.read(path), "widget_instance") if name not in COMPARED_ONLY]
 
 
 def kept_in_structures():
@@ -62,9 +61,8 @@ def lets_go(places):
 
 
 def widget_program():
-    any_delete = probe_source.function(WIDGET, "ui_mouse_forget_targets")
     pointers = [(name, array) for name, array in lone_pointers(WIDGET)
-                if not re.search(rf"\b{name} = NULL;", any_delete)]
+                if not probe_source.reach_contains(WIDGET, "ui_mouse_forget_targets", f"\t{name} = NULL;", depth=0)]
     assert {"ui_widget_port_build_label", "ui_widget_port_error_text_box", "ui_hold_widget", "ui_touch_legend_pressed",
             "ui_touch_legend_caption_shift_widgets"} <= {name for name, _ in pointers}
     declared = "\n".join(f"static struct widget_instance *{name}{'[UI_TOUCH_LEGEND_CAPTION_SHIFTS]' if array else ''};"
@@ -164,5 +162,5 @@ def test_a_pointer_missing_from_its_list_is_caught(tmp_path, name):
 
 
 def test_a_delete_walks_the_lists():
-    probe_source.assert_reaches(WIDGET, "ui_widget_delete", "ui_widget_forget_kept(widget)", depth=0)
-    probe_source.assert_reaches(WIDGET, "ui_widget_delete", "ui_mouse_forget_targets(", depth=0)
+    for walk in ("ui_widget_forget_kept(widget)", "ui_mouse_forget_targets("):
+        assert probe_source.reach_contains(WIDGET, "ui_widget_delete", walk, depth=0), walk
