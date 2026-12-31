@@ -223,7 +223,16 @@ def test_a_skip_nobody_explained_fails_the_linux_jobs(monkeypatch, capsys):
 def test_a_skip_another_job_makes_up_for_or_the_list_explains_passes_on_linux(monkeypatch):
     explained = [f'{ci_test.APPLE_FILES[0]}::test_a', f'{ci_test.OTHER_APPLE_RUNS[0]}::Cases::test_a',
                  *ci_test.GUEST_BUILD_TESTS, *ci_test.ALLOWED_SKIPS, f'{next(iter(ci_test.ALLOWED_SKIPS))}[one.two]']
-    assert linux_run(monkeypatch, {test: 'x' for test in explained}) == 0
+    for reason in ('needs macOS', 'no LLVM clang at /opt/homebrew/opt/llvm/bin/clang'):
+        assert linux_run(monkeypatch, {test: reason for test in explained}) == 0
+
+
+def test_an_apple_file_that_skips_for_something_else_fails_on_linux(monkeypatch, capsys):
+    """The Apple job makes up for a missing Mac. Any other reason means the Linux job lost a tool it should have."""
+    for file in (ci_test.APPLE_FILES[0], ci_test.OTHER_APPLE_RUNS[0]):
+        for reason in ('no C compiler', 'tools/test_a.py:12: A C compiler is required', 'no guest compile commands', ''):
+            assert linux_run(monkeypatch, {f'{file}::test_a': reason}) == 1
+            assert f'{file}::test_a was skipped' in capsys.readouterr().err
 
 
 def test_the_other_apple_runs_are_run_by_the_apple_job():

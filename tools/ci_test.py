@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -183,11 +184,17 @@ def skipped_tests(report: Path) -> dict[str, str]:
     return found
 
 
+# What a skip for want of a Mac says. A file on the Apple lists can also skip for something the Linux job should have.
+NEEDS_A_MAC = re.compile(r"\b(Apple|Mac|macOS|xcrun|Xcode|(Core)?Foundation|Metal|SDL3|homebrew)\b")
+
+
 def unexpected_skips(skipped: dict[str, str]) -> dict[str, str]:
     """The skips of a Linux run that leave a test no job runs and that ALLOWED_SKIPS does not explain."""
     elsewhere = {*APPLE_FILES, *OTHER_APPLE_RUNS}
+    named = {*ALLOWED_SKIPS, *GUEST_BUILD_TESTS}
     return {test: reason for test, reason in skipped.items()
-            if test.split("::")[0] not in elsewhere and test.split("[")[0] not in {*ALLOWED_SKIPS, *GUEST_BUILD_TESTS}}
+            if test.split("[")[0] not in named
+            and not (test.split("::")[0] in elsewhere and NEEDS_A_MAC.search(reason))}
 
 
 def run_pytest(arguments: list[str], junit: Path | None, env: dict[str, str] | None = None) -> dict[str, str]:
@@ -291,7 +298,7 @@ def not_run(*, apple: bool = False, guest: bool = False, linux: bool = False, pa
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--junit", type=Path, help="write pytest's JUnit report")
-    parser.add_argument("--linux", action="store_true", 
+    parser.add_argument("--linux", action="store_true",
                         help="also run standalone Linux linker/death probes, and fail when a test no other job runs is skipped")
     parser.add_argument("--apple", action="store_true",
                         help="run only the files that need Apple's tools and the standalone programs that work on a Mac")
