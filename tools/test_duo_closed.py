@@ -66,7 +66,6 @@ GAME = r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-/* MENU */
 #define TRUE 1
 #define FALSE 0
 #define NONE -1
@@ -135,12 +134,18 @@ static real main_get_seconds_elapsed(void) { return 1.0f / 60; }
 static void ui_widget_delete(void *widget) { (void)widget; CHECK(!"deleted"); }
 static void ui_widgets_close_all(void) { CHECK(!"closed them all"); }
 static boolean ui_widgets_active(void) { CHECK(!"asked for any menu"); return FALSE; }
-#define TWO_PLAYER_PAUSE_MENU "ui\\shell\\multiplayer_game\\pause_game\\2p_pause_game"
+/* the pause menus a closed Duo's one whole view takes, and the split screen's, which a map may have alone */
+#define WHOLE_CAMPAIGN "ui\\shell\\solo_game\\pause_game\\pause_game"
+#define SPLIT_CAMPAIGN "ui\\shell\\solo_game\\pause_game\\pause_game_split_screen"
+#define WHOLE_ARENA "ui\\shell\\multiplayer_game\\pause_game\\1p_pause_game"
+#define SPLIT_ARENA "ui\\shell\\multiplayer_game\\pause_game\\2p_pause_game"
+enum { MENU_NONE, MENU_BOTH, MENU_SPLIT_ONLY };
 /* fake: the menu a pause opens; the campaign's holds the game's time and multiplayer's does not */
 static void *ui_widget_load_by_name_or_tag(char const *name, long tag, void *parent, short controller, short a, short b, short c)
 {
     (void)tag; (void)parent; (void)a; (void)b; (void)c;
-    CHECK(!strcmp(name, network ? TWO_PLAYER_PAUSE_MENU : UI_SPLIT_PAUSE_MENU) && controller == 1);
+    CHECK(!strcmp(name, network ? (arena == MENU_BOTH ? WHOLE_ARENA : SPLIT_ARENA) :
+        campaign == MENU_BOTH ? WHOLE_CAMPAIGN : SPLIT_CAMPAIGN) && controller == 1);
     heard_start++; widget_globals.active_widgets[1] = (void *)&menu_mark;
     if (!network) { first_pauses = 1; ui_game_time_hold(); }
     return &menu_mark;
@@ -150,12 +155,16 @@ static boolean halo_duo_closed(void);
 static short local_player_get_next(short player) { return player < 0 ? (players ? 1 : NONE) : player == 1 && players > 1 ? 3 : NONE; }
 static short halo_ui_view_of_player(short player) { return player == 1 ? 0 : 1; }
 static unsigned long system_milliseconds(void) { return (unsigned long)now; }
-/* fake: the menus the map has: campaign's, multiplayer's, both, or neither */
+/* fake: the displays are not separate: the views share the one a closed Duo shows */
+static boolean ui_views_separate(void) { return FALSE; }
+/* fake: the menus the map has: campaign's, multiplayer's, both, or neither, and each in both forms or the split one */
 static long tag_loaded(long group, char const *name)
 {
     (void)group;
-    if (!strcmp(name, UI_SPLIT_PAUSE_MENU)) return campaign ? 7 : NONE;
-    CHECK(!strcmp(name, TWO_PLAYER_PAUSE_MENU));
+    if (!strcmp(name, WHOLE_CAMPAIGN)) return campaign == MENU_BOTH ? 5 : NONE;
+    if (!strcmp(name, SPLIT_CAMPAIGN)) return campaign ? 7 : NONE;
+    if (!strcmp(name, WHOLE_ARENA)) return arena == MENU_BOTH ? 6 : NONE;
+    CHECK(!strcmp(name, SPLIT_ARENA));
     return arena ? 8 : NONE;
 }
 static boolean virtual_keyboard_active(void) { return keyboard; }
@@ -175,8 +184,8 @@ int main(void)
         if (rand() % 12 == 0) closed = !closed;
         if (rand() % 30 == 0) network = !network;
         if (rand() % 30 == 0) others = !others;
-        if (rand() % 30 == 0) campaign = rand() % 3 != 0;
-        if (rand() % 30 == 0) arena = rand() % 3 != 0;
+        if (rand() % 30 == 0) campaign = rand() % 3;
+        if (rand() % 30 == 0) arena = rand() % 3;
         if (rand() % 30 == 0) players = rand() % 4;
         if (rand() % 30 == 0) menu = rand() % 4 == 0;
         if (rand() % 30 == 0) started = rand() % 4 != 0;
@@ -346,10 +355,11 @@ def test_the_closed_game_pauses_tells_and_hears_nobody_unseen(tmp_path):
     body += " ui_closed;\n"
     body += "\n".join(probe_source.function(SURFACE, name) for name in ("halo_duo_closed", "halo_duo_closed_holds",
         "halo_duo_closed_paused", "halo_ui_menus_hear_input", "halo_ui_player_of_view", "halo_duo_neutral_ports"))
+    body += "\n" + probe_source.enumeration(WIDGET, "UI_PAUSE_MENU_MAXIMUM_SHARING")
     body += "\n" + "\n".join(probe_source.function(WIDGET, name) for name in ("ui_game_time_hold", "ui_game_time_release",
-        "ui_network_pause_menu", "ui_closed_update", "ui_closed_pauses", "ui_check_for_pause_game", "ui_closed_draw"))
-    menu = probe_source.macro(WIDGET, "UI_SPLIT_PAUSE_MENU")
-    run(tmp_path, GAME.replace("/* MENU */", menu).replace("/* FUNCTIONS */", body),
+        "ui_widget_whole_display", "ui_widget_sharing_count", "ui_pause_menu_form", "ui_pause_menu_kind",
+        "ui_pause_menu_name", "ui_closed_update", "ui_closed_pauses", "ui_check_for_pause_game", "ui_closed_draw"))
+    run(tmp_path, GAME.replace("/* FUNCTIONS */", body),
         flags=UNUSED)
 
 
