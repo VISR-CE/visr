@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED = ROOT / 'tools/hardcoded_text_allowed.txt'
 FOLDERS = ('port/linux', 'port/ios/host', 'port/macos', 'port/runtime', 'port/windows',
-           'source/interface', 'source/networking', 'source/game')
+           'source/interface', 'source/networking', 'source/game', 'source/cache')
 NOT_SHIPPED = ('/tests/', '/third_party/', 'port/runtime/guest/libc/')
 SUFFIXES = {'.c', '.h', '.m', '.mm', '.swift'}
 # C files that put text on screen beside the menus: notices, the import and benchmark screens, the updater
@@ -42,11 +42,15 @@ NOT_SCREENS = {'port/ios/host/gpu_metal.m', 'port/ios/host/host_shader_upload.m'
 # The generated tables of the catalog's own English (tools/code_text.py, tools/player_text.py): the only places in code
 # where such text may stand.
 CATALOG_HEADERS = {'port/linux/include/halo_code_text.h', 'port/linux/include/halo_player_text_list.h'}
-LOG_CALL = re.compile(r'\b(?:NSLog|os_log\w*|host_logf?|host_fatal|host_theater_log|printf|fprintf|fputs|perror|'
+LOG_CALL = re.compile(r'\b(?:NSLog|os_log\w*|host_logf?|host_fatal_text|host_theater_log|printf|fprintf|fputs|perror|'
                       r'\w*_log\w*|log_\w+|error|vassert|assert\w*|NSAssert\w*|strcmp|strncmp|strstr|getenv|'
                       r'config_\w+|isEqualToString|objectForKey|stringForKey|setObject|forKey|valueForKey|'
                       r'NSClassFromString|NSSelectorFromString|dispatch_queue_create|imageNamed|systemImageNamed|'
                       r'_Static_assert|static_assert)\b')
+# Calls that put their text in a box on screen, from any file: host_fatal's own text, the first argument of
+# host_fatal_text (what follows it is the log's), and the engine's refusal boxes
+SHOWN_CALL = re.compile(r'\bhost_fatal\s*\(|\bhost_fatal_text\s*\([^,]*$|\bplatform_show_message\s*\(|\bSDL_ShowSimpleMessageBox\s*\(')
+PRINTF = re.compile(r'%[-+ #0]*[0-9.*]*[hljztL]*[A-Za-z@]')
 WORD = re.compile(r"[A-Za-z]{2,}")
 TOKEN = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')  # a button's or an action's name ("right-trigger")
 
@@ -111,6 +115,8 @@ def player_text(name, text):
         if prefix == 'L':
             if any(len(word) >= 3 for word in WORD.findall(body)) and not TOKEN.fullmatch(body) and not body.startswith('<'):
                 found.append('L"' + body + '"')
+        elif SHOWN_CALL.search(before) and any(len(word) >= 3 for word in WORD.findall(PRINTF.sub('', body))):
+            found.append(prefix + '"' + body + '"')
         elif screen and phrase(body) and not LOG_CALL.search(before) and not before.lstrip().startswith('#'):
             found.append(prefix + '"' + body + '"')
     return found
@@ -173,6 +179,12 @@ def test_the_rules_see_what_they_guard():
         ['@"Choose XISO"']
     assert not player_text('port/linux/src/port_config.c', 'x = "The game\'s look, in words.";')
     assert player_text(host, 'a = @"It said \\"No\\" twice"; b = @"Try Again";') == ['@"It said \\"No\\" twice"', '@"Try Again"']
+    # a box on screen, from a file that is no screen: host_fatal's text and the first argument of host_fatal_text
+    crash = 'port/ios/host/host_crash.c'
+    assert player_text(crash, 'host_fatal("Could not load %s", name);') == ['"Could not load %s"']
+    assert player_text(crash, 'host_fatal_text("Could not load it", "Level: %s", name);') == ['"Could not load it"']
+    assert not player_text(crash, 'host_fatal_text(shown, "Could not load %s", name); host_fatal("%s", shown);')
+    assert player_text('source/cache/cache_files.c', 'platform_show_message("Halo", player_text(_text_a));') == ['"Halo"']
     before = collections.Counter({(menu, 'L"A"'): 1})
     assert added(collections.Counter({(menu, 'L"A"'): 2}), before) and not added(before, before)
 

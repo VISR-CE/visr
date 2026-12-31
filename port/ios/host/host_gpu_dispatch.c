@@ -11,6 +11,7 @@ visionOS has no OpenGL ES, and its build leaves the GL backend out.
 #include "gpu_backend.h"
 #include "ios_host.h"
 #include "host_data_updates.h"
+#include "halo_player_text.h"
 #include <string.h>
 #include "host_benchmark.h"
 #include "host_perf_hooks.h"
@@ -1086,7 +1087,8 @@ void gpu_initialize(uint32_t flags, struct gpu_capabilities *capabilities)
 #if TARGET_OS_VISION
 	/* host_main.m sets HALO_RENDERER=metal, which overrides config.toml */
 	if (!(flags & GPU_INITIALIZE_METAL))
-		host_fatal("visionOS draws with Metal only, but display.renderer isn't \"metal\"");
+		host_fatal_text(player_text(_text_fatal_renderer_not_metal),
+			"visionOS draws with Metal only, but display.renderer isn't \"metal\"");
 	backend = &gpu_backend_metal;
 #elif defined(HALO_METAL_ONLY)
 	backend = &gpu_backend_metal;

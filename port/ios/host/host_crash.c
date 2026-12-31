@@ -33,6 +33,7 @@ a report always keeps is the crashed thread's frames and registers. So:
 #include <TargetConditionals.h>
 #include "ios_host.h"
 #include "host_config.h"
+#include "halo_player_text.h"
 #include "host_crash.h"
 #include "guest_image.h"
 #include <dlfcn.h>
@@ -716,7 +717,9 @@ void host_map_load_failed(const char *map_name, const char *messages)
 	log_messages(messages);
 	/* the map file's own name ("levels\\a10\\a10" is a10.map) */
 	const char *name = map_name && *map_name ? map_name : "?", *slash = strrchr(name, '\\');
+	char shown[600];
 
-	host_fatal("The level " HOST_LOG_PRIVATE " could not be loaded. Its map file (" HOST_LOG_PRIVATE ".map) may be damaged or missing: import the game again.",
-		slash ? slash + 1 : name, slash ? slash + 1 : name);
+	name = slash ? slash + 1 : name;
+	player_text_fill(shown, sizeof(shown), _text_fatal_level_not_loaded, PLAYER_TEXT_STRING("level", name));
+	host_fatal_text(shown, "The level " HOST_LOG_PRIVATE " could not be loaded: its map file may be damaged or missing", name);
 }

@@ -279,7 +279,8 @@ void host_tv_import(const char *root) {
     import_cleanup(documents);
     staging=[documents stringByAppendingPathComponent:[IMPORT_PREFIX stringByAppendingString:NSUUID.UUID.UUIDString]];
     if(![files createDirectoryAtPath:staging withIntermediateDirectories:NO attributes:nil error:nil])
-        host_fatal("Could not create the import folder. Check the Apple TV's free storage.");
+        host_fatal_text(player_text(_text_fatal_tv_import_folder),
+            "Could not create the import folder. Check the Apple TV's free storage.");
     [IMPORT_MARKER writeToFile:[staging stringByAppendingPathComponent:@"owner.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
     upload_path=[staging stringByAppendingPathComponent:@"upload.iso"];
     host_tv_status_set(import_waiting,0,0,@"Starting…");
@@ -291,7 +292,7 @@ void host_tv_import(const char *root) {
         UIWindowScene *scene=nil;
         for(UIScene *candidate in UIApplication.sharedApplication.connectedScenes)
             if([candidate isKindOfClass:UIWindowScene.class]) {scene=(UIWindowScene *)candidate;break;}
-        if(!scene)host_fatal("Could not open the game import screen.");
+        if(!scene)host_fatal_text(player_text(_text_fatal_import_screen), "Could not open the game import screen.");
         controller=[HaloTVImportController new];
         window=[[UIWindow alloc] initWithWindowScene:scene];window.frame=scene.coordinateSpace.bounds;
         window.windowLevel=UIWindowLevelNormal+2;window.rootViewController=controller;[window makeKeyAndVisible];
@@ -361,7 +362,8 @@ void host_ios_prepare_assets(const char *root) {
     }
     else if(host_texture_upscale_first_run_phase(root))host_tv_upscale_only(root);
     if(!xiso_maps_ready(imported.fileSystemRepresentation,reason,sizeof(reason)))
-        host_fatal("The imported maps are not usable (" HOST_LOG_PRIVATE ").",reason);
+        host_fatal_text(host_player_text_filled(_text_fatal_maps_unusable,
+            PLAYER_TEXT_STRING("reason", reason)).UTF8String, "The imported maps are not usable (" HOST_LOG_PRIVATE ").",reason);
     host_logf(HOST_LOG_INFO,"maps: " HOST_LOG_PRIVATE,imported.fileSystemRepresentation);
 }
 

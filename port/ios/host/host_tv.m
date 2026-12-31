@@ -117,7 +117,8 @@ void host_ios_touch_initialize(void) {
     desc.name="Halo Remote";
     merge.virtual_id=SDL_AttachVirtualJoystick(&desc);
     remote_joystick=SDL_OpenJoystick(merge.virtual_id);
-    if(!remote_joystick)host_fatal("Could not initialize remote controls: %s",SDL_GetError());
+    if(!remote_joystick)host_fatal_text(host_player_text_filled(_text_fatal_remote_controls,
+        PLAYER_TEXT_STRING("error", SDL_GetError())).UTF8String, "Could not initialize remote controls: %s",SDL_GetError());
     SDL_SetJoystickVirtualAxis(remote_joystick,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,-32768);
     SDL_SetJoystickVirtualAxis(remote_joystick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-32768);
     SDL_SetEventFilter(remote_event,NULL);

@@ -45,7 +45,9 @@ static BOOL pictures_try_mark_pending(NSString *root,NSError **error) {
 static void pictures_mark_pending(NSString *root) {
     NSError *error=nil;
     if (!pictures_try_mark_pending(root,&error))
-        host_fatal("Could not save map preparation progress: " HOST_LOG_PRIVATE, error.localizedDescription.UTF8String);
+        host_fatal_text(host_player_text_filled(_text_fatal_save_progress,
+            PLAYER_TEXT_STRING("error", error.localizedDescription.UTF8String)).UTF8String,
+            "Could not save map preparation progress: " HOST_LOG_PRIVATE, error.localizedDescription.UTF8String);
 }
 
 @interface HaloImportController : HaloLandscapeController <UIDocumentPickerDelegate>
@@ -515,7 +517,7 @@ void host_ios_prepare_assets(const char *root) {
         UIWindowScene *scene=nil;
         for (UIScene *candidate in UIApplication.sharedApplication.connectedScenes)
             if ([candidate isKindOfClass:UIWindowScene.class]) {scene=(UIWindowScene *)candidate;break;}
-        if (!scene) host_fatal("Could not open the game import screen.");
+        if (!scene) host_fatal_text(player_text(_text_fatal_import_screen), "Could not open the game import screen.");
         controller=[HaloImportController new];controller.documents=documents;
         /* Dropping an XISO into the app with Finder/Files also works. Only choose
            automatically when exactly one image is present; cleanup follows verified import. */

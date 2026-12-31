@@ -216,7 +216,9 @@ static BOOL pictures_try_mark_pending(NSString *root,NSError **error) {
 static void pictures_mark_pending(NSString *root) {
     NSError *error=nil;
     if(!pictures_try_mark_pending(root,&error))
-        host_fatal("Could not save map preparation progress: " HOST_LOG_PRIVATE, error.localizedDescription.UTF8String);
+        host_fatal_text(host_player_text_filled(_text_fatal_save_progress,
+            PLAYER_TEXT_STRING("error", error.localizedDescription.UTF8String)).UTF8String,
+            "Could not save map preparation progress: " HOST_LOG_PRIVATE, error.localizedDescription.UTF8String);
 }
 static void pictures_phase(NSString *root) {
     pictures_root=root;

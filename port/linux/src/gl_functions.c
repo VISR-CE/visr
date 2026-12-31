@@ -31,8 +31,8 @@ static void *gles_proc(const char *name)
 #endif
 
 #ifdef GPU_GL_HOST
-/* port/ios/host/host.h */
-void host_fatal(const char *format, ...) __attribute__((format(printf, 1, 2), noreturn));
+#include "host.h"
+#include "halo_player_text.h"
 
 /* the ES 3.2 entry points, which gpu_initialize's capability probe leaves
 unused when the context lacks them (Apple's ES 3.0 does); without any other,
@@ -43,9 +43,17 @@ static int gl_function_optional(const char *name)
 	return !SDL_strcmp(name, "glCopyImageSubData") || !SDL_strcmp(name, "glDrawElementsBaseVertex");
 }
 
-#define GL_FUNCTION_MISSING(name) \
-	if (!gl_function_optional(name)) \
-		host_fatal("OpenGL ES entry point unavailable: %s", name)
+static void gl_function_missing(const char *name)
+{
+	char shown[256];
+
+	if (gl_function_optional(name))
+		return;
+	player_text_fill(shown, sizeof(shown), _text_fatal_gl_function, PLAYER_TEXT_STRING("name", name));
+	host_fatal_text(shown, "OpenGL ES entry point unavailable: %s", name);
+}
+
+#define GL_FUNCTION_MISSING(name) gl_function_missing(name)
 #else
 #define GL_FUNCTION_MISSING(name) success = 0
 #endif

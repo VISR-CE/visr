@@ -253,6 +253,24 @@
 	X(_text_multiplayer_map_unsupported, "code.multiplayer.map_unsupported", "The map {map} (build {build}) isn't supported for multiplayer yet.\n\nAsk in the Discord to get it added.") \
 	X(_text_multiplayer_maps_unsupported, "code.multiplayer.maps_unsupported", "Your maps (build {build}) aren't supported for multiplayer yet.\n\nAsk in the Discord to get them added.") \
 	X(_text_multiplayer_map_not_loaded, "code.multiplayer.map_not_loaded", "Couldn't load this map. It may be missing or different from the host's.") \
-	X(_text_multiplayer_no_late_joiners, "code.multiplayer.no_late_joiners", "The host is not accepting late joiners.")
+	X(_text_multiplayer_no_late_joiners, "code.multiplayer.no_late_joiners", "The host is not accepting late joiners.") \
+	X(_text_fatal_metal_multisample_compile, "code.fatal.metal_multisample_compile", "Metal: cannot compile the multisample depth fill: {error}") \
+	X(_text_fatal_metal_multisample_pipeline, "code.fatal.metal_multisample_pipeline", "Metal: cannot create the multisample fill pipeline: {error}") \
+	X(_text_fatal_metal_shaders, "code.fatal.metal_shaders", "Metal: cannot compile the backend's own shaders: {error}") \
+	X(_text_fatal_metal_unavailable, "code.fatal.metal_unavailable", "Metal is unavailable (layer {layer}, device {device})") \
+	X(_text_fatal_renderer_not_metal, "code.fatal.renderer_not_metal", "visionOS draws with Metal only, but display.renderer isn't \"metal\"") \
+	X(_text_fatal_level_not_loaded, "code.fatal.level_not_loaded", "The level {level} could not be loaded. Its map file ({level}.map) may be damaged or missing: import the game again.") \
+	X(_text_fatal_save_progress, "code.fatal.save_progress", "Could not save map preparation progress: {error}") \
+	X(_text_fatal_import_screen, "code.fatal.import_screen", "Could not open the game import screen.") \
+	X(_text_fatal_tv_import_folder, "code.fatal.tv_import_folder", "Could not create the import folder. Check the Apple TV's free storage.") \
+	X(_text_fatal_maps_unusable, "code.fatal.maps_unusable", "The imported maps are not usable ({reason}).") \
+	X(_text_fatal_touch_controls, "code.fatal.touch_controls", "Could not initialize touch controls: {error}") \
+	X(_text_fatal_remote_controls, "code.fatal.remote_controls", "Could not initialize remote controls: {error}") \
+	X(_text_fatal_data_folder, "code.fatal.data_folder", "Could not create the native app's data folder: {error}") \
+	X(_text_fatal_data_folder_path, "code.fatal.data_folder_path", "Could not create the native app's data folder: expected an absolute path") \
+	X(_text_fatal_data_folder_long, "code.fatal.data_folder_long", "The native app's data folder path is too long") \
+	X(_text_fatal_sdl, "code.fatal.sdl", "SDL initialization: {error}") \
+	X(_text_fatal_display_clock, "code.fatal.display_clock", "The native display clock has no SDL window") \
+	X(_text_fatal_gl_function, "code.fatal.gl_function", "OpenGL ES entry point unavailable: {name}")
 
 #endif
