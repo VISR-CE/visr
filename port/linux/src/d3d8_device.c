@@ -3010,6 +3010,8 @@ static const char *anti_aliasing_label_of(void)
 	return anti_aliasing_method == _anti_aliasing_smaa ? "SMAA" : "FXAA";
 }
 
+static BOOL anti_aliasing_fallback_changed(void);
+
 /* display.anti_aliasing, or the chord's choice in its place */
 static void anti_aliasing_read(void)
 {
@@ -3019,7 +3021,7 @@ static void anti_aliasing_read(void)
 		snprintf(setting, sizeof(setting), "%s", anti_aliasing_live_text);
 	else
 		config_scene_string("display.anti_aliasing", halo_scene_class(), setting, sizeof(setting));
-	if (anti_aliasing_method >= 0 && !strcmp(setting, anti_aliasing_asked))
+	if (anti_aliasing_method >= 0 && !strcmp(setting, anti_aliasing_asked) && !anti_aliasing_fallback_changed())
 		return;
 	snprintf(anti_aliasing_asked, sizeof(anti_aliasing_asked), "%s", setting);
 	anti_aliasing_method = anti_aliasing_named(setting).method;
@@ -3099,6 +3101,19 @@ static struct anti_aliasing_choice anti_aliasing_chosen(const char *asked)
 
 	return anti_aliasing_choose(asked, profile_says ? device_choice : NULL, device_capabilities.max_samples,
 		anti_aliasing_failed);
+}
+
+/* whether something else now stands in for what was asked: a profile that
+arrives while the game runs (port_profile_apply.h) can name another choice.
+What runs as asked does not depend on the profile, so it is not read then */
+static BOOL anti_aliasing_fallback_changed(void)
+{
+	struct anti_aliasing_choice choice = anti_aliasing_named(anti_aliasing_asked);
+
+	if (!device.gl_ready || (choice.method == anti_aliasing_method && choice.samples == anti_aliasing_samples))
+		return FALSE;
+	choice = anti_aliasing_chosen(anti_aliasing_asked);
+	return choice.method != anti_aliasing_method || choice.samples != anti_aliasing_samples;
 }
 
 /* what the GPU runs for the text asked for (anti_aliasing_chosen), and its

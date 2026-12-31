@@ -14,7 +14,8 @@ from probekit import cc, source
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DEVICE = "port/linux/src/d3d8_device.c"
-FUNCTIONS = ("anti_aliasing_read", "anti_aliasing_chosen", "anti_aliasing_prepare", "halo_anti_aliasing_effective")
+FUNCTIONS = ("anti_aliasing_read", "anti_aliasing_chosen", "anti_aliasing_fallback_changed", "anti_aliasing_prepare",
+             "halo_anti_aliasing_effective")
 
 
 def test_every_family_antialiases_when_asked_to(tmp_path):

@@ -91,6 +91,7 @@ static BOOL anti_aliasing_make(int method)
 }
 
 static void anti_aliasing_prepare(void);
+static BOOL anti_aliasing_fallback_changed(void);
 
 #include "anti_aliasing_functions.inc"
 
@@ -120,6 +121,21 @@ static void choose(const char *setting, const char *device_choice)
 	anti_aliasing_method = -1;
 	logged[0] = 0;
 	anti_aliasing_read();
+}
+
+/* the profile changes while the game runs; what is drawn follows it at the next read and then stays put */
+static void update(const char *gpu, const char *device_choice, const char *expected)
+{
+	profile = device_choice;
+	anti_aliasing_read();
+	expect(gpu, expected);
+	logged[0] = 0;
+	anti_aliasing_read();
+	if (logged[0])
+	{
+		fprintf(stderr, "%s: a read with nothing changed chose again: %s\n", gpu, logged);
+		failures++;
+	}
 }
 
 /* most: the samples the GPU's textures take, before the gate */
@@ -166,6 +182,14 @@ static void gpu(int family, int mac, uint8_t most)
 				failures++;
 			}
 		}
+	/* a profile update changes what stands in, and nothing that runs as asked */
+	for (index = 0; index < sizeof(asked) / sizeof(asked[0]); index++)
+	{
+		choose(asked[index], NULL);
+		for (other = 0; other < sizeof(profiles) / sizeof(profiles[0]); other++)
+			update(name, profiles[other], index < 3 ? asked[index] : !multisampling ? fallbacks[other] :
+				index == 5 && most == 4 ? "msaa4x" : asked[index]);
+	}
 	/* a value this build does not have stays off */
 	choose("txaa", "smaa");
 	expect(name, "off");
@@ -176,6 +200,10 @@ static void gpu(int family, int mac, uint8_t most)
 		choose("smaa", profiles[other]);
 		expect(name, other == 1 ? "off" : "fxaa");
 	}
+	choose("smaa", NULL);
+	update(name, "off", "off");
+	update(name, "fxaa", "fxaa");
+	update(name, "smaa", "fxaa");
 	choose("msaa4x", "smaa");
 	expect(name, multisampling ? "msaa4x" : "fxaa");
 	broken |= 1u << _anti_aliasing_fxaa;
