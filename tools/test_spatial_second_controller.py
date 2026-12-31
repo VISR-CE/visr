@@ -4,7 +4,6 @@ Bug class: a refusal that outlives its reason. A second controller for a hand is
 connected, and nothing loaded it when the first went away: that hand stayed untracked until the player turned the
 controller off and on.
 """
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +12,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
 from probekit import cc, source  # noqa: E402
 
 SPATIAL = ROOT / 'port/ios/host/host_spatial.m'
@@ -71,8 +71,10 @@ static NSString *error_text(NSError *error) { return @"refused"; }
 static void host_logf(int level, const char *format, ...) { }
 /* fake: no log */
 static void host_spatial_controls_log_names(GCController *controller, const char *hand) { }
+/* fake: the controller stands for its own haptics */
 static id host_spatial_haptics_start(GCController *controller, const char *hand) { return controller; }
 static id rumble[2];
+/* fake: records which hand has rumble, which the checks read */
 static void host_spatial_rumble_attach(int hand, id haptics) { rumble[hand] = haptics; }
 @interface HostSpatialTracker : NSObject
 @end
@@ -136,15 +138,8 @@ int main(void)
 needs_apple = pytest.mark.skipif(not cc.available(apple=True), reason='needs the Apple toolchain')
 
 
-def _method(name):
-    head = re.escape(name)
-    found = re.search(r'^- \([^)]*\)' + head + r'.*?^}\n', source.text(SPATIAL), re.S | re.M)
-    assert found, name
-    return found.group(0)
-
-
 def _run(tmp_path, edit=None):
-    text = '\n'.join(_method(name) for name in METHODS)
+    text = '\n'.join(source.function(SPATIAL, name) for name in METHODS)
     if edit:
         assert edit[0] in text, edit[0]
         text = text.replace(*edit)
@@ -153,7 +148,7 @@ def _run(tmp_path, edit=None):
     probe = tmp_path / 'second_controller'
     cc.build([path], output=probe, std='gnu11', relaxed=['unused-function', 'unused-parameter'],
              options=['-fobjc-arc', '-framework', 'Foundation'])
-    return subprocess.run([str(probe)], capture_output=True, text=True, timeout=60)
+    return subprocess.run([str(probe)], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
 
 
 @needs_apple

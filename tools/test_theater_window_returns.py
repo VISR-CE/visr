@@ -13,6 +13,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
 from probekit import cc, source  # noqa: E402
 
 THEATER = ROOT / 'port/ios/host/host_theater.m'
@@ -227,7 +228,7 @@ def _build(tmp_path, edit=None):
 
 
 def _run(probe, case):
-    return subprocess.run([str(probe), case], capture_output=True, text=True, timeout=60)
+    return subprocess.run([str(probe), case], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
 
 
 @needs_apple
