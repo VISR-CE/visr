@@ -3853,7 +3853,9 @@ void unit_detach_from_parent(
 		real_point3d unit_origin;
 		real_vector3d velocity;
 
-		unit_get(unit->object.parent_object_index);
+		/* port: the parent may be any object (a script attaches a unit to
+		scenery or a machine with objects_attach); a check here that it is a
+		unit, whose result nothing used, halted when such a unit died */
 		object_get_origin(
 			unit->object.parent_object_index,
 			&parent_origin);
