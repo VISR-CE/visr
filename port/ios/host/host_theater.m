@@ -426,6 +426,9 @@ static BOOL ornament_shown;
 /* the space was asked to open and hasn't attached (or failed) yet: set on the main thread, cleared where the
 renderer is taken up */
 static _Atomic int space_opening;
+/* the opening came from Enter VR: the stereo mode is entered, and is entered again if the space attaches after
+its opening was given up (space_open) */
+static _Atomic int opening_enters;
 /* host_theater_launch_settled: the first level is ready. Until then the guest
 may hold the main thread for seconds (a map's first load), and with the space
 open and the window put away visionOS kills the app for an unresponsive
@@ -476,6 +479,10 @@ static BOOL window_restoring;
 /* how long a request for the window's scene may go unanswered, and the wait that counts (main thread only) */
 #define WINDOW_ANSWER_SECONDS 5.0
 static unsigned window_wait;
+/* the same for the space's opening, in ticks of answer_wait, whose clock is the time the app is active */
+#define ANSWER_TICK_SECONDS 0.5
+#define SPACE_ANSWER_TICKS 20
+static unsigned opening_wait;
 static id scene_connect_observer;
 
 int host_theater_window_parked(void)
@@ -672,6 +679,28 @@ static void window_park(void)
 	});
 }
 
+/* the system may never answer a request for a scene: `over` runs once `ticks` have passed with the app active, unless
+`counter` has moved on, which each new wait on it does. Only active time counts: with the app suspended, behind a
+system prompt or with the headset off nothing is answered. Main thread only */
+static void answer_wait_tick(const unsigned *counter, unsigned wait, int left, void (^over)(void))
+{
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(ANSWER_TICK_SECONDS * NSEC_PER_SEC)),
+		dispatch_get_main_queue(), ^{
+			int remaining = left - (UIApplication.sharedApplication.applicationState == UIApplicationStateActive);
+
+			if (wait != *counter)
+				return;
+			if (remaining > 0)
+				answer_wait_tick(counter, wait, remaining, over);
+			else
+				over();
+		});
+}
+static void answer_wait(unsigned *counter, int ticks, void (^over)(void))
+{
+	answer_wait_tick(counter, ++*counter, ticks, over);
+}
+
 /* the player has VR, or is about to: the window isn't needed until it closes or fails to open, and both call
 window_unpark again */
 static BOOL vr_open_or_opening(void)
@@ -752,6 +781,27 @@ static void window_unpark(void)
 	});
 }
 
+/* the space did not open, by the system's answer or for want of one */
+static void space_open_over(void)
+{
+	atomic_store(&space_opening, 0);
+	host_stereo_set_entered(0);
+	enter_ornament_shown(YES);
+	/* (the window is still away when VR was opened again before it came back) */
+	window_unpark();
+}
+/* the space attached, on whichever thread CompositorServices tells it */
+static void space_attached(void)
+{
+	atomic_store(&space_opening, 0);
+	/* (an opening that was given up took the stereo mode back, and has attached after all) */
+	if (atomic_load(&renderer_open) && atomic_exchange(&opening_enters, 0))
+		host_main_async(^{
+			if (atomic_load(&renderer_open))
+				host_stereo_set_entered(1);
+		});
+}
+
 /* entering: Enter VR, which marks the stereo mode entered once the opening
 goes ahead (a launch with display.immersive doesn't) */
 static void space_open(BOOL entering)
@@ -765,29 +815,28 @@ static void space_open(BOOL entering)
 			return;
 		}
 		if (entering)
+		{
 			host_stereo_set_entered(1);
+			if (!atomic_load(&renderer_open))
+				atomic_store(&opening_enters, 1);
+		}
 		if (atomic_load(&space_opening) || atomic_load(&renderer_open))
 			return;
 		atomic_store(&space_opening, 1);
+		/* (an opening nobody answers would leave the player with neither VR nor the window, and Enter VR dead) */
+		answer_wait(&opening_wait, SPACE_ANSWER_TICKS, ^{
+			if (!atomic_load(&space_opening) || atomic_load(&renderer_open))
+				return;
+			host_logf(HOST_LOG_WARN, "theater: no answer to opening the immersive space; back to the window");
+			space_open_over();
+		});
 		host_theater_open();
 	});
 }
-
-void host_theater_enter(void)
-{
-	if (atomic_load(&renderer_open))
-		return;
-	host_logf(HOST_LOG_INFO, "theater: entering VR from the window");
-	space_open(YES);
-}
-
 void host_theater_open_failed(void)
 {
-	atomic_store(&space_opening, 0);
-	host_stereo_set_entered(0);
-	enter_ornament_shown(YES);
-	/* (the window is still away when VR was opened again before it came back) */
-	window_unpark();
+	atomic_store(&opening_enters, 0);
+	space_open_over();
 }
 
 static void scenes_close(BOOL (*which)(UIScene *), const char *what)
@@ -958,7 +1007,7 @@ static void host_theater_adopt(void *renderer)
 	atomic_store(&renderer_open, renderer != NULL);
 	runtime_quality = -1.0f;
 	screen_placed = NO;
-	atomic_store(&space_opening, 0);
+	space_attached();
 	enter_ornament_shown(NO);
 	/* (hides the window too, once it goes ahead) */
 	window_park();

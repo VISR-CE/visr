@@ -18,7 +18,8 @@ from probekit import cc, source  # noqa: E402
 
 THEATER = ROOT / 'port/ios/host/host_theater.m'
 FUNCTIONS = ('window_adopt', 'scenes_close', 'scene_is_window', 'window_scene_arrived', 'window_scene_watch', 'window_park', 'vr_open_or_opening',
-             'window_refused', 'window_wait_start', 'window_request', 'window_unpark', 'host_theater_open_failed')
+             'window_refused', 'window_wait_start', 'window_request', 'window_unpark', 'answer_wait_tick', 'answer_wait',
+             'space_open_over', 'space_attached', 'space_open', 'host_theater_open_failed')
 PRELUDE = r'''
 #import <Foundation/Foundation.h>
 #include <errno.h>
@@ -30,6 +31,8 @@ PRELUDE = r'''
 #define HOST_LOG_FAILURE "%ld"
 #define HOST_LOG_FAILURE_OF(error) (long)(error).code
 #define HOST_LAUNCH_PARK 1
+#define HOST_LAUNCH_OPEN 2
+#define UIApplicationStateActive 0
 #define UISceneWillConnectNotification @"connect"
 @interface UISceneSession : NSObject
 @property BOOL space;
@@ -72,7 +75,7 @@ PRELUDE = r'''
 @end
 @interface UIApplication : NSObject
 @property NSMutableSet<UIScene *> *connectedScenes;
-@property int requests;
+@property int requests, applicationState;
 @property (copy) void (^refused)(NSError *);
 @property (class, readonly) UIApplication *sharedApplication;
 @end
@@ -96,8 +99,11 @@ PRELUDE = r'''
     errorHandler:(void (^)(NSError *))handler { self.requests++; self.refused = handler; }
 @end
 #define WINDOW_ANSWER_SECONDS 0.4
-static _Atomic int renderer_open, space_opening;
-static unsigned window_wait;
+#define ANSWER_TICK_SECONDS 0.1
+#define SPACE_ANSWER_TICKS 4
+static _Atomic int renderer_open, space_opening, opening_enters;
+static unsigned window_wait, opening_wait;
+static BOOL launch_enter_waiting;
 static UIWindow *parked_window, *game_window;
 static CGSize parked_size;
 static BOOL window_restoring, ornament_shown;
@@ -121,8 +127,12 @@ static void host_logf(int level, const char *format, ...) { }
 static void host_extra_scene_restore_watch(void) { }
 /* fake: no ornament */
 static void host_theater_ornament(void *controller, int shown) { }
-/* fake: no stereo mode */
-static void host_stereo_set_entered(int entered) { }
+/* fake: records the stereo mode */
+static int stereo_entered;
+static void host_stereo_set_entered(int entered) { stereo_entered = entered; }
+/* fake: counts the openings asked for, which nothing answers */
+static int openings;
+static void host_theater_open(void) { openings++; }
 /* fake: counts the absences taken back, where the real one tells the pausing code */
 static int absences_over;
 int host_lifecycle_scene_inactive(int put_away) { absences_over += put_away; return put_away; }
@@ -157,6 +167,13 @@ static void waits(double count)
 }
 static void vr_opens(void) { atomic_store(&renderer_open, 1); atomic_store(&space_opening, 0); window_park(); }
 static void vr_closes(void) { atomic_store(&renderer_open, 0); window_hidden(NO); window_unpark(); }
+/* an opening nobody answers is given up */
+static int opening_given_up(void)
+{
+	for (int turn = 0; turn < 160 && atomic_load(&space_opening); turn++)
+		turns();
+	return !atomic_load(&space_opening);
+}
 static UIWindowScene *scene_connects(void)
 {
 	UIWindowScene *scene = scene_new(400);
@@ -297,6 +314,35 @@ int main(int argc, char **argv)
 			bad |= check(app.requests == 1 && !quits, "time spent suspended is not time to answer");
 			bad |= check(reaches(NULL, 2), "the wait starts over");
 		}
+		else if (!strcmp(argv[1], "space-unanswered"))
+		{
+			space_open(YES);
+			bad |= check(openings == 1 && stereo_entered && atomic_load(&space_opening), "Enter VR asks for the space");
+			bad |= check(opening_given_up(), "silence ends the opening");
+			bad |= check(!stereo_entered && ornament_shown, "Enter VR is offered again");
+			scene = scene_connects();
+			turns();
+			bad |= check(back_in(scene), "the window came back");
+			space_open(YES);
+			bad |= check(openings == 2 && stereo_entered, "Enter VR asks again");
+		}
+		else if (!strcmp(argv[1], "space-late"))
+		{
+			space_open(YES);
+			bad |= check(opening_given_up() && !stereo_entered, "silence ends the opening");
+			atomic_store(&renderer_open, 1);
+			space_attached();
+			bad |= check(stereo_entered, "a space that opens after all is entered");
+		}
+		else if (!strcmp(argv[1], "space-inactive"))
+		{
+			app.applicationState = 1;
+			space_open(YES);
+			waits(2.5);
+			bad |= check(atomic_load(&space_opening) && stereo_entered, "time behind a system prompt is not time to answer");
+			app.applicationState = UIApplicationStateActive;
+			bad |= check(opening_given_up(), "the wait goes on once the app is active");
+		}
 		else
 			bad = 2;
 		return bad;
@@ -325,7 +371,8 @@ def _run(probe, case):
 
 
 CASES = ('leave', 'reopen', 'reopen-close', 'refused-in-vr', 'granted-after-refusal', 'refused',
-         'refused-opening', 'opening-fails', 'unanswered-once', 'unanswered-twice', 'unanswered-in-vr', 'unanswered-opening-fails', 'suspended')
+         'refused-opening', 'opening-fails', 'unanswered-once', 'unanswered-twice', 'unanswered-in-vr', 'unanswered-opening-fails', 'suspended',
+         'space-unanswered', 'space-late', 'space-inactive')
 
 
 @needs_apple
@@ -349,7 +396,11 @@ def test_the_window_comes_back_only_when_vr_is_closed(tmp_path):
     (('window_wait_start(NO);', ';'), 'unanswered-in-vr'),
     (('window_wait_start(NO);', ';'), 'unanswered-opening-fails'),
     (('CFAbsoluteTimeGetCurrent() > due + WINDOW_ANSWER_SECONDS', 'due < 0'), 'suspended'),
+    (('\t\t\tspace_open_over();\n', ''), 'space-unanswered'),
+    (('atomic_exchange(&opening_enters, 0)', '0'), 'space-late'),
+    (('.applicationState == UIApplicationStateActive', '.applicationState >= 0'), 'space-inactive'),
 ])
 def test_the_probe_sees_the_old_behavior(tmp_path, edit, case):
-    """Without the fix the late scene takes the window into VR, a refusal quits the game, and silence is forever."""
+    """Without the fix the late scene takes the window into VR, a refusal quits the game, and silence is forever
+    for the window and for the space."""
     assert _run(_build(tmp_path, edit), case).returncode == 1
