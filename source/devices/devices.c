@@ -603,7 +603,12 @@ void device_group_set_actual_value(
 	else if (actual_value > 1.0f)
 		actual_value = 1.0f;
 
-	group = datum_get(device_groups_data, group_index);
+	/* port: a group the map does not have (a script's index) is left alone,
+	rather than the game halting; so in device_group_change,
+	device_group_get_value and device_group_change_only_once_more_set */
+	group = datum_try_and_get(device_groups_data, group_index);
+	if (!group)
+		return;
 	group->actual_value = actual_value;
 	network_coop_note_device_snap(group_index);
 
@@ -767,9 +772,10 @@ static boolean device_group_change(
 
 	if (group_index != NONE)
 	{
-		struct device_group_datum *group = datum_get(device_groups_data, group_index);
+		struct device_group_datum *group = datum_try_and_get(device_groups_data, group_index);
 
-		if (group->actual_value != desired_value &&
+		if (group &&
+			group->actual_value != desired_value &&
 			(!TEST_FLAG(group->flags, _device_group_can_change_only_once_bit) ||
 				!TEST_FLAG(group->flags, _device_group_changed_once_bit)))
 		{
@@ -827,9 +833,9 @@ real device_group_get_value(
 {
 	struct device_group_datum *group;
 
-	group = datum_get(device_groups_data, group_index);
+	group = datum_try_and_get(device_groups_data, group_index);
 
-	return group->actual_value;
+	return group ? group->actual_value : 0.0f;
 }
 
 void device_group_change_only_once_more_set(
@@ -840,7 +846,9 @@ void device_group_change_only_once_more_set(
 	{
 		struct device_group_datum *group;
 
-		group = datum_get(device_groups_data, group_index);
+		group = datum_try_and_get(device_groups_data, group_index);
+		if (!group)
+			return;
 		if (change_only_once_more)
 		{
 			group->flags |= FLAG(_device_group_can_change_only_once_bit);

@@ -33,9 +33,13 @@ SCRIPT_CALLS = [
     (DAMAGE, "object_cannot_take_damage", "object_cannot_take_damage(L)"),
     (DAMAGE, "object_can_take_damage", "object_can_take_damage(L)"),
     (PLAYERS, "player_add_equipment", "player_add_equipment(H, 0, TRUE)"),
+    (DEVICES, "device_group_get_value", "device_group_get_value(G)"),
+    (DEVICES, "device_group_set_actual_value", "device_group_set_actual_value(G, 1.f)"),
+    (DEVICES, "device_group_set_desired_value", "device_group_set_desired_value(G, 1.f)"),
+    (DEVICES, "device_group_change_only_once_more_set", "device_group_change_only_once_more_set(G, TRUE)"),
 ]
 # The game's own helpers the calls above go through, compiled with them.
-HELPERS: list[tuple[str, str]] = []
+HELPERS: list[tuple[str, str]] = [(DEVICES, "device_group_change")]
 
 ENVIRONMENT = r"""
 #include <stdio.h>
@@ -241,6 +245,26 @@ EFFECTS = {
 		player_add_equipment(SCENERY, 0, TRUE);
 		player_add_equipment(DELETED, 0, TRUE);
 		EXPECT(weapons_created == 1);
+""",
+    "device_group_get_value": """
+		groups[0].actual_value = 0.5f;
+		EXPECT(device_group_get_value(0) == 0.5f && device_group_get_value(1) == 0.f && device_group_get_value(50) == 0.f);
+""",
+    "device_group_set_actual_value": """
+		device_group_set_actual_value(0, 2.f);
+		EXPECT(groups[0].actual_value == 1.f && objects[DEVICE].device.device.position == 1.f);
+		device_group_set_actual_value(1, 1.f);
+		EXPECT(groups[1].actual_value == 0.f);
+""",
+    "device_group_set_desired_value": """
+		EXPECT(device_group_set_desired_value(0, 1.f) && groups[0].actual_value == 1.f && effects == 1);
+		EXPECT(!device_group_set_desired_value(1, 1.f) && !device_group_set_desired_value(50, 1.f) && effects == 1);
+""",
+    "device_group_change_only_once_more_set": """
+		device_group_change_only_once_more_set(0, TRUE);
+		EXPECT(TEST_FLAG(groups[0].flags, _device_group_can_change_only_once_bit));
+		device_group_change_only_once_more_set(1, TRUE);
+		EXPECT(groups[1].flags == 0);
 """,
 }
 
