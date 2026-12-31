@@ -28,6 +28,12 @@ def page_texts():
     return {entry.split(".")[-1]: text for entry, text in player_text.entries().items() if entry.startswith("code.tv_upload.")}
 
 
+def script_texts(page):
+    """The texts the page's script shows, by name: the first object in the served script."""
+    script = page.partition("<script>")[2]
+    return json.JSONDecoder().raw_decode(script, script.index("{"))[0]
+
+
 @pytest.fixture(scope="module")
 def probe(tmp_path_factory):
     if sys.platform != "darwin" or not cc.available(apple=True):
@@ -105,7 +111,7 @@ def test_the_page_says_the_catalogs_text(server):
     catalog = page_texts()
     assert not re.findall(r"@\w+@", page)
     assert "page_title" in catalog
-    script = json.loads(re.search(r"const text=(\{.*?\});", page)[1])
+    script = script_texts(page)
     assert script == {name: catalog["page_" + name] for name in ("lost", "sending", "refused")}
     for name in ("title", "intro", "code", "file", "drop"):
         assert ">" + html.escape(catalog["page_" + name], quote=False) + "<" in page, name
@@ -118,7 +124,7 @@ def test_the_page_in_the_pseudo_locale(probe, tmp_path):
         status, page = server.request("GET /?code=" + server.ask("code"))
     finally:
         server.close()
-    script = json.loads(re.search(r"const text=(\{.*?\});", page)[1])
+    script = script_texts(page)
     assert len(script) == 3 and all(text[0] + text[-1] == "[]" for text in script.values())
     shown = re.sub(r"<(script|style)\b.*?</\1>|<[^>]*>", "\n", page, flags=re.S)
     shown = [line.strip() for line in shown.splitlines() if line.strip() not in ("", "VISR")]

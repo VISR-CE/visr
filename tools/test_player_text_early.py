@@ -16,7 +16,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 import player_text  # noqa: E402
-from probekit import cc  # noqa: E402
+from probekit import cc, source  # noqa: E402
 
 PROBE = r"""
 #include <stdio.h>
@@ -55,10 +55,10 @@ def run():
     if not cc.available():
         pytest.skip('no C compiler')
     with tempfile.TemporaryDirectory() as folder:
-        source, binary = Path(folder) / 'early_text.c', Path(folder) / 'early_text'
-        source.write_text(PROBE.replace('PLAYER_TEXT_H', str(ROOT / 'port/linux/include/halo_player_text.h'))
+        program, binary = Path(folder) / 'early_text.c', Path(folder) / 'early_text'
+        program.write_text(PROBE.replace('PLAYER_TEXT_H', str(ROOT / 'port/linux/include/halo_player_text.h'))
                           .replace('TRANSLATION_H', str(ROOT / 'port/linux/src/translation.h')))
-        cc.build([source], output=binary, std='c11')
+        cc.build([program], output=binary, std='c11')
         yield lambda *arguments: subprocess.run([binary, *arguments], check=True, capture_output=True,
                                                   encoding='utf-8').stdout.splitlines()
 
@@ -79,19 +79,29 @@ def test_the_language_moves_the_failure_text_and_copies(run):
     assert all(line.startswith('[') and line.endswith(']') for line in lines[:len(ENTRIES) + 3])
 
 
-# the buffers the moved texts are filled into: file, the declaration, the entries that go there, and the longest
+# the buffers the moved texts are filled into: file, function, buffer, the entries that go there, and the longest
 # values (map and file names, the system's own reasons)
 ROOM = [
-    ('port/ios/host/host_crash.c', 'char shown[600];', ['code.fatal.level_not_loaded'], 64),
-    ('port/ios/host/host_crash.c', 'char message[1024];', ['code.fatal.'], 256),
-    ('port/linux/src/gl_functions.c', 'char shown[256];', ['code.fatal.gl_function'], 64),
-    ('port/linux/game/network_away.c', 'wchar_t text[256];', ['code.away.'], 32),
-    ('port/linux/game/map_share.c', 'static char reason[320];', ['code.map_share.no_space'], 20),
-    ('source/networking/network_client_manager.c', 'char title[80];', ['code.join_refusal.title'], 8),
-    ('source/networking/network_client_manager.c', 'char message[600];', ['code.join_refusal.'], 40),
-    ('source/cache/cache_files.c', 'char message[600];', ['code.multiplayer.map_unsupported', 'code.multiplayer.maps_unsupported'], 32),
-    ('port/ios/host/host_import.m', 'char error[1024]', ['code.disc_image.'], 255),
+    ('port/ios/host/host_crash.c', 'host_map_load_failed', 'shown', ['code.fatal.level_not_loaded'], 64),
+    ('port/ios/host/host_main.m', 'host_fatal', 'text', ['code.fatal.'], 256),
+    ('port/linux/src/gl_functions.c', 'gl_function_missing', 'shown', ['code.fatal.gl_function'], 64),
+    ('port/linux/game/network_away.c', 'network_away_update', 'text', ['code.away.'], 32),
+    ('port/linux/game/map_share.c', 'download_offered', 'reason', ['code.map_share.no_space'], 20),
+    ('source/networking/network_client_manager.c', 'show_join_refusal', 'title', ['code.join_refusal.title'], 8),
+    ('source/networking/network_client_manager.c', 'show_join_refusal', 'message', ['code.join_refusal.'], 40),
+    ('source/networking/network_client_manager.c', 'network_game_client_advertised_game_compatible', 'message',
+     ['code.join_refusal.'], 40),
+    ('source/cache/cache_files.c', 'cache_files_show_multiplayer_unavailable', 'message',
+     ['code.multiplayer.map_unsupported', 'code.multiplayer.maps_unsupported'], 32),
+    ('port/ios/host/host_import.m', 'importImage', 'error', ['code.disc_image.'], 255),
 ]
+
+
+def buffer_size(file, function, name):
+    """The elements of the one array called `name` that `function` declares."""
+    sizes = set(re.findall(rf'\w\s+{name}\[(\d+)\]', source.mask(source.body(file, function))))
+    assert len(sizes) == 1, (file, function, name, sizes)
+    return int(sizes.pop())
 
 
 def too_long(lines, prefixes, size, value):
@@ -99,13 +109,12 @@ def too_long(lines, prefixes, size, value):
     found = [(entry, line) for entry, line in zip(ENTRIES, lines) if entry.startswith(tuple(prefixes))]
     assert found, prefixes
     return [entry for entry, line in found
-            if len(re.sub(r'\{[a-z][a-z0-9_]*\}', 'x' * value, line).encode()) >= size]
+            if len(player_text.PLACEHOLDER.sub('x' * value, line).encode()) >= size]
 
 
-@pytest.mark.parametrize('file, declaration, prefixes, value', ROOM, ids=[f'{Path(row[0]).name}-{row[2][0]}' for row in ROOM])
-def test_the_pseudo_locale_fits_the_buffers(run, file, declaration, prefixes, value):
-    assert declaration in (ROOT / file).read_text(encoding='latin-1'), 'the buffer changed: check its texts again'
-    assert not too_long(run('en-XA'), prefixes, int(re.search(r'\[(\d+)\]', declaration)[1]), value)
+@pytest.mark.parametrize('file, function, name, prefixes, value', ROOM, ids=[f'{row[1]}-{row[2]}' for row in ROOM])
+def test_the_pseudo_locale_fits_the_buffers(run, file, function, name, prefixes, value):
+    assert not too_long(run('en-XA'), prefixes, buffer_size(file, function, name), value)
 
 
 def test_a_buffer_too_small_is_reported(run):
@@ -113,9 +122,8 @@ def test_a_buffer_too_small_is_reported(run):
 
 
 def test_a_long_hud_message_has_an_end():
-    source = (ROOT / 'source/interface/hud_messaging.c').read_text(encoding='latin-1')
-    assert 'ustrncpy_terminated(message->text, message_text, NUMBEROF(message->text))' in source
-    assert not re.search(r'\bustrncpy\(message->text', source)
+    calls = source.called_names(source.body('source/interface/hud_messaging.c', 'hud_print_message'))
+    assert 'ustrncpy_terminated' in calls and 'ustrncpy' not in calls
 
 
 if __name__ == '__main__':
