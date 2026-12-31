@@ -142,7 +142,7 @@ int posix_upnp_forward_udp(unsigned short port, unsigned short preferred_port, p
 	}
 	forward_method = method == 2 ? POSIX_UPNP_PCP : POSIX_UPNP_NAT_PMP;
 	/* (renewed after half of the lifetime the router gave, when that is
-	shorter than p2p.c's half hour, and never sooner than a minute) */
+	shorter than p2p.c's half hour, and never sooner than NATPMP_RENEW_FLOOR) */
 	forward_renew_seconds = natpmp_renew_seconds(lifetime);
 	forward_lease_seconds = lifetime <= 0x7fffffff ? (int)lifetime : 0;
 	*external_address = address;
