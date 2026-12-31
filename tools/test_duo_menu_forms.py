@@ -7,10 +7,12 @@ import subprocess
 from probekit import cc
 from probekit import source as probe_source
 
+SURFACE = "port/linux/game/ui_surface.c"
 WIDGET = "source/interface/ui_widget.c"
 CHOICE = ("ui_widget_whole_display", "ui_widget_sharing_count", "ui_pause_menu_form", "ui_pause_menu_kind",
           "ui_pause_menu_name", "ui_widget_sharing_form")
-SWAP = ("ui_widget_focus_path", "ui_widget_focus_path_follow", "ui_widget_sharing_update", "ui_check_for_pause_game")
+SWAP = ("ui_widgets_active", "ui_widget_focus_path", "ui_widget_focus_path_follow", "ui_widget_sharing_update",
+        "ui_closed_pauses", "ui_check_for_pause_game")
 
 PROBE = r'''
 #include <stdarg.h>
@@ -50,7 +52,8 @@ struct widget_instance
     short type, local_player_index;
     boolean disabled, pause_game_time;
 };
-static struct { struct widget_instance *active_widgets[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS]; short pause_disabled_ticks; } widget_globals;
+static struct { struct widget_instance *active_widgets[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS]; short pause_disabled_ticks; boolean initialized; }
+    widget_globals = { .initialized = TRUE };
 /* a menu for each player: a list of four rows under it */
 static struct widget_instance menus[4], lists[4], rows[4][4];
 static long asked, opened;
@@ -58,7 +61,7 @@ static long asked, opened;
 /* fake: each view on a display of its own, and a closed Duo's one view */
 static boolean ui_views_separate(void) { return (boolean)separate_displays; }
 static boolean halo_duo_closed(void) { return (boolean)closed; }
-static short ui_closed_pauses(void) { return NONE; }
+static boolean network_game_is_shared(void) { return (boolean)coop; } /* fake: only online co-op has other machines */
 /* fake: the game being played */
 static boolean network_game_is_active(void) { return (boolean)network; }
 static boolean network_coop_active(void) { return (boolean)coop; }
@@ -69,7 +72,7 @@ static boolean game_in_progress(void) { return TRUE; }
 static boolean cinematic_in_progress(void) { return FALSE; }
 static short game_connection(void) { return _game_connection_local; }
 static boolean game_engine_allow_pause(void) { return TRUE; }
-static boolean game_time_get_paused(void) { return FALSE; }
+static boolean game_time_get_paused(void) { return holds > 0; } /* fake: paused while a menu holds the time */
 struct network_game_client;
 struct network_game;
 static struct network_game_client *global_network_game_client_get(void) { return NULL; }
@@ -94,8 +97,6 @@ static long tag_loaded(long group, char const *name) { (void)group; long tag = t
 /* fake: the hold on the game's time */
 static void ui_game_time_hold(void) { holds++; if (holds > longest_hold) longest_hold = holds; }
 static void ui_game_time_release(void) { CHECK(holds > 0); holds--; }
-static void ui_widgets_close_all(void) { CHECK(!"closed them all"); }
-static boolean ui_widgets_active(void) { return FALSE; }
 /* fake: a menu goes, and with it its hold on the time */
 static void ui_widget_delete(struct widget_instance *widget)
 {
@@ -103,6 +104,8 @@ static void ui_widget_delete(struct widget_instance *widget)
     if (widget->pause_game_time) ui_game_time_release();
     deletes++;
 }
+static void ui_widgets_close_all(void)
+{ for (int i = 0; i < 4; i++) if (widget_globals.active_widgets[i]) ui_widget_delete(widget_globals.active_widgets[i]); }
 static struct widget_instance *widget_instance_get_nth_child(struct widget_instance *widget, short index)
 { struct widget_instance *child = widget->child; while (child && index-- > 0) child = child->next; return child; }
 static void widget_instance_give_focus_directly(struct widget_instance *top, struct widget_instance *widget)
@@ -130,13 +133,19 @@ static struct widget_instance *ui_widget_load_by_name_or_tag(char const *name, l
 /* FUNCTIONS */
 
 static void clear(void) { memset(widget_globals.active_widgets, 0, sizeof widget_globals.active_widgets); holds = 0; }
+/* START (or nobody's, NONE), over whatever is up: the menu it opened, if any */
+static long pressed_over(int player)
+{
+    asked = opened = NONE; presser = player;
+    ui_check_for_pause_game();
+    presser = NONE;
+    return opened;
+}
 static long pressed(int player)
 {
     clear();
-    asked = opened = NONE; presser = player;
-    ui_check_for_pause_game();
+    pressed_over(player);
     CHECK(asked != NONE);
-    presser = NONE;
     return opened;
 }
 /* the menu a START opened before any display was a player's own, for every game */
@@ -146,7 +155,7 @@ static long before(int player)
     if (players == 1) return !(map & 1 << FULL) && map & 1 << ONE ? ONE : FULL;
     return players == 2 ? SPLIT : FULL;
 }
-static void shared_is_as_before(boolean since_launch)
+static void shared_is_as_before(void)
 {
     separate_displays = closed = 0;
     for (network = 0; network < 2; network++) for (coop = 0; coop <= network; coop++)
@@ -157,8 +166,8 @@ static void shared_is_as_before(boolean since_launch)
         CHECK(ui_widget_sharing_count((short)players) == players);
         ui_widget_sharing_update();
         CHECK(pressed(player) == expected && asked == expected);
-        /* nor, where no player ever had a display, is an open one changed, whichever it is */
-        for (long tag = 1; since_launch && tag < TAGS; tag++)
+        /* nor is an open one changed, whichever it is, nor what anything goes back to */
+        for (long tag = 1; tag < TAGS; tag++)
         {
             menus[player].definition_tag_index = tag;
             deletes = 0;
@@ -166,12 +175,64 @@ static void shared_is_as_before(boolean since_launch)
             CHECK(!deletes && widget_globals.active_widgets[player] == &menus[player] && menus[player].definition_tag_index == tag);
             CHECK(ui_widget_sharing_form(tag, (short)player) == tag);
         }
+        CHECK(!ui_whole_display_menus);
     }
+}
+/* two in the campaign, one time between them: START while the other has it paused opens nothing, and the START of the one
+who paused closes the menu */
+static void one_pause_for_two(void)
+{
+    network = coop = 0; players = 2; map = WHOLE_MAP;
+    for (int how = 0; how < 3; how++) for (int player = 0; player < 2; player++)
+    {
+        separate_displays = how == 1; closed = how == 2;
+        clear();
+        ui_widget_sharing_update();
+        CHECK(pressed(player) == (how ? FULL : SPLIT) && holds == 1);
+        CHECK(pressed_over(!player) == NONE && !widget_globals.active_widgets[!player] && holds == 1);
+        CHECK(pressed_over(player) == NONE && !widget_globals.active_widgets[player] && !holds);
+    }
+}
+/* a Duo that closes pauses for the first player as if they pressed START, once, and only a game of this machine's; the
+menu that waits behind the notice is the whole display's, and the shared screen's once the Duo is open */
+static void a_closed_duo_pauses(void)
+{
+    players = 2; map = WHOLE_MAP; separate_displays = 0;
+    for (network = 0; network < 2; network++) for (coop = 0; coop <= network; coop++)
+    {
+        closed = 0;
+        clear();
+        ui_widget_sharing_update();
+        CHECK(pressed_over(NONE) == NONE);
+        closed = 1;
+        ui_widget_sharing_update();
+        CHECK(pressed_over(NONE) == (coop ? NONE : network ? ONE : FULL));
+        CHECK(!widget_globals.active_widgets[1] && (widget_globals.active_widgets[0] == NULL) == coop);
+        CHECK(pressed_over(NONE) == NONE || coop);
+        closed = 0;
+        ui_widget_sharing_update();
+        CHECK(coop || widget_globals.active_widgets[0]->definition_tag_index == (network ? TWO : SPLIT));
+        CHECK(pressed_over(NONE) == NONE);
+    }
+}
+/* the displays become one with a dialog over the menu (display.two_screens turned off, say): the menu it goes back to is
+the shared screen's, and with that closed nothing is changed any more */
+static void a_menu_outlives_the_displays(void)
+{
+    network = coop = 0; players = 2; map = WHOLE_MAP; closed = 0; separate_displays = 1;
+    ui_widget_sharing_update();
+    CHECK(pressed(1) == FULL);
+    menus[1].definition_tag_index = DIALOG;
+    separate_displays = 0;
+    ui_widget_sharing_update();
+    CHECK(menus[1].definition_tag_index == DIALOG && ui_widget_sharing_form(FULL, 1) == SPLIT);
+    clear();
+    ui_widget_sharing_update();
+    CHECK(!ui_whole_display_menus && ui_widget_sharing_form(FULL, 1) == FULL);
 }
 int main(void)
 {
-    shared_is_as_before(TRUE);
-    CHECK(!ui_whole_display_seen);
+    shared_is_as_before();
 
     /* each of two with a whole display: the menu one player alone has, for both, and one player's dialogs */
     for (int how = 0; how < 2; how++) for (network = 0; network < 2; network++) for (coop = 0; coop <= network; coop++)
@@ -223,9 +284,14 @@ int main(void)
             }
         }
     }
-    /* and with the displays one again, every menu opens as it did */
+    one_pause_for_two();
+    a_closed_duo_pauses();
+    a_menu_outlives_the_displays();
+    /* and with the displays one again and the menus closed, everything is as it was */
+    separate_displays = closed = 0;
     clear();
-    shared_is_as_before(FALSE);
+    ui_widget_sharing_update();
+    shared_is_as_before();
     return 0;
 }
 '''
@@ -233,7 +299,9 @@ int main(void)
 
 def build(tmp_path, change=lambda text: text):
     text = probe_source.read(WIDGET)
-    body = [probe_source.enumeration(WIDGET, "UI_PAUSE_MENU_MAXIMUM_SHARING"), "static boolean ui_whole_display_seen;"]
+    body = [probe_source.enumeration(WIDGET, "UI_PAUSE_MENU_MAXIMUM_SHARING"), "static boolean ui_whole_display_menus;",
+            "static struct ui_closed_state " + probe_source.structures_in(text)["ui_closed_state"] + " ui_closed;",
+            probe_source.function(SURFACE, "halo_duo_closed_holds")]
     body += [probe_source.function(WIDGET, name) for name in CHOICE]
     body += [probe_source.enumeration(WIDGET, "UI_FOCUS_PATH_DEPTH"),
              probe_source.structures_in(text)["ui_focus_path"]]
@@ -255,6 +323,24 @@ def test_the_probe_sees_the_form_chosen_from_the_player_count_alone(tmp_path):
     result = build(tmp_path, lambda text: probe_source.mutated(
         text, "return local_player_count == 2 && ui_widget_whole_display() ? 1 : local_player_count;",
         "return local_player_count;"))
+    assert result.returncode != 0
+
+
+def test_the_probe_sees_the_forms_still_chosen_after_the_menus_close(tmp_path):
+    result = build(tmp_path, lambda text: probe_source.mutated(
+        text, "ui_whole_display_menus = FALSE;", "ui_whole_display_menus = TRUE;"))
+    assert result.returncode != 0
+
+
+def test_the_probe_sees_a_closed_duo_that_pauses_nothing(tmp_path):
+    result = build(tmp_path, lambda text: probe_source.mutated(
+        text, "controller_index = ui_closed_pauses();", "controller_index = (short)(ui_closed_pauses() * 0 + NONE);"))
+    assert result.returncode != 0
+
+
+def test_the_probe_sees_a_second_menu_over_a_paused_game(tmp_path):
+    result = build(tmp_path, lambda text: probe_source.mutated(
+        text, "else if (!game_time_get_paused())", "else"))
     assert result.returncode != 0
 
 

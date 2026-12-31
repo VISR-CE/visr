@@ -1656,9 +1656,10 @@ static char const *ui_pause_menu_name(
 	return name;
 }
 
-/* port: each of two players has had a whole display since launch (ui_widget_sharing_update). Until then a menu is the one
-asked for, always: with display.two_screens off nothing here changes a screen */
-static boolean ui_whole_display_seen;
+/* port: a menu may be up that was opened while each of two players had a whole display (ui_widget_sharing_update). While
+it is FALSE a menu is the one asked for, always: with display.two_screens off, or turned off and the menus closed since,
+nothing here changes a screen */
+static boolean ui_whole_display_menus;
 
 /* port: a player's screen in the form that fits now: a pause menu, whichever of its forms is asked for by whatever opens
 it or goes back to it (a dialog, a page of it), is the one ui_pause_menu_name gives for its kind; any other screen is
@@ -1670,7 +1671,7 @@ static long ui_widget_sharing_form(
 	short kind, sharing, first;
 	char const *asked;
 
-	if (tag_index == NONE || !ui_whole_display_seen)
+	if (tag_index == NONE || !ui_whole_display_menus)
 		return tag_index;
 	/* (by name, and a tag looked up only for a menu that does not fit yet: this is asked every frame of an open menu) */
 	asked = tag_get_name(tag_index);
@@ -12948,9 +12949,12 @@ static void ui_widget_sharing_update(
 	if (now != separate)
 	{
 		separate = now;
-		ui_whole_display_seen |= now;
 		platform_log("menus: %s", now ? "each player has a display" : "the players share a display");
 	}
+	if (now)
+		ui_whole_display_menus = TRUE;
+	else if (!ui_widgets_active())
+		ui_whole_display_menus = FALSE;
 	for (index = 0; index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; index++)
 	{
 		struct widget_instance *widget = widget_globals.active_widgets[index];
