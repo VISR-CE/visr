@@ -133,6 +133,8 @@ def binary(tmp_path_factory):
         probe_source.function("source/math/matrix_math.c", "matrix4x3_inverse"),
         probe_source.macro(SCHEMA, "MIRROR_NORMAL_COLLAPSE_MARGIN"),
         probe_source.macro(SCHEMA, "MAXIMUM_MIRROR_NORMAL_LENGTH_SQUARED"),
+        probe_source.macro(SCHEMA, "MIRROR_CLIP_PLANE_NUDGE"),
+        probe_source.macro(SCHEMA, "MIRROR_CLIP_PLANE_NUDGE_MARGIN"),
         probe_source.function(SCHEMA, "mirror_plane_reflects"),
         probe_source.function(CAMERAS, "render_camera_mirror"),
         frustum_axes(),
@@ -149,11 +151,17 @@ def outcome(binary, length_squared: float) -> list[str]:
     return result.stdout.split()
 
 
-@pytest.mark.parametrize("length_squared", [1e-4, 0.25, 0.49, 0.494, 0.506, 0.9, 0.99, 1.0, 1.002, 1.01, 2.0, 9000.0])
+@pytest.mark.parametrize("length_squared", [1e-12, 1e-6, 3e-5, 4e-5, 1e-4, 0.25, 0.49, 0.494, 0.506, 0.9, 0.99, 1.0, 1.002, 1.01, 2.0, 9000.0])
 def test_a_normal_of_another_length_still_draws(binary, length_squared):
     assert outcome(binary, length_squared) == ["kept", "draws"]
 
 
 @pytest.mark.parametrize("length_squared", [0.495, 0.4995, 0.5, 0.5005, 0.505, 1e6, 1e10])
 def test_a_plane_whose_view_would_halt_is_dropped(binary, length_squared):
+    assert outcome(binary, length_squared) == ["dropped", "halts"]
+
+
+@pytest.mark.parametrize("length_squared", [3.4e-5, 3.45e-5])
+def test_a_plane_as_short_as_the_clip_plane_nudge_is_dropped(binary, length_squared):
+    """a camera looking along a normal of that length leaves the nudged clip plane without a direction"""
     assert outcome(binary, length_squared) == ["dropped", "halts"]
