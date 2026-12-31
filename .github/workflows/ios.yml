@@ -271,7 +271,7 @@ jobs:
       # Apple TV build below regenerates everything this step stubs.
       - name: tvOS - Compile every host source on every platform
         run: |
-          python3 tools/test_host_syntax_check.py
+          python3 tools/run_tests.py tools/test_host_syntax_check.py
           python3 tools/host_syntax_check.py --prepare
       # Like iOS, the app ships no game data: it imports the player's XISO
       # over the local network (port/ios/host/host_tv_import.m).
