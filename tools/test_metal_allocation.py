@@ -49,15 +49,17 @@ class MetalAllocationTests(unittest.TestCase):
         self.assertTrue(source.calls_in_order(commit, "[committed commit]", "if (!committed)", "commit_nothing(",
                                               "last_committed = committed"))
         nothing = source.body(BACKEND, "commit_nothing")
-        self.assertTrue(source.calls_in_order(nothing, "[last_committed waitUntilCompleted]", "visibility_answers[",
+        self.assertTrue(source.calls_in_order(nothing, "[last_committed waitUntilCompleted]",
+                                              "host_perf_hooks_gpu_complete(perf_frame", "visibility_answers[",
                                               "visibility_ring_release(", "completed_serial",
                                               "dispatch_semaphore_signal(frame_slots)", "return last_committed"),
                         "after the earlier buffers: the answers, the ring, the serial and the frame's slot")
-        # everything the handler signals or releases, the stand-in does too
+        # everything the handler signals, releases or reports, the stand-in does too
         handler = commit[commit.index("addCompletedHandler"):commit.index("[committed commit]")]
         for owed in ("visibility_ring_release(", "dispatch_semaphore_signal(frame_slots)",
-                     "atomic_compare_exchange_weak(&completed_serial"):
+                     "atomic_compare_exchange_weak(&completed_serial", "host_perf_hooks_gpu_complete(perf_frame"):
             self.assertTrue(source.calls_in_order(handler, owed) and source.calls_in_order(nothing, owed), owed)
+        self.assertTrue(source.calls_in_order(commit, "commit_nothing(", "frame_end, perf_frame)"))
 
     def test_every_frame_ending_commit_retires_the_constants_snapshot(self):
         """The class: `commit(YES)` moves to the next frame slot, and the constants' snapshot is valid only for the

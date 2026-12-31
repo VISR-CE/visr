@@ -969,9 +969,11 @@ frees its frame slot when it completes */
 handler will run for it. What the handler owes the rest of the backend is done here, once the buffers before it have
 completed: the tests in pending are answered 0 (nothing was drawn), their ring entries go back, the serial counts as
 completed, and a frame's slot is returned. Without this the third such frame waited for a slot forever
-(frame_begin), and a fixed-timestep run for an answer. Returns the latest buffer that was committed. */
+(frame_begin), and a fixed-timestep run for an answer. The handler's report is made too, with no GPU time of
+this buffer's: the reserved performance token is completed as not valid (a token left open holds its frame's GPU
+sum back). Returns the latest buffer that was committed. */
 static id<MTLCommandBuffer> commit_nothing(uint64_t serial, NSData *pending, unsigned long ring_first,
-	unsigned long ring_count, BOOL frame_end)
+	unsigned long ring_count, BOOL frame_end, uint64_t perf_frame)
 {
 	static BOOL logged;
 	const struct visibility_pending *tests = pending.bytes;
@@ -984,6 +986,7 @@ static id<MTLCommandBuffer> commit_nothing(uint64_t serial, NSData *pending, uns
 	logged = YES;
 	/* (completed_serial says every buffer up to it is done) */
 	[last_committed waitUntilCompleted];
+	host_perf_hooks_gpu_complete(perf_frame, 0, 0);
 	for (test = 0; test < pending.length / sizeof(*tests); test++)
 	{
 		seen = atomic_load(&visibility_answers[tests[test].slot]);
@@ -1092,7 +1095,7 @@ static void commit(BOOL frame_end)
 	}];
 	[committed commit];
 	if (!committed)
-		committed = commit_nothing(serial, pending, ring_first, ring_count, frame_end);
+		committed = commit_nothing(serial, pending, ring_first, ring_count, frame_end, perf_frame);
 	last_committed = committed;
 	commands = nil;
 	current_serial++;
