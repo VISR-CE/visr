@@ -30,7 +30,9 @@ typedef int boolean;
 #define _ui_audio_feedback_flag_failure 1
 typedef struct { short y0,x0,y1,x1; } rectangle2d;
 typedef struct { short x,y; } point2d;
-struct ui_widget_definition { struct {int count;} child_widgets; rectangle2d bounds,list_header_bounds,list_footer_bounds; struct {int index;} list_header_bitmap,list_footer_bitmap; };
+enum { _widget_pass_unhandled_events_to_children_bit = 3 };
+#define TEST_FLAG(flags,bit) ((flags)>>(bit)&1)
+struct ui_widget_definition { struct {int count;} child_widgets,event_handlers; unsigned long flags; rectangle2d bounds,list_header_bounds,list_footer_bounds; struct {int index;} list_header_bitmap,list_footer_bitmap; };
 typedef float real;
 struct bitmap_data { int id; };
 struct rasterizer_dynamic_screen_geometry_parameters { int unused; };
@@ -313,6 +315,7 @@ def test_carousel_production_integration():
         probe_source.function_in(source, "ui_carousel_render", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_activate", "ui_widget.c"),
         probe_source.function_in(source, "ui_carousel_peek", "ui_widget.c"),
+        probe_source.function_in(source, "ui_mouse_target_is_group", "ui_widget.c"),
         probe_source.function_in(source, "ui_mouse_distance_squared", "ui_widget.c"),
         probe_source.function_in(source, "ui_mouse_target_at", "ui_widget.c"),
         probe_source.function_in(source, "ui_mouse_focus_slot_target", "ui_widget.c"),
