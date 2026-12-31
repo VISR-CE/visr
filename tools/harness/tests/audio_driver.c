@@ -100,6 +100,7 @@ static int wait_for_count(volatile int *count, int more_than) {
 }
 #define SDL_DestroyAudioStream fake_destroy
 static void fake_destroy(SDL_AudioStream *s);
+#define cuts_forget() ((void)0)
 #include "under_test.inc"
 static void fake_destroy(SDL_AudioStream *s) {
  int before = __atomic_load_n(&mixes, __ATOMIC_SEQ_CST);

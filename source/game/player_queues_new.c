@@ -1123,7 +1123,10 @@ static boolean distributed_action_valid(
 }
 
 /* the buttons of the ticks after last up to tick (control_flags newest
-first, count of them), added to pending; FALSE for a tick already had */
+first, count of them), added to pending; FALSE for a tick already had. port: a
+tick further behind last than any message comes late is not one already had:
+last was wrong (a first tick near the largest a long holds left every later one
+refused until the next game), and the count starts again from this one */
 static boolean distributed_add_new_ticks(
 	boolean *valid,
 	long *last,
@@ -1132,12 +1135,19 @@ static boolean distributed_add_new_ticks(
 	short count,
 	unsigned long *pending)
 {
+	/* (half a minute: no message is this late) */
+	enum { DISTRIBUTED_LATE_TICKS = 30 * 30 };
 	/* (how many words control_flags has) */
 	short available = count;
 	short index;
 
 	if (*valid && tick <= *last)
-		return FALSE;
+	{
+		/* (unsigned: right however far apart they are) */
+		if ((unsigned long)*last - (unsigned long)tick < DISTRIBUTED_LATE_TICKS)
+			return FALSE;
+		*valid = FALSE;
+	}
 	/* (the first: its own tick only) */
 	if (!*valid)
 		count = 1;

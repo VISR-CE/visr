@@ -1,4 +1,5 @@
 #include "host_main_thread.h"
+#include "host_development_env.h"
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -18,7 +19,7 @@ static void count_wait(void) {
     for (int zone = 0; zone < HOST_MAIN_WAIT_ZONES; zone++)
         if (wait_forbidden[zone]) atomic_fetch_add(&forbidden_waits[zone], 1);
     /* (a simulator run's way to get the stack of a wait made under an open Compositor frame) */
-    if (wait_forbidden[HOST_MAIN_WAIT_OPEN_FRAME] && getenv("HALO_ABORT_ON_FRAME_HOP")) abort();
+    if (wait_forbidden[HOST_MAIN_WAIT_OPEN_FRAME] && host_development_getenv("HALO_ABORT_ON_FRAME_HOP")) abort();
 }
 
 /* the calling thread's waits on main since its last host_main_sync_take (debug.main_sync_log: how long the game

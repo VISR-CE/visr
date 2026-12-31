@@ -327,7 +327,10 @@ for sanitizer in ('thread', 'address,undefined'):
         f'-I{BUILD}', *sdl_headers])
 probe('audio-probe', ['port/ios/tests/audio_probe.c'],
     flags=['-O2', '-DHALO_IOS=1', '-Iport/ios/host', '-Iport/ios/host', '-Iport/runtime/include', '-Wl,-dead_strip',
-    *sdl_flags])
+    *sdl_flags], run=False)
+# once with each audio.worker_priority
+for priority in ('interactive', 'realtime', 'default'):
+    execute([BUILD / 'audio-probe'], env={**os.environ, 'HALO_AUDIO_WORKER_PRIORITY': priority})
 # the stream table shared by the game thread and main (host_sdl.c, audio_life_lock), under the thread sanitizer
 probe('audio-life-probe', ['port/ios/tests/audio_life_probe.c'], includes=['port/ios/host', 'port/runtime/include', *sdl['includes']],
     defines=['HALO_IOS=1'], libs=sdl['libs'], options=['-O1', '-g', '-fsanitize=thread', '-Wl,-dead_strip', *sdl['options']])
@@ -654,6 +657,9 @@ probe('socket-revival-probe', ['port/ios/tests/socket_revival_probe.c', 'port/io
 # a router's forwarding on Apple devices (host_natpmp_packets.c): NAT-PMP's and PCP's requests and answers
 probe('natpmp-probe', ['port/ios/tests/natpmp_probe.c', 'port/ios/host/host_natpmp_packets.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host'])
+# a forwarding asked of a stand-in router (host_natpmp.c): a private internet address is refused, its mapping removed
+probe('natpmp-router-probe', ['port/ios/tests/natpmp_router_probe.c', 'port/ios/host/host_natpmp_packets.c'],
+    includes=['port/ios/host'], sanitize=True, options=['-O2'])
 # internet play's away notice (p2p_away.h): the packet an app in the background sends its peers and when a wait is up
 probe('away-probe', ['port/ios/tests/away_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/src'])

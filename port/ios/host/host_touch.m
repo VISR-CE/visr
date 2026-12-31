@@ -18,6 +18,7 @@
 #include "host_audio_output.h"
 #include "host_config.h"
 #include "host_player_text.h"
+#include "host_development_env.h"
 
 static struct host_touch_replay_gate replay_gate;
 static void touch_replay_ui_update(void);
@@ -193,7 +194,7 @@ void host_touch_replay_active(int active) {
 @end
 /* HALO_TOUCH_LATENCY=1: how long UIKit took to hand each press and lift to the controls (the touch's own timestamp against now),
    and the longest stall of the main run loop every 5 s, so touch lag can be told apart from slow frames. */
-static int touch_latency_enabled(void) {static int on=-1;if(on<0)on=getenv("HALO_TOUCH_LATENCY")!=NULL;return on;}
+static int touch_latency_enabled(void) {static int on=-1;if(on<0)on=host_development_getenv("HALO_TOUCH_LATENCY")!=NULL;return on;}
 static void touch_latency_log(const char *what,UITouch *touch) {
     if(!touch_latency_enabled())return;
     host_logf(HOST_LOG_INFO,"touch latency: %s delivered %.1f ms after the touch",what,(NSProcessInfo.processInfo.systemUptime-touch.timestamp)*1000);
@@ -379,7 +380,7 @@ static void touch_latency_watch(void) {
     self.controllerHidden=YES;[self applyVisibility];
 }
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    if(getenv("HALO_TOUCH_DEBUG")){CGPoint p=[touches.anyObject locationInView:self];fprintf(stderr,"halo-ios: host_touch began %.1f,%.1f menu_up=%d hidden=%d\n",p.x,p.y,(int)atomic_load(&menu_up),(int)self.controllerHidden);}
+    if(host_development_getenv("HALO_TOUCH_DEBUG")){CGPoint p=[touches.anyObject locationInView:self];fprintf(stderr,"halo-ios: host_touch began %.1f,%.1f menu_up=%d hidden=%d\n",p.x,p.y,(int)atomic_load(&menu_up),(int)self.controllerHidden);}
     if(self.laptop)return;
     /* a tap on a menu is the menu's (host_menu_pointer.m); it does not bring the controls back */
     if(touch_overlay_off())return;
@@ -469,7 +470,7 @@ static void touch_latency_watch(void) {
     self.fovButton.frame=CGRectMake(CGRectGetMidX(r)-30,bottom-30,60,30);
 }
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
-    if(getenv("HALO_TOUCH_DEBUG"))fprintf(stderr,"halo-ios: host_touch hittest %.1f,%.1f\n",point.x,point.y);
+    if(host_development_getenv("HALO_TOUCH_DEBUG"))fprintf(stderr,"halo-ios: host_touch hittest %.1f,%.1f\n",point.x,point.y);
     if(self.laptop)return YES; /* Swallow picture, fold and flat-half touches. */
     if(host_touch_replay_blocked(&replay_gate) || touch_overlay_off())return NO;
     if(self.controllerHidden)return YES;   /* a touch brings the overlay back (touchesBegan:) */

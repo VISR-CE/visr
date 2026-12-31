@@ -202,6 +202,14 @@ tick and placed in the next (a spawn, a crew seated as a level loads: 2 units
 in the census), which so does not slide there; at its own speed, for a bolt
 that leaves a muzzle, which is drawn between its ticks from the second on */
 #define MOTION_VERDICT_FIRST_STEP MOTION_VERDICT_STEP_JUMP
+/* A client's copy that is put where the host has it steps unevenly (two ticks' worth, then none), so its step is not
+judged against the one before but against the longest it took lately. Past this many times that, and past the floor, the
+host put the object somewhere else: the relocation is noted only on the host. The floor is what six ticks without an
+update make of an actor's run. The longest fades by the share a tick, so it stands over a gap of five ticks, and what
+goes on at the new speed is motion again */
+#define MOTION_FOLLOWED_STEP_TIMES 3.0f
+#define MOTION_FOLLOWED_STEP_FLOOR 2.0f
+#define MOTION_FOLLOWED_STEP_KEPT 0.8f
 /* ... a node's step in the root's frame may differ from the tick before's and
 still be the same pose moving (the census's largest was 0.68, once) */
 #define MOTION_VERDICT_NODE_STEP_CHANGE 0.6f
@@ -215,6 +223,7 @@ struct motion_record_root
 	float step_expected[3]; /* ... what the game says it moves a tick, in that frame (nothing, on a carrier) */
 	int has_step_before; /* the tick before made a step in the same frame, and was no jump */
 	float step_before[3];
+	float followed_step; /* the longest step it took lately, faded (MOTION_FOLLOWED_STEP_KEPT) */
 	/* it rides a carrier and the tick did not write its nodes (a holstered
 	weapon nothing draws): where it is against its carrier means nothing, and
 	it goes where the carrier goes */
@@ -237,6 +246,21 @@ static inline float motion_step_allowed(float step_squared, float before_squared
 	float allowed = share * share * longer;
 
 	return allowed >= floor * floor ? allowed : floor * floor;
+}
+
+/* how far the root went over the tick, in the frame it moves in */
+static inline float motion_record_step_length(struct motion_record_root const *root)
+{
+	return sqrtf(root->step[0] * root->step[0] + root->step[1] * root->step[1] + root->step[2] * root->step[2]);
+}
+
+/* the longest step it took lately, with the latest tick's: what the next tick's followed_step is */
+static inline float motion_record_followed_step(struct motion_record_root const *root)
+{
+	float step = motion_record_step_length(root);
+	float kept = root->followed_step * MOTION_FOLLOWED_STEP_KEPT;
+
+	return step > kept ? step : kept;
 }
 
 /* (every comparison so written that a value that is not a number is a jump) */
@@ -279,7 +303,14 @@ static inline struct motion_record_motion motion_record_root(struct motion_recor
 	else if (far_root && !(flies && root->event != _motion_verdict_event_follows_host))
 		result.reason = _motion_verdict_reason_root_distance;
 	else if (root->event == _motion_verdict_event_follows_host)
-		result.motion = _motion_verdict_continuous;
+	{
+		float step = motion_record_step_length(root);
+
+		if (!(step <= MOTION_FOLLOWED_STEP_FLOOR || step <= MOTION_FOLLOWED_STEP_TIMES * root->followed_step))
+			result.reason = _motion_verdict_reason_step_jump;
+		else
+			result.motion = _motion_verdict_continuous;
+	}
 	else if (!root->has_step_before)
 	{
 		change[0] = root->step[0] - root->step_expected[0];

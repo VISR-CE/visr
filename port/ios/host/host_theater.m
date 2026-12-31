@@ -37,6 +37,7 @@ to read the eyes' poses and presents it full view. */
 #include <os/lock.h>
 #include "metal_compile_calls.h"
 #include "presenter_prepare.h"
+#include "host_development_env.h"
 
 /* about what the Vision Pro's displays resolve at the center of the view: a
 picture with more pixels per degree than this is wasted work (MetalFX's cost
@@ -861,7 +862,7 @@ static void host_theater_adopt(void *renderer)
 			float quality = host_foveation_scaled_quality(foveation_quality, (float)scale);
 
 			/* Session-only override; ordinary launches retain display.render_scale's mapping. */
-			const char *ab_quality = getenv("HALO_AB_RENDER_QUALITY");
+			const char *ab_quality = host_development_getenv("HALO_AB_RENDER_QUALITY");
 			if (ab_quality && *ab_quality)
 				quality = fminf(foveation_quality, fmaxf(0.0f, strtof(ab_quality, NULL)));
 			runtime_quality = quality;

@@ -96,6 +96,7 @@ static struct cloud_engine *cloud_engine;
 int cloud_engine_synced_slots(const struct cloud_engine *engine) { (void)engine; return 0; }
 static int startup_calls, container_in_profile = 1, store_opens = 1;
 static int cloud_delete_only, started_syncing;
+static char cloud_save_root[1024], cloud_state_path[1100];
 static int cloud_profile_has_container(NSString *container) { (void)container; return container_in_profile; }
 /* fake: opens or refuses the store as the probe sets per case */
 static int host_cloudkit_store(const char *container, struct cloud_store *store) {
@@ -224,6 +225,87 @@ int main(void) { @autoreleasepool {
                       {"HALO_RUNNER": "1", "PROBE_SUPPRESS": "1"},
                       {"HALO_BENCHMARK_SUITE": "quick", "PROBE_SUPPRESS": "1"}]:
         subprocess.run([str(binary)], env={**environment, **overrides}, check=True)
+
+
+@needs_foundation
+def test_deletion_is_noted_by_every_launch_of_a_device_that_has_synced(tmp_path):
+    """The profile's folder goes while this launch syncs, or not: the next one that syncs has to know. A device that never
+    synced and a test run leave no file behind."""
+    host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
+    engine = (ROOT / "port/runtime/cloud_saves.c").read_text()
+    functions = "\n".join(probe_source.function_in(host, name, "host_cloud_saves.m") for name in [
+        "cloud_publish", "host_cloud_saves_enabled", "cloud_request_kinds", "cloud_request_seen_key",
+        "cloud_request_over", "cloud_request_dropped", "cloud_requests_dropped", "host_cloud_saves_directory_removed"])
+    slots = "\n".join(probe_source.function_in(engine, name, "cloud_saves.c") for name in [
+        "cloud_slot_id_valid", "slot_directory", "cloud_slot_of_path"])
+    start = probe_source.function_in(host, "host_cloud_saves_start", "host_cloud_saves.m")
+    start = start[:start.index("    /* the bookkeeping")] + "    cloud_engine = (struct cloud_engine *)&opened;\n}"
+    source = PREAMBLE + r'''
+#define HALO_CLOUD_CONTAINER "unused"
+#include "port/runtime/cloud_saves.h"
+#include <ctype.h>
+#include <strings.h>
+#include <unistd.h>
+static int opened, container_in_profile = 1, store_opens = 1, cloud_delete_only, notes;
+static struct cloud_engine *cloud_engine;
+static char cloud_save_root[1024], cloud_state_path[1100], noted[CLOUD_SLOT_ID_SIZE];
+static int cloud_profile_has_container(NSString *container) { (void)container; return container_in_profile; }
+/* fake: whether iCloud's store opens, which the case chooses */
+static int host_cloudkit_store(const char *container, struct cloud_store *store) {
+    (void)container; (void)store; return store_opens;
+}
+void cloud_note_local_delete(const char *state_path, const char *slot) {
+    assert(!strcmp(state_path, cloud_state_path));
+    snprintf(noted, sizeof(noted), "%s", slot);
+    notes++;
+}
+''' + slots + "\n" + (functions + "\n" + start).replace("NSUserDefaults", "ProbeDefaults") + r'''
+int main(int argc, char **argv) { @autoreleasepool {
+    assert(argc == 7);
+    assert(!atomic_load(&cloud_active));
+    const char *data = argv[1], *saves = argv[2];
+    char profile[1200];
+    [ProbeDefaults.standardUserDefaults setBool:atoi(argv[3]) forKey:@"cloud_saves"];
+    [ProbeDefaults.standardUserDefaults setBool:atoi(argv[4]) forKey:@"cloud_saves_delete"];
+    container_in_profile = atoi(argv[5]);
+    store_opens = atoi(argv[6]);
+    host_cloud_saves_start(data, saves);
+    slot_directory(saves, "0123456789AB", profile, sizeof(profile));
+    host_cloud_saves_directory_removed(profile);
+    assert(!notes || !strcmp(noted, "0123456789AB"));
+    host_cloud_saves_directory_removed(saves);          /* not a profile's folder */
+    printf("%d %d", notes, cloud_engine != NULL);
+} return 0; }
+'''
+    path = tmp_path / "deletion.m"
+    path.write_text(source)
+    binary = tmp_path / "deletion"
+    cc.build([path], output=binary, apple=True, includes=[str(ROOT), str(ROOT / "port/runtime")],
+             options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"], host_stubs=True)
+    plain = {key: value for key, value in os.environ.items()
+             if key not in {"HALO_RUNNER", "HALO_BENCHMARK_SUITE", "HALO_CLOUD_SAVES"}}
+
+    def launch(name, synced, saves=1, delete=0, container=1, store=1, **environment):
+        data = tmp_path / name
+        (data / "cloud-saves").mkdir(parents=True)
+        if synced:
+            (data / "cloud-saves/state").write_text("state")
+        out = subprocess.run([str(binary), str(data), str(data / "saves"), *map(str, (saves, delete, container, store))],
+                             env={**plain, **environment}, check=True, capture_output=True, text=True).stdout
+        return tuple(map(int, out.split()))
+
+    # (deletions noted, whether the launch went on to iCloud)
+    assert launch("syncing", True) == (1, 1)
+    assert launch("first-sync", False) == (1, 1)
+    launches = {
+        "off": ({"saves": 0}, 0), "unsigned": ({"container": 0}, 0), "unknown": ({"container": -1}, 0),
+        "no-store": ({"store": 0}, 0), "delete-only": ({"saves": 0, "delete": 1}, 1)}
+    for name, (options, goes_on) in launches.items():
+        assert launch(name, True, **options) == (1, goes_on), name
+        assert launch(name + "-never-synced", False, **options) == (0, goes_on), name
+    for name, environment in {"runner": {"HALO_RUNNER": "1"}, "benchmark": {"HALO_BENCHMARK_SUITE": "quick"},
+                              "asked-off": {"HALO_CLOUD_SAVES": "0"}}.items():
+        assert launch(name, True, **environment) == (0, 0), name
 
 
 def requests_source(main):
@@ -679,3 +761,61 @@ int main(void) { @autoreleasepool {
     }
 } return 0; }
 ''')
+
+
+@needs_foundation
+def test_a_wait_for_a_write_that_ran_out_is_not_repeated_by_the_scan_behind_it(tmp_path):
+    """An app that leaves scans twice, as it goes inactive and in the background, and the system gives it one allowance of
+    time for both. A scan asked for later waits for whatever is being written then."""
+    host = (ROOT / "port/ios/host/host_cloud_saves.m").read_text()
+    source = PREAMBLE + r'''
+#include <time.h>
+#include "port/ios/host/host_save_writer.h"
+#include "port/runtime/cloud_saves.h"
+static uint64_t cloud_write_wait_gave_up;
+static int waits, passes, ends, idle;
+static dispatch_semaphore_t waiting, go_on;
+/* fake: a write that goes on until the test has asked for the scans it wants in line */
+int host_save_writer_wait(double seconds) {
+    assert(seconds == HOST_SAVE_WRITER_LEAVING_SECONDS);
+    waits++;
+    dispatch_semaphore_signal(waiting);
+    dispatch_semaphore_wait(go_on, DISPATCH_TIME_FOREVER);
+    return idle;
+}
+/* fake: the pass itself, which is not the subject */
+static void cloud_pass_paced(enum cloud_pass pass, int now) { assert(pass == CLOUD_PASS_RUNNING && now); passes++; }
+''' + probe_source.function_in(host, "cloud_scan", "host_cloud_saves.m") + r'''
+/* two scans, the second asked for while the first waits; how often a write was waited for */
+static int leave(int ends_idle) {
+    int before = waits;
+    idle = ends_idle;
+    cloud_scan(nil);
+    dispatch_semaphore_wait(waiting, DISPATCH_TIME_FOREVER);
+    cloud_scan(^{ ends++; });
+    dispatch_semaphore_signal(go_on);
+    dispatch_semaphore_signal(go_on);        /* for the second, if it waits */
+    dispatch_sync(cloud_queue, ^{});
+    int count = waits - before;
+    while (!dispatch_semaphore_wait(go_on, DISPATCH_TIME_NOW)) { }
+    while (!dispatch_semaphore_wait(waiting, DISPATCH_TIME_NOW)) { }
+    return count;
+}
+int main(void) { @autoreleasepool {
+    (void)cloud_active;
+    cloud_queue = dispatch_queue_create("scan", DISPATCH_QUEUE_SERIAL);
+    waiting = dispatch_semaphore_create(0);
+    go_on = dispatch_semaphore_create(0);
+    int ran_out = leave(0), later = leave(0), finished = leave(1);
+    printf("%d %d %d %d %d", ran_out, later, finished, passes, ends);
+} return 0; }
+'''
+    path = tmp_path / "scan.m"
+    path.write_text(source)
+    binary = tmp_path / "scan"
+    cc.build([path], output=binary, apple=True, includes=[str(ROOT), str(ROOT / "port/runtime")],
+             options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"], host_stubs=True)
+    out = subprocess.run([str(binary)], check=True, capture_output=True, text=True, timeout=PROBE_RUN_SECONDS).stdout
+    # waits when the first ran out, when that happens again later, and when the first saw the write end; every scan
+    # still made its pass, and the background task's end was called each time
+    assert out == "1 1 2 6 3"

@@ -381,6 +381,11 @@ static void backup_pass(void)
 
 /* fake: the host asks for the pass on its own queue; here it runs at once */
 void host_save_folder_removed(void) { backup_pass(); }
+void host_save_folder_removing(const char *folder_path)
+{
+	if (backup_enabled)
+		defaults_backup_removing(case_folder, folder_path);
+}
 #ifdef SAVE_ATOMIC_HOST_WRITER
 /* a write the worker is held in, until a delete asks for its folder or the run lets it go (queued_checkpoint) */
 static atomic_int worker_held;

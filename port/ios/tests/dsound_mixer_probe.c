@@ -135,12 +135,26 @@ static void queue(IDirectSoundStream *stream, const struct voice_format *format,
 	stream->lpVtbl->Process(stream, &packet, NULL);
 }
 
+static void queue_silence(IDirectSoundStream *stream, const struct voice_format *format, unsigned long frames)
+{
+	static short data[MAXIMUM_SOURCE_FRAMES * 2];
+	XMEDIAPACKET packet = { 0 };
+
+	packet.pvBuffer = data;
+	packet.dwMaxSize = frames * format->channels * 2;
+	stream->lpVtbl->Process(stream, &packet, NULL);
+}
+
 /* the limiter and the bus as at launch */
 static void start_over(void)
 {
+	audio_clock_stop(); /* the probe mixes in its place */
 	memset(&limiter, 0, sizeof(limiter));
 	memset(buses, 0, sizeof(buses));
+	memset(cut_level, 0, sizeof(cut_level));
 	bus_clock = 0;
+	/* opening the device reads it from the settings, which are all 0 here */
+	master_volume = 1.0f;
 }
 
 /* one sound of `frames` in packets of `packet`, rendered to `output`; `complete`: its finished packets are completed
@@ -261,6 +275,9 @@ static void case_reuse(void)
 		IDirectSoundStream_SetVolume(stream, 0);
 		for (step = 0; step < 2000; step += 600)
 			queue(stream, &formats[format], step, 2000 - step < 600 ? 2000 - step : 600);
+		/* (the fade of the sound before, which case_dry checks, is not part of this one) */
+		stream_from_interface(stream)->cut_left = stream_from_interface(stream)->cut_right = 0.0f;
+		memset(cut_level, 0, sizeof(cut_level));
 		for (step = 0; step < output_frames; step += callback)
 		{
 			mix(rendered + step * 2, callback);
@@ -274,7 +291,8 @@ static void case_reuse(void)
 	}
 }
 
-/* a sound the game stops is silent from then on: the end mix_voice plays out is for a sound that ended by itself */
+/* a sound the game stops is silent once its cut has faded: the end mix_voice plays out is for a sound that ended by
+itself */
 static void case_stop(void)
 {
 	unsigned long format, bus, index;
@@ -283,7 +301,7 @@ static void case_stop(void)
 	for (format = 0; format < COUNT(formats); format++)
 	{
 		IDirectSoundStream *stream = open_stream(&formats[format]);
-		BOOL silent = TRUE;
+		BOOL fading = TRUE, silent = TRUE;
 
 		rate_bus = (int)bus;
 		start_over();
@@ -291,8 +309,14 @@ static void case_stop(void)
 		mix(rendered, 960);
 		stream->lpVtbl->Flush(stream);
 		mix(rendered, 960);
-		/* past the frames the limiter still holds */
+		/* once the limiter's held frames are out, only the fade: nothing left in the resampler is played over it */
 		for (index = LIMITER_LOOKAHEAD * 2; index < 960 * 2; index++)
+			fading &= fabsf(rendered[index]) <= fabsf(rendered[index - 2]);
+		CHECK(fading, "%lu Hz x%lu, bus %lu: more than a fade after it was stopped", formats[format].rate,
+			formats[format].channels, bus);
+		/* past the fade */
+		mix(rendered, 960);
+		for (index = 0; index < 960 * 2; index++)
 			silent &= rendered[index] == 0.0f;
 		CHECK(silent, "%lu Hz x%lu, bus %lu: still heard after it was stopped", formats[format].rate,
 			formats[format].channels, bus);
@@ -401,10 +425,14 @@ goes on, and the hour is not to be mixed when the app is back */
 static long long clock_now, clock_begun; /* nanoseconds */
 static unsigned long clock_sleeps, clock_late_mixes;
 
+static long long game_now; /* the game thread's time: the clock thread moves its own as it runs */
+
 static void probe_clock_now(struct timespec *now)
 {
-	now->tv_sec = (time_t)(clock_now / 1000000000LL);
-	now->tv_nsec = (long)(clock_now % 1000000000LL);
+	long long at = pthread_main_np() ? game_now : clock_now;
+
+	now->tv_sec = (time_t)(at / 1000000000LL);
+	now->tv_nsec = (long)(at % 1000000000LL);
 }
 
 static void probe_clock_sleep_until(const struct timespec *until)
@@ -452,7 +480,8 @@ static void case_clock(void)
 
 static BOOL config_music = TRUE, config_enabled;
 static unsigned long config_changed, device_opens, device_closes;
-static BOOL device_music;
+static BOOL device_music, device_refuses;
+static int device_chances, device_chance_in_open;
 
 int probe_config_boolean(const char *name)
 {
@@ -478,7 +507,16 @@ static SDL_AudioStream *probe_device_open(void)
 	hint = SDL_GetHint("VISR_AUDIO_MIX_ONLY");
 	device_music = !hint || !*hint;
 	device_opens++;
+	device_chances += device_chance_in_open;
+	device_chance_in_open = 0;
+	if (device_refuses)
+		return NULL;
 	return SDL_CreateAudioStream(&spec, &spec);
+}
+
+static int probe_device_chances(void)
+{
+	return device_chances;
 }
 
 static void probe_device_close(SDL_AudioStream *stream)
@@ -492,9 +530,11 @@ static void open_check(const char *when, BOOL enabled, BOOL music, unsigned long
 	unsigned long was_open = device_opens, was_closed = device_closes;
 	int pass;
 
+	/* (a hold changes no setting, so it has to be noticed by itself) */
+	if (config_enabled != enabled || config_music != music || !strcmp(when, "another setting"))
+		config_changed++;
 	config_enabled = enabled;
 	config_music = music;
-	config_changed++;
 	for (pass = 0; pass < 3; pass++)
 	{
 		if (!audio_started)
@@ -503,13 +543,13 @@ static void open_check(const char *when, BOOL enabled, BOOL music, unsigned long
 	}
 	CHECK(device_opens - was_open == opens && device_closes - was_closed == closes, "%s: %lu opens and %lu closes, not %lu and %lu",
 		when, device_opens - was_open, device_closes - was_closed, opens, closes);
-	CHECK(!enabled || device_music == music, "%s: the device has the other category", when);
-	CHECK((audio_driver == AUDIO_DRIVER_SDL) == enabled, "%s: driver %d", when, audio_driver);
+	CHECK(!enabled || capture_mute || device_music == music, "%s: the device has the other category", when);
+	CHECK((audio_driver == AUDIO_DRIVER_SDL) == (enabled && !capture_mute), "%s: driver %d", when, audio_driver);
 }
 
 static void case_open(void)
 {
-	static const struct audio_backend devices = { probe_device_open, probe_device_close };
+	static const struct audio_backend devices = { probe_device_open, probe_device_close, probe_device_chances };
 
 	start_over();
 	audio_backend = devices;
@@ -520,13 +560,316 @@ static void case_open(void)
 	open_check("sound off", FALSE, FALSE, 0, 1);
 	open_check("music on, sound off", FALSE, TRUE, 0, 0);
 	open_check("sound on", TRUE, TRUE, 1, 0);
-	/* the clock thread is left asleep: nothing after this reads the probe's clock */
+	/* the clock thread is left asleep */
+}
+
+/* a silent map picture render closes the device: an open one keeps the audio session, which stops other apps' music */
+static void case_hold(void)
+{
+	static const struct audio_backend devices = { probe_device_open, probe_device_close, probe_device_chances };
+
+	start_over();
+	audio_backend = devices;
+	audio_set_device(FALSE);
+	audio_started = FALSE;
+	dsound_set_capture_mute(1);
+	open_check("launch into a render", TRUE, TRUE, 0, 0);
+	dsound_set_capture_mute(0);
+	open_check("the render ends", TRUE, TRUE, 1, 0);
+	dsound_set_capture_mute(1);
+	open_check("another render", TRUE, TRUE, 0, 1);
+	open_check("music off in a render", TRUE, FALSE, 0, 0);
+	open_check("sound off in a render", FALSE, FALSE, 0, 0);
+	dsound_set_capture_mute(0);
+	open_check("a render ends with sound off", FALSE, FALSE, 0, 0);
+	open_check("sound on after a render", TRUE, FALSE, 1, 0);
+	/* (as case_open leaves it) */
+}
+
+static void play_seconds(int seconds)
+{
+	while (seconds-- > 0)
+	{
+		game_now += 1000000000LL;
+		DirectSoundDoWork();
+	}
+}
+
+/* a device that refuses to open, as in a phone call, is tried again when the platform has a reason to (chances), and
+not before: a try can take the output from another app */
+static void case_refused(void)
+{
+	static const struct audio_backend devices = { probe_device_open, probe_device_close, probe_device_chances };
+	unsigned long was_open;
+
+	start_over();
+	audio_backend = devices;
+	audio_set_device(FALSE);
+	audio_started = FALSE;
+	config_enabled = config_music = TRUE;
+	config_changed++;
+	device_refuses = TRUE;
+	was_open = device_opens;
+	audio_start();
+	play_seconds(1); /* (the first look at the settings) */
+	was_open = device_opens;
+	play_seconds(600);
+	CHECK(device_opens == was_open, "%lu tries with nothing changed", device_opens - was_open);
+	CHECK(audio_driver == AUDIO_DRIVER_CLOCK, "driver %d with the device refused", audio_driver);
+	device_chances++;
+	play_seconds(60);
+	CHECK(device_opens - was_open == 1, "%lu tries for one chance", device_opens - was_open);
+	/* a chance that comes while a try is failing (a call ends) is not lost */
+	device_chance_in_open = 1;
+	device_chances++;
+	play_seconds(60);
+	CHECK(device_opens - was_open == 3, "%lu tries for three chances", device_opens - was_open);
+	device_refuses = FALSE;
+	play_seconds(60);
+	CHECK(audio_driver == AUDIO_DRIVER_CLOCK, "opened without a chance");
+	device_chances++;
+	play_seconds(1);
+	CHECK(audio_driver == AUDIO_DRIVER_SDL, "still silent after the device could be opened");
+	was_open = device_opens;
+	device_chances++;
+	play_seconds(60);
+	CHECK(device_opens == was_open, "%lu more opens of a device that plays", device_opens - was_open);
+	/* with no platform to say so, one try a minute */
+	audio_backend.chances = audio_open_chances;
+	device_refuses = TRUE;
+	open_check("sound off before a refusal", FALSE, TRUE, 0, 1);
+	config_enabled = TRUE;
+	config_changed++;
+	DirectSoundDoWork();
+	was_open = device_opens;
+	play_seconds(300);
+	CHECK(device_opens - was_open == 5, "%lu tries in five minutes, not 5", device_opens - was_open);
+	audio_backend = devices;
+	device_refuses = FALSE;
+	config_changed++; /* (any setting: the player may have just mended it) */
+	open_check("sound changed after a refusal", TRUE, TRUE, 1, 0);
+	/* refused again, then the sound is turned off: there is nothing to open */
+	device_refuses = TRUE;
+	open_check("sound off after a refusal", FALSE, TRUE, 0, 1);
+	config_enabled = TRUE;
+	config_changed++;
+	DirectSoundDoWork();
+	config_enabled = FALSE;
+	config_changed++;
+	DirectSoundDoWork();
+	was_open = device_opens;
+	device_chances++;
+	play_seconds(60);
+	CHECK(device_opens == was_open, "%lu tries with the sound off", device_opens - was_open);
+	device_refuses = FALSE;
+	open_check("sound on", TRUE, TRUE, 1, 0);
+	/* (as case_open leaves it) */
+}
+
+/* the largest step from one frame to the next in either speaker */
+static float largest_step(const float *output, unsigned long frames)
+{
+	return largest_difference(output, output + 2, frames - 1);
+}
+
+/* fake: a tone the pool's buffers would hold decoded (SetBufferData takes only the console's ADPCM) */
+static LPDIRECTSOUNDBUFFER open_buffer(void)
+{
+	WAVEFORMATEX wave = { 0 };
+	DSBUFFERDESC description = { 0 };
+	LPDIRECTSOUNDBUFFER buffer = NULL;
+	struct sound_buffer *record;
+	unsigned long index;
+
+	wave.nChannels = 1;
+	wave.nSamplesPerSec = 22050;
+	description.lpwfxFormat = &wave;
+	DirectSoundCreateBuffer(&description, &buffer);
+	record = (struct sound_buffer *)buffer;
+	record->frames = 20000;
+	record->samples = malloc(record->frames * sizeof(*record->samples));
+	for (index = 0; index < record->frames; index++)
+		record->samples[index] = (short)(9000.0 * cos(index * 0.11));
+	IDirectSoundBuffer_Play(buffer, 0, 0, 0);
+	return buffer;
+}
+
+/* a sound cut between two callbacks does not step the output: no frame is farther from the one before than the sound's
+own frames are from each other */
+static void case_cut(void)
+{
+	enum { CUT_FLUSH, CUT_RELEASE, CUT_PAUSE, NUMBER_OF_CUTS };
+	static const char *const cut_names[] = { "stopped", "released", "paused and resumed" };
+	const unsigned long callback = 960, frames = callback * 6;
+	unsigned long format, bus, cut, before, step;
+
+	/* (the end of the sound comes later in the tone each time) */
+	for (bus = 0; bus < 2; bus++)
+	for (format = 0; format < COUNT(formats); format++)
+	for (cut = 0; cut < NUMBER_OF_CUTS; cut++)
+	for (before = 0; before < 8; before++)
+	{
+		IDirectSoundStream *stream = open_stream(&formats[format]);
+		float own, whole;
+
+		rate_bus = (int)bus;
+		start_over();
+		queue(stream, &formats[format], before * 7, 40000);
+		mix(rendered, callback);
+		for (step = 0; step < 6; step++)
+		{
+			if (step == 2)
+			{
+				if (cut == CUT_FLUSH)
+					stream->lpVtbl->Flush(stream);
+				else if (cut == CUT_RELEASE)
+					stream->lpVtbl->Release(stream);
+				else
+					IDirectSoundStream_Pause(stream, DSSTREAMPAUSE_PAUSE);
+			}
+			if (step == 4 && cut == CUT_PAUSE)
+				IDirectSoundStream_Pause(stream, DSSTREAMPAUSE_RESUME);
+			mix(rendered + step * callback * 2, callback);
+		}
+		own = largest_step(rendered, callback * 2 - LIMITER_LOOKAHEAD);
+		whole = largest_step(rendered, frames);
+		CHECK(own > 0.0f && whole < own * 1.5f, "%lu Hz x%lu played at %lu, bus %lu, %s: a step of %.4f, its own are %.4f",
+			formats[format].rate, formats[format].channels, formats[format].frequency, bus, cut_names[cut], whole, own);
+		CHECK(cut == CUT_PAUSE || loudest(rendered + callback * 5 * 2, callback) == 0.0f, "still heard after it was %s",
+			cut_names[cut]);
+		if (cut != CUT_RELEASE)
+			stream->lpVtbl->Release(stream);
+	}
+	for (cut = 0; cut < 3; cut++)
+	for (before = 0; before < 8; before++)
+	{
+		LPDIRECTSOUNDBUFFER buffer = open_buffer();
+		float own, whole;
+
+		start_over();
+		((struct sound_buffer *)buffer)->position = (double)(before * 7);
+		mix(rendered, callback);
+		for (step = 0; step < 6; step++)
+		{
+			if (step == 2 && cut == 0)
+				IDirectSoundBuffer_Release(buffer);
+			else if (step == 2 && cut == 1)
+				IDirectSoundBuffer_SetBufferData(buffer, NULL, 0);
+			else if (step == 2)
+			{
+				/* stopped first, so that only the position's own jump is left to hear */
+				IDirectSoundBuffer_Stop(buffer);
+				IDirectSoundBuffer_SetCurrentPosition(buffer, 0);
+			}
+			mix(rendered + step * callback * 2, callback);
+		}
+		own = largest_step(rendered, callback * 2 - LIMITER_LOOKAHEAD);
+		whole = largest_step(rendered, frames);
+		CHECK(own > 0.0f && whole < own * 1.5f, "a buffer, cut %lu: a step of %.4f, its own are %.4f", cut, whole, own);
+		if (cut)
+			IDirectSoundBuffer_Release(buffer);
+	}
+	/* a sound that was never heard leaves nothing */
+	{
+		IDirectSoundStream *stream = open_stream(&formats[0]);
+
+		start_over();
+		queue(stream, &formats[0], 0, 20000);
+		stream->lpVtbl->Flush(stream);
+		stream->lpVtbl->Release(stream);
+		mix(rendered, callback);
+		CHECK(loudest(rendered, callback) == 0.0f, "a sound stopped before it was mixed is heard");
+	}
+}
+
+/* sounds that ended while no device was open, or before the device's first callback, are not heard when it opens: their
+fades began at a level that only the clock's mix reached */
+static void case_forget(void)
+{
+	static const struct audio_backend devices = { probe_device_open, probe_device_close, probe_device_chances };
+	enum { CUT_CLOSED, CUT_OPENED, NUMBER_OF_TIMES };
+	const unsigned long callback = 960;
+	unsigned long bus, time;
+
+	audio_backend = devices;
+	config_enabled = config_music = TRUE;
+	config_changed++;
+	device_refuses = FALSE;
+	for (bus = 0; bus < 2; bus++)
+	for (time = 0; time < NUMBER_OF_TIMES; time++)
+	{
+		IDirectSoundStream *stream;
+		LPDIRECTSOUNDBUFFER buffer;
+
+		audio_set_device(FALSE);
+		rate_bus = (int)bus;
+		start_over();
+		stream = open_stream(&formats[0]);
+		queue(stream, &formats[0], 0, 40000);
+		buffer = open_buffer();
+		mix(rendered, callback);
+		mix(rendered, callback);
+		CHECK(loudest(rendered, callback) > 0.0f, "the clock mixed nothing");
+		if (time == CUT_OPENED)
+			audio_set_device(TRUE);
+		stream->lpVtbl->Flush(stream);
+		IDirectSoundBuffer_Release(buffer);
+		if (time == CUT_CLOSED)
+			audio_set_device(TRUE);
+		CHECK(audio_driver == AUDIO_DRIVER_SDL, "the device did not open");
+		mix(rendered, callback);
+		CHECK(loudest(rendered, callback) == 0.0f, "bus %lu: sounds stopped %s the device opened are heard at %.4f", bus,
+			time == CUT_CLOSED ? "before" : "after", loudest(rendered, callback));
+		stream->lpVtbl->Release(stream);
+	}
+	audio_set_device(FALSE);
+}
+
+/* a channel whose sound has run out starts its next one while the last frames of the first are still to be played: they
+fade, too, and do not step the output */
+static void case_dry(void)
+{
+	const unsigned long callback = 960, frames = callback * 6;
+	unsigned long format, bus, before, step;
+
+	for (bus = 0; bus < 2; bus++)
+	for (format = 0; format < COUNT(formats); format++)
+	for (before = 0; before < 8; before++)
+	{
+		IDirectSoundStream *stream;
+		unsigned long first = before * 7;
+		float own, whole;
+
+		rate_bus = (int)bus;
+		start_over();
+		stream = open_stream(&formats[format]);
+		/* the second callback takes its last frame but does not reach it: the filter looks further ahead than 4 frames */
+		queue(stream, &formats[format], first, (unsigned long)(2 * callback * (formats[format].frequency
+			? formats[format].frequency : formats[format].rate) / OUTPUT_RATE) + 4);
+		for (step = 0; step < 6; step++)
+		{
+			if (step == 2)
+			{
+				streams_complete_finished();
+				CHECK(!stream_from_interface(stream)->packet_count, "the sound has not run out");
+				queue_silence(stream, &formats[format], 600);
+			}
+			mix(rendered + step * callback * 2, callback);
+		}
+		own = largest_step(rendered, callback * 2 - LIMITER_LOOKAHEAD);
+		whole = largest_step(rendered, frames);
+		CHECK(own > 0.0f && whole < own * 1.5f, "%lu Hz x%lu played at %lu, bus %lu, %lu: a step of %.4f, its own are %.4f",
+			formats[format].rate, formats[format].channels, formats[format].frequency, bus, before, whole, own);
+		stream->lpVtbl->Release(stream);
+	}
 }
 
 static const struct { const char *name; void (*run)(void); } cases[] =
 {
 	{ "tail", case_tail }, { "reuse", case_reuse }, { "stop", case_stop }, { "bus", case_bus },
-	{ "clock", case_clock }, { "open", case_open },
+	{ "clock", case_clock }, { "open", case_open }, { "hold", case_hold }, { "cut", case_cut },
+	{ "refused", case_refused }, { "forget", case_forget },
+	{ "dry", case_dry },
 };
 
 int main(int count, char **arguments)

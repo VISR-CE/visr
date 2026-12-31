@@ -29,7 +29,10 @@ def test_host_rule_flags_and_camera_delay():
     flags = enumeration('source/networking/network_game_manager.h', '_network_game_allow_follow_camera_bit')
     rules = '\n'.join(function('source/networking/network_game_manager.c', name) for name in
                      ('network_game_allow_follow_camera', 'network_game_allow_team_changes'))
-    rules += function('source/networking/network_server_manager.c', 'network_game_server_port_set_host_options')
+    rules += '\n'.join(function('source/networking/network_server_manager.c', name) for name in
+                      ('network_game_server_port_set_host_options',
+                       'network_game_server_port_set_cooperative_player_collisions',
+                       'network_game_server_port_set_cooperative_ally_friendly_fire'))
     rules += function('source/camera/dead_camera.c', 'dead_camera_new')
     probe = r'''
 #include <assert.h>
@@ -80,6 +83,16 @@ int main(void) {
   engine=1; dead_camera_new(&camera,0,NONE); assert(camera.switch_timer==(follow?15.f:FLT_MAX));
   dead_camera_new(&camera,0,10); assert(camera.switch_timer==FLT_MAX);
   engine=0; dead_camera_new(&camera,0,NONE); assert(camera.switch_timer==3.f);
+ }
+ /* the byte is shared: bit 4 is another port's Enemy Vehicle Entry and bits 5-7 are unassigned, so each writer
+    changes its own bits only, whatever the others hold */
+ for(int start=0;start<256;start++) for(int on=0;on<2;on++) {
+  server.game.cooperative_flags=start; network_game_server_port_set_host_options(on,!on);
+  assert(server.game.cooperative_flags==((start & ~0x0c) | (on?0x04:0x08)));
+  server.game.cooperative_flags=start; network_game_server_port_set_cooperative_player_collisions(on);
+  assert(server.game.cooperative_flags==((start & ~0x01) | (on?0:0x01)));
+  server.game.cooperative_flags=start; network_game_server_port_set_cooperative_ally_friendly_fire(on);
+  assert(server.game.cooperative_flags==((start & ~0x02) | (on?0:0x02)));
  }
  active=&server.game; server.state=2; sends=0; network_game_server_port_set_host_options(0,0); assert(!sends);
  return 0;

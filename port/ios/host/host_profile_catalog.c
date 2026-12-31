@@ -3,6 +3,7 @@
 #include "host_profile.h"
 #include "tomlc17.h"
 #include "../../linux/src/halo_display.h"
+#include "../../linux/src/config_number_text.h"
 #include <fcntl.h>
 #include <limits.h>
 #include <math.h>
@@ -182,8 +183,8 @@ static int compatible(const struct host_device *d, const struct host_profile *p,
 		const char *scene_rate = i ? setting(p, "display.frame_rate", scenes[i], 0, "") : "";
 		/* Use the renderer's rounding, aspect clamp, and 240-line minimum. Ignoring the
 		   GPU's maximum texture dimension is conservative: it can only reduce allocation. */
-		struct halo_display_size size = halo_display_render_size(lround(long_side * atof(scale)),
-			lround(short_side * atof(scale)), 1600, 0, atoi(height), INT_MAX, 0);
+		struct halo_display_size size = halo_display_render_size(lround(long_side * config_number(scale)),
+			lround(short_side * config_number(scale)), 1600, 0, atoi(height), INT_MAX, 0);
 		double pixels = (double)size.width * size.height;
 		/* Base frame_rate caps the Mac app at any rate, and an iPhone, an iPad or an
 		   Apple TV under the display's (host_gpu_dispatch.c); a Vision Pro ignores it.
@@ -191,7 +192,7 @@ static int compatible(const struct host_device *d, const struct host_profile *p,
 		   rather than replacing it. */
 		double target = d->refresh_rate;
 		if (!strcmp(d->platform, "mac"))
-			target = !strcmp(base_rate, "display") ? d->refresh_rate : !strcmp(base_rate, "unlimited") ? 1000000 : atof(base_rate);
+			target = !strcmp(base_rate, "display") ? d->refresh_rate : !strcmp(base_rate, "unlimited") ? 1000000 : config_number(base_rate);
 		else if (strcmp(d->platform, "visionos") && atoi(base_rate) > 0 && atoi(base_rate) < target)
 			target = atoi(base_rate);
 		if (atoi(scene_rate) > 0 && atoi(scene_rate) < target) target = atoi(scene_rate);
@@ -209,8 +210,8 @@ static int compatible(const struct host_device *d, const struct host_profile *p,
 				setting(p, "display.render_scale", "", 1, scale));
 			long output_height = atol(setting(p, "display.output_height", "", 1, "0"));
 			if (!output_height) output_height = 8192;
-			size = halo_display_render_size(lround(output_height * (1600.0 / 480.0) * atof(external_scale)),
-				lround(output_height * atof(external_scale)), 1600, 0, atoi(external_height), 8192, 0);
+			size = halo_display_render_size(lround(output_height * (1600.0 / 480.0) * config_number(external_scale)),
+				lround(output_height * config_number(external_scale)), 1600, 0, atoi(external_height), 8192, 0);
 			if ((double)size.width * size.height > field(f, "maximum_pixels").u.arr.elem[limits[i]].u.int64) return 0;
 		}
 	}

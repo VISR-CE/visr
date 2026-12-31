@@ -438,7 +438,7 @@ static BOOL graphics_snapshot_valid(NSDictionary *snapshot)
     NSArray *override_details = @[ GRAPHICS_CAPTURE_OVERRIDE_DETAILS(GRAPHICS_KEY) ];
     NSSet *override_keys = [NSSet setWithArray:[override_numbers arrayByAddingObjectsFromArray:override_details]];
     NSSet *renderer_keys = [NSSet setWithArray:@[ GRAPHICS_CAPTURE_RENDERER_STATE_KEYS(GRAPHICS_KEY)
-        GRAPHICS_CAPTURE_DRAWN_FLAGS(GRAPHICS_FLAG_KEY) ]];
+        GRAPHICS_CAPTURE_DRAWN_FLAGS(GRAPHICS_FLAG_KEY) GRAPHICS_CAPTURE_DRAWN_CHOICES(GRAPHICS_FLAG_KEY) ]];
 #undef GRAPHICS_FLAG_KEY
 #undef GRAPHICS_KEY
     if (![[NSSet setWithArray:snapshot.allKeys] isEqual:keys] ||
@@ -467,6 +467,10 @@ static BOOL graphics_snapshot_valid(NSDictionary *snapshot)
     if (![renderer[@key] isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)renderer[@key]) != CFBooleanGetTypeID()) return NO;
     GRAPHICS_CAPTURE_DRAWN_FLAGS(GRAPHICS_RENDERER_BOOLEAN)
 #undef GRAPHICS_RENDERER_BOOLEAN
+#define GRAPHICS_RENDERER_CHOICE(key,getter) \
+    if (![renderer[@key] isKindOfClass:NSString.class] || ![renderer[@key] length]) return NO;
+    GRAPHICS_CAPTURE_DRAWN_CHOICES(GRAPHICS_RENDERER_CHOICE)
+#undef GRAPHICS_RENDERER_CHOICE
     for (NSString *key in override_numbers) {
         id value = overrides[key];
         if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID() ||

@@ -9,10 +9,11 @@
 #include "host_main_thread.h"
 #include "host_menu_pointer.h"
 #import "host_player_text.h"
+#include "host_development_env.h"
 
 #define pointer_state (*host_menu_pointer_shared())
 /* HALO_TOUCH_DEBUG=1 logs every touch the recognizer sees (debug only) */
-static BOOL touch_debug(void) {static int on=-1;if(on<0)on=getenv("HALO_TOUCH_DEBUG")!=NULL;return on;}
+static BOOL touch_debug(void) {static int on=-1;if(on<0)on=host_development_getenv("HALO_TOUCH_DEBUG")!=NULL;return on;}
 #define TOUCH_LOG(...) do{if(touch_debug())fprintf(stderr,"halo-ios: menu-touch " __VA_ARGS__);}while(0)
 #if !TARGET_OS_VISION
 static UISelectionFeedbackGenerator *selection_feedback;

@@ -288,6 +288,7 @@ void host_external_poll(void) {
 }
 void host_external_commit(int allow_pause) { (void)allow_pause; }
 int host_external_active(void) { return 0; }
+int host_external_audio_interrupted(void) { return 0; }   /* (macOS does not interrupt an app's sound) */
 void host_duo_dual_viewports(uint32_t count, const float *rects) { (void)count; (void)rects; }
 void host_duo_dual_local_players(uint32_t count) { (void)count; }
 /* (debug.duo_dual_simulate shows the question here too, to check the campaign maps' share of the menus; the Mac has no

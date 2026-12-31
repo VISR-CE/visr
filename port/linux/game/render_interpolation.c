@@ -157,6 +157,7 @@ struct interpolated_object
 	boolean step_valid;
 	boolean unwritten; /* it rode a carrier and the latest tick did not write its nodes */
 	boolean drawn_carried; /* the last frame drew it on its carrier's node as drawn: with the carrier's correction, not its own */
+	real followed_step; /* the longest step it took lately (motion_verdict.h) */
 	long follows_host_tick; /* the last tick the netcode put it exactly where the host has it, or NONE */
 	real_point3d carrier_local;
 	long carrier_local_parent;
@@ -631,7 +632,9 @@ static void object_record(struct interpolated_object *record, long previous_tick
 		root.step_before[0] = record->step.i;
 		root.step_before[1] = record->step.j;
 		root.step_before[2] = record->step.k;
+		root.followed_step = record->followed_step;
 		record->motion = motion_record_root(&root);
+		record->followed_step = motion_record_followed_step(&root);
 		if (root.has_step_before)
 		{
 			real_vector3d change;
@@ -816,6 +819,7 @@ static void object_snapshot(
 	{
 		record->node_steps_tick = NONE;
 		record->step_valid = FALSE;
+		record->followed_step = 0.0f;
 		record->carrier_local_parent = NONE;
 		record->follows_host_tick = NONE;
 	}

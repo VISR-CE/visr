@@ -15,6 +15,7 @@
 
 /* the device's opens, some of which a test makes fail (the route is still changing) */
 static atomic_int failing_opens;
+static atomic_int device_opens;
 static SDL_AudioStream *open_or_fail(SDL_AudioDeviceID device, const SDL_AudioSpec *spec,
 	SDL_AudioStreamCallback callback, void *userdata)
 {
@@ -24,6 +25,7 @@ static SDL_AudioStream *open_or_fail(SDL_AudioDeviceID device, const SDL_AudioSp
 		SDL_SetError("the test's failure");
 		return NULL;
 	}
+	atomic_fetch_add(&device_opens, 1);
 	return SDL_OpenAudioDeviceStream(device, spec, callback, userdata);
 }
 #define SDL_OpenAudioDeviceStream open_or_fail
@@ -75,6 +77,10 @@ static atomic_int releases;
 void host_audio_session_release(void) { atomic_fetch_add(&releases, 1); }
 /* fake: there is no audio session here */
 void host_audio_session_describe(char *text, size_t size) { if (size) text[0] = 0; }
+
+static atomic_int interrupted;
+/* fake: the system's notices come from the tests */
+int host_external_audio_interrupted(void) { return atomic_load(&interrupted); }
 
 static atomic_int stop;
 static struct thread_passes passes;
@@ -173,17 +179,39 @@ static void test_failed_reopen(void)
 static atomic_int requested, activations, activated_after_request, reopens_done;
 
 /* The system taking its time: the session is active only once the caller has gone on, or never (the wait's limit). */
-static void slow_activation(const char *why)
+static int slow_activation(const char *why)
 {
 	(void)why;
 	atomic_store(&activated_after_request, TEST_WAIT_UNTIL(atomic_load(&requested)));
 	atomic_fetch_add(&activations, 1);
+	return 1;
 }
 
-static void quick_activation(const char *why)
+static int quick_activation(const char *why)
 {
 	(void)why;
 	atomic_fetch_add(&activations, 1);
+	return 1;
+}
+
+/* a phone call that still holds the sound */
+static int refused_activation(const char *why)
+{
+	(void)why;
+	atomic_fetch_add(&activations, 1);
+	return 0;
+}
+
+static atomic_int activating, poll_answered;
+
+/* the system still busy with the session, for as long as the main thread's poll takes to ask everything it asks */
+static int activation_during_poll(const char *why)
+{
+	(void)why;
+	atomic_store(&activating, 1);
+	expect(TEST_WAIT_UNTIL(atomic_load(&poll_answered)), "the poll gets its answers while the session is being made active");
+	atomic_fetch_add(&activations, 1);
+	return 1;
 }
 
 static void reopen_done(void)
@@ -207,12 +235,59 @@ static void test_reopen_beside_the_caller(void)
 	expect(reopening, "a reopen counts from its request");
 	expect(atomic_load(&activations) == 1 && atomic_load(&reopens_done) == 1, "the session is made active once, and its report made");
 	expect(mixes_come(), "the reopened stream plays");
+	/* asked during a call, and refused: the streams stay as they are, for the next time */
+	int opens = atomic_load(&device_opens);
+	host_sdl_audio_reopen("a call goes on", refused_activation, NULL);
+	expect(TEST_WAIT_UNTIL(!host_sdl_audio_reopening()), "a refused reopen ends");
+	expect(atomic_load(&activations) == 2 && atomic_load(&device_opens) == opens, "a refusal leaves the stream open");
 	host_sdl_destroy_audio_stream(handle);
 	/* sound off: the session belongs to other apps */
 	host_sdl_audio_reopen("sound off", quick_activation, reopen_done);
 	expect(TEST_WAIT_UNTIL(!host_sdl_audio_reopening()), "a reopen with no device ends");
-	expect(atomic_load(&activations) == 1, "with no device open the session is left alone");
+	expect(atomic_load(&activations) == 2, "with no device open the session is left alone");
 	expect(atomic_load(&reopens_done) == 2, "and the route is still reported");
+}
+
+/* The poll of the main thread runs every frame, so also inside a reopen that has just taken the streams. The class: the
+   poll never waits for a holder of the streams, and one reopen at a time is enough. */
+static void test_poll_beside_a_reopen(void)
+{
+	uint32_t handle = playing_stream();
+	int before = atomic_load(&activations), dones = atomic_load(&reopens_done);
+
+	expect(mixes_come(), "the stream plays");
+	expect(host_sdl_audio_reopen("the first", activation_during_poll, reopen_done), "a reopen is taken");
+	expect(TEST_WAIT_UNTIL(atomic_load(&activating)), "and starts");
+	expect(host_sdl_audio_any_open() == -1, "whether a stream is open is not known during it");
+	expect(host_sdl_audio_open_count() == -1, "nor how many");
+	expect(host_sdl_audio_stalled(SDL_GetTicksNS()) == -1, "nor whether one stalled");
+	host_sdl_audio_touch();
+	expect(!host_sdl_audio_reopen("the second", quick_activation, reopen_done), "a second one is not queued behind it");
+	atomic_store(&poll_answered, 1);
+	expect(TEST_WAIT_UNTIL(!host_sdl_audio_reopening()), "the reopen ends");
+	expect(mixes_come(), "the reopened stream plays");
+	expect(atomic_load(&activations) == before + 1 && atomic_load(&reopens_done) == dones + 1, "only one ran");
+	expect(host_sdl_audio_any_open() == 1 && host_sdl_audio_open_count() == 1 && !host_sdl_audio_stalled(SDL_GetTicksNS()),
+		"and the answers are back");
+	expect(host_sdl_audio_reopen("the next", quick_activation, NULL), "the next one is taken");
+	expect(TEST_WAIT_UNTIL(!host_sdl_audio_reopening()), "and ends");
+	host_sdl_destroy_audio_stream(handle);
+}
+
+/* A call is under way when the sound is turned on. The class: nothing opens the device while an interruption holds
+   it, and what was refused then counts as a refused open, so the poll's rule for those says when to try again. */
+static void test_open_during_an_interruption(void)
+{
+	const SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, 48000 };
+	int opens = atomic_load(&device_opens);
+
+	atomic_store(&interrupted, 1);
+	expect(!host_sdl_open_audio_stream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, 1, 0), "an open during a call is refused");
+	expect(atomic_load(&device_opens) == opens, "the system is not asked for the device during a call");
+	expect(host_sdl_audio_open_refused(), "the poll knows of the refused open");
+	atomic_store(&interrupted, 0);
+	host_sdl_destroy_audio_stream(playing_stream());
+	expect(!host_sdl_audio_open_refused(), "an open after the call works");
 }
 
 int main(void)
@@ -224,6 +299,8 @@ int main(void)
 	assert(SDL_Init(SDL_INIT_AUDIO));
 	test_failed_reopen();
 	test_reopen_beside_the_caller();
+	test_poll_beside_a_reopen();
+	test_open_during_an_interruption();
 	assert(!pthread_create(&game, NULL, game_thread, &passes.passes[0]));
 	thread_passes_start(&passes, 1);
 	for (int step = 0; thread_passes_continue(&passes, step, 60); step++)
