@@ -30,6 +30,8 @@ DEVICES = "source/devices/devices.c"
 # of every handle.
 SCRIPT_CALLS = [
     (SCENERY, "scenery_get_animation_time", "scenery_get_animation_time(H)"),
+    (DAMAGE, "object_cannot_take_damage", "object_cannot_take_damage(L)"),
+    (DAMAGE, "object_can_take_damage", "object_can_take_damage(L)"),
 ]
 # The game's own helpers the calls above go through, compiled with them.
 HELPERS: list[tuple[str, str]] = []
@@ -218,6 +220,17 @@ EFFECTS = {
     "scenery_get_animation_time": """
 		EXPECT(scenery_get_animation_time(SCENERY) == 40 - 10 - 2);
 		EXPECT(scenery_get_animation_time(NONE) == 0 && scenery_get_animation_time(DELETED) == 0);
+""",
+    "object_cannot_take_damage": """
+		object_cannot_take_damage(L);
+		EXPECT(TEST_FLAG(objects[SCENERY].object.object.damage_flags, _object_cannot_take_damage_bit));
+		EXPECT(TEST_FLAG(objects[WEAPON].object.object.damage_flags, _object_cannot_take_damage_bit));
+""",
+    "object_can_take_damage": """
+		object_cannot_take_damage(L);
+		object_can_take_damage(L);
+		EXPECT(!TEST_FLAG(objects[SCENERY].object.object.damage_flags, _object_cannot_take_damage_bit));
+		EXPECT(!TEST_FLAG(objects[WEAPON].object.object.damage_flags, _object_cannot_take_damage_bit));
 """,
 }
 

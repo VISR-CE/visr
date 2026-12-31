@@ -763,8 +763,14 @@ void object_can_take_damage(
 
 	while (object_index != NONE)
 	{
-		struct object_datum *object = object_get(object_index);
-		SET_FLAG(object->object.damage_flags, _object_cannot_take_damage_bit, FALSE);
+		/* port: a listed object that is gone (a list a script kept past its
+		object's deletion) is skipped, rather than the game halting */
+		struct object_datum *object = object_try_and_get(object_index);
+
+		if (object)
+		{
+			SET_FLAG(object->object.damage_flags, _object_cannot_take_damage_bit, FALSE);
+		}
 		object_index = object_list_get_next(object_list_index, &reference_index);
 	}
 
@@ -779,8 +785,14 @@ void object_cannot_take_damage(
 
 	while (object_index != NONE)
 	{
-		struct object_datum *object = object_get(object_index);
-		SET_FLAG(object->object.damage_flags, _object_cannot_take_damage_bit, TRUE);
+		/* port: a listed object that is gone (a list a script kept past its
+		object's deletion) is skipped, rather than the game halting */
+		struct object_datum *object = object_try_and_get(object_index);
+
+		if (object)
+		{
+			SET_FLAG(object->object.damage_flags, _object_cannot_take_damage_bit, TRUE);
+		}
 		object_index = object_list_get_next(object_list_index, &reference_index);
 	}
 
