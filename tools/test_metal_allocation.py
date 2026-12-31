@@ -42,6 +42,23 @@ class MetalAllocationTests(unittest.TestCase):
                                               "scene_scaler_encode("),
                         "a nil output drops the scaler and the frame falls back before anything is encoded")
 
+    def test_a_commit_without_a_command_buffer_still_pays_what_its_handler_owes(self):
+        """The class: something the completion handler does that a commit with no handler leaves undone. A nil
+        command buffer never returned its frame slot, so the third such frame waited in `frame_begin` forever."""
+        commit = source.body(BACKEND, "commit")
+        self.assertTrue(source.calls_in_order(commit, "[committed commit]", "if (!committed)", "commit_nothing(",
+                                              "last_committed = committed"))
+        nothing = source.body(BACKEND, "commit_nothing")
+        self.assertTrue(source.calls_in_order(nothing, "[last_committed waitUntilCompleted]", "visibility_answers[",
+                                              "visibility_ring_release(", "completed_serial",
+                                              "dispatch_semaphore_signal(frame_slots)", "return last_committed"),
+                        "after the earlier buffers: the answers, the ring, the serial and the frame's slot")
+        # everything the handler signals or releases, the stand-in does too
+        handler = commit[commit.index("addCompletedHandler"):commit.index("[committed commit]")]
+        for owed in ("visibility_ring_release(", "dispatch_semaphore_signal(frame_slots)",
+                     "atomic_compare_exchange_weak(&completed_serial"):
+            self.assertTrue(source.calls_in_order(handler, owed) and source.calls_in_order(nothing, owed), owed)
+
 
 if __name__ == "__main__":
     unittest.main()
