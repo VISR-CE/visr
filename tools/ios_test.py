@@ -305,7 +305,7 @@ probe('gamepad-seats-probe', ['port/ios/tests/gamepad_seats_probe.c'],
 # player one's merged pad (host_gamepad_merge.h) with real SDL virtual pads: its ports, and its shared
 # state read on other threads while enumerations change it, under the thread sanitizer too
 for sanitizer in ('thread', 'address,undefined'):
-    probe('gamepad-merge-probe', ['port/ios/tests/gamepad_merge_probe.c'],
+    probe('gamepad-merge-probe', ['port/ios/tests/gamepad_merge_probe.c', 'port/ios/host/host_pad_latch.c'],
         flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', f'-fsanitize={sanitizer}', '-Iport/ios/host',
         *sdl_flags])
 # the Apple TV's merged pad (host_tv.m): the Siri Remote's latches and the text dialog's gate, extracted from the

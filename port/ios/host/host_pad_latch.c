@@ -20,6 +20,7 @@ struct pad {
     struct press triggers[TRIGGERS];
     atomic_int trigger_peak[TRIGGERS];
     int trigger_down[TRIGGERS];
+    atomic_int used; /* anything pressed or pushed over since host_pad_used last asked */
 };
 static struct pad pads[PADS];
 
@@ -52,6 +53,7 @@ static struct pad *pad_claim(SDL_JoystickID id) {
             pad = &pads[i];
             pad_clear(pad);
             for (int t = 0; t < TRIGGERS; t++) pad->trigger_down[t] = 0;
+            atomic_store(&pad->used, 0);
             atomic_store(&pad->id, id);
         }
     return pad;
@@ -62,8 +64,15 @@ static bool SDLCALL pad_event(void *context, SDL_Event *event) {
     (void)context;
     if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         struct pad *pad = event->gbutton.button < SDL_GAMEPAD_BUTTON_COUNT ? pad_claim(event->gbutton.which) : NULL;
-        if (pad) press(&pad->buttons[event->gbutton.button]);
+        if (pad) {
+            press(&pad->buttons[event->gbutton.button]);
+            atomic_store(&pad->used, 1);
+        }
     } else if (event->type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+        if (event->gaxis.value > TRIGGER_DOWN || event->gaxis.value < -TRIGGER_DOWN) {
+            struct pad *moved = pad_claim(event->gaxis.which);
+            if (moved) atomic_store(&moved->used, 1);
+        }
         int trigger = (int)event->gaxis.axis - SDL_GAMEPAD_AXIS_LEFT_TRIGGER, value = event->gaxis.value;
         struct pad *pad = trigger >= 0 && trigger < TRIGGERS ? pad_claim(event->gaxis.which) : NULL;
         if (pad && value <= TRIGGER_DOWN) pad->trigger_down[trigger] = 0;
@@ -116,4 +125,10 @@ void host_pad_latch_frame(int blocked) {
         for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) host_touch_latch_frame(&pads[i].buttons[b].latch);
         for (int t = 0; t < TRIGGERS; t++) host_touch_latch_frame(&pads[i].triggers[t].latch);
     }
+}
+
+int host_pad_used(uint32_t id)
+{
+    struct pad *pad = pad_find(id);
+    return pad ? atomic_exchange(&pad->used, 0) : 0;
 }

@@ -43,7 +43,7 @@ static SDL_Gamepad *SDL_GetGamepadFromID(SDL_JoystickID id) { (void)id; return &
 static int SDL_GetGamepadAxis(SDL_Gamepad *pad, int axis) { return pad->axes[axis]; }
 static void SDL_SetJoystickVirtualAxis(SDL_Gamepad *pad, int axis, Sint16 value) { pad->axes[axis] = value; }
 /* fake: the latch keeps only triggers for the game's read (host_pad_latch.h), a stick is SDL's own value */
-static int host_pad_axis(SDL_Gamepad *pad, int axis) { return SDL_GetGamepadAxis(pad, axis); }
+int host_pad_axis(SDL_Gamepad *pad, int axis) { return SDL_GetGamepadAxis(pad, axis); }
 /* fakes: a controller with no button held, one player */
 static int SDL_GetGamepadButton(SDL_Gamepad *pad, int button) { (void)pad; (void)button; return 0; }
 static int SDL_GetHintBoolean(const char *name, int fallback) { (void)name; return fallback; }

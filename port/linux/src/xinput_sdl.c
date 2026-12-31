@@ -1586,8 +1586,8 @@ static void controllers_update(void)
 #endif
 }
 
-/* The SDL gamepads by port, at most one per port. The Apple hosts order them (recognized controllers first) and list a
-0 for the port of a controller that went away while its player plays on (host_gamepad_seats.h): NULL here. */
+/* The SDL gamepads by port, at most one per port. The Apple hosts order them (the ones being used first) and list a 0
+for the port of a controller that went away while its player plays on (host_gamepad_seats.h): NULL here. */
 static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 {
 	SDL_JoystickID *ids;

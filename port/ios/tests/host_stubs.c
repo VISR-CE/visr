@@ -1261,6 +1261,8 @@ __attribute__((weak)) void host_pad_latch_frame(int blocked)
 { }
 __attribute__((weak)) void host_pad_latch_reset(void)
 { }
+__attribute__((weak)) int host_pad_used(uint32_t id)
+{ fprintf(stderr, "host_stubs: probe called host_pad_used without defining it\n"); abort(); }
 __attribute__((weak)) void host_perf_hooks_budget(uint64_t budget_us)
 { }
 __attribute__((weak)) void host_perf_hooks_context(unsigned field, uint64_t value)

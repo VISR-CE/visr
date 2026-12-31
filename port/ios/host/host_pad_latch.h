@@ -10,6 +10,8 @@
    makes no event and stays unseen. */
 #ifndef HALO_HOST_PAD_LATCH_H
 #define HALO_HOST_PAD_LATCH_H
+
+#include <stdint.h>
 typedef struct SDL_Gamepad SDL_Gamepad; /* as SDL_gamepad.h has it: the shared probe stubs build without SDL */
 
 /* A press nothing reads (the game is loading) is dropped after this long, so it cannot act late. */
@@ -24,4 +26,8 @@ int host_pad_axis(SDL_Gamepad *pad, int axis);
 void host_pad_latch_frame(int blocked);
 /* Drops every press. */
 void host_pad_latch_reset(void);
+/* Whether the player pressed a button, or pushed a stick or trigger well over, on this controller (an SDL_JoystickID)
+   since the last call: which of the connected ones is in someone's hands (host_gamepad_seats.h). Counts presses made
+   while the game takes no input, and forgets them when the controller goes away. */
+int host_pad_used(uint32_t id);
 #endif

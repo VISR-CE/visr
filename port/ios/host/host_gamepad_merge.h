@@ -8,6 +8,7 @@
 #ifndef HALO_HOST_GAMEPAD_MERGE_H
 #define HALO_HOST_GAMEPAD_MERGE_H
 #include "host_gamepad_seats.h"
+#include "host_pad_latch.h"
 #include <SDL3/SDL.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -59,7 +60,8 @@ static inline int host_gamepad_merge_enumerate(struct host_gamepad_merge *merge,
         if (ids[i] == merge->virtual_id) continue;
         SDL_GamepadType type = SDL_GetGamepadTypeForID(ids[i]);
         pads[connected++] = (struct host_gamepad_seat){ .id = ids[i], .type = (int)type,
-            .generic = type == SDL_GAMEPAD_TYPE_UNKNOWN || type == SDL_GAMEPAD_TYPE_STANDARD };
+            .generic = type == SDL_GAMEPAD_TYPE_UNKNOWN || type == SDL_GAMEPAD_TYPE_STANDARD,
+            .used = host_pad_used(ids[i]) };
     }
     SDL_free(ids);
     host_gamepad_seats_update(&merge->seats, pads, connected, hold,
