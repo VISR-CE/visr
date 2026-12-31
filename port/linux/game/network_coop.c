@@ -171,6 +171,8 @@ enum
 	DEVICE_GROUP_SENDS = 3,
 	/* unchanged groups sent each tick, in rotation */
 	DEVICE_GROUP_REFRESHES_PER_TICK = 8,
+	/* unchanged devices sent each tick, in rotation */
+	DEVICE_REFRESHES_PER_TICK = 2,
 
 	OBJECT_NAMES_INTERVAL_TICKS = TICKS_PER_SECOND / 2,
 	OBJECT_NAME_BYTES = MAXIMUM_OBJECT_NAMES_PER_SCENARIO / 8,
@@ -504,6 +506,8 @@ static struct
 	/* whether this group has changed since the map loaded */
 	boolean moved[MAXIMUM_DEVICE_GROUPS];
 	short refresh_next, moved_refresh_next;
+	/* the next device whose position is sent though it has not changed */
+	short state_refresh_next;
 	struct distributed_coop_device_groups_message message;
 } host_devices;
 
@@ -1049,7 +1053,9 @@ static struct friendly_fire_player
 } host_friendly_fire[MAXIMUM_TRACKED_PLAYERS];
 
 /* host, each tick: the devices that moved or changed power (and, with the
-resent state, all that ever have) */
+resent state, all that ever have), and a few of the rest in rotation: one
+that came to rest before the host first looked at it never moves again, and
+a client's may have come to rest somewhere else (b30's holo panels) */
 static void host_send_device_states(
 	void)
 {
@@ -1057,13 +1063,18 @@ static void host_send_device_states(
 	struct object_iterator iterator;
 	struct device_datum *device;
 	short count = 0;
+	short ordinal = 0;
+	short refresh_next = host_devices.state_refresh_next;
 
 	object_iterator_new(&iterator, _object_mask_device, 0);
 	while ((device = object_iterator_next(&iterator)) != NULL)
 	{
 		short absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index);
 		struct distributed_coop_device_state *state;
+		boolean refresh = ordinal >= refresh_next && ordinal < refresh_next + DEVICE_REFRESHES_PER_TICK;
 		boolean changed;
+
+		ordinal++;
 
 		if (absolute_index < 0 || absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
 			continue;
@@ -1078,9 +1089,10 @@ static void host_send_device_states(
 		}
 		changed = host_sent_devices[absolute_index].position != device->device.position ||
 			host_sent_devices[absolute_index].power != device->device.power;
-		if (!changed && !(host_resend.refresh && host_sent_devices[absolute_index].moved))
+		if (!changed && !refresh && !(host_resend.refresh && host_sent_devices[absolute_index].moved))
 			continue;
-		host_sent_devices[absolute_index].moved = TRUE;
+		if (changed)
+			host_sent_devices[absolute_index].moved = TRUE;
 		host_sent_devices[absolute_index].position = device->device.position;
 		host_sent_devices[absolute_index].power = device->device.power;
 		state = &message.states[count++];
@@ -1099,6 +1111,8 @@ static void host_send_device_states(
 	}
 	if (count > 0)
 		send_to_clients(&message, _distributed_message_coop_device_states, count, sizeof(message.states[0]));
+	refresh_next += DEVICE_REFRESHES_PER_TICK;
+	host_devices.state_refresh_next = refresh_next < ordinal ? refresh_next : 0;
 }
 
 /* host: where each scenery or machine was last sent, by its absolute
