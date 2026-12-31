@@ -6498,11 +6498,14 @@ static int output_change(void *new_layer, void *screen, int width, int height, i
            The helper releases its lock before main changes layer properties. */
         if(host_game_thread_enabled())companion_drawable_request(nil);
         perf_output = screen ? 3 : 1;
-        layer=(__bridge CAMetalLayer *)new_layer;
         /* This hop runs while every frame_slots entry is held. Main must never
            wait on a frame slot (drawable callback, present handler), or this
            becomes a deadlock. */
         host_main_sync(^{
+            /* (on main, where the HDR poll and hdr_layer_configure read `layer` between frames: stored on this
+               thread it could be released under a read there, and the layer of a display that is going away has
+               no other owner) */
+            layer=(__bridge CAMetalLayer *)new_layer;
             /* Both scale and drawable size change after the old frames complete. */
             if(change_scale && !output_cap_layer(layer,width,height)){applied=NO;return;}
             layer.device=device;layer.pixelFormat=MTLPixelFormatBGRA8Unorm;layer.framebufferOnly=YES;
