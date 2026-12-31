@@ -131,5 +131,14 @@ int main(void) {
         self.assertIn("host_lifecycle_scene_inactive",
                       probe_source.called_names(probe_source.body("port/ios/host/host_theater.m", "window_park")))
 
+    def test_a_layer_that_closes_takes_its_absence_back(self):
+        """A layer that pauses and is then invalidated never runs another frame, so the branch that closes the
+        space says the player is back as well as the running frame does."""
+        for func in ("host_theater_active", "host_theater_frame_begin"):
+            self.assertIn("layer_pause_over",
+                          probe_source.called_names(probe_source.body("port/ios/host/host_theater.m", func)), func)
+        self.assertIn("host_lifecycle_pause_back",
+                      probe_source.called_names(probe_source.body("port/ios/host/host_theater.m", "layer_pause_over")))
+
 if __name__ == "__main__":
     unittest.main()

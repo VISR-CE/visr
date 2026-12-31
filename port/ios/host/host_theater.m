@@ -950,6 +950,8 @@ int host_theater_active(void)
 		}
 		host_logf(HOST_LOG_INFO, "theater: the immersive space closed; back to the window");
 		frame_finish();
+		/* a layer that paused and then went away never runs the frame that says the player is back */
+		layer_pause_over();
 		/* Ordering the presenters depend on: with no layer here, no present is in flight when the space opens
 		again, and host_theater_attach starts a worker that rewrites the pipelines' globals. presenter_prepare_ready
 		and presenter_prepare_warm read `built` after loading the building mark without a lock
