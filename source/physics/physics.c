@@ -1056,11 +1056,23 @@ void physics_compute_new(
 	return;
 }
 
+/* port: the scale of the damage a vehicle takes from the unit it ran over,
+by the unit's motion sensor blip size (medium, small, large). A size a map's
+unit tag gives that is none of the three is medium, the tag's default; it
+halted, and read past the table without the halt (the tag check at load
+leaves the size to its readers) */
+static real physics_vehicle_killed_unit_damage_scale(
+	short blip_type)
+{
+	static real scales[] = { 0.5f, 0.25f, 1.0f };
+
+	return scales[VALID_INDEX(blip_type, (short)NUMBEROF(scales)) ? blip_type : 0];
+}
+
 static boolean physics_compute_biped_collision(
 	struct collision_model_instance *instance,
 	long biped_index)
 {
-	static real scales[] = { 0.5f, 0.25f, 1.0f };
 	boolean collision = FALSE;
 	real_point3d base;
 	real height;
@@ -1180,11 +1192,7 @@ static boolean physics_compute_biped_collision(
 				struct damage_data damage;
 
 				damage_data_new(&damage, falling_damage->vehicle_killed_unit_damage_effect.index);
-				match_assert(
-					"c:\\halo\\SOURCE\\physics\\physics.c",
-					830,
-					unit_definition->unit.blip_type>=0 && unit_definition->unit.blip_type<NUMBEROF(scales));
-				damage.scale = scales[unit_definition->unit.blip_type];
+				damage.scale = physics_vehicle_killed_unit_damage_scale(unit_definition->unit.blip_type);
 				damage.origin = biped->object.bounding_sphere_center;
 				scale_vector3d(&acceleration, -1.0f, &damage.direction);
 				object_cause_damage(&damage, instance->object_index, NONE, NONE, NONE, NULL);
