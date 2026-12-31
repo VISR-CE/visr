@@ -2025,6 +2025,28 @@ static int unit_pack(struct cloud_engine *engine, const struct unit *unit, uint8
 	return packed;
 }
 
+/* Marks a record as set aside now. Copies are ordered by "copied", and a clock may be set back or stand behind another
+   device's: a copy made now comes after every copy of its unit in this pass's list, whatever the clock says. A copy of a
+   conflict also says which device has the player's answer to come (see copy_awaited). */
+static void copy_stamp(const struct cloud_engine *engine, struct cloud_record *copy, const char *reason)
+{
+	long long when = engine->config.now(engine->config.context);
+	char text[32];
+	int i;
+
+	for (i = 0; i < engine->record_count; i++)
+		if (engine->records[i].copy && !strcmp(engine->records[i].unit, copy->unit) &&
+			meta_number(engine->records[i].meta, "copied") >= when)
+			when = meta_number(engine->records[i].meta, "copied") + 1;
+	snprintf(text, sizeof(text), "%lld", when);
+	meta_set(copy->meta, "copied", text);
+	if (reason)
+	{
+		meta_set(copy->meta, "reason", reason);
+		meta_set(copy->meta, "asideBy", strcmp(reason, "conflict") ? "" : engine->device_id);
+	}
+}
+
 /* Stores the unit's local version under name. expected_tag as the store's save. */
 static enum cloud_status unit_save(struct cloud_engine *engine, const struct unit *unit, const char *name,
 	const char *expected_tag, const char *reason)
@@ -2041,10 +2063,7 @@ static enum cloud_status unit_save(struct cloud_engine *engine, const struct uni
 	}
 	record_fill(engine, &record, name, unit->name, unit->hash, unit->summary);
 	if (reason)
-	{
-		meta_add(record.meta, "reason", reason);
-		meta_add_number(record.meta, "copied", engine->config.now(engine->config.context));
-	}
+		copy_stamp(engine, &record, reason);
 	status = engine->store.save(engine->store.context, &record, payload, size, expected_tag, record.tag, sizeof(record.tag));
 	free(payload);
 	if (status == CLOUD_OK)
@@ -2073,21 +2092,21 @@ static enum cloud_status unit_upload(struct cloud_engine *engine, const struct u
 
 /* A copy that is there already is set aside once more: it is the newest again, for "Use the other one" and for how many
    are kept. That is all that is lost when it cannot be said now. */
-static enum cloud_status copy_again(struct cloud_engine *engine, const char *name)
+static enum cloud_status copy_again(struct cloud_engine *engine, const char *name, const char *reason)
 {
 	const struct cloud_record *held;
 	struct cloud_record copy;
-	char text[32];
 
 	record_refresh(engine, name);
 	held = record_find(engine, name);
 	if (!held)
 		return CLOUD_RETRY;
 	copy = *held;
-	snprintf(text, sizeof(text), "%lld", engine->config.now(engine->config.context));
-	meta_set(copy.meta, "copied", text);
-	if (engine->store.save(engine->store.context, &copy, NULL, 0, held->tag, copy.tag, sizeof(copy.tag)) == CLOUD_OK)
-		record_put(engine, &copy);
+	copy_stamp(engine, &copy, strcmp(reason, "conflict") ? NULL : reason);
+	if (engine->store.save(engine->store.context, &copy, NULL, 0, held->tag, copy.tag, sizeof(copy.tag)) != CLOUD_OK)
+		copy_text(copy.tag, sizeof(copy.tag), held->tag);
+	/* (this pass counts it as the newest even so, and does not remove it) */
+	record_put(engine, &copy);
 	return CLOUD_OK;
 }
 
@@ -2102,7 +2121,7 @@ static enum cloud_status unit_copy_local(struct cloud_engine *engine, const stru
 	if (!engine->launch && record_find(engine, name))
 		return CLOUD_OK;
 	status = unit_save(engine, unit, name, "", reason);
-	return status == CLOUD_CHANGED ? copy_again(engine, name) : status;
+	return status == CLOUD_CHANGED ? copy_again(engine, name, reason) : status;
 }
 
 /* The cloud's current record as a set-aside copy, whatever this pass's list says of one (as above). */
@@ -2129,17 +2148,11 @@ static enum cloud_status unit_copy_cloud(struct cloud_engine *engine, const stru
 	copy.copy = 1;
 	copy.tag[0] = 0;
 	meta_set(copy.meta, "state", "live");
-	meta_set(copy.meta, "reason", reason);
-	{
-		char text[32];
-
-		snprintf(text, sizeof(text), "%lld", engine->config.now(engine->config.context));
-		meta_set(copy.meta, "copied", text);
-	}
+	copy_stamp(engine, &copy, reason);
 	status = engine->store.save(engine->store.context, &copy, payload, size, "", copy.tag, sizeof(copy.tag));
 	free(payload);
 	if (status == CLOUD_CHANGED)
-		return copy_again(engine, copy.name);
+		return copy_again(engine, copy.name, reason);
 	if (status == CLOUD_OK)
 	{
 		record_put(engine, &copy);
@@ -2896,7 +2909,25 @@ static void slot_sync(struct cloud_engine *engine, const char *id)
 	local_free(&local);
 }
 
-/* removes the oldest set-aside copies of each unit beyond CLOUD_MAX_COPIES */
+/* Whether the player still has to say which of two versions to keep, this copy being one. Only the device that set it
+   aside knows: it has the notice until it is answered. Another device leaves the copy alone. */
+static int copy_awaited(const struct cloud_engine *engine, const struct cloud_record *copy)
+{
+	char by[33];
+	int i;
+
+	if (!cloud_meta_get(copy->meta, "asideBy", by, sizeof(by)) || !by[0])
+		return 0;
+	if (strcmp(by, engine->device_id))
+		return 1;
+	for (i = 0; i < engine->notice_count; i++)
+		if (engine->notices[i].kind == CLOUD_NOTICE_CONFLICT && !strcmp(engine->notices[i].unit, copy->unit))
+			return 1;
+	return 0;
+}
+
+/* Removes the oldest set-aside copies of each unit beyond CLOUD_MAX_COPIES. The copy of a conflict that is not answered
+   may be all that is left of what was played on a device that is away: the limit gives, not the copy. */
 static void copies_prune(struct cloud_engine *engine)
 {
 	int i, j;
@@ -2918,11 +2949,20 @@ static void copies_prune(struct cloud_engine *engine)
 				(other_copied > copied || (other_copied == copied && strcmp(other->name, record->name) > 0)))
 				newer++;
 		}
-		if (newer >= CLOUD_MAX_COPIES)
+		if (newer >= CLOUD_MAX_COPIES && !copy_awaited(engine, record))
 		{
-			char name[CLOUD_RECORD_NAME_SIZE];
+			char name[CLOUD_RECORD_NAME_SIZE], tag[CLOUD_TAG_SIZE];
 
+			/* another device may have set it aside once more since the list was read, and count on it */
 			copy_text(name, sizeof(name), record->name);
+			copy_text(tag, sizeof(tag), record->tag);
+			record_refresh(engine, name);
+			record = record_find(engine, name);
+			if (!record || strcmp(record->tag, tag))
+			{
+				i = -1;
+				continue;
+			}
 			if (engine->store.remove(engine->store.context, name) == CLOUD_OK)
 			{
 				engine_log(engine, "removed the oldest set-aside copy %s", name);

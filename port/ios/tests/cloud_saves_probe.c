@@ -2528,15 +2528,82 @@ static void test_copies_are_pruned(void)
 		CHECK(running(&a) == CLOUD_STATE_IDLE);
 		put_profile(&b, SLOT, "Chief", 2, 100 + round, 40);
 		CHECK(running(&b) == CLOUD_STATE_IDLE);
-		CHECK(launch(&a) == CLOUD_STATE_IDLE && notices(&b, NULL) == 1);
+		CHECK(launch(&a) == CLOUD_STATE_IDLE);
 		clock_now += 100;
 	}
-	CHECK(cloud_copies("slot-" SLOT) == CLOUD_MAX_COPIES);
+	/* none is removed while the player has not said which to keep, by either device */
+	CHECK(cloud_copies("slot-" SLOT) == CLOUD_MAX_COPIES + 3);
+	/* once answered, the device that set them aside removes the oldest; the other leaves them alone */
+	CHECK(notices(&b, NULL) > 0);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && cloud_copies("slot-" SLOT) == CLOUD_MAX_COPIES + 3);
+	CHECK(launch(&b) == CLOUD_STATE_IDLE && cloud_copies("slot-" SLOT) == CLOUD_MAX_COPIES);
 	/* the newest is among those kept */
 	device_restart(&a);
 	CHECK(cloud_engine_restore_copy(a.engine, "slot-" SLOT) == CLOUD_OK &&
 		file_variation(&a, SLOT, "blam.sav") == 10 + CLOUD_MAX_COPIES + 2);
 	device_end(&a); device_end(&b);
+}
+
+/* Both devices play, and b's version wins. Its launch told no player yet. */
+static void lost_round(struct device *a, struct device *b, int round)
+{
+	put_profile(a, SLOT, "Chief", 1, 10 + round, 50);
+	CHECK(running(a) == CLOUD_STATE_IDLE);
+	put_profile(b, SLOT, "Chief", 2, 100 + round, 40);
+	CHECK(running(b) == CLOUD_STATE_IDLE);
+}
+
+/* The newest copy is the one kept, though the clock of the device that set it aside was set back. */
+static void test_sixth_copy_with_the_clock_set_back(void)
+{
+	struct device a, b, lost;
+	int round;
+
+	two_in_step(&a, &b);
+	device_make(&lost, "Apple TV");    /* holds the version to look for, and never launches */
+	for (round = 0; round < CLOUD_MAX_COPIES; round++)
+	{
+		lost_round(&a, &b, round);
+		CHECK(launch(&a) == CLOUD_STATE_IDLE && notices(&b, NULL) == 1);
+		clock_now += 100;
+	}
+	CHECK(cloud_copies("slot-" SLOT) == CLOUD_MAX_COPIES);
+	clock_now -= 5000;
+	lost_round(&a, &b, round);
+	put_profile(&lost, SLOT, "Chief", 1, 10 + round, 50);
+	CHECK(copy_holds_file("slot-" SLOT, &lost, "blam.sav") == 1);
+	CHECK(notices(&b, NULL) == 1);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE);
+	clock_now += 5000;
+	/* a seventh makes room by the order they were set aside in */
+	lost_round(&a, &b, round + 1);
+	CHECK(notices(&b, NULL) == 1 && launch(&b) == CLOUD_STATE_IDLE);
+	CHECK(cloud_copies("slot-" SLOT) == CLOUD_MAX_COPIES && copy_holds_file("slot-" SLOT, &lost, "blam.sav") == 1);
+	device_end(&a); device_end(&b); device_end(&lost);
+}
+
+/* A long game wins more conflicts than there is room for before its player is back in the menus and sees the question. */
+static void test_copies_wait_for_the_answer(void)
+{
+	struct device a, b, lost;
+	int round;
+
+	two_in_step(&a, &b);
+	device_make(&lost, "Apple TV");
+	put_profile(&lost, SLOT, "Chief", 1, 10, 50);
+	for (round = 0; round < CLOUD_MAX_COPIES + 1; round++)
+	{
+		lost_round(&a, &b, round);
+		CHECK(launch(&a) == CLOUD_STATE_IDLE);
+		clock_now += 100;
+	}
+	/* (neither device removes the first one) */
+	CHECK(copy_holds_file("slot-" SLOT, &lost, "blam.sav") == 1);
+	CHECK(notices(&b, NULL) > 0);
+	lost_round(&a, &b, round);
+	CHECK(notices(&b, NULL) == 1 && launch(&b) == CLOUD_STATE_IDLE);
+	CHECK(cloud_copies("slot-" SLOT) == CLOUD_MAX_COPIES && !copy_holds_file("slot-" SLOT, &lost, "blam.sav"));
+	device_end(&a); device_end(&b); device_end(&lost);
 }
 
 static void test_state_file_that_is_not_one(void)
@@ -2630,6 +2697,8 @@ int main(int argc, char **argv)
 		{ "a deletion keeps a saved game it only saw listed", test_delete_keeps_a_saved_game_only_listed },
 		{ "damaged and hostile payloads", test_damaged_and_hostile_payloads },
 		{ "copies are pruned", test_copies_are_pruned },
+		{ "a sixth copy with the clock set back", test_sixth_copy_with_the_clock_set_back },
+		{ "copies wait for the answer", test_copies_wait_for_the_answer },
 		{ "a state file that is not one", test_state_file_that_is_not_one },
 		{ "the store fails for good", test_store_fails_for_good },
 	};
