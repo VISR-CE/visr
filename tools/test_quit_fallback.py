@@ -19,36 +19,35 @@ PROBE = r'''
 #include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
+#define HALO_CLOUD_SAVES 1
+#include "port/ios/host/host.h"
+#include "port/ios/host/host_cloud_saves.h"
+#include "port/ios/host/host_game_thread.h"
+#include "port/ios/host/host_main_thread.h"
+#include "port/ios/host/host_perf_reports.h"
 #include "port/ios/host/host_save_writer.h"
+#include "port/ios/host/host_shader_upload.h"
+#include "port/ios/host/host_turn_warp.h"
+void host_spatial_rumble_hold(int hold);
 #undef TARGET_OS_TV
 #define TARGET_OS_TV 0
 #define HALO_NATIVE_MAC 1
-#define HOST_LOG_INFO 0
 #define SDL_EVENT_QUIT 1
 typedef struct { int type; } SDL_Event;
 static int SDL_PushEvent(SDL_Event *event) { return event->type == SDL_EVENT_QUIT; }
-#define host_logf(...) ((void)0)
-static int host_on_main_thread(void) { return 1; }
-static int host_game_thread_enabled(void) { return 1; }
-static void host_main_async(void (^block)(void)) { (void)block; }
-static void host_turn_warp_leaving(void) {}
-static void host_spatial_rumble_hold(int held) { (void)held; }
-int host_save_writer_wait(double seconds) { (void)seconds; return 1; }
-static void host_shader_upload_suspend(void) {}
-static void host_perf_reports_finish(int failed) { (void)failed; }
 /* fake: the main queue, holding the fallback until the test runs it */
 static void (^fallback)(void);
 static void later(dispatch_time_t when, dispatch_queue_t queue, void (^block)(void)) { (void)when; (void)queue; fallback = [block copy]; }
 #define dispatch_after later
-/* fake: the wait for the last upload turns the main run loop, which runs the fallback that has come due */
 static int uploads;
-static void host_cloud_saves_leaving(double seconds) {
+/* fake: the wait for the last upload turns the main run loop, which runs the fallback that has come due */
+void host_cloud_saves_leaving(double seconds) {
     (void)seconds;
     if (++uploads == 1 && fallback) fallback();
 }
-static void leave(int code) { printf("uploads=%d code=%d\n", uploads, code); fflush(stdout); _exit(0); }
+__attribute__((noreturn)) static void leave(int code) { printf("uploads=%d code=%d\n", uploads, code); fflush(stdout); _exit(0); }
 #define exit leave
-void host_exit(int code);
+
 '''
 
 MAIN = r'''
@@ -75,7 +74,8 @@ def test_a_quit_fallback_does_not_reenter_the_exit(tmp_path):
     program = tmp_path / "quit.m"
     program.write_text("\n".join([*parts, MAIN]))
     binary = tmp_path / "quit"
-    cc.build([program], output=binary, flags=["-fobjc-arc", "-fblocks", f"-I{ROOT}", "-framework", "Foundation"], apple=True)
+    cc.build([program], output=binary, includes=[ROOT, ROOT / "port/runtime/include"],
+             options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"], apple=True, host_stubs=True)
 
     def run(*arguments):
         return subprocess.run([str(binary), *arguments], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
