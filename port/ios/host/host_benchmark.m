@@ -170,6 +170,11 @@ static unsigned run_output_generation;
 static NSArray<NSString *> *external_modes;
 static NSMutableArray<NSString *> *output_reports;
 static NSUInteger external_mode_index;
+/* the display mode asked for, as a report has it: "preferred" or a size, never other text from the setting */
+static NSString *requested_mode(void) {
+    if (!external_modes.count) return @"";
+    return host_report_setting_text(@"debug.external_mode", external_modes[external_mode_index]);
+}
 static NSString *suite_request;
 static int output_waiting, output_failed;
 static CFAbsoluteTime output_wait_started;
@@ -385,6 +390,7 @@ void host_benchmark_graphics(const char *json)
     NSDictionary *snapshot = length && length < CONFIG_GRAPHICS_MAXIMUM_BYTES ?
         [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:length] options:0 error:NULL] : nil;
     BOOL valid = graphics_snapshot_valid(snapshot);
+    if (valid) snapshot = host_report_graphics(snapshot);
     os_unfair_lock_lock(&lock);
     if (window_open) {
         if (valid) {
@@ -869,7 +875,7 @@ static NSString *report_header(void) {
         screen_width, screen_height, (long)screen_rate(), lround(host_frame_rate_cap()),
         external_modes.count && external_mode_index + 1 < external_modes.count ? "false" : "true",
         json_object(suite_output ?: output_now()), json_object(output_reports ?: @[]),
-        json_string(external_modes.count ? external_modes[external_mode_index] : @""),
+        json_string(requested_mode()),
         json_string([NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]),
         json_string([NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]), HALO_GUEST_SHA256,
         json_string(profile.inherited ? @"inherited" : profile.model_file[0] ? @"exact" : @"class"),
@@ -902,7 +908,7 @@ static NSString *configured_text(const char *name, const char *fallback) {
     char value[64];
 
     host_config_string(name, fallback, value, sizeof(value));
-    return @(value);
+    return host_report_setting_text(@(name), @(value) ?: @"other");
 }
 
 /* The values of the settings a cost run varies (tools/cost_suite.py), as the run had them: the case's own where it sets
@@ -1200,7 +1206,7 @@ static NSDictionary *snapshot_identity(const char *mode) {
         @"target_tier": @(profile->target_tier), @"catalog_version": @(profile->catalog_version) };
     return @{ @"guest": @HALO_GUEST_SHA256, @"profile_sha256": host_benchmark_snapshot_digest(resolved),
         @"catalog_sha256": active_catalog_sha256(),
-        @"output_mode": external_modes.count ? external_modes[external_mode_index] : @"",
+        @"output_mode": requested_mode(),
         @"variant": @(variant_index),
         @"suite": @(BENCHMARK_SUITE_VERSION), @"mode": @(mode),
         @"app_build": [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"",
@@ -1253,8 +1259,10 @@ static void install_scenes(NSArray<NSString *> *only) {
     NSString *loaded_sha = loaded ? [NSString stringWithUTF8String:catalog.sha256] : nil;
     if (!loaded || ![loaded_sha isEqualToString:pinned_snapshot[@"identity"][@"catalog_sha256"]]) {
         catalog_status = @"unavailable";
-        catalog_note = error.localizedDescription ?: @"The signed benchmark catalog identity does not match the snapshot.";
-        host_logf(HOST_LOG_INFO, "benchmark: catalog unavailable: %s", catalog_note.UTF8String);
+        /* the system's wording can hold a path, so the report says which of the two it was and the log has the words */
+        catalog_note = error ? @"The signed benchmark catalog could not be loaded." :
+            @"The signed benchmark catalog identity does not match the snapshot.";
+        host_logf(HOST_LOG_INFO, "benchmark: catalog unavailable: %s", (error.localizedDescription ?: catalog_note).UTF8String);
         plan.scene_count = 0;
         plan.scenes = selected;
         return;
