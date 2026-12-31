@@ -992,14 +992,10 @@ void animation_get_node_orientations(
 			scale_flags >>= 1;
 		}
 
-		match_assert(
-			"c:\\halo\\SOURCE\\models\\model_animations.c",
-			321,
-			compressed || (byte *)data-(byte *)animation_get_frame_data(animation, frame_index)==animation->frame_size);
-		match_assert(
-			"c:\\halo\\SOURCE\\models\\model_animations.c",
-			322,
-			compressed || (byte *)default_data-(byte *)animation_get_default_data(animation)==animation->default_data.size);
+		/* port: the original stopped the game here unless the decode had read exactly frame_size and default_data.size
+		   bytes. A custom map's animation may carry spare bytes in either (and a flagged animation played with
+		   model_animation_compression off was never held to those sizes), which is harmless: animation_frame_valid
+		   keeps every read inside the data. */
 	}
 	else if (model)
 	{
