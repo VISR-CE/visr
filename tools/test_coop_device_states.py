@@ -137,19 +137,15 @@ int main(void)
 """
 
 
-def between(text: str, first: str, last: str) -> str:
-    start = text.index(first)
-    return text[start:text.index(last, start) + len(last)] + "\n"
-
-
 def program() -> str:
     coop = probe_source.read(COOP)
-    refreshes = between(coop, "DEVICE_REFRESHES_PER_TICK = ", ",").strip().rstrip(",")
-    production = f"enum {{ {refreshes} }};\n"
-    production += between(coop, "struct distributed_coop_device_state\n", "};")
-    production += between(coop, "struct distributed_coop_device_states_message\n", "};")
-    end = coop.index("} host_sent_devices[")
-    production += coop[coop.rindex("static struct\n", 0, end):end] + "} host_sent_devices[MAXIMUM_OBJECTS_PER_MAP];\n"
+    refreshes = probe_source.constant_in(coop, "DEVICE_REFRESHES_PER_TICK")
+    production = f"enum {{ DEVICE_REFRESHES_PER_TICK = {refreshes} }};\n"
+    for name in ("distributed_coop_device_state", "distributed_coop_device_states_message"):
+        production += probe_source.structure_in(coop, name) + "\n"
+    sent = {name: (dimensions, body) for name, dimensions, _, body in probe_source.static_variables_in(coop)}
+    dimensions, body = sent["host_sent_devices"]
+    production += f"static struct {body} host_sent_devices{dimensions};\n"
     production += probe_source.function(DEVICES, "device_port_set_state") + "\n"
     production += "".join(probe_source.function(COOP, name) + "\n" for name in (
         "host_send_device_states", "network_coop_handle_device_states"))
@@ -170,7 +166,5 @@ def test_a_clients_devices_rest_where_the_hosts_do():
 
 
 def test_the_rotation_is_needed():
-    text = program()
-    assert text.count("!changed && !refresh && ") == 1
-    result = run(text.replace("!changed && !refresh && ", "!changed && !(refresh && FALSE) && "))
+    result = run(probe_source.mutated(program(), "!changed && !refresh && ", "!changed && !(refresh && FALSE) && "))
     assert result.returncode == 1 and "!apart()" in result.stdout, result.stdout + result.stderr

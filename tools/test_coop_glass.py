@@ -219,13 +219,13 @@ def between(text: str, start: str, end: str) -> str:
 
 def program(change=lambda text: text) -> str:
     surfaces, coop = probe_source.read(SURFACES), probe_source.read(COOP)
-    glass = between(surfaces, "struct breakable_surface_globals\n", "};") + "};\n"
+    glass = probe_source.structure_in(surfaces, "breakable_surface_globals") + "\n"
     production = "".join(probe_source.function(SURFACES, name) + "\n" for name in (
         "breakable_surfaces_initialize_for_new_map", "breakable_surfaces_enable", "breakable_surface_extant",
         "breakable_surface_get", "breakable_surface_port_break", "breakable_surfaces_port_restore",
         "breakable_surface_indices_valid", "breakable_surface_flags_get"))
-    state = coop[coop.rindex("static struct\n", 0, coop.index("} host_broken_surfaces;")):]
-    production += state[:state.index("} host_broken_surfaces;")] + "} host_broken_surfaces;\n"
+    sent = {name: body for name, _, _, body in probe_source.static_variables_in(coop)}
+    production += f"static struct {sent['host_broken_surfaces']} host_broken_surfaces;\n"
     production += "".join(probe_source.function(COOP, name) + "\n" for name in (
         "network_coop_note_surface_broken", "host_send_broken_surfaces", "network_coop_client_checkpoint"))
     production = production.replace("if (!coop_host())\n\t\treturn;", "")
@@ -249,13 +249,6 @@ def run(text: str) -> subprocess.CompletedProcess:
         return subprocess.run([str(binary)], capture_output=True, text=True)
 
 
-def without(line: str):
-    def change(text: str) -> str:
-        assert text.count(line) == 1, (text.count(line), line)
-        return text.replace(line, "")
-    return change
-
-
 def test_a_clients_glass_follows_the_hosts():
     result = run(program())
     assert result.returncode == 0 and result.stdout.strip() == "ok", result.stdout + result.stderr
@@ -268,15 +261,11 @@ def test_each_part_of_the_fix_is_needed():
                  " ||\n\t\thost_broken_surfaces.structure_bsp_index != global_structure_bsp_index",
                  "if (csmemcmp(epicenter, &breakable_surface->centroid, sizeof(*epicenter)))",
                  "breakable_surfaces_enable(enabled);"):
-        change = without(line)
-        if line.endswith("break;"):
-            def change(text, line=line):
-                assert text.count(line) == 1
-                return text.replace(line, "break;")
-        result = run(program(change))
+        left = "break;" if line.endswith("break;") else ""
+        result = run(program(lambda text: probe_source.mutated(text, line, left)))
         assert result.returncode == 1, (line, result.stdout, result.stderr)
 
 
 def test_a_new_checkpoint_epoch_restores_the_glass_after_the_checkpoint():
     body = probe_source.function(DISTRIBUTED, "distributed_message_epoch_valid")
-    assert body.index("distributed_restore_checkpoint();") < body.index("network_coop_client_checkpoint();")
+    assert probe_source.calls_in_order(body, "distributed_restore_checkpoint", "network_coop_client_checkpoint")
