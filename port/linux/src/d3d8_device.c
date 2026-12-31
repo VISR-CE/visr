@@ -4563,9 +4563,12 @@ without playing to the scenes that first produced them. */
 
 /* the stage gpu_shader_create gets for a pixel key's shader: the key's own flags ride with it, so the backend
 need not read them back out of the translated source */
-static uint32_t pixel_shader_stage(const struct nv2a_pixel_shader_key *key)
+static uint32_t pixel_shader_stage(const struct nv2a_dialect *dialect, const struct nv2a_pixel_shader_key *key)
 {
 	uint32_t stage = GPU_SHADER_PIXEL;
+	const DWORD *instructions;
+	unsigned long instruction_count;
+	struct nv2a_lighting_slice slice;
 
 	if (key->light_visibility == LIGHT_VISIBILITY_MAP)
 		stage |= GPU_SHADER_READS_LIGHT_MAP;
@@ -4573,7 +4576,8 @@ static uint32_t pixel_shader_stage(const struct nv2a_pixel_shader_key *key)
 		stage |= GPU_SHADER_TRACES_LIGHT;
 	if (key->traced_shadow)
 		stage |= GPU_SHADER_TRACES_SHADOW;
-	if (key->lighting_program[0] || key->lighting_program[1])
+	/* (not told by the key alone: a program it names may be unknown here, and then the shader is translated unlit) */
+	if (nv2a_pixel_shader_lighting(dialect, key, &instructions, &instruction_count, &slice))
 		stage |= GPU_SHADER_READS_CONSTANTS;
 	return stage;
 }
@@ -4661,7 +4665,7 @@ static void shader_replay(const char *directory)
 			memset(&key, 0, sizeof(key));
 			memcpy(&key, data, size);
 			source = nv2a_pixel_shader_translate(&dialect, &key);
-			stage = pixel_shader_stage(&key);
+			stage = pixel_shader_stage(&dialect, &key);
 		}
 		free(data);
 		if (!source)
@@ -6359,7 +6363,7 @@ static struct fragment_entry *fragment_entry_get(const struct nv2a_pixel_shader_
 	entry->key = *key;
 	source = nv2a_pixel_shader_translate(&shader_dialect, key);
 	marked = source && shader_library_wanted(key) ? shader_library_mark(source, key) : 0;
-	entry->shader = source ? gpu_shader_create(pixel_shader_stage(key), marked ? marked : source) : 0;
+	entry->shader = source ? gpu_shader_create(pixel_shader_stage(&shader_dialect, key), marked ? marked : source) : 0;
 	free(marked);
 	/* once per key (the entry keeps the failure): its draws are skipped from now on, so say which key */
 	if (!entry->shader)

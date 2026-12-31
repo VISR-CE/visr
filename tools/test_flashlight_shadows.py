@@ -73,6 +73,8 @@ def test_light_map_shaders_are_flagged_by_their_key_not_their_text():
     assert not re.search(r"\(\s*uint8_t\s*\)\s*stage\b", capture)
 
 
+PIXEL_SHADERS = ROOT / "port/linux/src/nv2a_psh.c"
+
 STAGE_PROBE = r'''
 #include "gpu.h"
 #include "../game/light_visibility.h"
@@ -80,8 +82,23 @@ STAGE_PROBE = r'''
 
 /* (the fields the stage is told by; xgpu.h's whole key needs the guest's headers) */
 struct nv2a_pixel_shader_key { uint32_t light_visibility, traced_shadow, lighting_program[2]; };
+struct nv2a_dialect { int msl; };
+struct nv2a_lighting_slice { int cut; };
+typedef uint32_t DWORD;
+
+/* the registered programs: one told by each half of its hash */
+static int nv2a_lighting_find(uint64_t program_hash, const DWORD **instructions, unsigned long *instruction_count,
+	struct nv2a_lighting_slice *slice)
+{
+	(void)instructions, (void)instruction_count, (void)slice;
+	return program_hash == 1 || program_hash == (uint64_t)1 << 32;
+}
+
+LIGHTING
 
 FUNCTION
+
+static struct nv2a_dialect dialect = { 1 };
 
 static uint32_t flags(void (*fill)(struct nv2a_pixel_shader_key *))
 {
@@ -90,7 +107,7 @@ static uint32_t flags(void (*fill)(struct nv2a_pixel_shader_key *))
 
 	memset(&key, 0, sizeof(key));
 	fill(&key);
-	stage = pixel_shader_stage(&key);
+	stage = pixel_shader_stage(&dialect, &key);
 	return (stage & GPU_SHADER_STAGE_MASK) == GPU_SHADER_PIXEL ? stage & ~(uint32_t)GPU_SHADER_STAGE_MASK : ~0u;
 }
 
@@ -100,6 +117,7 @@ static void light(struct nv2a_pixel_shader_key *key) { key->light_visibility = L
 static void shadow(struct nv2a_pixel_shader_key *key) { key->traced_shadow = 1; }
 static void lit(struct nv2a_pixel_shader_key *key) { key->lighting_program[0] = 1; }
 static void lit_second(struct nv2a_pixel_shader_key *key) { key->lighting_program[1] = 1; }
+static void lit_unknown(struct nv2a_pixel_shader_key *key) { key->lighting_program[0] = 2; }
 static void lit_and_traced(struct nv2a_pixel_shader_key *key) { lit(key); light(key); shadow(key); }
 
 int main(void)
@@ -112,6 +130,10 @@ int main(void)
 	if (flags(lit_second) != GPU_SHADER_READS_CONSTANTS) return 6;
 	if (flags(lit_and_traced) != (GPU_SHADER_READS_CONSTANTS | GPU_SHADER_TRACES_LIGHT | GPU_SHADER_TRACES_SHADOW))
 		return 7;
+	/* a program nobody registered is translated unlit, and so is every key for GLSL: no constants to bind */
+	if (flags(lit_unknown) != 0) return 8;
+	dialect.msl = 0;
+	if (flags(lit) != 0) return 9;
 	return 0;
 }
 '''
@@ -123,7 +145,9 @@ def _run_stage_probe(tmp_path):
         pytest.skip("A C compiler is required")
     device = ROOT / "port/linux/src/d3d8_device.c"
     probe = tmp_path / "pixel-stage.c"
-    probe.write_text(STAGE_PROBE.replace("FUNCTION", probe_source.function(device, "pixel_shader_stage")))
+    probe.write_text(STAGE_PROBE
+                     .replace("LIGHTING", probe_source.function(PIXEL_SHADERS, "nv2a_pixel_shader_lighting"))
+                     .replace("FUNCTION", probe_source.function(device, "pixel_shader_stage")))
     executable = tmp_path / "pixel-stage"
     cc.build([probe], output=executable, std="c11", includes=[ROOT / "port/linux/src"])
     return subprocess.run([str(executable)]).returncode
@@ -138,6 +162,20 @@ def test_each_pixel_key_names_everything_its_shader_binds(tmp_path):
 def test_a_key_that_loses_its_flag_is_caught(tmp_path):
     with probe_source.mutating(ROOT / "port/linux/src/d3d8_device.c", "stage |= GPU_SHADER_TRACES_LIGHT;", ";"):
         assert _run_stage_probe(tmp_path) == 3
+
+
+def test_an_unlit_translation_that_claims_constants_is_caught(tmp_path):
+    with probe_source.mutating(PIXEL_SHADERS, "return dialect->msl && program_hash &&", "return program_hash &&"):
+        assert _run_stage_probe(tmp_path) == 9
+
+
+def test_the_constants_flag_and_their_declaration_share_one_condition():
+    """The translator declares buffer 4 and the device flags it: both ask `nv2a_pixel_shader_lighting`, and neither
+    looks the program up itself, so the two cannot disagree."""
+    for path, function in ((PIXEL_SHADERS, "nv2a_pixel_shader_translate"),
+                           (ROOT / "port/linux/src/d3d8_device.c", "pixel_shader_stage")):
+        assert probe_source.reach_contains(path, function, "nv2a_pixel_shader_lighting", depth=0)
+        assert not probe_source.reach_contains(path, function, "nv2a_lighting_find", depth=0)
 
 
 LIGHTS = ROOT / "source/objects/object_lights.c"
