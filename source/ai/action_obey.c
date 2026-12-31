@@ -573,6 +573,14 @@ void action_obey_advance_command_list(
 	struct actor_datum *actor = actor_get(actor_index);
 	struct obey_state_data *state_data = &actor->state.action_data.obey;
 
+	/* port: a script can advance the command list of a swarm that is not active
+	(ai_command_list_advance reaches every actor of its encounter). Such a swarm
+	has no per-unit command state to advance, and the walk below halted on it. */
+	if (actor->meta.swarm && actor->meta.swarm_cache_index == NONE)
+	{
+		return;
+	}
+
 	action_obey_individuals_iterate(
 		actor_index,
 		FALSE,
