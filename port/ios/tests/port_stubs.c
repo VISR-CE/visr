@@ -21,10 +21,6 @@
 #include "port_config.h"
 
 /* copied from headers a plain C probe cannot include */
-void halo_draw_layer(unsigned int layer);  /* port/linux/game/draw_layers.h */
-unsigned int halo_draw_layer_now(void);  /* port/linux/game/draw_layers.h */
-int halo_draw_layers_camouflage(void);  /* port/linux/game/draw_layers.h */
-int halo_draw_layers_frame(void);  /* port/linux/game/draw_layers.h */
 void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));  /* port/ios/host/host.h */
 void platform_log(const char *format, ...) __attribute__((format(printf, 1, 2)));  /* port/linux/src/platform.h */
 
@@ -32,8 +28,6 @@ __attribute__((weak)) int config_benchmark_isolated(void)
 { fprintf(stderr, "port_stubs: probe called config_benchmark_isolated without defining it\n"); abort(); }
 __attribute__((weak)) int config_boolean(const char *name)
 { int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
-__attribute__((weak)) int config_boolean_in_graphics_mode(const char *name, int mode)
-{ fprintf(stderr, "port_stubs: probe called config_boolean_in_graphics_mode without defining it\n"); abort(); }
 __attribute__((weak)) unsigned long config_changes(void)
 { fprintf(stderr, "port_stubs: probe called config_changes without defining it\n"); abort(); }
 __attribute__((weak)) int config_default(const char *name, char *text, size_t size)
@@ -44,18 +38,8 @@ __attribute__((weak)) char * config_file_read(const char *path, size_t *size)
 { fprintf(stderr, "port_stubs: probe called config_file_read without defining it\n"); abort(); }
 __attribute__((weak)) void config_folder(char *path, size_t size)
 { if (path && size) { path[0] = 0; } }
-__attribute__((weak)) void config_graphics_head_stereo(int head)
-{ }
-__attribute__((weak)) int config_graphics_mode(void)
-{ fprintf(stderr, "port_stubs: probe called config_graphics_mode without defining it\n"); abort(); }
-__attribute__((weak)) const char * config_graphics_mode_name(void)
-{ fprintf(stderr, "port_stubs: probe called config_graphics_mode_name without defining it\n"); abort(); }
-__attribute__((weak)) const char * config_graphics_replaces(const char *name)
-{ fprintf(stderr, "port_stubs: probe called config_graphics_replaces without defining it\n"); abort(); }
 __attribute__((weak)) int config_graphics_settings_json(int scene, char *text, size_t size)
 { fprintf(stderr, "port_stubs: probe called config_graphics_settings_json without defining it\n"); abort(); }
-__attribute__((weak)) int config_graphics_try(const char *name)
-{ fprintf(stderr, "port_stubs: probe called config_graphics_try without defining it\n"); abort(); }
 __attribute__((weak)) long config_integer(const char *name)
 { long _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
 __attribute__((weak)) int config_profile_apply_snapshot(const char *snapshot, const char *version, int point, int context)
@@ -64,8 +48,6 @@ __attribute__((weak)) void config_profile_game_safe_point(int point)
 { }
 __attribute__((weak)) void config_profile_safe_point(int point, int context)
 { }
-__attribute__((weak)) int config_profile_sets(const char *name)
-{ fprintf(stderr, "port_stubs: probe called config_profile_sets without defining it\n"); abort(); }
 __attribute__((weak)) void config_profile_settings_text(char *text, size_t size)
 { if (text && size) { text[0] = 0; } }
 __attribute__((weak)) double config_real(const char *name)
@@ -86,22 +68,10 @@ __attribute__((weak)) int config_scene_string(const char *name, int scene, char 
 { fprintf(stderr, "port_stubs: probe called config_scene_string without defining it\n"); abort(); }
 __attribute__((weak)) int config_scripted_run(void)
 { fprintf(stderr, "port_stubs: probe called config_scripted_run without defining it\n"); abort(); }
-__attribute__((weak)) int config_set_boolean_unsaved(const char *name, int value)
-{ fprintf(stderr, "port_stubs: probe called config_set_boolean_unsaved without defining it\n"); abort(); }
-__attribute__((weak)) int config_set_live(const char *name, const char *value, char *note, size_t note_size)
-{ fprintf(stderr, "port_stubs: probe called config_set_live without defining it\n"); abort(); }
-__attribute__((weak)) int config_set_unsaved(const char *name, const char *value)
-{ fprintf(stderr, "port_stubs: probe called config_set_unsaved without defining it\n"); abort(); }
-__attribute__((weak)) int config_setting_is_live(const char *name)
-{ fprintf(stderr, "port_stubs: probe called config_setting_is_live without defining it\n"); abort(); }
-__attribute__((weak)) int config_smooth_motion(int scene)
-{ fprintf(stderr, "port_stubs: probe called config_smooth_motion without defining it\n"); abort(); }
 __attribute__((weak)) const char * config_string(const char *name)
 { return ""; }
 __attribute__((weak)) int config_text(const char *name, char *text, size_t size)
 { fprintf(stderr, "port_stubs: probe called config_text without defining it\n"); abort(); }
-__attribute__((weak)) int config_variable_string(const char *name, char *text, size_t size)
-{ fprintf(stderr, "port_stubs: probe called config_variable_string without defining it\n"); abort(); }
 __attribute__((weak)) int config_workload_set(int variable, const char *reasons)
 { fprintf(stderr, "port_stubs: probe called config_workload_set without defining it\n"); abort(); }
 __attribute__((weak)) int config_workload_set_limited(int variable, int hold_30, const char *reasons)
@@ -112,14 +82,6 @@ __attribute__((weak)) int config_write(const char *name, const char *value)
 { fprintf(stderr, "port_stubs: probe called config_write without defining it\n"); abort(); }
 __attribute__((weak)) int config_write_boolean(const char *name, int value)
 { fprintf(stderr, "port_stubs: probe called config_write_boolean without defining it\n"); abort(); }
-__attribute__((weak)) void halo_draw_layer(unsigned int layer)
-{ }
-__attribute__((weak)) unsigned int halo_draw_layer_now(void)
-{ unsigned int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
-__attribute__((weak)) int halo_draw_layers_camouflage(void)
-{ int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
-__attribute__((weak)) int halo_draw_layers_frame(void)
-{ int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
 __attribute__((weak)) void host_logf(int priority, const char *format, ...)
 { }
 __attribute__((weak)) void platform_log(const char *format, ...)
