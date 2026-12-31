@@ -33,7 +33,7 @@ On iPhone, iPad and Apple Vision Pro, VISR's page in the Settings app exposes th
 | Row | |
 | --- | --- |
 | iCloud saves | Off by default. Turning it on takes effect at the next launch; turning it off stops further sync operations. An operation already sent to iCloud may finish |
-| Status | For example "Up to date · 3 saves · 2:14 PM", "Waiting for iCloud", "Not signed in to iCloud", "iCloud storage is full" |
+| Status | For example "Up to date · 3 saves · 2:14 PM", "Waiting for iCloud", "Not signed in to iCloud", "iCloud storage is full", "Could not delete. Try again later." |
 | Restore the last set-aside save | Acts at the next launch, with iCloud saves on: the most recent set-aside or deleted save becomes the current one, and the current one is set aside |
 | Delete saves from iCloud | Acts at the next launch, with iCloud saves on or off: removes VISR's saves from iCloud, leaves the saves on this device, and turns iCloud saves off here. Your other devices then ask whether to upload theirs again |
 

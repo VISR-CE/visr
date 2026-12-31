@@ -103,7 +103,7 @@ static void cloud_publish_delete_failure(enum cloud_status status) {
     case CLOUD_NO_ACCOUNT: cloud_publish(@"Not signed in to iCloud"); break;
     case CLOUD_QUOTA: cloud_publish(@"iCloud storage is full"); break;
     case CLOUD_FAILED: cloud_publish(@"Not available in this build"); break;
-    default: cloud_publish(@"Waiting for iCloud"); break;
+    default: cloud_publish(@"Could not delete. Try again later."); break;
     }
 }
 

@@ -205,7 +205,7 @@ int main(int argc, char **argv) { (void)argc; root = argv[1]; @autoreleasepool {
 
     /* one that fails says so while the setting is off, and is not tried again */
     static const struct { enum cloud_status status; const char *text; } failures[] = {
-        { CLOUD_RETRY, "Waiting for iCloud" }, { CLOUD_NO_ACCOUNT, "Not signed in to iCloud" },
+        { CLOUD_RETRY, "Could not delete. Try again later." }, { CLOUD_NO_ACCOUNT, "Not signed in to iCloud" },
         { CLOUD_QUOTA, "iCloud storage is full" }, { CLOUD_FAILED, "Not available in this build" } };
     for (int i = 0; i < 4; i++) {
         delete_result = failures[i].status;
@@ -246,7 +246,7 @@ int main(int argc, char **argv) { (void)argc; root = argv[1]; @autoreleasepool {
     /* one that fails stops this run's passes, which would upload again what was to go */
     host_cloud_saves_set_enabled(1); launch(); assert(passes == 1);
     delete_result = CLOUD_RETRY; SET("cloud_saves_delete", YES);
-    launch(); assert(deletions == 1 && !passes && !host_cloud_saves_sync_allowed() && SAYS("Waiting for iCloud"));
+    launch(); assert(deletions == 1 && !passes && !host_cloud_saves_sync_allowed() && SAYS("Could not delete. Try again later."));
     launch(); assert(!deletions && passes == 1);
 } return 0; }
 '''
