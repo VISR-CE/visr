@@ -11,7 +11,6 @@ The program below compiles `ui_widgets_process_mouse` and its helpers as they ar
 host_menu_pointer.h, which turns finger down, moved, and up into taps and scrolls. Each test runs one gesture.
 """
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 from unittest import SkipTest
@@ -239,9 +238,7 @@ int main(int argc, char **argv)
 
 def _declarations() -> str:
     """The pointer's types and state from ui_widget.c, with the finger test as its only function."""
-    text = source.text(UI_WIDGET)
-    start = text.index("#define UI_MOUSE_MAXIMUM_TARGETS")
-    text = text[start:re.search(r"^static void ui_mouse_forget_targets\(\s*void\)\s*\{", text[start:], re.M).start() + start]
+    text = source.span(UI_WIDGET, "UI_MOUSE_MAXIMUM_TARGETS", "ui_mouse_forget_targets")
     for name, begin, _, end in reversed(source.definitions(text)):
         if name != "ui_pointer_is_finger":
             text = text[:begin] + text[end:]
