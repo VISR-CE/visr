@@ -9,6 +9,7 @@ int host_ios_touch_pause(void);
 static struct host_auto_pause auto_pause;
 static struct host_touch_latch start_latch;
 static atomic_int replay;
+static atomic_int start_does; /* what Start would do now: the game's thread writes it, any thread reads it */
 
 /* the gate granted a pause: the one place the host presses Start */
 static int granted_press(int granted)
@@ -65,19 +66,24 @@ int host_auto_pause_press(void)
     return 1;
 }
 
-int host_auto_pause_read(struct host_touch_latch *latch, int allow_pause)
+void host_auto_pause_start_does(int allow_pause)
+{
+    atomic_store(&start_does, allow_pause);
+}
+
+int host_auto_pause_read(struct host_touch_latch *latch)
 {
     /* first read of a press: the game may have moved on since the gate granted it */
-    if (atomic_load(&latch->state) == host_touch_pending && !host_auto_pause_stands(&auto_pause, allow_pause)) {
+    if (atomic_load(&latch->state) == host_touch_pending && !host_auto_pause_stands(&auto_pause, atomic_load(&start_does))) {
         atomic_store(&latch->state, 0);
         return 0;
     }
     return host_touch_latch_read(latch);
 }
 
-int host_auto_pause_start(int allow_pause)
+int host_auto_pause_start(void)
 {
-    return host_auto_pause_read(&start_latch, allow_pause);
+    return host_auto_pause_read(&start_latch);
 }
 
 void host_auto_pause_input_frame(void)

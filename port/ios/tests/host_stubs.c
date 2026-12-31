@@ -618,12 +618,14 @@ __attribute__((weak)) void host_auto_pause_input_frame(void)
 { }
 __attribute__((weak)) int host_auto_pause_press(void)
 { fprintf(stderr, "host_stubs: probe called host_auto_pause_press without defining it\n"); abort(); }
-__attribute__((weak)) int host_auto_pause_read(struct host_touch_latch *latch, int allow_pause)
+__attribute__((weak)) int host_auto_pause_read(struct host_touch_latch *latch)
 { fprintf(stderr, "host_stubs: probe called host_auto_pause_read without defining it\n"); abort(); }
 __attribute__((weak)) void host_auto_pause_replay(int active)
 { }
-__attribute__((weak)) int host_auto_pause_start(int allow_pause)
+__attribute__((weak)) int host_auto_pause_start(void)
 { int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
+__attribute__((weak)) void host_auto_pause_start_does(int allow_pause)
+{ }
 __attribute__((weak)) void host_benchmark_compile(double seconds)
 { }
 __attribute__((weak)) void host_benchmark_compositor_frame(int view, int width, int height)

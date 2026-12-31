@@ -137,10 +137,9 @@ int host_ios_gamepad_button(SDL_Gamepad *pad,int button) {
     SDL_Gamepad *physical=host_gamepad_merge_is_virtual(&merge,pad)?primary_pad():NULL;
     int physical_down=physical && host_pad_button(physical,button);
     if(physical_down)atomic_store(&glyph_touch_active,0);
-    /* the press may be the host's own (host_auto_pause.h): read with what Start would do now, the guest's word */
-    int halo_external_pause_allowed(void);
+    /* the press may be the host's own (host_auto_pause.h): the read drops one the game has moved on from */
     if(button==SDL_GAMEPAD_BUTTON_START && host_gamepad_merge_is_virtual(&merge,pad) && !host_touch_replay_blocked(&replay_gate) &&
-        host_auto_pause_read(&pause_latch,halo_external_pause_allowed()))
+        host_auto_pause_read(&pause_latch))
         return 1;
     return (!(host_gamepad_merge_is_virtual(&merge,pad) && (host_touch_replay_blocked(&replay_gate) ||
                 (touch_menu_up() && !touch_menu_button(button)))) &&
