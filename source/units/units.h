@@ -381,6 +381,11 @@ enum
 
 #define unit_get(index)			((struct unit_datum*)object_get_and_verify_type(index, _object_mask_unit))
 #define unit_try_and_get(index)	((struct unit_datum*)object_try_and_get_and_verify_type(index, _object_mask_unit))
+/* port: whether a unit a script names is none, deleted or not a unit. A script's
+name gives none once its object is gone, and a script global or object list
+keeps the index of a deleted one; the functions scripts call leave such a unit
+alone, where unit_get would halt */
+#define unit_scripting_missing(index)	(unit_try_and_get(index)==NULL)
 
 /* ---------- structures */
 

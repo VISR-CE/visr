@@ -1055,9 +1055,13 @@ void units_dispose(
 void unit_kill(
 	long unit_index)
 {
-	struct unit_datum *unit = unit_get(unit_index);
+	/* port: a unit a script names that is gone is not killed (unit_scripting_missing) */
+	struct unit_datum *unit = unit_try_and_get(unit_index);
 
-	SET_FLAG(unit->object.damage_flags, _object_die_act_of_god_bit, TRUE);
+	if (unit)
+	{
+		SET_FLAG(unit->object.damage_flags, _object_die_act_of_god_bit, TRUE);
+	}
 
 	return;
 }
@@ -1065,9 +1069,13 @@ void unit_kill(
 void unit_kill_silent(
 	long unit_index)
 {
-	struct unit_datum *unit = unit_get(unit_index);
+	/* port: a unit a script names that is gone is not killed (unit_scripting_missing) */
+	struct unit_datum *unit = unit_try_and_get(unit_index);
 
-	SET_FLAG(unit->object.damage_flags, _object_die_act_of_god_silent_bit, TRUE);
+	if (unit)
+	{
+		SET_FLAG(unit->object.damage_flags, _object_die_act_of_god_silent_bit, TRUE);
+	}
 
 	return;
 }
@@ -1484,7 +1492,7 @@ void unit_set_enterable_by_player(
 	long unit_index,
 	boolean enterable_by_player)
 {
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		struct unit_datum *unit = unit_get(unit_index);
 		SET_FLAG(unit->unit.flags, _unit_not_enterable_by_player_bit, !enterable_by_player);
@@ -1497,7 +1505,7 @@ void unit_aim_without_turning(
 	long unit_index,
 	boolean aim_without_turning)
 {
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		struct unit_datum *unit = unit_get(unit_index);
 		SET_FLAG(unit->unit.flags, _unit_aim_without_turning_bit, aim_without_turning);
@@ -1532,7 +1540,7 @@ void unit_scripting_can_blink(
 	long unit_index,
 	boolean can_blink)
 {
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		struct unit_datum *unit = unit_get(unit_index);
 
@@ -1546,7 +1554,7 @@ void unit_set_desired_flashlight_state(
 	long unit_index,
 	boolean desired_state)
 {
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		struct unit_datum *unit = unit_get(unit_index);
 
@@ -1655,7 +1663,7 @@ long unit_scripting_unit_riders(
 {
 	long object_list_index = NONE;
 
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		struct unit_datum *unit = unit_get(unit_index);
 
@@ -1694,7 +1702,7 @@ boolean unit_scripting_vehicle_test_seat_list(
 {
 	boolean result = FALSE;
 
-	if (vehicle_index!=NONE)
+	if (!unit_scripting_missing(vehicle_index))
 	{
 		short seat_index;
 		struct unit_datum *vehicle = unit_get(vehicle_index);
@@ -1749,7 +1757,7 @@ boolean unit_scripting_vehicle_test_seat(
 {
 	boolean result = FALSE;
 
-	if (vehicle_index!=NONE && unit_index!=NONE)
+	if (!unit_scripting_missing(vehicle_index) && !unit_scripting_missing(unit_index))
 	{
 		short seat_index;
 		struct unit_datum *vehicle = unit_get(vehicle_index);
@@ -2282,7 +2290,7 @@ void unit_scripting_set_emotion_animation(
 	long unit_index,
 	char const *animation_name)
 {
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		struct unit_datum *unit = unit_get(unit_index);
 		short animation_index = animation_graph_get_animation_by_name(unit->object.animation.animation_graph_index, animation_name);
@@ -2305,8 +2313,12 @@ void unit_scripting_suspended(
 	boolean suspended)
 {
 	/* port: co-op players the scripts can't name go with player0 */
+	if (unit_index!=NONE && unit_scripting_missing(unit_index))
+	{
+		return;
+	}
 	coop_scripts_suspend_followers(unit_index, suspended);
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		struct unit_datum *unit = unit_get(unit_index);
 
@@ -3646,7 +3658,7 @@ void unit_scripting_set_seat(
 	long unit_index,
 	char const *seat_label)
 {
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		struct unit_datum *unit = unit_get(unit_index);
 		unit->unit.magic_seat_index = seat_label_to_base_seat_index(seat_label);
@@ -3970,7 +3982,7 @@ boolean unit_get_current_flashlight_state(
 {
 	boolean flashlight_on = FALSE;
 
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		flashlight_on = TEST_FLAG(unit_get(unit_index)->unit.flags, _unit_integrated_light_on_bit);
 	}
@@ -4058,7 +4070,7 @@ void unit_set_emotion(
 	long unit_index,
 	word emotion_index)
 {
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		unit_get(unit_index)->unit.animation.emotion_index = emotion_index;
 		object_start_interpolation(unit_index, 6);
@@ -4070,7 +4082,7 @@ void unit_set_emotion(
 boolean unit_is_playing_custom_animation(
 	long unit_index)
 {
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		return unit_get(unit_index)->unit.animation.state==_unit_state_user_animation;
 	}
@@ -4081,7 +4093,7 @@ boolean unit_is_playing_custom_animation(
 short unit_get_custom_animation_time(
 	long unit_index)
 {
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		struct unit_datum *unit = unit_get(unit_index);
 
@@ -4104,7 +4116,7 @@ boolean unit_start_user_animation(
 {
 	boolean animation_started = FALSE;
 
-	if (unit_index != NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		if (animation_graph_index != NONE)
 		{
@@ -4240,7 +4252,7 @@ boolean unit_flying_through_air(
 void unit_stop_custom_animation(
 	long unit_index)
 {
-	if (unit_index!=NONE && unit_get(unit_index)->unit.animation.state==_unit_state_user_animation)
+	if (!unit_scripting_missing(unit_index) && unit_get(unit_index)->unit.animation.state==_unit_state_user_animation)
 	{
 		unit_animation_set_state(unit_index, _unit_state_idle);
 		network_coop_note_unit_animation(unit_index, NONE, NONE, FALSE);
@@ -4815,7 +4827,7 @@ void unit_scripting_enter_vehicle(
 	long vehicle_index,
 	char const *seat_name)
 {
-	if (unit_index!=NONE && vehicle_index!=NONE && csstrlen(seat_name)>0)
+	if (!unit_scripting_missing(unit_index) && !unit_scripting_missing(vehicle_index) && csstrlen(seat_name)>0)
 	{
 		struct unit_datum *unit = unit_get(unit_index);
 
@@ -4929,7 +4941,7 @@ short vehicle_scripting_unload(
 {
 	long unloaded_count = 0;
 
-	if (vehicle_index!=NONE)
+	if (!unit_scripting_missing(vehicle_index))
 	{
 		struct unit_datum *vehicle = unit_get(vehicle_index);
 		struct unit_definition *vehicle_definition = unit_definition_get(vehicle->definition_index);
@@ -4973,7 +4985,7 @@ short vehicle_scripting_unload(
 void unit_scripting_exit_vehicle(
 	long unit_index)
 {
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		struct unit_datum *unit = unit_get(unit_index);
 		long vehicle_index = unit->object.parent_object_index;
@@ -5450,7 +5462,7 @@ short vehicle_scripting_load_magic(
 void unit_open(
 	long unit_index)
 {
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		network_coop_note_unit_open(unit_index, TRUE);
 		unit_animation_set_state(unit_index, _unit_state_opening);
@@ -5462,7 +5474,7 @@ void unit_open(
 void unit_close(
 	long unit_index)
 {
-	if (unit_index!=NONE)
+	if (!unit_scripting_missing(unit_index))
 	{
 		network_coop_note_unit_open(unit_index, FALSE);
 		unit_animation_set_state(unit_index, _unit_state_closing);
