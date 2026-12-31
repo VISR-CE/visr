@@ -1274,6 +1274,36 @@ static short host_attachment_count;
 /* those of the checkpoint, NONE with no checkpoint noted */
 static struct script_attachment checkpoint_attachments[MAXIMUM_ATTACHMENTS];
 static short checkpoint_attachment_count = NONE;
+/* each machine's seats when the newest checkpoint was kept: a load of it does
+not hold a player seated since */
+static long checkpoint_seats[HALO_PORT_MAXIMUM_NETWORK_MACHINES][MAXIMUM_LOCAL_PLAYERS];
+static boolean skip_withheld_logged;
+
+/* host: a player is seated who was not when the newest checkpoint was kept
+(he joined since, or took a slot somebody left). The game state a revert
+loads does not hold him: he would be left without a unit, and without a
+respawn, until he left and joined again. */
+static boolean coop_seat_newer_than_checkpoint(
+	void)
+{
+	short machine_index;
+	short local_player_index;
+
+	for (machine_index = 0; machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; machine_index++)
+	{
+		long *players = machine_get_player_list(machine_index);
+
+		for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
+		{
+			if (players[local_player_index] != NONE &&
+				players[local_player_index] != checkpoint_seats[machine_index][local_player_index])
+			{
+				return TRUE;
+			}
+		}
+	}
+	return FALSE;
+}
 /* probe-region-end: coop attachments */
 
 /* host: the HUD state the scripts set that a late joiner would lack: the
@@ -1367,6 +1397,21 @@ static void host_count_skip_votes(
 	else if (!main_saving_map())
 		skip_vote.skip_save_written = TRUE;
 	skip_vote.offered = skippable && skip_vote.skip_save_written && now >= skip_vote.cooldown_until;
+	/* The skip loads the cutscene's save. A player seated since is not in it,
+	so while he is here the skip is not offered to anybody and the cutscene
+	plays to its end, which every script allows; should he leave, it is
+	offered again. */
+	if (skip_vote.offered && coop_seat_newer_than_checkpoint())
+	{
+		skip_vote.offered = FALSE;
+		if (!skip_withheld_logged)
+			error(_error_silent, "co-op: the cutscene cannot be skipped: a player joined after its save");
+		skip_withheld_logged = TRUE;
+	}
+	else
+	{
+		skip_withheld_logged = FALSE;
+	}
 	if (skip_vote.offered && !was_offered)
 		error(_error_silent, "co-op: the cutscene can be skipped");
 	if (!skip_vote.offered)
@@ -2047,6 +2092,7 @@ void network_coop_new_game(
 	csmemset(&players_vitality, 0, sizeof(players_vitality));
 	host_attachment_count = 0;
 	checkpoint_attachment_count = NONE;
+	csmemset(checkpoint_seats, NONE, sizeof(checkpoint_seats));
 	host_looping_sound_count = 0;
 	host_hud_state.objective = NONE;
 	host_hud_state.nav_point_count = 0;
@@ -2063,9 +2109,13 @@ outside the saved image, as host_attachments does. */
 void network_coop_checkpoint_saved(
 	void)
 {
+	short machine_index;
+
 	checkpoint_attachment_count = NONE;
 	if (!coop_host())
 		return;
+	for (machine_index = 0; machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; machine_index++)
+		csmemcpy(checkpoint_seats[machine_index], machine_get_player_list(machine_index), sizeof(checkpoint_seats[machine_index]));
 	csmemcpy(checkpoint_attachments, host_attachments, sizeof(checkpoint_attachments));
 	checkpoint_attachment_count = host_attachment_count;
 }
