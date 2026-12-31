@@ -13,6 +13,7 @@ tools/test_render_replay.py holds gpu_metal.m's reads against this list.
 #define CAPTURE_SETTINGS_H
 
 #include "../../linux/src/config_text_false.h"
+#include "../../linux/src/config_number_text.h"
 #include "../../linux/src/gpu.h"
 
 #include <stdio.h>
@@ -77,7 +78,7 @@ static inline void capture_setting_effective(const struct capture_setting *setti
 		snprintf(out, size, "%s", config_text_is_false(text) ? "false" : "true");
 		break;
 	case CAPTURE_SETTING_REAL:
-		snprintf(out, size, "%.9g", atof(text));
+		config_number_print(out, size, 9, config_number(text));
 		break;
 	case CAPTURE_SETTING_INTEGER:
 		snprintf(out, size, "%ld", strtol(text, NULL, 10));
@@ -246,7 +247,7 @@ static inline const char *capture_replay_pacing(const char *header, const char *
 	if (rate_override && *rate_override)
 	{
 		char *end;
-		double value = strtod(rate_override, &end);
+		double value = config_number_parse(rate_override, &end);
 
 		if (*end || value <= 0.0)
 			return "HALO_RENDER_REPLAY_RATE is a number of frames a second";

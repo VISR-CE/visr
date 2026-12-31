@@ -18,6 +18,7 @@ Settings app's switch sets (host_texture_settings.m), keeping every other line. 
 
 #include "tomlc17.h"
 #include "../../linux/src/port_config_text.h"
+#include "../../linux/src/config_number_text.h"
 #include "../../settings/setting_environment.h"
 
 static int setting_environment_compare(const void *name, const void *row)
@@ -156,7 +157,7 @@ static enum config_kind config_file_value(const char *name, char *value, size_t 
 			kind = CONFIG_INTEGER;
 			break;
 		case TOML_FP64:
-			whole = snprintf(value, size, "%.17g", datum.u.fp64);
+			whole = config_number_print(value, size, 17, datum.u.fp64);
 			kind = CONFIG_NUMBER;
 			break;
 		case TOML_BOOLEAN:
@@ -246,9 +247,9 @@ double host_config_real(const char *name, double fallback)
 
 	/* (a string or true/false where a number belongs is the game's wrong type: the profile's value, then the fallback) */
 	if (kind == CONFIG_NUMBER || kind == CONFIG_INTEGER || kind == CONFIG_LAUNCH)
-		return atof(value);
+		return config_number(value);
 	if (profile_value && profile_value(name, value, sizeof(value)))
-		return atof(value);
+		return config_number(value);
 	return fallback;
 }
 
