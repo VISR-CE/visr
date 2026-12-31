@@ -70,6 +70,7 @@ host_sdl_gamepad_from_id
 host_sdl_gamepad_axis
 host_sdl_gamepad_button
 host_sdl_gamepad_type
+host_sdl_gamepad_id
 host_sdl_gamepad_glyph
 host_controller_glyph_raster
 host_sdl_rumble_gamepad

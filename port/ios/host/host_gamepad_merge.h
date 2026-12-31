@@ -91,4 +91,10 @@ static inline SDL_Gamepad *host_gamepad_merge_primary(struct host_gamepad_merge 
     SDL_JoystickID primary = atomic_load(&merge->primary);
     return primary ? SDL_GetGamepadFromID(primary) : NULL;
 }
+
+/* The hardware controller a pad stands for, so a controller keeps one id when it moves between the shared first
+ * port and a port of its own. 0 for the virtual pad alone. */
+static inline SDL_JoystickID host_gamepad_merge_hardware_id(struct host_gamepad_merge *merge, SDL_Gamepad *pad) {
+    return host_gamepad_merge_is_virtual(merge, pad) ? atomic_load(&merge->primary) : SDL_GetGamepadID(pad);
+}
 #endif

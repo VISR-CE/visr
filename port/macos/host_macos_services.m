@@ -258,6 +258,7 @@ int host_ios_gamepads(uint32_t *out, int capacity) {
     return host_gamepad_merge_enumerate(&merge, out, capacity, NULL, NULL, NULL);
 }
 SDL_Gamepad *host_ios_gamepad_physical(SDL_Gamepad *pad) { return pad; }
+uint32_t host_ios_gamepad_id(SDL_Gamepad *pad) { return SDL_GetGamepadID(pad); }
 int host_ios_gamepad_type(SDL_Gamepad *pad) { return SDL_GetGamepadType(pad); }
 int host_ios_gamepad_axis(SDL_Gamepad *pad, int axis) { return host_pad_axis(pad, axis); }
 int host_ios_gamepad_button(SDL_Gamepad *pad, int button) { return host_pad_button(pad, button); }

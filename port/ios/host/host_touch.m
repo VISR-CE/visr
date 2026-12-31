@@ -89,6 +89,7 @@ static SDL_Gamepad *primary_pad(void) { return host_gamepad_merge_primary(&merge
 SDL_Gamepad *host_ios_gamepad_physical(SDL_Gamepad *pad) {
     return host_gamepad_merge_is_virtual(&merge,pad) ? (!atomic_load(&glyph_touch_active)?primary_pad():NULL) : pad;
 }
+uint32_t host_ios_gamepad_id(SDL_Gamepad *pad) { return host_gamepad_merge_hardware_id(&merge,pad); }
 int host_ios_gamepad_type(SDL_Gamepad *pad) {
     /* Keep the shared touch/hardware controller in the first recognized port. */
     return host_gamepad_merge_is_virtual(&merge,pad)?SDL_GAMEPAD_TYPE_XBOX360:SDL_GetGamepadType(pad);

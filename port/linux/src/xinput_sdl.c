@@ -488,6 +488,8 @@ struct controller
 	DWORD packet_number;
 	XINPUT_GAMEPAD previous;
 	struct pad_neutral neutral;
+	/* the pad this port was last read from, or 0 */
+	SDL_JoystickID pad;
 };
 
 static struct controller controllers[PORT_COUNT];
@@ -602,6 +604,13 @@ void halo_linux_mouse_scale(float *yaw_per_pixel, float *pitch_per_pixel)
 	*pitch_per_pixel = (mouse.invert ? scale : -scale) * mouse.vertical_sensitivity;
 }
 #endif
+
+/* the pad that the last XInputGetState of a port read, or 0: ports close up
+when a pad leaves, so a pad can move between ports (input_xbox.c) */
+unsigned long halo_linux_port_pad(short port)
+{
+	return port >= 0 && port < PORT_COUNT ? (unsigned long)controllers[port].pad : 0;
+}
 
 /* whether the player on the gamepad aims with the mouse (it moved after the
 right stick last did) and the profile's mouse aim assist is off: then the view's
@@ -2333,6 +2342,11 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 	platform_pump_events();
 	controllers_update();
 	count = sdl_gamepads(gamepads);
+	{
+		SDL_Gamepad *pad = port_is_scripted(port) ? NULL : port_gamepad(gamepads, count, port);
+
+		controllers[port].pad = pad ? SDL_GetGamepadID(pad) : 0;
+	}
 	if (port == 0)
 	{
 		struct platform_input_state input;

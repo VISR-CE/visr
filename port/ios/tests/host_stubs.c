@@ -1103,6 +1103,8 @@ __attribute__((weak)) int host_ios_gamepad_axis(struct SDL_Gamepad *pad, int axi
 { fprintf(stderr, "host_stubs: probe called host_ios_gamepad_axis without defining it\n"); abort(); }
 __attribute__((weak)) int host_ios_gamepad_button(struct SDL_Gamepad *pad, int button)
 { fprintf(stderr, "host_stubs: probe called host_ios_gamepad_button without defining it\n"); abort(); }
+__attribute__((weak)) uint32_t host_ios_gamepad_id(struct SDL_Gamepad *pad)
+{ fprintf(stderr, "host_stubs: probe called host_ios_gamepad_id without defining it\n"); abort(); }
 __attribute__((weak)) struct SDL_Gamepad * host_ios_gamepad_physical(struct SDL_Gamepad *pad)
 { fprintf(stderr, "host_stubs: probe called host_ios_gamepad_physical without defining it\n"); abort(); }
 __attribute__((weak)) int host_ios_gamepad_type(struct SDL_Gamepad *pad)

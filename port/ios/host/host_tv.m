@@ -184,6 +184,7 @@ int host_ios_gamepads(uint32_t *out,int capacity) {
 SDL_Gamepad *host_ios_gamepad_physical(SDL_Gamepad *pad) {
     return host_gamepad_merge_is_virtual(&merge,pad) ? host_gamepad_merge_primary(&merge) : pad;
 }
+uint32_t host_ios_gamepad_id(SDL_Gamepad *pad) { return host_gamepad_merge_hardware_id(&merge,pad); }
 int host_ios_gamepad_type(SDL_Gamepad *pad) {
     if(!host_gamepad_merge_is_virtual(&merge,pad))return SDL_GetGamepadType(pad);
     SDL_Gamepad *physical=host_gamepad_merge_primary(&merge);
