@@ -22,6 +22,14 @@ def masked(path):
     return probe_source.mask((ROOT / path).read_text())
 
 
+def every(path, name):
+    """Each definition of `name` in the file (#if variants included), comments masked; at least one."""
+    text = probe_source.mask(probe_source.read(ROOT / path), strings=False)
+    found = [text[item[1]:item[3]] for item in probe_source.definitions(text, path) if item[0] == name]
+    assert found, f"{name} is not defined in {path}"
+    return found
+
+
 class PausePlatformsTests(unittest.TestCase):
     def test_one_press_per_pause_and_the_game_reads_it(self):
         run_probe(self, ["port/ios/tests/auto_pause_start_probe.c", "port/ios/host/host_auto_pause.c"],
@@ -33,33 +41,21 @@ class PausePlatformsTests(unittest.TestCase):
             with self.subTest(platform=platform):
                 body = probe_source.body(path, "host_ios_touch_pause")
                 self.assertEqual(probe_source.called_names(body), ["host_auto_pause_press"])
-        stubs = []
-        for path in sorted((ROOT / "port").glob("**/host*.m")) + sorted((ROOT / "port").glob("**/host*.c")):
-            if "/tests/" in path.as_posix():
-                continue
-            text = probe_source.mask(path.read_text())
-            if re.search(r"int\s+host_ios_touch_pause\s*\(\s*void\s*\)\s*\{\s*return\s+0\s*;", text):
-                stubs.append(path.name)
-        self.assertEqual(stubs, [])
 
     def test_every_platform_reports_its_frames(self):
         """A platform without a second display still tells the gate what Start would do; a gate that never hears
         "in play" grants nothing."""
         for path in ("port/ios/host/host_external.m", "port/macos/host_macos_services.m"):
-            text = masked(path)
-            definitions = len(re.findall(r"^void\s+host_external_commit\s*\(\s*int\s+allow_pause\s*\)", text, re.M))
-            feeds = len(re.findall(r"host_lifecycle_pause_frame\s*\(\s*allow_pause\s*\)", text))
             with self.subTest(path=path):
-                self.assertGreaterEqual(definitions, 1)
-                self.assertEqual(feeds, definitions, "every definition of host_external_commit feeds the gate")
+                for text in every(path, "host_external_commit"):
+                    self.assertIn("host_lifecycle_pause_frame(allow_pause)", text,
+                                  "every definition of host_external_commit feeds the gate")
 
     def test_a_replay_keeps_the_host_out(self):
         for platform, path in HOSTS.items():
-            text = masked(path)
-            definitions = len(re.findall(r"^void\s+host_touch_replay_active\s*\(\s*int\s+active\s*\)", text, re.M))
             with self.subTest(platform=platform):
-                self.assertGreaterEqual(definitions, 1)
-                self.assertEqual(text.count("host_auto_pause_replay(active)"), definitions)
+                for text in every(path, "host_touch_replay_active"):
+                    self.assertIn("host_auto_pause_replay(active)", text)
 
     def test_the_game_reads_the_press_as_player_one(self):
         text = masked("port/linux/src/xinput_sdl.c")

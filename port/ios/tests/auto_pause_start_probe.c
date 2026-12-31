@@ -4,7 +4,7 @@
 #include "host_auto_pause.h"
 #include <assert.h>
 
-/* the platform's Start for player one, as host_tv.m and the Mac define it */
+/* fake: the platform's Start for player one, as host_tv.m and the Mac define it */
 int host_ios_touch_pause(void) { return host_auto_pause_press(); }
 
 /* one game frame: input is polled, the game reads player one's pad, and the frame reports what Start would do next */
