@@ -304,14 +304,16 @@ is not used on Apple Vision Pro, which places the HUD itself.
 smooths the 3D view's jagged edges with a pass over it once it is drawn:
 `"fxaa"` (cheap) or `"smaa"` (sharper, about three times the work). The pass
 runs at the size the scene is rendered at, before the HUD and menus are
-drawn, so they are never blurred. It is off by default; the Apple TV HD's
-device profile turns FXAA on.
+drawn, so they are never blurred. It is off by default, and some device
+profiles turn a pass on. The Apple TV HD's profile turns it off: FXAA cost
+about 6 ms of GPU time a frame there.
 
 A value the GPU cannot run falls back to the nearest one it can, and the log
 names both. Multisampling (`"msaa2x"`, `"msaa4x"`, `"msaa8x"`) needs an A12 or
 newer chip or a Mac. On an older chip it becomes the device profile's own
-filter, or FXAA when the profile does not name one. `config.toml` keeps the
-value you wrote, so it works again on a device that can run it.
+choice: its filter, or off when the profile turns anti-aliasing off. It becomes
+FXAA when the profile does not say. `config.toml` keeps the value you wrote, so
+it works again on a device that can run it.
 
 The renderer preserves the selected aspect ratio and caps the render size to
 the drawable and GPU texture limit. Existing configuration files without
