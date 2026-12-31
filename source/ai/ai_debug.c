@@ -4977,6 +4977,19 @@ struct path_debug_storage *ai_debug_get_path_storage(
 {
 	short storage_index = NONE;
 	short index;
+	/* port: the platform's config (port/linux/src/port_config.c) */
+	int config_boolean(const char *name);
+
+	/* port: only the AI path displays read these records. A search writes about
+	200 KB to keep one (the clear below, then path_state_find's copy of its
+	state), so none is kept while no display is on: the search gets NULL, as
+	every caller outside the actors already passes, and finds the same path */
+	if (!ai_debug.render_paths &&
+		!ai_debug.render_paths_failed &&
+		config_boolean("debug.ai_path_record") == FALSE)
+	{
+		return NULL;
+	}
 
 	for (index = 0; index<MAXIMUM_AI_DEBUG_PATH_STORAGE; index++)
 	{
