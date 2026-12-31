@@ -220,8 +220,11 @@ static int has(span text, const char *part) {
 
 /* a web address the app uses for everybody: one of its servers, with nothing that says who asked or for what */
 static int is_public_link(span rest) {
-    size_t host = strcspn(rest.at, "/?#:@ \n\"'<>)");
-    span name = {rest.at, host < rest.length ? host : rest.length}, path = {rest.at + name.length, rest.length - name.length};
+    size_t host = 0;
+    span name, path;
+    while (host < rest.length && rest.at[host] && !strchr("/?#:@ \n\"'<>)", rest.at[host])) host++;
+    name = (span){rest.at, host};
+    path = (span){rest.at + host, rest.length - host};
     if (memchr(rest.at, '@', rest.length) || memchr(rest.at, '?', rest.length) || memchr(rest.at, '#', rest.length)) return 0;
     if (!is_public_server(name) || has(path, "join")) return 0;
     /* these serve everybody's pages */

@@ -9,10 +9,15 @@
 #include "../host/host_log_send.m"
 #include "log_redact_lines.h"
 
+/* from a copy of exactly the text's size, as a log's bytes are, so the sanitizers see a read past its end */
 static NSString *redacted(NSString *text) {
     NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
     size_t length = 0;
-    char *result = host_log_redact(data.bytes, data.length, &length);
+    char *exact = malloc(data.length), *result;
+    assert(exact || !data.length);
+    if (data.length) memcpy(exact, data.bytes, data.length);
+    result = host_log_redact(exact, data.length, &length);
+    free(exact);
     assert(result);
     return [[NSString alloc] initWithBytesNoCopy:result length:length encoding:NSUTF8StringEncoding freeWhenDone:YES];
 }

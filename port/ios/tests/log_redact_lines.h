@@ -48,6 +48,8 @@ static const struct { const char *logged, *sent; } log_lines[] = {
     {"resolved sams-ipad.lan:2302 ok", "resolved [host]:2302 ok"},
     {"resolved den.home.arpa, den.tail1234.ts.net", "resolved [host], [host]"},
     {"reached the signalling broker mqtt.sam-smith.net:8884 (MQTT accepted)", "reached the signalling broker [host]:8884 (MQTT accepted)"},
+    /* the text ends with the link */
+    {"see https://visr.gg", NULL},
     {"reached the signalling broker broker.hivemq.com:8884 (MQTT accepted)", NULL},
     {"bonjour: browsing _halo._udp.local.", NULL},
     {"app org.steverice.visr, group com.apple.GameController", NULL},
