@@ -579,7 +579,7 @@ buffer released or rewound) would step the output from wherever it was to
 nothing, which is heard as a click. What it would have played next is left
 behind instead, and the mix fades that out over a few milliseconds. */
 
-#define CUT_DECAY (1.0f - 1.0f / 64.0f) /* a frame: to a hundredth in about 7 ms */
+#define CUT_FADE_SECONDS 0.006f /* to a hundredth of where it was */
 #define CUT_SILENCE (1.0f / 65536.0f)
 
 static float cut_level[OUTPUT_CHANNELS]; /* under mixer_lock */
@@ -637,6 +637,7 @@ static void cuts_forget(void);
 
 static void mix_cuts(float *output, unsigned long frames)
 {
+	float decay = powf(0.01f, 1.0f / (CUT_FADE_SECONDS * OUTPUT_RATE));
 	unsigned long channel, frame;
 
 	for (channel = 0; channel < OUTPUT_CHANNELS; channel++)
@@ -646,7 +647,7 @@ static void mix_cuts(float *output, unsigned long frames)
 		for (frame = 0; frame < frames && fabsf(level) > CUT_SILENCE; frame++)
 		{
 			output[frame * OUTPUT_CHANNELS + channel] += level;
-			level *= CUT_DECAY;
+			level *= decay;
 		}
 		cut_level[channel] = fabsf(level) > CUT_SILENCE ? level : 0.0f;
 	}
