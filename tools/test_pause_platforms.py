@@ -116,7 +116,7 @@ int main(void) {
         for path, reason in (("port/ios/host/host_lifecycle.m", "HOST_AUTO_PAUSE_AWAY_APP"),
                              ("port/ios/host/host_theater.m", "HOST_AUTO_PAUSE_AWAY_LAYER")):
             text = masked(path)
-            self.assertEqual(len(re.findall(r"host_lifecycle_pause_away\(\s*%s\s*," % reason, text)), 1, path)
+            self.assertEqual(len(re.findall(r"host_lifecycle_pause_away\(\s*%s\s*\)" % reason, text)), 1, path)
             self.assertEqual(len(re.findall(r"host_lifecycle_pause_back\(\s*%s\s*\)" % reason, text)), 1, path)
             # the one-time request forgets a refusal: only a cause with no "back" (a display going) uses it
             self.assertNotIn("host_lifecycle_pause_request(", text, path)

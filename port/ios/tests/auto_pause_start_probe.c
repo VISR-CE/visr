@@ -39,6 +39,13 @@ int main(void)
 	assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
 	assert(!frame(HOST_AUTO_PAUSE_MENU));
 
+	/* the player leaves a network game: no press then, and none from the frames that run while away */
+	assert(!host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP));
+	assert(!frame(HOST_AUTO_PAUSE_MENU));
+	assert(!frame(HOST_AUTO_PAUSE_MENU));
+	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
+	assert(!frame(HOST_AUTO_PAUSE_MENU));
+
 	/* a local game: the app resigns, then is hidden, then its window is covered, all for one event */
 	assert(!frame(HOST_AUTO_PAUSE_STOPS));
 	assert(host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
@@ -79,7 +86,7 @@ int main(void)
 	   could pause presses, and the game reads that press once */
 	settle(0);
 	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
-	assert(!host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP, HOST_AUTO_PAUSE_STOPS));
+	assert(!host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP));
 	settle(0);
 	assert(!frame(HOST_AUTO_PAUSE_STOPS));
 	assert(frame(HOST_AUTO_PAUSE_STOPS));
@@ -90,14 +97,14 @@ int main(void)
 	/* back before the load ends: a player who has returned is never paused */
 	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
 	settle(0);
-	assert(!host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP, HOST_AUTO_PAUSE_STOPS));
+	assert(!host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP));
 	settle(0);
 	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
 	settle(HOST_AUTO_PAUSE_STOPS);
 
 	/* granted, but when the game reads its pad Start would no longer stop the game (a menu opened, a load began):
 	   the press is dropped unread, and the player who is still away is asked again by the first frame that allows it */
-	assert(host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP, HOST_AUTO_PAUSE_STOPS));
+	assert(host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP));
 	assert(!frame(0));
 	assert(!frame(HOST_AUTO_PAUSE_MENU));
 	assert(!frame(HOST_AUTO_PAUSE_STOPS));
@@ -107,7 +114,7 @@ int main(void)
 	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
 	settle(HOST_AUTO_PAUSE_STOPS);
 	/* dropped, and the player is back before a frame could ask again: no pause */
-	assert(host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP, HOST_AUTO_PAUSE_STOPS));
+	assert(host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP));
 	assert(!frame(0));
 	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
 	settle(HOST_AUTO_PAUSE_STOPS);

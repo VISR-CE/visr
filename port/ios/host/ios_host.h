@@ -122,7 +122,7 @@ void host_lifecycle_install(void);
    (who: a HOST_AUTO_PAUSE_AWAY_ bit) keeps a refused request until a frame grants it or they are back. */
 void host_lifecycle_pause_frame(int allow_pause);
 int host_lifecycle_pause_request(int at_least);
-int host_lifecycle_pause_away(int who, int at_least);
+int host_lifecycle_pause_away(int who);
 void host_lifecycle_pause_back(int who);
 /* before_waiting (may be NULL): runs once when the hold is about to wait (with the encode thread, the queue's drain,
 so the frame's records reach the GPU before the wait and not during it) */

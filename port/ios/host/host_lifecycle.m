@@ -217,7 +217,7 @@ void host_lifecycle_install(void) {
     [center addObserverForName:UISceneWillDeactivateNotification object:nil queue:nil
         usingBlock:^(NSNotification *notification){
             if(host_scene_is_games((__bridge void *)notification.object) &&
-                    host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP,HOST_AUTO_PAUSE_STOPS))
+                    host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP))
                 host_logf(HOST_LOG_INFO,"lifecycle: the game's scene is no longer active; paused");
         }];
     [center addObserverForName:UISceneDidActivateNotification object:nil queue:nil

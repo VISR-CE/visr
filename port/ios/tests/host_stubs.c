@@ -1190,7 +1190,7 @@ __attribute__((weak)) void host_lifecycle_install(void)
 { }
 __attribute__((weak)) void host_lifecycle_layer_paused(void)
 { }
-__attribute__((weak)) int host_lifecycle_pause_away(int who, int at_least)
+__attribute__((weak)) int host_lifecycle_pause_away(int who)
 { fprintf(stderr, "host_stubs: probe called host_lifecycle_pause_away without defining it\n"); abort(); }
 __attribute__((weak)) void host_lifecycle_pause_back(int who)
 { }

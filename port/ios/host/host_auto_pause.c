@@ -32,9 +32,9 @@ int host_lifecycle_pause_request(int at_least)
     return granted_press(host_auto_pause_request(&auto_pause, at_least));
 }
 
-int host_lifecycle_pause_away(int who, int at_least)
+int host_lifecycle_pause_away(int who)
 {
-    return granted_press(host_auto_pause_away(&auto_pause, who, at_least));
+    return granted_press(host_auto_pause_away(&auto_pause, who, HOST_AUTO_PAUSE_STOPS));
 }
 
 void host_lifecycle_pause_back(int who)

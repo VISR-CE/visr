@@ -535,7 +535,7 @@ static void layer_pause_tell(void)
 	/* the headset came off, or the system took the room: a local game is paused when it is back,
 	   and one that cannot pause yet is paused by its first frame that can while the layer is still paused */
 	layer_away = 1;
-	host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_LAYER, HOST_AUTO_PAUSE_STOPS);
+	host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_LAYER);
 	host_lifecycle_layer_paused();
 }
 

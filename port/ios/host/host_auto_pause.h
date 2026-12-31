@@ -141,7 +141,8 @@ static inline void host_auto_pause_back(struct host_auto_pause *pause, int who)
    host_lifecycle_pause_request: (any thread) presses Start once for a game in play where that
    does at_least as much; 1 if it pressed. For news with no way back (a display that went away).
    host_lifecycle_pause_away, host_lifecycle_pause_back: (any thread) the player left for the
-   reason who (a HOST_AUTO_PAUSE_AWAY_ bit), or came back from it; away is 1 if it pressed now,
+   reason who (a HOST_AUTO_PAUSE_AWAY_ bit), or came back from it. Away always asks for a press that
+   stops the game (HOST_AUTO_PAUSE_STOPS), so it never opens a menu in network play; away is 1 if it pressed now,
    and a refused one is pressed by the frame that first allows it. The press is the platform's (host_ios_touch_pause):
    the touch pad's on iPhone and iPad, host_auto_pause_press everywhere else.
 
@@ -154,7 +155,7 @@ static inline void host_auto_pause_back(struct host_auto_pause *pause, int who)
    A replay owns the input (host_auto_pause_replay): under one, a press is refused and returns 0. */
 void host_lifecycle_pause_frame(int allow_pause);
 int host_lifecycle_pause_request(int at_least);
-int host_lifecycle_pause_away(int who, int at_least);
+int host_lifecycle_pause_away(int who);
 void host_lifecycle_pause_back(int who);
 int host_auto_pause_press(void);
 void host_auto_pause_replay(int active);

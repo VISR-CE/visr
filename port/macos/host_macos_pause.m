@@ -21,7 +21,7 @@ static void recheck(void) {
     state_reader(&state);
     if (state.window && host_auto_pause_mac_away(state.active, state.hidden, state.miniaturized, state.occlusion,
             asleep, state.pads, state.background_input))
-        host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP, HOST_AUTO_PAUSE_STOPS);
+        host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP);
     else
         host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
 }
