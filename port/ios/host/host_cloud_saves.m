@@ -546,7 +546,7 @@ static void cloud_show_notices(void) {
 static void cloud_scan(void (^then)(void)) {
     dispatch_async(cloud_queue, ^{
         /* the app is leaving the screen or was asked to look now: a checkpoint being written to the saved
-           game is waited for here, on this queue, never on the main thread (the game may still run) */
+           game is waited for here, on this queue, never on the main thread (the game may still run). */
         host_save_writer_wait(HOST_SAVE_WRITER_LEAVING_SECONDS);
         cloud_pass_paced(CLOUD_PASS_RUNNING, 1);
         if (then) then();
@@ -641,5 +641,5 @@ void host_cloud_saves_leaving(double seconds) {
         dispatch_semaphore_signal(finished);
     });
     if (dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC))) != 0)
-        host_logf(HOST_LOG_INFO, "cloud saves: the last upload did not finish in %.0f s; it is made at the next launch", seconds);
+        host_logf(HOST_LOG_INFO, "cloud saves: the last upload did not finish in %.1f s; it is made at the next launch", seconds);
 }

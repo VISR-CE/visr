@@ -146,7 +146,13 @@ void host_defaults_backup_soon(void) {
     dispatch_async(backup_queue, ^{ backup_pass(); });
 }
 
-void host_defaults_backup_leaving(void) {
+void host_defaults_backup_leaving(double seconds) {
     if (!atomic_load(&backup_enabled) || !backup_queue) return;
-    dispatch_sync(backup_queue, ^{ backup_pass(); });
+    dispatch_semaphore_t finished = dispatch_semaphore_create(0);
+    dispatch_async(backup_queue, ^{
+        backup_pass();
+        dispatch_semaphore_signal(finished);
+    });
+    if (dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC))) != 0)
+        host_logf(HOST_LOG_INFO, "backup: the last pass did not finish in %.1f s; the archive stays the one before it", seconds);
 }

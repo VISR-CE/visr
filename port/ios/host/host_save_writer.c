@@ -66,27 +66,44 @@ int host_save_checkpoint_failed(void)
 	return save_writer_failed_count() != 0;
 }
 
+/* save_writer_wait, and how long it took */
+static int timed_wait(double seconds, double *milliseconds)
+{
+	struct timespec began, ended;
+	int idle;
+
+	clock_gettime(CLOCK_MONOTONIC, &began);
+	idle = save_writer_wait(seconds);
+	clock_gettime(CLOCK_MONOTONIC, &ended);
+	*milliseconds = (double)(ended.tv_sec - began.tv_sec) * 1e3 + (double)(ended.tv_nsec - began.tv_nsec) / 1e6;
+	return idle;
+}
+
 void host_save_writer_wait(double seconds)
 {
-	if (!save_writer_wait(seconds))
-		host_logf(HOST_LOG_INFO, "saved game: a save was still being written after %.0f s; the file stays the one before it", seconds);
+	double milliseconds;
+	int idle = timed_wait(seconds, &milliseconds);
+
+	if (idle)
+		host_logf(HOST_LOG_INFO, "saved game: nothing was being written after %.0f ms", milliseconds);
+	else
+		host_logf(HOST_LOG_INFO, "saved game: timed out, a save was still being written after %.0f ms; the file stays the "
+			"one before it", milliseconds);
 }
 
 static void *background_wait_thread(void *context)
 {
 	double seconds = *(double *)context;
-	struct timespec began, ended;
+	double milliseconds;
 	int idle;
 
 	free(context);
-	clock_gettime(CLOCK_MONOTONIC, &began);
-	idle = save_writer_wait(seconds);
-	clock_gettime(CLOCK_MONOTONIC, &ended);
+	idle = timed_wait(seconds, &milliseconds);
 	/* (the game's thread may still ask for a write before it holds at its next frame; and a wait cut short by
 	   the app's suspension ends when the app runs again, which the time shows) */
 	if (idle)
 		host_logf(HOST_LOG_INFO, "in the background: nothing was being written to a save file after %.0f ms",
-			(double)(ended.tv_sec - began.tv_sec) * 1e3 + (double)(ended.tv_nsec - began.tv_nsec) / 1e6);
+			milliseconds);
 	else
 		host_logf(HOST_LOG_INFO, "in the background: a save file was still being written after %.0f s; the write goes on "
 			"while the app runs, and the file is the one before it until then", seconds);
