@@ -1126,6 +1126,9 @@ struct audio_binding
 	int stop;
 	int exited;
 	_Atomic int audio_open;
+	/* how long one buffer of the device plays, which a route change can alter: the worker's realtime policy
+	follows it (audio_binding_measure, audio_thread) */
+	_Atomic Uint64 period_ns;
 };
 
 /* Every 30 seconds, how long the guest took to mix a callback's sound against how long that sound plays: a mix
@@ -1158,11 +1161,49 @@ static void audio_callback_timing(struct audio_binding *binding, int additional,
 
 static __thread struct audio_binding *audio_worker_binding;
 
+/* The stream's device buffer and rate as they are now. 512 frames at 48 kHz, what the guest asks for, when the
+device does not say. Not from the device's own callback: the query takes the device's lock. */
+static void audio_binding_measure(struct audio_binding *binding, SDL_AudioStream *stream)
+{
+	SDL_AudioSpec device;
+	int frames = 0;
+
+	if (!SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(stream), &device, &frames) || frames <= 0 || device.freq <= 0)
+	{
+		frames = 512;
+		device.freq = 48000;
+	}
+	atomic_store(&binding->period_ns, (Uint64)frames * SDL_NS_PER_SECOND / (Uint64)device.freq);
+}
+
+/* The calling thread wakes once a device buffer, computes for up to 3/16 of it and has its sound ready in 3/4 of
+it: 2 ms and 8 ms of the usual 10.667 ms. */
+static int audio_worker_set_realtime(Uint64 period_ns)
+{
+	mach_timebase_info_data_t timebase;
+	thread_time_constraint_policy_data_t policy;
+	uint32_t period;
+	mach_port_t self;
+	kern_return_t result;
+
+	mach_timebase_info(&timebase);
+	period = (uint32_t)SDL_min(period_ns * timebase.denom / timebase.numer, (Uint64)UINT32_MAX);
+	policy.period = period;
+	policy.computation = period / 16 * 3;
+	policy.constraint = period / 4 * 3;
+	policy.preemptible = 1;
+	self = mach_thread_self();
+	result = thread_policy_set(self, THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t)&policy,
+		THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+	mach_port_deallocate(mach_task_self(), self);
+	return result == KERN_SUCCESS;
+}
+
 /* audio.worker_priority: SDL's own audio thread is time-critical and waits on this worker for each callback's
 sound, so a worker at default priority (below the game thread, which is user-interactive) holds it up whenever
 the cores are busy. "interactive" (default) is the game thread's class, "realtime" a time-constraint policy of
 the device's period (what Core Audio's I/O threads use), "default" leaves the thread alone. */
-static const char *audio_worker_set_priority(void)
+static const char *audio_worker_set_priority(Uint64 period_ns)
 {
 	char mode[24];
 
@@ -1170,26 +1211,7 @@ static const char *audio_worker_set_priority(void)
 	if (!strcmp(mode, "default"))
 		return "default";
 	if (!strcmp(mode, "realtime"))
-	{
-		mach_timebase_info_data_t timebase;
-		thread_time_constraint_policy_data_t policy;
-		double to_absolute;
-
-		mach_timebase_info(&timebase);
-		to_absolute = 1.0e6 * (double)timebase.denom / (double)timebase.numer; /* absolute units a millisecond */
-		policy.period = (uint32_t)(10.667 * to_absolute);
-		policy.computation = (uint32_t)(2.0 * to_absolute);
-		policy.constraint = (uint32_t)(8.0 * to_absolute);
-		policy.preemptible = 1;
-		{
-			mach_port_t self = mach_thread_self();
-			kern_return_t result = thread_policy_set(self, THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t)&policy,
-				THREAD_TIME_CONSTRAINT_POLICY_COUNT);
-
-			mach_port_deallocate(mach_task_self(), self);
-			return result == KERN_SUCCESS ? "realtime" : "realtime refused";
-		}
-	}
+		return audio_worker_set_realtime(period_ns) ? "realtime" : "realtime refused";
 	if (strcmp(mode, "interactive"))
 		host_logf(HOST_LOG_WARN, "audio.worker_priority \"%s\" is not default, interactive or realtime; using interactive", mode);
 	return host_thread_interactive() == 0 ? "interactive" : "interactive refused";
@@ -1198,11 +1220,16 @@ static const char *audio_worker_set_priority(void)
 static void *audio_thread(void *context)
 {
 	struct audio_binding *binding = context;
+	Uint64 period_ns = atomic_load(&binding->period_ns);
+	const char *priority;
+	int realtime;
 
 	/* (named, so per-thread CPU lists show the game's sound mixing under its own name) */
 	pthread_setname_np("audio mix");
 	audio_worker_binding = binding;
-	host_logf(HOST_LOG_INFO, "audio mix worker priority: %s", audio_worker_set_priority());
+	priority = audio_worker_set_priority(period_ns);
+	realtime = !strcmp(priority, "realtime");
+	host_logf(HOST_LOG_INFO, "audio mix worker priority: %s", priority);
 	pthread_mutex_lock(&binding->lock);
 	for (;;)
 	{
@@ -1220,6 +1247,12 @@ static void *audio_thread(void *context)
 		additional = binding->additional;
 		total = binding->total;
 		pthread_mutex_unlock(&binding->lock);
+		if (realtime && atomic_load(&binding->period_ns) != period_ns)
+		{
+			/* a reopen moved the stream to a device with another buffer */
+			period_ns = atomic_load(&binding->period_ns);
+			audio_worker_set_realtime(period_ns);
+		}
 		host_call_guest(binding->callback, binding->userdata, binding->handle, (uint32_t)additional, (uint32_t)total);
 		pthread_mutex_lock(&binding->lock);
 		binding->pending = 0;
@@ -1326,6 +1359,7 @@ static void audio_route_changed_locked(void)
         audio_streams[i]=replacement;
         pthread_mutex_unlock(&handle_lock);
         atomic_store(&binding->last_callback_ns,SDL_GetTicksNS());
+        audio_binding_measure(binding,replacement);
         if(!paused[i])SDL_ResumeAudioStreamDevice(replacement);
         SDL_AudioSpec output;
         if(SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(replacement),&output,NULL))
@@ -1535,6 +1569,7 @@ uint32_t host_sdl_open_audio_stream(uint32_t device, const void *spec, uint32_t 
 			host_logf(HOST_LOG_INFO, "audio device timing: %s", granted);
 		}
 	}
+	audio_binding_measure(binding, stream);
 	/* the device starts paused, so no callback can run before this */
 	pthread_mutex_lock(&audio_life_lock);
 	binding->handle = handle_new(_handle_audio, stream);
