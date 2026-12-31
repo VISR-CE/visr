@@ -128,6 +128,7 @@ static void probe_row_fill(struct widget_instance *row, short index)
     filled[place] = index;
 }
 static boolean probe_row_unavailable(short index) { asked_unavailable = index; return index % 2; }
+static unsigned long probe_row_entry(short index) { return 100 + index; }
 static void probe_detail(struct widget_instance *list, wchar_t const *status) { (void)list; (void)status; }
 static void probe_bar(struct widget_instance *list) { (void)list; }
 static void probe_status(wchar_t *status, short length) { (void)length; status[0] = 0; }
@@ -143,7 +144,7 @@ static struct list_detail_kind const kind = {
     .list_name = LIST_NAME, .row_names = row_names, .row_count = NUMBEROF(row_names),
     .chips = &chip_state, .chip_owner = &chip_owner, .tab_setting = "the tab", .tab_values = tab_values,
     .tab_count = TAB_COUNT, .state = &state, .read = probe_read,
-    .joint_names = joint_names, .row_fill = probe_row_fill, .row_unavailable = probe_row_unavailable,
+    .joint_names = joint_names, .row_fill = probe_row_fill, .row_unavailable = probe_row_unavailable, .row_entry = probe_row_entry,
     .detail = probe_detail, .bar = probe_bar, .open = probe_open, .status = probe_status,
 };
 
@@ -346,6 +347,7 @@ int main(void)
     /* the entry a row shows is asked about and opened by its place in the window */
     assert(list_detail_row_unavailable(&kind, &rows[1]) == ((state.first + 1) % 2) && asked_unavailable == state.first + 1);
     assert(!list_detail_row_unavailable(&kind, &not_a_row));
+    assert(list_detail_row_entry(&kind, &rows[1]) == 100ul + state.first + 1 && !list_detail_row_entry(&kind, &not_a_row));
     list_detail_open(&kind, &rows[2], 0, NULL, FALSE);
     assert(opened_row == 2);
     list_detail_open(&kind, &not_a_row, 0, NULL, TRUE);
