@@ -10,6 +10,7 @@
 #include "host_macos.h"
 #include "../linux/src/photo_overlay.h"
 #include "ios_host.h"
+#include "host_auto_pause.h"
 #include "host_external.h"
 #include "host_duo_dual.h"
 #include "host_config.h"
@@ -131,11 +132,50 @@ void host_macos_metal_view_ready(void *sdl_window, void *view) {
     if (!watching) watching = SDL_AddEventWatch(metal_view_resized, NULL);
     if (!watching) host_logf(HOST_LOG_ERROR, "The Metal layer will not follow the window's size: %s", SDL_GetError());
 }
+/* The player was taken away from the game (main thread): a local game pauses, once (host_auto_pause.h).
+   Another app in front leaves a game in view running only if a controller could still play it. */
+static void pause_for(enum host_auto_pause_mac_event event) {
+    NSWindow *window = game_window();
+    int visible = window && !window.miniaturized && !NSApp.hidden &&
+        (window.occlusionState & NSWindowOcclusionStateVisible) != 0;
+    int pads = 0;
+    SDL_free(SDL_GetGamepads(&pads));
+    if (host_auto_pause_mac_wanted(event, visible, pads,
+            SDL_GetHintBoolean(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, false)))
+        host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS);
+}
+static void pause_observers_install(void) {
+    static NSMutableArray *observers;
+    if (observers) return;
+    observers = [NSMutableArray array];
+    NSNotificationCenter *app = NSNotificationCenter.defaultCenter, *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
+    void (^watch)(NSNotificationCenter *, NSNotificationName, enum host_auto_pause_mac_event) =
+        ^(NSNotificationCenter *center, NSNotificationName name, enum host_auto_pause_mac_event event) {
+            [observers addObject:[center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *note) {
+                    /* a window's own news counts only for the game's window, and occlusion only once it is out of view */
+                    if ([note.object isKindOfClass:NSWindow.class]) {
+                        NSWindow *window = note.object;
+                        if (window != game_window()) return;
+                        if ([note.name isEqualToString:NSWindowDidChangeOcclusionStateNotification] &&
+                            (window.occlusionState & NSWindowOcclusionStateVisible) != 0) return;
+                    }
+                    pause_for(event);
+                }]];
+        };
+    watch(app, NSApplicationDidResignActiveNotification, HOST_AUTO_PAUSE_MAC_INACTIVE);
+    watch(app, NSApplicationDidHideNotification, HOST_AUTO_PAUSE_MAC_UNSEEN);
+    watch(app, NSWindowDidMiniaturizeNotification, HOST_AUTO_PAUSE_MAC_UNSEEN);
+    watch(app, NSWindowDidChangeOcclusionStateNotification, HOST_AUTO_PAUSE_MAC_UNSEEN);
+    watch(workspace, NSWorkspaceScreensDidSleepNotification, HOST_AUTO_PAUSE_MAC_UNSEEN);
+    watch(workspace, NSWorkspaceWillSleepNotification, HOST_AUTO_PAUSE_MAC_UNSEEN);
+}
 void host_macos_window_ready(void *sdl_window) {
     host_main_sync(^{
         require_main();
         (void)sdl_window;
         host_macos_refresh_rate();
+        pause_observers_install();
         static id screen_observer, rate_observer;
         if (!screen_observer) {
             NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
@@ -247,8 +287,9 @@ int posix_share_link(const char *link) {
 void host_ios_touch_initialize(void) {}
 void host_ios_touch_attach(SDL_Window *window) { host_macos_window_ready(window); }
 void host_ios_touch_reset(void) { host_pad_latch_reset(); }
-void host_touch_replay_active(int active) { host_menu_pointer_block(active); }
-int host_ios_touch_pause(void) { return 0; }
+void host_touch_replay_active(int active) { host_auto_pause_replay(active); host_menu_pointer_block(active); }
+/* the host's own Start for player one: the shared press (host_auto_pause.h), read by XInputGetState */
+int host_ios_touch_pause(void) { return host_auto_pause_press(); }
 /* (no touch controls on the Mac; host_sdl.c forwards VISR_TOUCH_GAMEPLAY on every platform) */
 void host_ios_touch_gameplay_changed(int gameplay) { (void)gameplay; }
 /* (no virtual pad: every controller has a port of its own) */
@@ -281,7 +322,8 @@ void host_external_poll(void) {
     /* SDL pumps AppKit on this thread; refresh the worker cache even without a mode notification. */
     host_macos_refresh_rate();
 }
-void host_external_commit(int allow_pause) { (void)allow_pause; }
+/* (no second display; the frame still tells the pause gate what Start would do) */
+void host_external_commit(int allow_pause) { host_lifecycle_pause_frame(allow_pause); }
 int host_external_active(void) { return 0; }
 void host_duo_dual_viewports(uint32_t count, const float *rects) { (void)count; (void)rects; }
 void host_duo_dual_local_players(uint32_t count) { (void)count; }
