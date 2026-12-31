@@ -366,6 +366,7 @@ static double render_scale_now(void)
 static int dynamic_resolution_refused(void);
 #endif
 static void screen_targets_release(int pooled);
+static void recent_render_targets_forget(void);
 
 /* ceiling: the scale the scene's targets are allocated at (scale itself but
 under dynamic resolution); dynamic: 1 while dynamic resolution renders the
@@ -1311,8 +1312,6 @@ int halo_shadow_blur_footprint(void)
 	}
 	return !game_blur && halo_shadow_target_scale() > 1.0f;
 }
-
-static void recent_render_targets_forget(void);
 
 /* out of its address bucket, and freed (the backend holds the texture until the frames using it are done) */
 static void render_target_entry_free(struct render_target_entry *entry)
@@ -3215,6 +3214,9 @@ long halo_screen_commit(void)
 		dynamic_changes++;
 		screen_scale[0] = scale[0];
 		screen_scale[1] = scale[1];
+		/* (a pooled target's drawn size is changed in place when it is looked up: a recent one found again by a level
+		it had before would still be the size of the level between) */
+		recent_render_targets_forget();
 		if (device.frame >= dynamic_logged_frame + 600)
 		{
 			platform_log("dynamic resolution: %lu changes; drawn at %.0fx%.0f of %.0fx%.0f", dynamic_changes,
