@@ -52,6 +52,7 @@ enum
 	CLOUD_MAX_FILES = 16,
 	CLOUD_MAX_SLOTS = 64,
 	CLOUD_MAX_COPIES = 5,             /* kept per unit, newest first */
+	CLOUD_MAX_UPDATE_COPIES = 2,      /* ... and of those set aside without a word, which are counted by themselves */
 	CLOUD_SETTLE_SECONDS = 2,         /* a slot's files must have been still this long to be read */
 };
 #define CLOUD_MAX_SLOT_BYTES ((size_t)64 << 20)

@@ -2192,8 +2192,18 @@ static enum cloud_status unit_upload(struct cloud_engine *engine, const struct u
 	return status;
 }
 
+/* Whether a copy was set aside without a word, as this device took the cloud's version over its own. A copy that does
+   not say why it was set aside is not one. */
+static int copy_is_update(const struct cloud_record *copy)
+{
+	char reason[32];
+
+	return cloud_meta_get(copy->meta, "reason", reason, sizeof(reason)) && !strcmp(reason, "update");
+}
+
 /* A copy that is there already is set aside once more: it is the newest again, for "Use the other one" and for how many
-   are kept. That is all that is lost when it cannot be said now. */
+   are kept. That is all that is lost when it cannot be said now. One set aside without a word takes the new reason,
+   and is then kept as long as any other; no copy becomes one of those. */
 static enum cloud_status copy_again(struct cloud_engine *engine, const char *name, const char *reason)
 {
 	const struct cloud_record *held;
@@ -2204,7 +2214,7 @@ static enum cloud_status copy_again(struct cloud_engine *engine, const char *nam
 	if (!held)
 		return CLOUD_RETRY;
 	copy = *held;
-	copy_stamp(engine, &copy, strcmp(reason, "conflict") ? NULL : reason);
+	copy_stamp(engine, &copy, !strcmp(reason, "conflict") || copy_is_update(held) ? reason : NULL);
 	if (engine->store.save(engine->store.context, &copy, NULL, 0, held->tag, copy.tag, sizeof(copy.tag)) != CLOUD_OK)
 		copy_text(copy.tag, sizeof(copy.tag), held->tag);
 	/* (this pass counts it as the newest even so, and does not remove it) */
@@ -3044,7 +3054,10 @@ static int copy_awaited(const struct cloud_engine *engine, const struct cloud_re
 }
 
 /* Removes the oldest set-aside copies of each unit beyond CLOUD_MAX_COPIES. The copy of a conflict that is not answered
-   may be all that is left of what was played on a device that is away: the limit gives, not the copy. */
+   may be all that is left of what was played on a device that is away: the limit gives, not the copy.
+   The copies set aside without a word come with ordinary play, one each time an earlier level is played again on another
+   device, so they make room among themselves alone. Two are kept: the newest is the one a restore gives, and the one
+   before it is the last with progress that the newest may lack, when that device replayed twice. */
 static void copies_prune(struct cloud_engine *engine)
 {
 	int i, j;
@@ -3053,7 +3066,7 @@ static void copies_prune(struct cloud_engine *engine)
 	{
 		const struct cloud_record *record = &engine->records[i];
 		long long copied = meta_number(record->meta, "copied");
-		int newer = 0;
+		int update = copy_is_update(record), most = update ? CLOUD_MAX_UPDATE_COPIES : CLOUD_MAX_COPIES, newer = 0;
 
 		if (!record->copy || !record_usable(record))
 			continue;
@@ -3062,11 +3075,11 @@ static void copies_prune(struct cloud_engine *engine)
 			const struct cloud_record *other = &engine->records[j];
 			long long other_copied = meta_number(other->meta, "copied");
 
-			if (j != i && other->copy && !strcmp(other->unit, record->unit) &&
+			if (j != i && other->copy && !strcmp(other->unit, record->unit) && copy_is_update(other) == update &&
 				(other_copied > copied || (other_copied == copied && strcmp(other->name, record->name) > 0)))
 				newer++;
 		}
-		if (newer >= CLOUD_MAX_COPIES && !copy_awaited(engine, record))
+		if (newer >= most && !copy_awaited(engine, record))
 		{
 			char name[CLOUD_RECORD_NAME_SIZE], tag[CLOUD_TAG_SIZE];
 
