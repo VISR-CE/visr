@@ -88,7 +88,7 @@ def build(folder, regions, defines=()):
 def build_production(folder):
     device = "port/linux/src/d3d8_device.c"
     return build(folder, probe_source.region(device, "ui-surface") + probe_source.region(device, "menu-window"),
-                 ("ONE_VIEW halo_screen_menu_view(0, 0, 0, width, 480)", "NO_VIEW halo_screen_menu_view(-1, 0, 0, 0, 0)"))
+                 ("ONE_VIEW halo_screen_menu_view(0, 1, 0, 0, width, 480)", "NO_VIEW halo_screen_menu_view(-1, 0, 0, 0, 0, 0)"))
 
 
 def measure(binary, shape):

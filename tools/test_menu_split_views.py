@@ -207,7 +207,7 @@ static void menu_fits(const char *shape, int players, int player, struct menu co
     float x0, y0, x1, y1, top, bottom, left, right, zoom;
 
     snprintf(where, sizeof(where), "%s, %d players, player %d, %s", shape, players, player + 1, menu->name);
-    halo_screen_menu_view(player, view.x0, view.y0, view.x1, view.y1);
+    halo_screen_menu_view(player, players, view.x0, view.y0, view.x1, view.y1);
     halo_screen_menu_form(&form_columns, &form_rows);
     state_menu(menu);
     halo_screen_menu_design(&columns, &rows);
@@ -252,7 +252,7 @@ static void menu_fits(const char *shape, int players, int player, struct menu co
 
     /* a touch where a point is drawn reaches that point, during the draw and between draws */
     halo_screen_menu_window(0);
-    halo_screen_menu_view(-1, 0, 0, 0, 0);
+    halo_screen_menu_view(-1, 0, 0, 0, 0, 0);
     if (player == 0) {
         int point;
         for (point = 0; point < 3; point++) {
@@ -275,17 +275,62 @@ static void menu_fits(const char *shape, int players, int player, struct menu co
 }
 
 /* one view's window, by what it draws and what it reads */
-static void one_view(float out[8]) {
+static void one_view_of(int views, int right, float out[8]) {
     struct halo_ui_pointer pointer = {.x = 200, .y = 100, .click_x = 40, .click_y = 300, .radius = 20};
-    view = (rectangle2d){0, 0, 480, (short)width};
-    halo_screen_menu_view(0, 0, 0, width, 480);
+    view = (rectangle2d){0, 0, 480, (short)right};
+    halo_screen_menu_view(0, views, 0, 0, right, 480);
     halo_screen_menu_content(41, 443);
     halo_screen_menu_window(1);
     menu_window_draw(&out[0], &out[2], &out[4]);
     halo_screen_menu_window(0);
-    halo_screen_menu_view(-1, 0, 0, 0, 0);
+    halo_screen_menu_view(-1, 0, 0, 0, 0, 0);
     menu_window_pointer(&pointer);
     out[5] = pointer.x; out[6] = pointer.y; out[7] = pointer.radius;
+}
+
+static void one_view(float out[8]) { one_view_of(1, width, out); }
+
+/* a player's view for one frame, with a menu open in it or none */
+static void view_frame(int players, int player, struct menu const *menu) {
+    rectangle2d safe;
+    compute_window_bounds(player, players, &view, &safe);
+    halo_screen_menu_view(player, players, view.x0, view.y0, view.x1, view.y1);
+    if (menu) {
+        state_menu(menu);
+        halo_screen_menu_window(1);
+        halo_screen_menu_window(0);
+    }
+    halo_screen_menu_view(-1, 0, 0, 0, 0, 0);
+}
+
+static struct halo_ui_pointer touch_read(void) {
+    struct halo_ui_pointer pointer = {.x = 200, .y = 100, .click_x = 40, .click_y = 300, .radius = 20};
+    menu_window_pointer(&pointer);
+    return pointer;
+}
+
+/* The pointer goes by player 1's menu while it is open. Once it closes, neither that menu's window nor the one another
+player opens is left for it: it reads the whole screen's. */
+static void closed_menus(const char *shape, int players) {
+    struct halo_ui_pointer whole, open, closed;
+    int index;
+
+    halo_screen_menu_content(0, 0);
+    menu_pointer_window_held = 0;
+    whole = touch_read();
+    for (index = 0; index < (int)(sizeof(menus) / sizeof(menus[0])); index++) {
+        view_frame(players, 0, &menus[index]);
+        view_frame(players, 1, NULL);
+        open = touch_read();
+        /* (a menu drawn at full size, in place, is where the whole screen's is) */
+        EXPECT(menu_pointer_window_held && (menu_pointer_window.zoom == 1 || memcmp(&open, &whole, sizeof(open))),
+            "%s, %d players: the pointer misses player 1's %s", shape, players, menus[index].name);
+        view_frame(players, 0, NULL);
+        view_frame(players, 1, &menus[index]);
+        closed = touch_read();
+        EXPECT(!memcmp(&closed, &whole, sizeof(closed)), "%s, %d players: a touch after player 1 closes %s reads %d,%d, not %d,%d",
+            shape, players, menus[index].name, closed.x, closed.y, whole.x, whole.y);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -309,6 +354,13 @@ int main(int argc, char **argv) {
     /* a one-view screen after them is what it was before them */
     one_view(after);
     EXPECT(!memcmp(before, after, sizeof(before)), "%s: the split views' window reached a one-view screen", argv[1]);
+    /* nor is one view a split while its rectangle lags a rotation or fold, or one of two that has a display to itself */
+    one_view_of(1, width - 40, after);
+    EXPECT(!memcmp(before, after, sizeof(before)), "%s: a lagging rectangle made one view a split", argv[1]);
+    one_view_of(2, width, after);
+    EXPECT(!memcmp(before, after, sizeof(before)), "%s: a view with its own display is fitted as a split", argv[1]);
+    for (players = 2; players <= 4; players++)
+        closed_menus(argv[1], players);
     return failures != 0;
 }
 '''

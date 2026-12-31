@@ -27,9 +27,9 @@ union rectangle2d;
 the view has a display of its own. NONE, or any other view: the screen, as before */
 unsigned char halo_screen_ui_begin(short view, union rectangle2d *bounds);
 void halo_screen_ui_end(void);
-/* the split-screen view whose menus are drawn next (its index and rectangle in the frame's units), so they fit it and
-not the screen; view NONE and an empty rectangle, no view (d3d8_device.c, menu_view_geometry) */
-void halo_screen_menu_view(int view, int x0, int y0, int x1, int y1);
+/* the split-screen view whose menus are drawn next (its index, how many views the frame has, and its
+rectangle in the frame's units), so they fit it and not the screen; view NONE and an empty rectangle, no view (d3d8_device.c, menu_view_geometry) */
+void halo_screen_menu_view(int view, int views, int x0, int y0, int x1, int y1);
 /* the overlays drawn once over the whole frame (titles, the timer, notices): drawn again in each view that has a display
 of its own, in its layout; FALSE, nothing changed, for any other */
 unsigned char halo_screen_overlay_begin(short view);

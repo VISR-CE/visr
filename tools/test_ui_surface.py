@@ -53,9 +53,9 @@ enum { _rasterizer_target_render_primary };
 static int target_sets, target_set_held;
 static void rasterizer_set_target(short target, short mipmap, unsigned color, boolean clear, boolean z)
 { CHECK(target == 0 && !mipmap && !color && !clear && z); target_sets++; target_set_held = viewport_held; }
-static struct { int view, x0, y0, x1, y1; } menu_view;
-void halo_screen_menu_view(int view, int x0, int y0, int x1, int y1)
-{ menu_view.view = view; menu_view.x0 = x0; menu_view.y0 = y0; menu_view.x1 = x1; menu_view.y1 = y1; }
+static struct { int view, views, x0, y0, x1, y1; } menu_view;
+void halo_screen_menu_view(int view, int views, int x0, int y0, int x1, int y1)
+{ menu_view.view = view; menu_view.views = views; menu_view.x0 = x0; menu_view.y0 = y0; menu_view.x1 = x1; menu_view.y1 = y1; }
 static void halo_screen_ui_offset(unsigned char centered) { offset_on = centered; }
 void halo_ui_surface_set(struct halo_ui_surface const *surface) { own = surface != NULL; set_count++; if (surface) now = *surface; }
 unsigned char halo_ui_surface_active(void) { return own != 0; }
@@ -85,7 +85,7 @@ int main(void) {
             CHECK(!halo_screen_ui_begin((short)(1 - view), NULL) && own);
         } else CHECK(bounds.x0 == 1 && bounds.y1 == 4 && !memcmp(&render.camera, &before, sizeof(before)));
         /* the menu window fits its screens to this view, and only while the span lasts */
-        CHECK(menu_view.view == view && menu_view.x0 == (want ? 0 : 1) && menu_view.y0 == (want ? 0 : 2) &&
+        CHECK(menu_view.view == view && menu_view.views == windows && menu_view.x0 == (want ? 0 : 1) && menu_view.y0 == (want ? 0 : 2) &&
             menu_view.x1 == (want ? now.width : 3) && menu_view.y1 == (want ? 480 : 4));
         halo_screen_ui_end();
         CHECK(menu_view.view == -1 && menu_view.x1 == 0 && menu_view.y1 == 0);

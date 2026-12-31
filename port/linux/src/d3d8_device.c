@@ -915,23 +915,29 @@ corner is drawn unzoomed: nonzero only in a split-screen view, whose points coun
 struct menu_window { float from[2], to[2], zoom, safe[4], view[4], origin[2]; };
 
 /* The pointer is the first player's (ui_mouse_noting_targets), and is read between draws, when no view is current: it
-goes by the window that player's menus were last drawn through while the screen is split. */
+goes by the window that player's menus were drawn through in this frame's split view, and by the whole screen's when
+that view drew none. */
 static struct menu_window menu_pointer_window;
 static int menu_pointer_window_held;
 
-/* view: a view's index and rectangle, or a negative index (with an empty rectangle) once it is drawn. A rectangle
-that is the whole screen is no split. */
-void halo_screen_menu_view(int view, int x0, int y0, int x1, int y1)
+/* view: a view's index, how many the frame has and its rectangle, or a negative index (with an empty rectangle) once
+it is drawn. One view is no split, whatever its rectangle: that can lag the surface's width for a frame. Nor is one of
+several that has a whole surface to itself. */
+void halo_screen_menu_view(int view, int views, int x0, int y0, int x1, int y1)
 {
 	int drawn = x1 > x0 && y1 > y0;
-	int split = drawn && !ui_surface_own && (x1 - x0 < halo_ui_surface_width() || y1 - y0 < 480);
+	int split = drawn && views > 1 && !ui_surface_own &&
+		(x1 - x0 < halo_ui_surface_width() || y1 - y0 < 480);
 
+	/* (what this view's menu states about itself is not the next one's) */
+	if (menu_view.index >= 0 && !split)
+		halo_screen_menu_content(0.0f, 0.0f);
 	menu_view.index = split ? view : -1;
 	menu_view.x0 = x0;
 	menu_view.y0 = y0;
 	menu_view.x1 = x1;
 	menu_view.y1 = y1;
-	if (drawn && !split && view <= 0)
+	if (drawn && view <= 0)
 		menu_pointer_window_held = 0;
 }
 
