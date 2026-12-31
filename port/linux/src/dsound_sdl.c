@@ -122,6 +122,8 @@ struct sdl_stream
 	/* gains the mixer is ramping from, to avoid clicks */
 	float current_left, current_right;
 	BOOL gains_valid;
+	BOOL sounding;               /* the last mix played it: stopping it cuts a sound (voice_cut) */
+	float cut_left, cut_right;   /* what a cut left, for the next mix to fade out */
 	/* how many times in a row streams_complete_finished found the mixer
 	holding the lock and left this voice for its next pass (only the game's
 	thread reads or writes it) */
@@ -542,6 +544,91 @@ static int bus_take_frame(void *source, float *frame)
 	return take_frame((struct sdl_stream *)source, frame) ? 1 : 0;
 }
 
+/* one frame of a voice, across the speakers */
+static void voice_speakers(BOOL mono, BOOL positioned, const float *sample, float left, float right, float *output)
+{
+	if (mono)
+	{
+		/* a mono voice's mix bins or pan split it across the speakers */
+		output[0] += sample[0] * left;
+		output[1] += sample[0] * right;
+	}
+	else if (positioned)
+	{
+		/* the channels' middle panned, and their difference kept as
+		wide as the far ear's gain: the sound comes from where it is,
+		still stereo */
+		float middle = 0.5f * (sample[0] + sample[1]);
+		float side = 0.5f * (sample[0] - sample[1]);
+		float far_gain = left < right ? left : right;
+
+		output[0] += middle * left + side * far_gain;
+		output[1] += middle * right - side * far_gain;
+	}
+	else
+	{
+		output[0] += sample[0] * left;
+		output[1] += sample[1] * right;
+	}
+}
+
+/* ---------- cuts
+
+A sound that ends between one frame and the next (a stopped or paused voice, a
+buffer released or rewound) would step the output from wherever it was to
+nothing, which is heard as a click. What it would have played next is left
+behind instead, and the mix fades that out over a few milliseconds. */
+
+#define CUT_DECAY (1.0f - 1.0f / 64.0f) /* a frame: to a hundredth in about 7 ms */
+#define CUT_SILENCE (1.0f / 65536.0f)
+
+static float cut_level[OUTPUT_CHANNELS]; /* under mixer_lock */
+
+/* a voice about to stop, before its resampler starts over; under its lock */
+static void voice_cut(struct sdl_stream *stream)
+{
+	const float *here = stream->voice.history[stream->voice.center % RESAMPLER_HISTORY];
+	const float *next = stream->voice.history[(stream->voice.center + 1) % RESAMPLER_HISTORY];
+	float phase = (float)stream->voice.phase, sample[2], cut[2] = {0.0f, 0.0f};
+
+	if (!stream->sounding)
+		return;
+	stream->sounding = FALSE;
+	sample[0] = here[0] + (next[0] - here[0]) * phase;
+	sample[1] = here[1] + (next[1] - here[1]) * phase;
+	voice_speakers(stream->channels == 1, stream->stereo_positioned, sample, stream->current_left,
+		stream->current_right, cut);
+	stream->cut_left += cut[0];
+	stream->cut_right += cut[1];
+	/* (a paused one comes back from silence, over a callback) */
+	stream->current_left = stream->current_right = 0.0f;
+}
+
+/* a voice's cut handed to the mix; under mixer_lock and the voice's lock */
+static void voice_cut_collect(struct sdl_stream *stream)
+{
+	cut_level[0] += stream->cut_left;
+	cut_level[1] += stream->cut_right;
+	stream->cut_left = stream->cut_right = 0.0f;
+}
+
+static void mix_cuts(float *output, unsigned long frames)
+{
+	unsigned long channel, frame;
+
+	for (channel = 0; channel < OUTPUT_CHANNELS; channel++)
+	{
+		float level = cut_level[channel];
+
+		for (frame = 0; frame < frames && fabsf(level) > CUT_SILENCE; frame++)
+		{
+			output[frame * OUTPUT_CHANNELS + channel] += level;
+			level *= CUT_DECAY;
+		}
+		cut_level[channel] = fabsf(level) > CUT_SILENCE ? level : 0.0f;
+	}
+}
+
 /* mixes one voice into output (frames of stereo float) */
 static void mix_voice(struct sdl_stream *stream, float *output, unsigned long frames)
 {
@@ -558,6 +645,8 @@ static void mix_voice(struct sdl_stream *stream, float *output, unsigned long fr
 	low pass reads ahead, so the last frame is taken before it is heard, and
 	the game's thread can complete the packet in between. A voice that never
 	took a frame has nothing */
+	if (stream->paused)
+		voice_cut(stream);
 	if (stream->paused || !stream->sample_rate
 		|| (!stream->packet_count && stream->voice.history_count == AUDIO_VOICE_LEAD))
 		return;
@@ -583,6 +672,7 @@ static void mix_voice(struct sdl_stream *stream, float *output, unsigned long fr
 		stream->current_right = target_right;
 		stream->gains_valid = TRUE;
 	}
+	stream->sounding = TRUE;
 	left = stream->current_left;
 	right = stream->current_right;
 	ramp_left = (target_left - left) / (float)frames;
@@ -650,28 +740,10 @@ static void mix_voice(struct sdl_stream *stream, float *output, unsigned long fr
 				sample_right += source[1] * weight;
 			}
 		}
-		if (stream->channels == 1)
 		{
-			/* a mono voice's mix bins or pan split it across the speakers */
-			output[frame * 2] += sample_left * left;
-			output[frame * 2 + 1] += sample_left * right;
-		}
-		else if (positioned)
-		{
-			/* the channels' middle panned, and their difference kept as
-			wide as the far ear's gain: the sound comes from where it is,
-			still stereo */
-			float middle = 0.5f * (sample_left + sample_right);
-			float side = 0.5f * (sample_left - sample_right);
-			float far_gain = left < right ? left : right;
+			const float sample[2] = {sample_left, sample_right};
 
-			output[frame * 2] += middle * left + side * far_gain;
-			output[frame * 2 + 1] += middle * right - side * far_gain;
-		}
-		else
-		{
-			output[frame * 2] += sample_left * left;
-			output[frame * 2 + 1] += sample_right * right;
+			voice_speakers(stream->channels == 1, positioned, sample, left, right, output + frame * 2);
 		}
 		left += ramp_left;
 		right += ramp_right;
@@ -789,12 +861,14 @@ static void mix(float *output, unsigned long frames)
 	{
 		pthread_mutex_lock(&stream->lock);
 		mix_voice(stream, output, frames);
+		voice_cut_collect(stream);
 		pthread_mutex_unlock(&stream->lock);
 	}
 	audio_bus_finish(&buses[0], bus_clock, frames, resampler_phases, RESAMPLER_TABLE_STEPS, output);
 	audio_bus_finish(&buses[1], bus_clock, frames, resampler_phases, RESAMPLER_TABLE_STEPS, output);
 	bus_clock += frames;
 	mix_buffers(output, frames);
+	mix_cuts(output, frames);
 	pthread_mutex_unlock(&mixer_lock);
 	/* the render hold, last: a ramp, not a step, so it does not click */
 	{
@@ -1156,6 +1230,7 @@ static ULONG STDMETHODCALLTYPE stream_release(IDirectSoundStream *object)
 
 	stream_flush(object);
 	pthread_mutex_lock(&mixer_lock);
+	voice_cut_collect(stream);
 	for (link = &streams; *link; link = &(*link)->next)
 	{
 		if (*link == stream)
@@ -1255,6 +1330,7 @@ static HRESULT STDMETHODCALLTYPE stream_flush(IDirectSoundStream *object)
 			head->finished ? head->packet.dwMaxSize : 0);
 	}
 	stream->cursor = 0;
+	voice_cut(stream);
 	resampler_reset(stream);
 	/* (the next sound on the channel says where it is) */
 	stream->stereo_positioned = FALSE;
@@ -1636,6 +1712,7 @@ struct sound_buffer
 	double step;                  /* source frames an output frame */
 	float volume, current_volume; /* the gain set and the gain the mixer is at */
 	BOOL playing;
+	BOOL sounding;                /* the last mix played it: moving or freeing it cuts a sound (buffer_cut) */
 };
 
 static struct sound_buffer *buffers;
@@ -1649,6 +1726,31 @@ static long mixer_buffer_count(void)
 	for (buffer = buffers; buffer; buffer = buffer->next) count++;
 	pthread_mutex_unlock(&mixer_lock);
 	return count;
+}
+
+/* the buffer's sound at its position, before its gain */
+static float buffer_sample(const struct sound_buffer *buffer)
+{
+	unsigned long index = (unsigned long)buffer->position;
+	float fraction = (float)(buffer->position - (double)index);
+	float first = buffer->samples[index] * (1.0f / 32768.0f);
+	float second = buffer->samples[index + 1 < buffer->frames ? index + 1 : 0] * (1.0f / 32768.0f);
+
+	return first + (second - first) * fraction;
+}
+
+/* a buffer about to be freed, refilled or rewound (voice_cut); under mixer_lock */
+static void buffer_cut(struct sound_buffer *buffer)
+{
+	unsigned long channel;
+
+	if (!buffer->sounding)
+		return;
+	buffer->sounding = FALSE;
+	for (channel = 0; channel < OUTPUT_CHANNELS; channel++)
+		cut_level[channel] += buffer_sample(buffer) * buffer->current_volume;
+	/* (from its new place it comes in from silence, or not at all if it was stopped) */
+	buffer->current_volume = 0.0f;
 }
 
 /* mixes the playing buffers into output (frames of stereo float); the
@@ -1669,13 +1771,10 @@ static void mix_buffers(float *output, unsigned long frames)
 			buffer->current_volume = target;
 			continue;
 		}
+		buffer->sounding = TRUE;
 		for (frame = 0; frame < frames; frame++)
 		{
-			unsigned long index = (unsigned long)buffer->position;
-			float fraction = (float)(buffer->position - (double)index);
-			float first = buffer->samples[index] * (1.0f / 32768.0f);
-			float second = buffer->samples[index + 1 < buffer->frames ? index + 1 : 0] * (1.0f / 32768.0f);
-			float sample = (first + (second - first) * fraction) * gain;
+			float sample = buffer_sample(buffer) * gain;
 
 			output[frame * OUTPUT_CHANNELS] += sample;
 			output[frame * OUTPUT_CHANNELS + 1] += sample;
@@ -1727,6 +1826,7 @@ ULONG WINAPI IDirectSoundBuffer_Release(LPDIRECTSOUNDBUFFER buffer)
 		struct sound_buffer **link;
 
 		pthread_mutex_lock(&mixer_lock);
+		buffer_cut(record);
 		for (link = &buffers; *link; link = &(*link)->next)
 		{
 			if (*link == record)
@@ -1745,18 +1845,20 @@ ULONG WINAPI IDirectSoundBuffer_Release(LPDIRECTSOUNDBUFFER buffer)
 HRESULT WINAPI IDirectSoundBuffer_SetBufferData(LPDIRECTSOUNDBUFFER buffer, LPVOID data, DWORD size)
 {
 	struct sound_buffer *record = (struct sound_buffer *)buffer;
-	short *samples = NULL;
+	short *samples = NULL, *previous;
 	unsigned long frames = 0;
 
 	/* (only the mono ADPCM the loading tone is; anything else stays silent) */
 	if (record->adpcm && record->channels == 1 && data && size)
 		samples = decode_adpcm(data, size, 1, &frames);
 	pthread_mutex_lock(&mixer_lock);
-	free(record->samples);
+	buffer_cut(record);
+	previous = record->samples;
 	record->samples = samples;
 	record->frames = samples ? frames : 0;
 	record->position = 0.0;
 	pthread_mutex_unlock(&mixer_lock);
+	free(previous);
 	return DS_OK;
 }
 
@@ -1793,6 +1895,7 @@ HRESULT WINAPI IDirectSoundBuffer_SetCurrentPosition(LPDIRECTSOUNDBUFFER buffer,
 {
 	(void)play_cursor;
 	pthread_mutex_lock(&mixer_lock);
+	buffer_cut((struct sound_buffer *)buffer);
 	((struct sound_buffer *)buffer)->position = 0.0;
 	pthread_mutex_unlock(&mixer_lock);
 	return DS_OK;

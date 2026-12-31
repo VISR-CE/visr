@@ -140,7 +140,10 @@ static void start_over(void)
 {
 	memset(&limiter, 0, sizeof(limiter));
 	memset(buses, 0, sizeof(buses));
+	memset(cut_level, 0, sizeof(cut_level));
 	bus_clock = 0;
+	/* opening the device reads it from the settings, which are all 0 here */
+	master_volume = 1.0f;
 }
 
 /* one sound of `frames` in packets of `packet`, rendered to `output`; `complete`: its finished packets are completed
@@ -274,7 +277,8 @@ static void case_reuse(void)
 	}
 }
 
-/* a sound the game stops is silent from then on: the end mix_voice plays out is for a sound that ended by itself */
+/* a sound the game stops is silent once its cut has faded: the end mix_voice plays out is for a sound that ended by
+itself */
 static void case_stop(void)
 {
 	unsigned long format, bus, index;
@@ -283,7 +287,7 @@ static void case_stop(void)
 	for (format = 0; format < COUNT(formats); format++)
 	{
 		IDirectSoundStream *stream = open_stream(&formats[format]);
-		BOOL silent = TRUE;
+		BOOL fading = TRUE, silent = TRUE;
 
 		rate_bus = (int)bus;
 		start_over();
@@ -291,8 +295,14 @@ static void case_stop(void)
 		mix(rendered, 960);
 		stream->lpVtbl->Flush(stream);
 		mix(rendered, 960);
-		/* past the frames the limiter still holds */
+		/* once the limiter's held frames are out, only the fade: nothing left in the resampler is played over it */
 		for (index = LIMITER_LOOKAHEAD * 2; index < 960 * 2; index++)
+			fading &= fabsf(rendered[index]) <= fabsf(rendered[index - 2]);
+		CHECK(fading, "%lu Hz x%lu, bus %lu: more than a fade after it was stopped", formats[format].rate,
+			formats[format].channels, bus);
+		/* past the fade */
+		mix(rendered, 960);
+		for (index = 0; index < 960 * 2; index++)
 			silent &= rendered[index] == 0.0f;
 		CHECK(silent, "%lu Hz x%lu, bus %lu: still heard after it was stopped", formats[format].rate,
 			formats[format].channels, bus);
@@ -548,10 +558,126 @@ static void case_hold(void)
 	/* (as case_open leaves it) */
 }
 
+/* the largest step from one frame to the next in either speaker */
+static float largest_step(const float *output, unsigned long frames)
+{
+	return largest_difference(output, output + 2, frames - 1);
+}
+
+/* fake: a tone the pool's buffers would hold decoded (SetBufferData takes only the console's ADPCM) */
+static LPDIRECTSOUNDBUFFER open_buffer(void)
+{
+	WAVEFORMATEX wave = { 0 };
+	DSBUFFERDESC description = { 0 };
+	LPDIRECTSOUNDBUFFER buffer = NULL;
+	struct sound_buffer *record;
+	unsigned long index;
+
+	wave.nChannels = 1;
+	wave.nSamplesPerSec = 22050;
+	description.lpwfxFormat = &wave;
+	DirectSoundCreateBuffer(&description, &buffer);
+	record = (struct sound_buffer *)buffer;
+	record->frames = 20000;
+	record->samples = malloc(record->frames * sizeof(*record->samples));
+	for (index = 0; index < record->frames; index++)
+		record->samples[index] = (short)(9000.0 * cos(index * 0.11));
+	IDirectSoundBuffer_Play(buffer, 0, 0, 0);
+	return buffer;
+}
+
+/* a sound cut between two callbacks does not step the output: no frame is farther from the one before than the sound's
+own frames are from each other */
+static void case_cut(void)
+{
+	enum { CUT_FLUSH, CUT_RELEASE, CUT_PAUSE, NUMBER_OF_CUTS };
+	static const char *const cut_names[] = { "stopped", "released", "paused and resumed" };
+	const unsigned long callback = 960, frames = callback * 6;
+	unsigned long format, bus, cut, before, step;
+
+	/* (the end of the sound comes later in the tone each time) */
+	for (bus = 0; bus < 2; bus++)
+	for (format = 0; format < COUNT(formats); format++)
+	for (cut = 0; cut < NUMBER_OF_CUTS; cut++)
+	for (before = 0; before < 8; before++)
+	{
+		IDirectSoundStream *stream = open_stream(&formats[format]);
+		float own, whole;
+
+		rate_bus = (int)bus;
+		start_over();
+		queue(stream, &formats[format], before * 7, 40000);
+		mix(rendered, callback);
+		for (step = 0; step < 6; step++)
+		{
+			if (step == 2)
+			{
+				if (cut == CUT_FLUSH)
+					stream->lpVtbl->Flush(stream);
+				else if (cut == CUT_RELEASE)
+					stream->lpVtbl->Release(stream);
+				else
+					IDirectSoundStream_Pause(stream, DSSTREAMPAUSE_PAUSE);
+			}
+			if (step == 4 && cut == CUT_PAUSE)
+				IDirectSoundStream_Pause(stream, DSSTREAMPAUSE_RESUME);
+			mix(rendered + step * callback * 2, callback);
+		}
+		own = largest_step(rendered, callback * 2 - LIMITER_LOOKAHEAD);
+		whole = largest_step(rendered, frames);
+		CHECK(own > 0.0f && whole < own * 1.5f, "%lu Hz x%lu played at %lu, bus %lu, %s: a step of %.4f, its own are %.4f",
+			formats[format].rate, formats[format].channels, formats[format].frequency, bus, cut_names[cut], whole, own);
+		CHECK(cut == CUT_PAUSE || loudest(rendered + callback * 5 * 2, callback) == 0.0f, "still heard after it was %s",
+			cut_names[cut]);
+		if (cut != CUT_RELEASE)
+			stream->lpVtbl->Release(stream);
+	}
+	for (cut = 0; cut < 3; cut++)
+	for (before = 0; before < 8; before++)
+	{
+		LPDIRECTSOUNDBUFFER buffer = open_buffer();
+		float own, whole;
+
+		start_over();
+		((struct sound_buffer *)buffer)->position = (double)(before * 7);
+		mix(rendered, callback);
+		for (step = 0; step < 6; step++)
+		{
+			if (step == 2 && cut == 0)
+				IDirectSoundBuffer_Release(buffer);
+			else if (step == 2 && cut == 1)
+				IDirectSoundBuffer_SetBufferData(buffer, NULL, 0);
+			else if (step == 2)
+			{
+				/* stopped first, so that only the position's own jump is left to hear */
+				IDirectSoundBuffer_Stop(buffer);
+				IDirectSoundBuffer_SetCurrentPosition(buffer, 0);
+			}
+			mix(rendered + step * callback * 2, callback);
+		}
+		own = largest_step(rendered, callback * 2 - LIMITER_LOOKAHEAD);
+		whole = largest_step(rendered, frames);
+		CHECK(own > 0.0f && whole < own * 1.5f, "a buffer, cut %lu: a step of %.4f, its own are %.4f", cut, whole, own);
+		if (cut)
+			IDirectSoundBuffer_Release(buffer);
+	}
+	/* a sound that was never heard leaves nothing */
+	{
+		IDirectSoundStream *stream = open_stream(&formats[0]);
+
+		start_over();
+		queue(stream, &formats[0], 0, 20000);
+		stream->lpVtbl->Flush(stream);
+		stream->lpVtbl->Release(stream);
+		mix(rendered, callback);
+		CHECK(loudest(rendered, callback) == 0.0f, "a sound stopped before it was mixed is heard");
+	}
+}
+
 static const struct { const char *name; void (*run)(void); } cases[] =
 {
 	{ "tail", case_tail }, { "reuse", case_reuse }, { "stop", case_stop }, { "bus", case_bus },
-	{ "clock", case_clock }, { "open", case_open }, { "hold", case_hold },
+	{ "clock", case_clock }, { "open", case_open }, { "hold", case_hold }, { "cut", case_cut },
 };
 
 int main(int count, char **arguments)

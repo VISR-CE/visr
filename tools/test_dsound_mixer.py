@@ -17,7 +17,9 @@ BROKEN = {
     # a channel's next sound starts among the last one's frames
     "reuse": ("\t\tstream->cursor = 0;\n\t\tresampler_reset(stream);", "\t\tstream->cursor = 0;"),
     # a stopped sound plays on from the frames it had taken
-    "stop": ("\tstream->cursor = 0;\n\tresampler_reset(stream);", "\tstream->cursor = 0;"),
+    "stop": ("\tvoice_cut(stream);\n\tresampler_reset(stream);", "\tvoice_cut(stream);"),
+    # a voice stopped among its samples goes straight to silence: a click
+    "cut": ("\tvoice_cut(stream);\n\tresampler_reset(stream);", "\tresampler_reset(stream);"),
     # a voice's frames land one frame late on the bus
     "bus": ("bus_clock += frames;", "bus_clock += frames + 1;"),
     # an hour's suspension is mixed at once when the app is back
