@@ -51,9 +51,22 @@ static const HostOutboxValidator benchmark_report=^BOOL(NSDictionary *value) {
 NSString *host_benchmark_outbox_store(NSString *folder, NSData *report, NSError **error) {
     return host_typed_outbox_store(folder,report,@"benchmark",benchmark_report,error);
 }
+static BOOL each_is(NSDictionary *value, NSArray<NSString *> *names, Class type) {
+    for(NSString *name in names)if(value[name] && ![value[name] isKindOfClass:type])return NO;
+    return YES;
+}
+/* the fields copied into the CloudKit record, which takes one type for each; any of them may be missing */
+static BOOL record_fields(NSDictionary *value) {
+    if(!each_is(value,@[@"mode",@"started"],NSString.class) || !each_is(value,@[@"format",@"suite"],NSNumber.class) ||
+        !each_is(value,@[@"device",@"app"],NSDictionary.class) || !each_is(value,@[@"flags"],NSArray.class) ||
+        !each_is(value[@"device"],@[@"model",@"platform",@"os"],NSString.class) ||
+        !each_is(value[@"app"],@[@"version",@"build"],NSString.class))return NO;
+    for(id flag in value[@"flags"])if(![flag isKindOfClass:NSString.class])return NO;
+    return YES;
+}
 BOOL host_benchmark_outbox_sendable(NSData *report) {
     id parsed=[NSJSONSerialization JSONObjectWithData:report options:0 error:nil];
-    return [parsed isKindOfClass:NSDictionary.class] && benchmark_report(parsed);
+    return [parsed isKindOfClass:NSDictionary.class] && benchmark_report(parsed) && record_fields(parsed);
 }
 NSArray<NSString *> *host_benchmark_outbox_pending(NSString *folder) { return host_typed_outbox_pending(folder,@"benchmark"); }
 /* a note beside a report takes it out of the pending ones; the report itself is never changed */
