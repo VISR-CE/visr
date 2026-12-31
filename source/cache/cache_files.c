@@ -886,13 +886,11 @@ boolean cache_file_header_verify(
 		/* port: its name ends within its field (csstrlen read on past it) */
 		!memchr(header->name, 0, sizeof(header->name)))
 	{
+		/* port: a player's file can be anything, so one that is to be
+		loaded is refused too, not stopped on: every caller reads FALSE */
 		if (fatal)
 		{
-			match_vassert(
-				"c:\\halo\\SOURCE\\cache\\cache_files.c",
-				544,
-				FALSE,
-				csprintf(temporary, "'%s' does not appear to be a cache file", scenario_name));
+			error(_error_silent, "'%.96s' does not appear to be a cache file", scenario_name);
 		}
 
 		return FALSE;

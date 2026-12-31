@@ -1500,15 +1500,20 @@ static void state_save(struct cloud_engine *engine)
 		meta[0] = 0; summary_to_meta(&notice->aside, meta); escape_field(meta, escaped, sizeof(escaped));
 		fprintf(file, "\t%s\n", escaped);
 	}
-	if (fflush(file) != 0 || fsync(fileno(file)) != 0)
+	/* (a write that failed partway is remembered only by the stream: the last flush can still succeed) */
+	if (fflush(file) != 0 || ferror(file) || fsync(fileno(file)) != 0)
 	{
+		engine_log(engine, "cannot write %s (errno %d)", temp, errno);
 		fclose(file);
 		unlink(temp);
 		return;
 	}
-	fclose(file);
-	if (rename(temp, engine->state_path) != 0)
+	if (fclose(file) != 0 || rename(temp, engine->state_path) != 0)
+	{
+		engine_log(engine, "cannot write %s (errno %d)", engine->state_path, errno);
+		unlink(temp);
 		return;
+	}
 	engine->dirty = 0;
 	if (engine->deletes_taken)
 	{

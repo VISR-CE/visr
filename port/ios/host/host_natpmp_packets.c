@@ -162,6 +162,13 @@ int natpmp_address_is_private(uint32_t address)
 	return 0;
 }
 
+int natpmp_renew_seconds(uint32_t lifetime)
+{
+	if (!lifetime || lifetime >= NATPMP_LIFETIME)
+		return 0;
+	return lifetime / 2 < NATPMP_RENEW_FLOOR ? NATPMP_RENEW_FLOOR : (int)(lifetime / 2);
+}
+
 const char *natpmp_result_text(int result)
 {
 	switch (result)

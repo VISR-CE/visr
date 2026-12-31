@@ -492,6 +492,29 @@ static void test_growth_and_failure(void)
     map_unload();
 }
 
+/* many shaders that name one large tag: the load gives up in place of looking every bitmap up for each of them */
+static void test_listing_is_bounded(void)
+{
+    struct bitmap_group group;
+    struct shader_model_maps reordered, plain;
+    int tag = plain_bitmaps_add(&group, 1400);
+
+    reordered = shader_of(NONE, tag, NONE, NONE);
+    plain = shader_of(tag, NONE, NONE, NONE);
+    tag_add(SHADER_MODEL_GROUP_TAG, &reordered);
+    tag_add(SHADER_MODEL_GROUP_TAG, &plain);
+    CHECK(!custom_edition_reordered_bitmaps_find(NULL, 0));
+    map_unload();
+
+    /* the next map starts afresh */
+    tag = plain_bitmaps_add(&group, 3);
+    reordered = shader_of(NONE, tag, NONE, NONE);
+    tag_add(SHADER_MODEL_GROUP_TAG, &reordered);
+    CHECK(custom_edition_reordered_bitmaps_find(NULL, 0));
+    CHECK(listed() == 3);
+    map_unload();
+}
+
 static void test_pixels_arrive(void)
 {
     static byte memory[4][16];
@@ -547,6 +570,7 @@ int main(void)
     test_shader_maps();
     test_hud_elements();
     test_growth_and_failure();
+    test_listing_is_bounded();
     test_pixels_arrive();
     puts("PASS");
     return 0;
@@ -576,6 +600,8 @@ def engine_types() -> str:
                     "custom_edition_bitmaps_globals",
                 )
             ),
+            # a list of 1,400 bitmaps takes most of this, so that the test is quick
+            "#define MAXIMUM_LISTING_WORK 0x100000UL",
             "static struct custom_edition_bitmaps_globals custom_edition_bitmaps_globals;",
         ]
     )
@@ -624,6 +650,12 @@ class CustomEditionBitmapTests(unittest.TestCase):
         result = self.run_with(probe_source.mutated(engine_functions(), listing, broken))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("listed() == 0", result.stdout)
+
+    def test_the_probe_notices_a_list_without_a_limit(self) -> None:
+        charge = "globals->listing_work += (unsigned long)globals->reordered_bitmap_count + 1;"
+        result = self.run_with(probe_source.mutated(engine_functions(), charge, ""))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("!custom_edition_reordered_bitmaps_find", result.stdout)
 
     def test_the_probe_notices_a_texture_with_too_few_pixels(self) -> None:
         check = "bitmap->pixels_size >= bitmap_get_pixel_data_size(bitmap)"

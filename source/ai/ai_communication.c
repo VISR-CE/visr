@@ -5996,8 +5996,8 @@ void ai_communication_event(
 				console_printf(
 					FALSE,
 					"incident between teams %s and %s: %s, %s",
-					global_game_team_names[subject_team],
-					global_game_team_names[cause_team],
+					game_team_get_name(subject_team),
+					game_team_get_name(cause_team),
 					betrayal ? "betrayal" : "accident",
 					observed ? "observed" : "unobserved");
 			}

@@ -39,9 +39,6 @@ struct breakable_surface_globals
 
 /* ---------- prototypes */
 
-/* port: cache_files.c's */
-boolean tag_index_is_group(long tag_index, long group_tag);
-
 /* port: a networked break carries no damage effect (the host already dealt
 it). Tag 0 is the scenario, and reading it as a damage effect stops the game */
 static struct damage_breaking_effect_definition const *breakable_surface_breaking_effect(

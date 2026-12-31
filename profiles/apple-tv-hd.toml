@@ -15,7 +15,8 @@
 # medians of 600-frame windows), against about 48 on 2026-10-13's build (CPU 21.9, GPU 22.7): the CPU gained 1.5 ms,
 # the GPU lost about 1 ms to the HUD drawn at the display's size. At 648 the beach ran 35.0 (GPU 29.1 ms). FXAA
 # (display.anti_aliasing = "fxaa") cost about 6 ms of GPU at 540 in play (33.9 frames a second, GPU 30.0 ms), 4.5 ms
-# in the menu at 720 (59.1, slowest window 56.8) and 3 ms in cutscenes at 648 (29.2, slowest 23.5): left off.
+# in the menu at 720 (59.1, slowest window 56.8) and 3 ms in cutscenes at 648 (29.2, slowest 23.5): turned off below, so
+# a stored value this GPU cannot run does not become FXAA either.
 
 schema = 1
 name = "Apple TV HD"
@@ -32,6 +33,7 @@ frame_rate = "30"
 texture_idle_seconds = 30
 render_scale = 0.5
 anisotropic_filtering = 4
+anti_aliasing = "off"
 model_lod = "auto"
 shadow_map_size = 128
 dynamic_resolution = true
@@ -54,6 +56,11 @@ source = "Apple TV HD presented runs of a10 and d40 at 540 lines and minimum set
 basis = "measured"
 why = "This device does not hold 30 either way (22 frames a second at 16 players and 16 at 32 by the report's rate, soft particles off, which the profile does not set). One frame in flight cut the time from the controller read to the screen from 129 to 82 ms at 16 players (p95 140 to 99 ms) and from 147 to 97 ms at 32 players (p95 180 to 115 ms) at almost the same frame rate (22.4 to 22.0 and 15.8 to 15.8 by the report). The cost: at 16 players the share of on-time frames fell from 0.77 to 0.60 (at 32 players it rose from 0.13 to 0.16). Only the variable workload (multiplayer, co-op, split screen, more enemies) takes it: campaign was not in this matrix, and a GPU-bound case can lose frames with one in flight (the iPhone Duo did), so the predictable workload keeps two. A campaign pair can widen it. The profile takes the 47 to 50 ms for that cost, because input latency outranks a few frames."
 source = "VISR input latency matrix, build 20261121.215044 (main 049a67d6c with debug logging added), presented, simulated Blood Gulch game, 45 s windows after a 15 s lead, 2026-11-21 to 2026-11-22"
+
+[evidence."display.anti_aliasing"]
+basis = "measured"
+why = "FXAA, the cheapest pass, cost about 6 ms of GPU time a frame at 540 lines in play (33.9 frames a second, GPU 30.0 ms), 4.5 ms in the menu at 720 and 3 ms in cutscenes at 648, and the device already misses frames at 30. Off here also means that multisampling, which this GPU does not have, falls back to off and not to FXAA."
+source = "Apple TV HD unattended runs, 150 s each, build 20261014.091123, 2026-10-14"
 
 [evidence."display.dynamic_resolution"]
 basis = "measured"

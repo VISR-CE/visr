@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
-"""A script call whose argument names a scenario element the scenario does not have is skipped.
+"""A script call whose function would halt on a scenario element the scenario does not have is skipped.
 
 The class: a map's compiled scripts are data the map supplies. An argument of a type that names a scenario element (a
 cutscene flag, a trigger volume, a chapter title, a recorded animation, a device group, a command list, a starting
 profile, a conversation, a camera point) is an index into a scenario block, and the functions read the block with it.
-The compiler only writes the index of a name it found, so only a damaged map holds one outside its block.
+The compiler only writes the index of a name it found, so only a damaged map holds one outside its block. A tag (a sound,
+an effect, a sound) comes from the map the same way.
+
+A function that answers such a value itself keeps its answer: those types pass through here, and so does a value of an
+enumeration (a team, an AI state, an actor type, a HUD corner) or an AI reference. `test_script_answers_for_no_element.py`,
+`test_script_values_past_their_enumeration.py` and `test_script_ai_references.py` cover the functions.
+
+A function that answers such a value itself keeps its answer: those types pass through here, and
+`test_script_answers_for_no_element.py` covers the functions.
 
 The probe runs the real `hs_macro_function_evaluate` of `source/hs/hs_runtime.c`, which every script function gets its
 arguments from, over a scenario with two elements in each block.
@@ -21,14 +29,18 @@ from probekit import cc, source as probe_source
 RUNTIME = "source/hs/hs_runtime.c"
 HS_HEADER = "source/hs/hs.h"
 
-INDEX_TYPES = ("trigger_volume", "cutscene_flag", "cutscene_camera_point", "cutscene_title", "cutscene_recording",
-               "device_group", "ai_command_list", "starting_profile", "conversation")
+INDEX_TYPES = ("cutscene_flag", "cutscene_title", "starting_profile")
+# the functions of these answer an index outside the block themselves, so every value reaches them
+ANSWERED_TYPES = ("trigger_volume", "cutscene_camera_point", "cutscene_recording", "device_group", "ai_command_list",
+                  "conversation")
 
 PRELUDE = r'''
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+/* the game's long is 32 bits */
+#define long int
 typedef unsigned char boolean;
 typedef unsigned char byte;
 #define TRUE 1
@@ -38,7 +50,8 @@ struct tag_block { long count; void *address; };
 struct scenario
 {
     struct tag_block trigger_volumes, cutscene_flags, cutscene_camera_points, cutscene_chapter_titles,
-        recorded_animations, device_groups, ai_command_lists, starting_profiles, ai_conversations;
+        recorded_animations, device_groups, ai_command_lists, starting_profiles, ai_conversations,
+        ai_encounters;
 };
 static struct scenario scenario;
 static boolean scenario_loaded;
@@ -47,6 +60,21 @@ static struct scenario *global_scenario_try_and_get(void)
 {
     scenario_asked++;
     return scenario_loaded ? &scenario : NULL;
+}
+#define UNSIGNED_SHORT_MAX 0xffff
+#define UNSIGNED_CHAR_MAX 0xff
+#define TAG_BLOCK_GET_ELEMENT(block, index, type) ((type *)element((block), (index), sizeof(type)))
+static void *element(struct tag_block const *block, long index, size_t size)
+{
+    if (index < 0 || index >= block->count) { puts("an element past its block was read"); exit(1); }
+    return (byte *)block->address + (size_t)index * size;
+}
+typedef unsigned int tag;
+/* a map with one tag, an effect */
+#define EFFECT_TAG 0x65660001
+static boolean tag_index_is_group(long tag_index, long group_tag)
+{
+    return tag_index == EFFECT_TAG && group_tag == 'effe';
 }
 typedef boolean (*hs_function_parse_proc)(short function_index, long expression_index);
 typedef void (*hs_evaluate_procedure)(short function_index, long thread_index, boolean initialize);
@@ -71,6 +99,10 @@ static long hs_type_default_value(short type) { (void)type; return DEFAULT_VALUE
 static int returns;
 static long returned;
 void hs_return(long thread_index, long value) { (void)thread_index; returns++; returned = value; }
+'''
+
+TAG_TABLE = r'''
+tag const hs_tag_reference_type_group_tags[] = { 'snd!', 'effe', 'jpt!', 'lsnd', 'antr', 'actv', 'jpt!', 'obje' };
 '''
 
 TESTS = r'''
@@ -104,6 +136,7 @@ static void expect(char const *what, int got, int wanted)
 int main(int argc, char **argv)
 {
     static short const types[] = { INDEX_TYPES };
+    static short const answered[] = { ANSWERED_TYPES };
     struct tag_block *blocks = (struct tag_block *)&scenario;
     unsigned index;
 
@@ -118,6 +151,11 @@ int main(int argc, char **argv)
             expect("first element", call(types[index], 0), 1);
             expect("last element", call(types[index], 1), 1);
         }
+        for (index = _hs_type_enum_game_difficulty; index <= _hs_type_enum_hud_corner; index++)
+        {
+            expect("a value of an enumeration", call((short)index, 0), 1);
+        }
+        expect("an effect", call(_hs_type_effect, EFFECT_TAG), 1);
         /* a number is not an index, whatever it holds, and checking it does not ask for the scenario: most
         arguments of most calls are numbers and objects, and this runs for every one of them */
         scenario_asked = 0;
@@ -133,6 +171,11 @@ int main(int argc, char **argv)
     }
     else
     {
+        for (index = 0; index < sizeof(answered) / sizeof(answered[0]); index++)
+        {
+            expect("an index the function answers", call(answered[index], 2), 1);
+            expect("no element the function answers", call(answered[index], NONE), 1);
+        }
         for (index = 0; index < sizeof(types) / sizeof(types[0]); index++)
         {
             expect("one past the block", call(types[index], 2), 0);
@@ -141,6 +184,26 @@ int main(int argc, char **argv)
             /* the index is the low word, as the functions read it */
             expect("negative", call(types[index], 0x8000), 0);
         }
+        for (index = _hs_type_enum_game_difficulty; index <= _hs_type_enum_hud_corner; index++)
+        {
+            expect("no value of an enumeration", call((short)index, NONE), 1);
+            expect("far past the values of an enumeration", call((short)index, 0x7fff), 1);
+        }
+        for (index = _hs_type_sound; index <= _hs_type_object_definition; index++)
+        {
+            if (index == _hs_type_animation_graph)
+            {
+                /* the functions check it: test_script_animation_graphs.py */
+                expect("no animation graph", call((short)index, NONE), 1);
+                expect("an animation graph the map does not have", call((short)index, 0x65660002), 1);
+                continue;
+            }
+            expect("no tag", call((short)index, NONE), 0);
+            expect("a tag the map does not have", call((short)index, 0x65660002), 0);
+            if (index != _hs_type_effect) expect("a tag of another kind", call((short)index, EFFECT_TAG), 0);
+        }
+        expect("no AI", call(_hs_type_ai, NONE), 1);
+        expect("an encounter past the block", call(_hs_type_ai, 2), 1);
         scenario_loaded = FALSE;
         expect("no scenario", call(types[0], 0), 0);
     }
@@ -153,13 +216,17 @@ def probe() -> str:
     runtime = probe_source.read(RUNTIME)
     checked = [name for name in ("hs_scenario_index_argument_valid",) if probe_source.defined_in(runtime, name)]
     types = ", ".join(f"_hs_type_{name}" for name in INDEX_TYPES)
+    answered = ", ".join(f"_hs_type_{name}" for name in ANSWERED_TYPES)
     return "\n".join((
         PRELUDE,
         probe_source.enumeration(HS_HEADER, "_hs_type_trigger_volume"),
         probe_source.structure(HS_HEADER, "hs_function_definition"),
+        "#define HS_TYPE_IS_TAG_REFERENCE(type) ((type)>=_hs_type_sound && (type)<=_hs_type_object_definition)",
+        TAG_TABLE,
         STORE,
         *(probe_source.function(RUNTIME, name) for name in (*checked, "hs_macro_function_evaluate")),
         f"#define INDEX_TYPES {types}",
+        f"#define ANSWERED_TYPES {answered}",
         TESTS,
     ))
 
@@ -171,7 +238,7 @@ def binary():
         output = Path(tmp) / "test"
         path.write_text(probe(), encoding="latin-1")
         cc.build([path], output=output, std="c11", extra_warnings=True, sanitize=True,
-                 relaxed=["unused-function"])
+                 relaxed=["unused-function", "multichar", "four-char-constants"])
         yield output
 
 

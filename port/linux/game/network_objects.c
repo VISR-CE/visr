@@ -63,6 +63,7 @@ same datum index (identifier and all), so that any message can name one:
 #include "items/equipment_definitions.h"
 #include "camera/observer.h"
 #include "cutscene/cinematics.h"
+#include "tag_files/tag_groups.h"
 #include "network_coop.h"
 #include "network_distributed.h"
 #include "cseries/profile_sections.h"
@@ -81,8 +82,6 @@ void network_player_detach_unit(long player_index);
 /* render_interpolation.c's */
 void render_interpolation_correct_object(long object_index, real_vector3d const *offset);
 #include "../include/motion_verdict_event.h"
-/* cache_files.c's */
-boolean tag_index_is_group(long tag_index, long group_tag);
 
 /* the vehicle tag's speeds (world units a tick), as actor_moving.c reads
 them: its layout is not the public header's */

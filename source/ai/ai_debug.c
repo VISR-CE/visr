@@ -24,6 +24,7 @@ AI_DEBUG.C
 #include "camera/observer.h"
 #include "editor/editor_stubs.h"
 #include "game/game.h"
+#include "game/game_allegiance.h"
 #include "game/players.h"
 #include "main/console.h"
 #include "memory/data.h"
@@ -1571,21 +1572,7 @@ static void ai_debug_render_actor(
 
 		if (ai_debug.render_teams)
 		{
-			char const *teams[NUMBER_OF_SOLO_CAMPAIGN_TEAMS] =
-			{
-				"default",
-				"player",
-				"human",
-				"covenant",
-				"flood",
-				"sentinel",
-				"unused6",
-				"unused7",
-				"unused8",
-				"unused9"
-			};
-
-			render_debug_string_at_point(TRUE, ai_debug_drawstack(), actor->meta.team_index==NONE ? "none" : teams[actor->meta.team_index], global_real_argb_green);
+			render_debug_string_at_point(TRUE, ai_debug_drawstack(), game_team_get_name(actor->meta.team_index), global_real_argb_green);
 		}
 
 		/* Player ratings */

@@ -1039,8 +1039,8 @@ void ai_handle_allegiance_status_changed(
 		console_printf(
 			FALSE,
 			"allegiance between teams %s and %s %s%s",
-			global_game_team_names[team1_index],
-			global_game_team_names[team2_index],
+			game_team_get_name(team1_index),
+			game_team_get_name(team2_index),
 			currently_broken ? "broken" : "reformed",
 			permanently_broken ? " permanently" : "");
 	}
@@ -1110,8 +1110,8 @@ void ai_handle_allegiance_broken_notification(
 		console_printf(
 			FALSE,
 			"allegiance between teams %s and %s communicated as %s",
-			global_game_team_names[team1_index],
-			global_game_team_names[team2_index],
+			game_team_get_name(team1_index),
+			game_team_get_name(team2_index),
 			broken ? "broken" : "reformed");
 	}
 

@@ -1404,9 +1404,32 @@ static boolean structure_material_surfaces_clamp(
 	return TRUE;
 }
 
+/* whether the camera can be reflected about a plane (render_camera_mirror).
+Its normal need not be of length one: render_camera_build_frustum scales the
+reflected camera's axes itself, so one that is a little off reflects as any
+other. It halts only on a camera without three axes at right angles, which a
+normal gives that is not finite, whose length squared is within a two-hundredth of
+a half (looking along it then reflects to a direction too short to scale back
+up), or that is so long that the reflected forward and up come out alike. A normal of no length does not halt,
+but there is no projecting onto its plane, and so no picture. */
+#define MIRROR_NORMAL_COLLAPSE_MARGIN 0.0052f
+#define MAXIMUM_MIRROR_NORMAL_LENGTH_SQUARED 10000.0f
+
+static boolean mirror_plane_reflects(
+	real_plane3d const *plane)
+{
+	real length_squared = dot_product3d(&plane->n, &plane->n);
+
+	return valid_real(plane->d) &&
+		length_squared > 0.0f &&
+		length_squared < MAXIMUM_MIRROR_NORMAL_LENGTH_SQUARED &&
+		fabs(length_squared - 0.5f) > MIRROR_NORMAL_COLLAPSE_MARGIN;
+}
+
 /* a mirror the camera sees reflects as its shader says
-(structure_visibility.c), and there is no reflecting with none: a mirror
-without a shader is no mirror of its cluster's. */
+(structure_visibility.c), and there is no reflecting with none, nor about a
+plane that is none (above). A mirror without either is no mirror of its
+cluster's. */
 static void structure_cluster_mirrors_check(
 	struct tag_validation *validation,
 	struct structure_cluster_schema *cluster,
@@ -1421,6 +1444,12 @@ static void structure_cluster_mirrors_check(
 		if (mirrors[index].shader.index == NONE)
 		{
 			tag_validate_correct(validation, "cluster %d's mirror %ld has no shader: no mirror",
+				cluster_index, index);
+			continue;
+		}
+		if (!mirror_plane_reflects(&mirrors[index].plane))
+		{
+			tag_validate_correct(validation, "cluster %d's mirror %ld has no plane: no mirror",
 				cluster_index, index);
 			continue;
 		}
@@ -1538,12 +1567,17 @@ static void structure_material_check(
 	}
 	end = material->first_surface_index + material->surface_count;
 	/* (a material with no vertices draws no surfaces: none of their indices
-	could name one) */
-	if (!vertex_count && material->surface_count)
+	could name one. It starts where the materials before it end, or the pass
+	would draw the surfaces between with it) */
+	if (!vertex_count)
 	{
-		tag_validate_correct(validation, "lightmap %d's material %d has %ld surfaces and no vertices: none",
-			lightmap_index, material_index, material->surface_count);
-		material->surface_count = 0;
+		if (material->surface_count || material->first_surface_index > *previous_surface_end)
+		{
+			tag_validate_correct(validation, "lightmap %d's material %d has %ld surfaces from %ld and no vertices: none",
+				lightmap_index, material_index, material->surface_count, material->first_surface_index);
+			material->surface_count = 0;
+			material->first_surface_index = MIN(*previous_surface_end, end);
+		}
 		return;
 	}
 	for (surface_index = MIN(*previous_surface_end, material->first_surface_index); surface_index < end; surface_index++)
@@ -1563,6 +1597,37 @@ static void structure_material_check(
 	}
 	if (end > *previous_surface_end)
 		*previous_surface_end = end;
+
+	return;
+}
+
+/* a lightmap's materials, after the surfaces that the lightmaps before it
+end at */
+static void structure_lightmap_materials_check(
+	struct tag_validation *validation,
+	struct structure_bsp *structure_bsp,
+	short lightmap_index,
+	long *previous_surface_end)
+{
+	struct structure_lightmap *lightmap = (struct structure_lightmap *)structure_bsp->lightmaps.address + lightmap_index;
+	struct structure_material *materials = lightmap->materials.address;
+	long first_surface_end = *previous_surface_end;
+	long material_index;
+
+	for (material_index = 0; material_index < lightmap->materials.count; material_index++)
+	{
+		structure_material_check(validation, structure_bsp, &materials[material_index], lightmap_index,
+			(short)material_index, previous_surface_end);
+	}
+	/* (structure_render_pass leaves a lightmap at its last material's end,
+	whatever the others' are: a later lightmap may draw the rest) */
+	if (lightmap->materials.count > 0)
+	{
+		struct structure_material const *last_material = &materials[lightmap->materials.count - 1];
+
+		*previous_surface_end = MAX(first_surface_end,
+			last_material->first_surface_index + last_material->surface_count);
+	}
 
 	return;
 }
@@ -1816,7 +1881,6 @@ static boolean structure_bsp_check(
 		for (index = 0; index < structure_bsp->lightmaps.count; index++)
 		{
 			struct structure_lightmap *lightmap = (struct structure_lightmap *)structure_bsp->lightmaps.address + index;
-			long material_index;
 
 			if (lightmap->bitmap_index != NONE && (lightmap->bitmap_index < 0 || lightmap->bitmap_index >= bitmap_count))
 			{
@@ -1824,12 +1888,7 @@ static boolean structure_bsp_check(
 					index, lightmap->bitmap_index, bitmap_count);
 				lightmap->bitmap_index = NONE;
 			}
-			for (material_index = 0; material_index < lightmap->materials.count; material_index++)
-			{
-				structure_material_check(validation, structure_bsp,
-					(struct structure_material *)lightmap->materials.address + material_index,
-					(short)index, (short)material_index, &previous_surface_end);
-			}
+			structure_lightmap_materials_check(validation, structure_bsp, (short)index, &previous_surface_end);
 		}
 	}
 

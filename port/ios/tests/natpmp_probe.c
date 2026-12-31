@@ -97,6 +97,15 @@ int main(void)
 		assert(!strcmp(pcp_result_text(PCP_NO_RESOURCES), "no resources"));
 		assert(!strcmp(pcp_result_text(-1), "unknown result"));
 	}
-	puts("PASS: NAT-PMP and PCP: requests as laid out, answers read and refused, result codes");
+	{
+		/* a short lifetime is renewed after half of it, and no sooner than
+		a minute; none at all, or an hour or longer, leaves the usual interval */
+		assert(natpmp_renew_seconds(0) == 0 && natpmp_renew_seconds(3600) == 0 && natpmp_renew_seconds(86400) == 0);
+		assert(natpmp_renew_seconds(0xFFFFFFFFu) == 0);
+		assert(natpmp_renew_seconds(3599) == 1799 && natpmp_renew_seconds(600) == 300);
+		assert(natpmp_renew_seconds(120) == 60 && natpmp_renew_seconds(121) == 60);
+		assert(natpmp_renew_seconds(119) == 60 && natpmp_renew_seconds(2) == 60 && natpmp_renew_seconds(1) == 60);
+	}
+	puts("PASS: NAT-PMP and PCP: requests as laid out, answers read and refused, result codes, renewal times");
 	return 0;
 }

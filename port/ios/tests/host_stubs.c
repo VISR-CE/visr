@@ -128,6 +128,8 @@ __attribute__((weak)) void host_tv_upload_stop(void)
 { }
 __attribute__((weak)) NSString * host_tv_upload_url(void)
 { fprintf(stderr, "host_stubs: probe called host_tv_upload_url without defining it\n"); abort(); }
+__attribute__((weak)) NSArray<NSString *> * host_typed_outbox_damaged(NSString *folder, NSString *prefix)
+{ fprintf(stderr, "host_stubs: probe called host_typed_outbox_damaged without defining it\n"); abort(); }
 __attribute__((weak)) NSArray<NSString *> * host_typed_outbox_pending(NSString *folder, NSString *prefix)
 { fprintf(stderr, "host_stubs: probe called host_typed_outbox_pending without defining it\n"); abort(); }
 __attribute__((weak)) NSString * host_typed_outbox_store(NSString *folder, NSData *payload, NSString *prefix, HostOutboxValidator validate, NSError **error)
@@ -2114,6 +2116,8 @@ __attribute__((weak)) int natpmp_map_response(const unsigned char *packet, int s
 { fprintf(stderr, "host_stubs: probe called natpmp_map_response without defining it\n"); abort(); }
 __attribute__((weak)) int natpmp_map_udp(uint16_t port, uint16_t external_port, uint32_t *external_address, uint16_t *mapped_port, uint32_t *lifetime, int *method, char *error, int error_size)
 { fprintf(stderr, "host_stubs: probe called natpmp_map_udp without defining it\n"); abort(); }
+__attribute__((weak)) int natpmp_renew_seconds(uint32_t lifetime)
+{ fprintf(stderr, "host_stubs: probe called natpmp_renew_seconds without defining it\n"); abort(); }
 __attribute__((weak)) const char * natpmp_result_text(int result)
 { fprintf(stderr, "host_stubs: probe called natpmp_result_text without defining it\n"); abort(); }
 __attribute__((weak)) void natpmp_unmap_udp(uint16_t port, uint16_t external_port)
