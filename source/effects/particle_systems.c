@@ -1610,7 +1610,8 @@ static void particle_system_render(
 
 						build_sprites_begin(
 							&sprite_data,
-							2,
+							/* port: the one sprite built below; the Xbox set aside two */
+							1,
 							state_definition->bitmaps.index,
 							shader,
 							0);
@@ -1670,7 +1671,8 @@ static void particle_system_render(
 
 						build_sprites_begin(
 							&sprite_data,
-							2,
+							/* port: the one sprite built below; the Xbox set aside two */
+							1,
 							transition_state_definition->bitmaps.index,
 							transition_shader,
 							0);
