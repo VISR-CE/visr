@@ -2128,15 +2128,15 @@ static boolean hs_scenario_index_argument_valid(
 
 	switch (type)
 	{
-	case _hs_type_trigger_volume: block_offset = offsetof(struct scenario, trigger_volumes); break;
+	/* only the types whose functions halt on an index they do not have. A
+	trigger volume, a camera point, a recorded animation, a device group, a
+	command list and a conversation are not here: their functions answer an
+	index outside the block themselves, some of them with another value than
+	the type's default (the line of no conversation is 999), and no camera
+	point is how a script gives the visible area back to the camera. */
 	case _hs_type_cutscene_flag: block_offset = offsetof(struct scenario, cutscene_flags); break;
-	case _hs_type_cutscene_camera_point: block_offset = offsetof(struct scenario, cutscene_camera_points); break;
 	case _hs_type_cutscene_title: block_offset = offsetof(struct scenario, cutscene_chapter_titles); break;
-	case _hs_type_cutscene_recording: block_offset = offsetof(struct scenario, recorded_animations); break;
-	case _hs_type_device_group: block_offset = offsetof(struct scenario, device_groups); break;
-	case _hs_type_ai_command_list: block_offset = offsetof(struct scenario, ai_command_lists); break;
 	case _hs_type_starting_profile: block_offset = offsetof(struct scenario, starting_profiles); break;
-	case _hs_type_conversation: block_offset = offsetof(struct scenario, ai_conversations); break;
 	default: return TRUE;
 	}
 
