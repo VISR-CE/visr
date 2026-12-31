@@ -1,5 +1,6 @@
 /* Reserve the guest arena and emulate Xbox pages on Apple's 16 KB pages. */
 #include "ios_host.h"
+#include "host_development_env.h"
 #include <mach/mach.h>
 #include <pthread.h>
 #include <signal.h>
@@ -96,8 +97,7 @@ static kern_return_t arena_map_anywhere(vm_address_t *arena, uint64_t size) {
     return KERN_SUCCESS;
 }
 
-static int env_set(const char *name) {
-    const char *value = getenv(name);
+static int switch_on(const char *value) {
     return value && *value && strcmp(value, "0");
 }
 
@@ -107,8 +107,8 @@ static int env_set(const char *name) {
    pointer inside the reservation. Logs nothing, so it can run before main.
    *aligned_result is the aligned attempt's result (KERN_FAILURE when skipped). */
 static kern_return_t arena_reserve(uint64_t short_size, vm_address_t *arena, uint64_t *size, kern_return_t *aligned_result) {
-    if (env_set("HALO_ARENA_SHORT")) host_arena_try_full = 0;
-    if (env_set("HALO_ARENA_UNALIGNED")) host_arena_force_unaligned = 1;
+    if (switch_on(host_development_getenv("HALO_ARENA_SHORT"))) host_arena_try_full = 0;
+    if (switch_on(host_development_getenv("HALO_ARENA_UNALIGNED"))) host_arena_force_unaligned = 1;
     kern_return_t result = KERN_FAILURE;
     *aligned_result = KERN_FAILURE;
     if (host_arena_try_full) {

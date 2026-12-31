@@ -89,6 +89,14 @@ def syntax_command(command: list[str]) -> list[str]:
     return [compiler, "-fsyntax-only", "-O0", "-Wno-everything", *flags]
 
 
+def without_environment(command: list[str]) -> list[str]:
+    """The command without the `env NAME=value ...` in front of it (tools/guest_epoch.py sets a unit's clock that way)"""
+    if command[:1] != ["env"]:
+        return command
+    start = next((i for i, word in enumerate(command) if i and not re.match(r"[A-Za-z_]\w*=", word)), len(command))
+    return command[start:]
+
+
 def guest_commands(root: Path) -> list[tuple[str, list[str]]]:
     """(source, compile command) of each C source the configured Apple guest compiles"""
     if not (root / "build.ninja").exists():
@@ -99,7 +107,7 @@ def guest_commands(root: Path) -> list[tuple[str, list[str]]]:
         file = entry["file"]
         if file.endswith(".c") and "build/ios/guest/obj/" in entry["command"]:
             # the compile; an assembly conversion and the assembler may follow it
-            commands.append((file, shlex.split(entry["command"].split(" && ")[0])))
+            commands.append((file, without_environment(shlex.split(entry["command"].split(" && ")[0]))))
     if not commands:
         raise SystemExit("guest_signatures: the configured build has no guest compile (build/ios/guest/obj): configure with python3 configure.py --ios")
     return commands

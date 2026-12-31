@@ -19,7 +19,7 @@ from .linux_build import (LINUX_PROFILE, auto_init_flags, MUSL_MATH_DIR, STB_VOR
                           game_sources, lto_mode, musl_math_cflags, musl_math_sources, pgo_mode, pgo_profile, profile_use_flags,
                           xdk_headers)
 from .ninja_syntax import Writer
-from .guest_epoch import ENVIRONMENT, guest_epoch_prefix
+from .guest_epoch import ENVIRONMENT, guest_epoch_prefix, source_commit_epoch, unit_epoch_prefix
 
 # A constant index past the end of an array is an error in every guest unit of our own: signalling kept seven topics
 # in a list of six, and the warnings being off hid it. `-w` would silence the error too, so the game and the platform
@@ -226,7 +226,9 @@ def layout_pad_flags(sln: Any) -> List[str]:
 def generate_ios_guest_build(n: Writer, sln: Any) -> None:
     if not getattr(sln, "ios", False):
         return
-    epoch_prefix = guest_epoch_prefix(os.environ.get(ENVIRONMENT))
+    pinned_epoch = os.environ.get(ENVIRONMENT)
+    epoch_prefix = guest_epoch_prefix(pinned_epoch)
+    commit_epoch = source_commit_epoch()
     config_path = LINUX_DIR / "port.json"
     if not config_path.is_file():
         return
@@ -317,7 +319,7 @@ def generate_ios_guest_build(n: Writer, sln: Any) -> None:
 
     n.rule(
         name="guest_cc",
-        command=(f"{epoch_prefix}{compile_launcher(sln)}$guest_cc -MMD -MF $out.d $cflags -S $in -o $out.darwin.s && "
+        command=(f"{epoch_prefix}$unit_epoch{compile_launcher(sln)}$guest_cc -MMD -MF $out.d $cflags -S $in -o $out.darwin.s && "
                  f"$python_converter {converter} $out.darwin.s $out.s && "
                  f"{epoch_prefix}$guest_cc --target=aarch64-none-elf -c $out.s -o $out"),
         description="IOS CC $out",
@@ -326,7 +328,7 @@ def generate_ios_guest_build(n: Writer, sln: Any) -> None:
     )
     n.rule(
         name="guest_bc",
-        command=f"{epoch_prefix}{compile_launcher(sln)}$guest_cc -MMD -MF $out.d $cflags -flto=full -c $in -o $out",
+        command=f"{epoch_prefix}$unit_epoch{compile_launcher(sln)}$guest_cc -MMD -MF $out.d $cflags -flto=full -c $in -o $out",
         description="IOS BC $out",
         depfile="$out.d",
         deps="gcc",
@@ -376,13 +378,17 @@ def generate_ios_guest_build(n: Writer, sln: Any) -> None:
         obj = obj_dir / prefix / Path(str(source).lstrip("/")).with_suffix(".o")
         if str(source).startswith(str(BUILD)):
             obj = obj_dir / prefix / source.relative_to(BUILD).with_suffix(".o")
+        variables = {"cflags": cflags}
+        unit_epoch = unit_epoch_prefix(Path(source), pinned_epoch, commit_epoch)
+        if unit_epoch:
+            variables["unit_epoch"] = unit_epoch
         if lto and whole:
             obj = obj.with_suffix(".bc")
             n.build(outputs=obj, rule="guest_bc", inputs=source, implicit=bitcode_implicit,
-                    variables={"cflags": cflags})
+                    variables=variables)
             return obj
         n.build(outputs=obj, rule="guest_cc", inputs=source, implicit=tool_implicit,
-                variables={"cflags": cflags})
+                variables=variables)
         return obj
 
     # musl

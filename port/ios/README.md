@@ -737,7 +737,7 @@ default size), follows the window when it's resized, and is letterboxed at 16:9;
   (needs a paid developer team), which signs with that entitlement. The build
   always signs with `increased-memory-limit`. `HALO_ARENA_SHORT=1` in the app's
   environment (`mac_run.py run --app-env HALO_ARENA_SHORT=1`) skips the 4 GB
-  attempts, to test the shorter reservation on a device that would grant 4 GB, and
+  attempts in a development build, to test the shorter reservation on a device that would grant 4 GB, and
   `HALO_ARENA_UNALIGNED=1` places the arena 0x7FFFC000 past a multiple of 4 GB, to test an unaligned arena
   on a device that would grant an aligned one.
 

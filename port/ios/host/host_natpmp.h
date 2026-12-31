@@ -77,6 +77,11 @@ PCP_UNSUPP_VERSION (a NAT-PMP router answering PCP, or the reverse) */
 int pcp_map_response(const unsigned char *packet, int size, const unsigned char *nonce, uint16_t internal_port,
 	int *result, uint16_t *external_port, uint32_t *external_address, uint32_t *lifetime);
 
+/* whether an IPv4 address (network byte order) cannot be reached from the
+internet: private, a provider's shared range (100.64.0.0/10), loopback,
+link-local, multicast, reserved or none at all */
+int natpmp_address_is_private(uint32_t address);
+
 /* a result code in words, for the log */
 const char *natpmp_result_text(int result);
 const char *pcp_result_text(int result);
@@ -86,7 +91,8 @@ const char *pcp_result_text(int result);
 /* the router maps a UDP port of its internet address (external_port
 first, then any) to port of this machine for NATPMP_LIFETIME seconds;
 blocks up to a few seconds. 1 on success, with the router's internet
-address, the port and the lifetime it gave; else 0 and why in error. Either
+address, the port and the lifetime it gave; else 0 and why in error (a
+router whose internet address is a private one counts as a failure). Either
 way *method is how it was asked last: 1 NAT-PMP, 2 PCP, 3 both, unanswered */
 int natpmp_map_udp(uint16_t port, uint16_t external_port, uint32_t *external_address, uint16_t *mapped_port,
 	uint32_t *lifetime, int *method, char *error, int error_size);

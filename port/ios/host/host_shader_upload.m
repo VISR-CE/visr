@@ -11,6 +11,7 @@
 #include "host_shader_official_maps.h"
 #include "host_data_updates.h"
 #include "host_benchmark.h"
+#include "host_development_env.h"
 #include "../../runtime/shader_observations.h"
 #include <TargetConditionals.h>
 #include <zlib.h>
@@ -358,7 +359,7 @@ void host_shader_upload_start(const char *guest_sha256) {
 #endif
         if(getenv("HALO_RUNNER") || getenv("HALO_BENCHMARK_SUITE") || getenv("HALO_RENDER_REPLAY") || getenv("HALO_PROBE"))eligible=NO;
 #if HALO_SHADER_UPLOAD_TESTING
-        if(getenv("HALO_SHADER_UPLOAD_TEST_OVERRIDE"))eligible=YES;
+        if(host_development_getenv("HALO_SHADER_UPLOAD_TEST_OVERRIDE"))eligible=YES;
 #endif
         guest=guest_sha256 ? @(guest_sha256) : @"";if(!hex(guest,64))eligible=NO;
         shader_observations_init(&collector);groups=[NSMutableDictionary dictionary];

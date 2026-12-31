@@ -5,6 +5,7 @@ port/linux/src/port_config_text.h), checked against the table here and against t
 escapes, multi-line literals, quoted keys, spaced headers, top-level dotted keys, quoted numbers, comments,
 inline tables, repeated tables and keys, and files that do not parse. */
 #include <assert.h>
+#include <locale.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -229,6 +230,8 @@ int main(void)
 
 	/* typed readers: only the TOML type counts, as in the game (a wrong type is the fallback) */
 	{
+		char number[32];
+
 		write_file("[test]\nflag = true\nno = false\ntext = \"true\"\nwhole = 7\nreal = 7.5\nneg = -3\n");
 		assert(host_config_boolean("test.flag", 0) == 1);
 		assert(host_config_boolean("test.no", 1) == 0);
@@ -240,6 +243,12 @@ int main(void)
 		assert(host_config_integer("test.real", 99) == 99);                                              /* a real is not a whole number */
 		assert(host_config_integer("test.text", 99) == 99 && host_config_integer("test.flag", 99) == 99);
 		assert(host_config_real("test.whole", 0) == 7.0 && host_config_real("test.real", 0) == 7.5);
+		/* ... and the region's decimal comma changes nothing, whoever set the locale */
+		assert(setlocale(LC_NUMERIC, "fr_FR.UTF-8") && strtod("7,5", NULL) == 7.5);
+		assert(host_config_real("test.real", 0) == 7.5);
+		host_config_string("test.real", "none", number, sizeof(number));
+		assert(!strcmp(number, "7.5"));
+		assert(setlocale(LC_NUMERIC, "C"));
 		unlink("config.toml");
 		assert(host_config_integer("test.whole", 5) == 5 && host_config_boolean("test.flag", 1) == 1);
 	}

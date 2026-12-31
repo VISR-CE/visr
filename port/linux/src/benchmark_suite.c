@@ -1226,3 +1226,12 @@ int benchmark_suite_running(void)
 }
 
 #endif
+
+/* xnet.c and network_server_message_handler.c: a benchmark's or a replay's game is this machine's own, so the network
+is not told of it. A network test beside one (debug.network_test) names a game another machine is meant to find, which
+only a suite overrides. The settings are asked, not the replay's state: the game is hosted before the replay starts */
+int benchmark_game_is_private(void)
+{
+	return benchmark_suite_running() || ((config_boolean("debug.benchmark") || *config_string("debug.input_replay")) &&
+		!*config_string("debug.network_test"));
+}
