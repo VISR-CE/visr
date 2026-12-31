@@ -671,7 +671,7 @@ void halo_screen_menu_window(int active);
 #include "menu_scale.h" /* port: shared content bounds and padding */
 void halo_screen_menu_content(float top, float bottom);
 void halo_screen_menu_visible_bounds(float *top, float *bottom);
-static void ui_widget_menu_content(struct widget_instance *widget);
+static void ui_widget_menu_content(struct widget_instance *widget, rectangle2d *clip);
 void ui_redraw_note(char const *tag_name, void const *hardware_format, long width, long height);
 long ui_redraw_touch_target_units(void);
 #include "rasterizer/rasterizer.h"
@@ -10143,7 +10143,7 @@ static void ui_widgets_process_mouse(
 	static short claim_controller = NONE;
 
 	/* port: use the same screen bounds for input and widget drawing. */
-	ui_widget_menu_content(virtual_keyboard_active() ? NULL : ui_mouse_menu());
+	ui_widget_menu_content(virtual_keyboard_active() ? NULL : ui_mouse_menu(), NULL);
 	if (!halo_ui_pointer_update(ui_mouse_menus_active(), &pointer) ||
 		virtual_keyboard_active() || !halo_ui_menus_hear_input())
 	{
@@ -10904,10 +10904,22 @@ static void menu_title_icon_draw(
 	draw_bitmap_in_rect(icon, &rect, NULL, clip, color, NULL, FALSE);
 }
 
+/* port: whether a widget covers the whole form of a split-screen view, as such
+a form's dim does; one view's fills are told by their 480 rows. */
+static boolean ui_widget_view_fill(struct ui_widget_definition const *definition)
+{
+	long width, height;
+
+	return halo_screen_menu_form(&width, &height) &&
+		definition->bounds.x1 - definition->bounds.x0 >= width &&
+		definition->bounds.y1 - definition->bounds.y0 >= height;
+}
+
 /* port: measure the active pause layout, including its title and button hints.
 Full-screen dims and the pausebox pieces are backdrop, not content. Use the
-same list window as rendering so hidden rows cannot enlarge the crop. */
-static void ui_widget_content_bounds(struct widget_instance *widget, long y, long *top, long *bottom)
+same list window as rendering so hidden rows cannot enlarge the crop. box: the
+pausebox pieces' own top and bottom. */
+static void ui_widget_content_bounds(struct widget_instance *widget, long y, long *top, long *bottom, long box[2])
 {
 	struct ui_widget_definition *definition;
 	struct widget_instance *child;
@@ -10923,27 +10935,41 @@ static void ui_widget_content_bounds(struct widget_instance *widget, long y, lon
 		tag_get_name(definition->background_bitmap.index);
 	if ((definition->text_font.index != NONE ||
 		(!widget->child && bitmap_name && !strstr(bitmap_name, "pausebox"))) &&
-		definition->bounds.y1 - definition->bounds.y0 < 480)
+		definition->bounds.y1 - definition->bounds.y0 < 480 &&
+		!ui_widget_view_fill(definition))
 	{
 		*top = MIN(*top, y + definition->bounds.y0);
 		*bottom = MAX(*bottom, y + definition->bounds.y1);
+	}
+	else if (bitmap_name && strstr(bitmap_name, "pausebox"))
+	{
+		box[0] = MIN(box[0], y + definition->bounds.y0);
+		box[1] = MAX(box[1], y + definition->bounds.y1);
 	}
 	window = widget->type == _ui_widget_type_column_list ?
 		pc_menu_list_window(widget->definition_tag_index) : 0;
 	if (window > 0)
 		count = column_list_window_begin(widget, definition, window, saved);
 	if (widget->type == _ui_widget_type_column_list)
-		ui_widget_content_bounds(widget->parameters.list.extended_description, y, top, bottom);
+		ui_widget_content_bounds(widget->parameters.list.extended_description, y, top, bottom, box);
 	for (child = widget->child; child; child = child->next)
-		ui_widget_content_bounds(child, y, top, bottom);
+		ui_widget_content_bounds(child, y, top, bottom, box);
 	if (count > 0)
 		column_list_window_end(widget, count, saved);
 }
 
-static void ui_widget_menu_content(struct widget_instance *widget)
+/* port: a pause box ends this far below its button hints; its picture's rows
+below that are empty, up to a texture of 256 (tools/port_settings.py). */
+#define PAUSE_BOX_FOOT 10
+
+/* port: clip, when given, is the form's own rectangle in a split-screen view,
+grown to let through a screen that reaches out of it: the view's fit
+(halo_screen_menu_window) brings all of it back inside the view. */
+static void ui_widget_menu_content(struct widget_instance *widget, rectangle2d *clip)
 {
-	long top = 480, bottom = 0;
+	long top = 480, bottom = 0, box[2] = { 480, 0 }, width, height;
 	char const *name = widget ? tag_get_name(widget->definition_tag_index) : NULL;
+	boolean split = halo_screen_menu_form(&width, &height), whole = FALSE;
 
 	/* Shared settings retain their front-end layout when opened over a game. */
 	if (name && (we_are_at_the_main_menu || strstr(name, "xbox\\") || !strncmp(name, "xbox/", 5) ||
@@ -10951,10 +10977,43 @@ static void ui_widget_menu_content(struct widget_instance *widget)
 	{
 		top = MENU_CONTENT_TOP;
 		bottom = MENU_CONTENT_BOTTOM;
+		whole = TRUE;
 	}
 	else
-		ui_widget_content_bounds(widget, 0, &top, &bottom);
+	{
+		/* (a box may start above a split-screen view's form) */
+		if (split)
+			bottom = -480;
+		ui_widget_content_bounds(widget, 0, &top, &bottom, box);
+		if (split && widget)
+		{
+			struct ui_widget_definition *definition = ui_widget_definition_get(widget->definition_tag_index);
+
+			whole = definition->bounds.y1 - definition->bounds.y0 > height && bottom > height;
+		}
+	}
 	halo_screen_menu_content((float)top, (float)bottom);
+	if (!split)
+		return;
+	if (box[1] > box[0] && bottom > top)
+	{
+		top = MIN(top, box[0]);
+		bottom = MAX(bottom, MIN(box[1], bottom + PAUSE_BOX_FOOT));
+	}
+	halo_screen_menu_extent((float)top, (float)bottom, whole);
+	if (!clip || bottom <= top)
+		return;
+	if (whole)
+	{
+		clip->x1 = MAX(clip->x1, 640);
+		clip->y1 = MAX(clip->y1, 480);
+	}
+	else if (top < 0 || bottom > height)
+	{
+		/* (each widget is clipped in its own coordinates) */
+		clip->y0 = (short)MIN(clip->y0, top);
+		clip->y1 = (short)MAX(clip->y1, MAX(bottom, bottom - top));
+	}
 }
 
 /* port: reuse the native cards and their game-data callbacks for every
@@ -11088,12 +11147,14 @@ static void ui_widget_screen_fill_kind(
 	boolean *wide,
 	boolean *tall)
 {
+	long width, height;
+	boolean split = halo_screen_menu_design(&width, &height) != 0;
 	boolean full_design = bounds->x0 <= 0 && bounds->y0 <= 0 &&
-		bounds->x1 >= 640 && bounds->y1 >= 480 && bitmap_width <= 16 &&
-		halo_screen_width() >= 640;
+		bounds->x1 >= width && bounds->y1 >= height && bitmap_width <= 16 &&
+		(split || halo_screen_width() >= 640);
 
-	*wide = full_design && (screen->x0 < 0 || screen->x1 > 640);
-	*tall = full_design && bitmap_height <= 16 && (screen->y0 < 0 || screen->y1 > 480);
+	*wide = full_design && (screen->x0 < 0 || screen->x1 > width);
+	*tall = full_design && bitmap_height <= 16 && (screen->y0 < 0 || screen->y1 > height);
 }
 
 /* port: a full-screen fill's rectangle (its bounds, or with at_edges its
@@ -11106,13 +11167,16 @@ static void ui_widget_screen_fill_extend(
 	boolean tall,
 	boolean at_edges)
 {
+	long width, height;
+
+	halo_screen_menu_design(&width, &height);
 	if (wide && (!at_edges || rect->x0 <= 0))
 		rect->x0 = (short)MIN(rect->x0, screen->x0);
-	if (wide && (!at_edges || rect->x1 >= 640))
+	if (wide && (!at_edges || rect->x1 >= width))
 		rect->x1 = (short)MAX(rect->x1, screen->x1);
 	if (tall && (!at_edges || rect->y0 <= 0))
 		rect->y0 = (short)MIN(rect->y0, screen->y0);
-	if (tall && (!at_edges || rect->y1 >= 480))
+	if (tall && (!at_edges || rect->y1 >= height))
 		rect->y1 = (short)MAX(rect->y1, screen->y1);
 }
 
@@ -11892,7 +11956,7 @@ void render_ui_widgets(
 					widget->local_player_index == 0;
 				/* port: whether the menus' redraw draws this screen
 				(port/linux/src/ui_redraw.c: not the main menu) */
-				ui_widget_menu_content(widget);
+				ui_widget_menu_content(widget, &bounds);
 				if (ui_mouse_noting_targets)
 				{
 					ui_touch_back_seen = FALSE;
@@ -11990,6 +12054,7 @@ void render_ui_widgets(
 		a camera cutout (halo_screen_menu_window), over the game as well as in the menus, with
 		the menus' usual content span (it has no widgets to give one) */
 		halo_screen_menu_content(MENU_CONTENT_TOP, MENU_CONTENT_BOTTOM);
+		halo_screen_menu_extent(MENU_CONTENT_TOP, MENU_CONTENT_BOTTOM, TRUE);
 		halo_screen_menu_window(1);
 		virtual_keyboard_render();
 		halo_screen_menu_window(0);

@@ -286,7 +286,8 @@ def test_pause_window_table(probe, content_top, content_bottom, height):
 def test_pause_content_comes_from_the_active_widgets(tmp_path):
     if not cc.available():
         pytest.skip('A C compiler is required for the pause bounds probe')
-    helper = probe_source.function('source/interface/ui_widget.c', 'ui_widget_content_bounds')
+    helper = '\n'.join(probe_source.function('source/interface/ui_widget.c', name)
+        for name in ('ui_widget_view_fill', 'ui_widget_content_bounds'))
     harness = r'''
 #include <assert.h>
 #include <string.h>
@@ -299,7 +300,7 @@ typedef int boolean;
 struct ref { int index; };
 struct ui_widget_definition {
     struct ref background_bitmap, text_font;
-    struct { short y0, y1; } bounds;
+    struct { short y0, y1, x0, x1; } bounds;
 };
 struct widget_instance {
     int visible, definition_tag_index, vertical_offset, type;
@@ -307,10 +308,14 @@ struct widget_instance {
     struct { struct { struct widget_instance *extended_description; } list; } parameters;
 };
 static struct ui_widget_definition definitions[] = {
-    {{0}, {NONE}, {0,480}}, {{1}, {NONE}, {0,256}},
-    {{NONE}, {0}, {0,30}}, {{NONE}, {0}, {0,26}},
-    {{NONE}, {0}, {0,30}}
+    {{0}, {NONE}, {0,480,0,640}}, {{1}, {NONE}, {0,256,0,640}},
+    {{NONE}, {0}, {0,30,0,320}}, {{NONE}, {0}, {0,26,0,320}},
+    {{NONE}, {0}, {0,30,0,320}}, {{0}, {NONE}, {0,240,0,320}}
 };
+/* a quarter view's form, while split */
+static int split;
+static int halo_screen_menu_form(long *width, long *height)
+{ *width = split ? 320 : 640; *height = split ? 240 : 480; return split; }
 static struct ui_widget_definition *ui_widget_definition_get(int i) { return &definitions[i]; }
 static const char *tag_get_name(int i) { return i == 1 ? "pause/pausebox_center" : "dim"; }
 static int pc_menu_list_window(int i) { (void)i; return 0; }
@@ -326,19 +331,30 @@ int main(void) {
     struct widget_instance title = {1,2,100,0,0,&hints,{{0}}};
     struct widget_instance box = {1,1,80,0,0,&title,{{0}}};
     struct widget_instance root = {1,0,20,0,&box,0,{{0}}};
-    long top = 480, bottom = 0;
-    ui_widget_content_bounds(&root, 0, &top, &bottom);
-    assert(top == 120 && bottom == 396);
+    long top = 480, bottom = 0, pieces[2] = {480, 0};
+    ui_widget_content_bounds(&root, 0, &top, &bottom, pieces);
+    assert(top == 120 && bottom == 396 && pieces[0] == 100 && pieces[1] == 356);
     hints.vertical_offset = 300;
     top = 480; bottom = 0;
-    ui_widget_content_bounds(&root, 0, &top, &bottom);
+    ui_widget_content_bounds(&root, 0, &top, &bottom, pieces);
     assert(top == 120 && bottom == 346);
     struct widget_instance description = {1,4,410,0,0,0,{{0}}};
     root.type = _ui_widget_type_column_list;
     root.parameters.list.extended_description = &description;
     top = 480; bottom = 0;
-    ui_widget_content_bounds(&root, 0, &top, &bottom);
+    ui_widget_content_bounds(&root, 0, &top, &bottom, pieces);
     assert(top == 120 && bottom == 460);
+    /* a split-screen form's dim is backdrop too, and content in one view */
+    struct widget_instance dim = {1,5,0,0,0,&hints,{{0}}};
+    struct widget_instance form = {1,0,0,0,&dim,0,{{0}}};
+    split = 1;
+    top = 480; bottom = -480;
+    ui_widget_content_bounds(&form, 0, &top, &bottom, pieces);
+    assert(top == 300 && bottom == 326);
+    split = 0;
+    top = 480; bottom = 0;
+    ui_widget_content_bounds(&form, 0, &top, &bottom, pieces);
+    assert(top == 0 && bottom == 326);
     return 0;
 }
 '''.replace('__HELPER__', helper)

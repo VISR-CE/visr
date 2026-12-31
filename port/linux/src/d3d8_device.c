@@ -806,14 +806,39 @@ keep their original viewport. ui_widget.c supplies each screen's content. */
 static int menu_window_drawing;
 static float menu_content_top = MENU_CONTENT_TOP, menu_content_bottom = MENU_CONTENT_BOTTOM;
 static int menu_content_active;
+/* The split-screen view whose menus are being drawn (halo_screen_ui_begin), in frame units; index NONE, the whole
+screen. */
+static struct { int index, x0, y0, x1, y1; } menu_view = {.index = -1};
+/* What a split-screen view's menu draws, top and bottom, in its form's units, which it may leave (halo_screen_menu_extent):
+none stated while bottom is not below top. */
+static float menu_extent[2];
+static int menu_whole_design;
+/* Between a menu too tall for its split-screen view, once scaled down, and that view's top and bottom. */
+#define MENU_VIEW_MARGIN 4.0f
 static float menu_height_points;
 /* A screen states its content before its window opens: never between halo_screen_menu_window(1) and (0), whose window
 is already worked out. */
 void halo_screen_menu_content(float top, float bottom)
 {
-	menu_content_active = bottom > top && top >= 0.0f && bottom <= 480.0f;
+	/* (a menu made for a split-screen view may be taller than the view) */
+	if (menu_view.index >= 0)
+		menu_content_active = bottom > top && top >= -480.0f && bottom <= 960.0f;
+	else
+		menu_content_active = bottom > top && top >= 0.0f && bottom <= 480.0f;
+	menu_extent[0] = menu_extent[1] = 0.0f;
+	menu_whole_design = 0;
 	menu_content_top = menu_content_active ? top : MENU_CONTENT_TOP;
 	menu_content_bottom = menu_content_active ? bottom : MENU_CONTENT_BOTTOM;
+}
+
+/* Called after halo_screen_menu_content, for a split-screen view's fit alone. top and bottom: all the menu draws but its
+dim, so its box as well as its content. whole_design: the screen is a full-screen one (640x480), not one made for the
+view. */
+void halo_screen_menu_extent(float top, float bottom, int whole_design)
+{
+	menu_extent[0] = top;
+	menu_extent[1] = bottom;
+	menu_whole_design = whole_design;
 }
 
 static void menu_whole_window(float *top, float *zoom)
@@ -884,8 +909,143 @@ static void menu_whole_window(float *top, float *zoom)
 	}
 }
 
-/* A menu point is drawn at to + (point - from) * zoom, in menu units unzoomed. */
-struct menu_window { float from[2], to[2], zoom, safe[4]; };
+/* A menu point is drawn at to + (point - from) * zoom, in menu units unzoomed. safe and view are the safe area and
+the part of the screen the menu has, left, right, top and bottom, in the same units; origin is where the view's own
+corner is drawn unzoomed: nonzero only in a split-screen view, whose points count from there. */
+struct menu_window { float from[2], to[2], zoom, safe[4], view[4], origin[2]; };
+
+/* The pointer is the first player's (ui_mouse_noting_targets), and is read between draws, when no view is current: it
+goes by the window that player's menus were last drawn through while the screen is split. */
+static struct menu_window menu_pointer_window;
+static int menu_pointer_window_held;
+
+/* view: a view's index and rectangle, or a negative index (with an empty rectangle) once it is drawn. A rectangle
+that is the whole screen is no split. */
+void halo_screen_menu_view(int view, int x0, int y0, int x1, int y1)
+{
+	int drawn = x1 > x0 && y1 > y0;
+	int split = drawn && !ui_surface_own && (x1 - x0 < halo_ui_surface_width() || y1 - y0 < 480);
+
+	menu_view.index = split ? view : -1;
+	menu_view.x0 = x0;
+	menu_view.y0 = y0;
+	menu_view.x1 = x1;
+	menu_view.y1 = y1;
+	if (drawn && !split && view <= 0)
+		menu_pointer_window_held = 0;
+}
+
+/* The form a screen made for the current view has: 640x480, halved each way the view is at most half the screen (the
+disc's half- and quarter-screen dialogs). */
+int halo_screen_menu_form(long *width, long *height)
+{
+	*width = 640;
+	*height = 480;
+	if (menu_view.index < 0)
+		return 0;
+	/* (an odd screen's halves differ by one) */
+	if ((menu_view.x1 - menu_view.x0) * 2 <= halo_ui_surface_width() + 1)
+		*width = 320;
+	if ((menu_view.y1 - menu_view.y0) * 2 <= 480 + 1)
+		*height = 240;
+	return 1;
+}
+
+/* The design space of the screen being drawn: the view's form, or the whole 640x480 for a full-screen design opened
+in a smaller view (the settings screens), which halo_screen_menu_extent tells. */
+int halo_screen_menu_design(long *width, long *height)
+{
+	int split = halo_screen_menu_form(width, height);
+
+	if (split && menu_whole_design)
+	{
+		*width = 640;
+		*height = 480;
+	}
+	return split;
+}
+
+/* Fits one axis of a menu into a view: the largest zoom, never above 1, at which its body (the form, or a taller box)
+lies inside view and its content inside safe. */
+static float menu_view_zoom(float const body[2], float const content[2], float const view[2], float const safe[2])
+{
+	float zoom = fminf(1.0f, (view[1] - view[0]) / (body[1] - body[0]));
+
+	if (safe[1] > safe[0])
+	{
+		zoom = fminf(zoom, (safe[1] - safe[0]) / (content[1] - content[0]));
+		if (content[1] > body[0])
+			zoom = fminf(zoom, (safe[1] - view[0]) / (content[1] - body[0]));
+		if (body[1] > content[0])
+			zoom = fminf(zoom, (view[1] - safe[0]) / (body[1] - content[0]));
+	}
+	return zoom;
+}
+
+/* Where the form's own zero goes on that axis: its body centered in the view, moved only as far as the safe area
+asks. */
+static float menu_view_place(float const body[2], float const content[2], float const view[2], float const safe[2], float zoom)
+{
+	float place = (view[0] + view[1] - (body[0] + body[1]) * zoom) * 0.5f;
+
+	place = fminf(place, safe[1] - content[1] * zoom);
+	place = fmaxf(place, safe[0] - content[0] * zoom);
+	return fmaxf(view[0] - body[0] * zoom, fminf(place, view[1] - body[1] * zoom));
+}
+
+/* A split-screen view's window: the view's whole form (halo_screen_menu_design) inside the view, or the menu's box
+where that is taller than the form, scaled down with everything in it when the view cannot hold it; its content clear of
+the insets on the sides where the view reaches the screen's edge. The insets, like the frame, are the whole screen's;
+the sides between views have none. */
+static void menu_view_geometry(struct menu_window *window, float const insets[4], float side)
+{
+	int width = halo_ui_surface_width(), portrait = width < 640;
+	float fit = portrait ? halo_ui_layout_scale(width) : 1.0f;
+	float start[2] = {portrait ? 0.0f : (float)halo_ui_layout_margin(width),
+		portrait ? (float)halo_ui_layout_y_offset(width) : 0.0f};
+	float across[2] = {0.0f, 640.0f}, down[2] = {0.0f, 480.0f}, content[2], tall[2];
+	long columns, rows;
+	int edge;
+
+	halo_screen_menu_design(&columns, &rows);
+	across[1] = (float)columns;
+	down[1] = (float)rows;
+	if (!menu_whole_design && menu_extent[1] > menu_extent[0] && (menu_extent[0] < 0.0f || menu_extent[1] > down[1]))
+	{
+		down[0] = menu_extent[0];
+		down[1] = menu_extent[1];
+	}
+	content[0] = menu_content_active ? menu_content_top : down[0];
+	content[1] = menu_content_active ? menu_content_bottom : down[1];
+	window->origin[0] = (float)menu_view.x0;
+	window->origin[1] = (float)menu_view.y0;
+	window->view[0] = (float)menu_view.x0;
+	window->view[1] = (float)menu_view.x1;
+	window->view[2] = (float)menu_view.y0;
+	window->view[3] = (float)menu_view.y1;
+	window->safe[0] = fmaxf(window->view[0], side);
+	window->safe[1] = fminf(window->view[1], (float)width - side);
+	window->safe[2] = fmaxf(window->view[2], insets[2] * 480.0f);
+	window->safe[3] = fminf(window->view[3], (1.0f - insets[3]) * 480.0f);
+	for (edge = 0; edge < 4; edge++)
+	{
+		window->view[edge] = (window->view[edge] - start[edge / 2]) / fit;
+		window->safe[edge] = (window->safe[edge] - start[edge / 2]) / fit;
+	}
+	tall[0] = window->view[2];
+	tall[1] = window->view[3];
+	if (down[1] - down[0] > tall[1] - tall[0])
+	{
+		tall[0] += MENU_VIEW_MARGIN;
+		tall[1] -= MENU_VIEW_MARGIN;
+	}
+	window->zoom = fminf(menu_view_zoom(across, across, &window->view[0], &window->safe[0]),
+		menu_view_zoom(down, content, tall, &window->safe[2]));
+	window->from[0] = window->from[1] = 0.0f;
+	window->to[0] = menu_view_place(across, across, &window->view[0], &window->safe[0], window->zoom);
+	window->to[1] = menu_view_place(down, content, tall, &window->safe[2], window->zoom);
+	menu_height_points = portrait ? 0.0f : ui_surface_points();
+}
 
 static void menu_window_geometry(struct menu_window *window)
 {
@@ -895,6 +1055,11 @@ static void menu_window_geometry(struct menu_window *window)
 	ui_surface_insets(insets);
 	/* (the cutout can be on either side) */
 	side = (insets[0] > insets[1] ? insets[0] : insets[1]) * width;
+	if (menu_view.index >= 0)
+	{
+		menu_view_geometry(window, insets, side);
+		return;
+	}
 	menu_whole_window(&top, &zoom);
 	window->zoom = zoom > 0.0f ? zoom : 1.0f;
 	window->from[0] = window->to[0] = center;
@@ -904,6 +1069,11 @@ static void menu_window_geometry(struct menu_window *window)
 	window->safe[1] = width - side - margin;
 	window->safe[2] = insets[2] * 480.0f;
 	window->safe[3] = (1.0f - insets[3]) * 480.0f;
+	window->view[0] = -margin;
+	window->view[1] = width - margin;
+	window->view[2] = 0.0f;
+	window->view[3] = 480.0f;
+	window->origin[0] = window->origin[1] = 0.0f;
 }
 
 static struct menu_window menu_drawn = {.zoom = 1.0f};
@@ -924,6 +1094,13 @@ void halo_screen_menu_window(int active)
 {
 	if (active)
 		menu_window_geometry(&menu_drawn);
+	if (active && menu_view.index == 0)
+	{
+		menu_pointer_window = menu_drawn;
+		menu_pointer_window_held = 1;
+	}
+	else if (active && menu_view.index < 0 && !ui_surface_own)
+		menu_pointer_window_held = 0;
 	menu_window_drawing = active != 0;
 }
 
@@ -934,6 +1111,21 @@ static void menu_window_draw(float from[2], float to[2], float *zoom)
 	float scale[2] = {ui_surface_own ? ui_surface.columns / ui_surface.width : 1.0f, ui_surface_scale()};
 	float origin[2] = {ui_surface_own ? ui_surface.x : 0.0f, ui_surface_own ? ui_surface.y : 0.0f};
 
+	if (menu_view.index >= 0)
+	{
+		/* (in portrait these units are the fitted design's, moved down the screen) */
+		int width = halo_ui_surface_width();
+		float fit = width < 640 ? halo_ui_layout_scale(width) : 1.0f;
+
+		origin[0] = margin;
+		origin[1] = width < 640 ? (float)halo_ui_layout_y_offset(width) : 0.0f;
+		from[0] = origin[0] + (menu_drawn.origin[0] + menu_drawn.from[0]) * fit;
+		from[1] = origin[1] + (menu_drawn.origin[1] + menu_drawn.from[1]) * fit;
+		to[0] = origin[0] + menu_drawn.to[0] * fit;
+		to[1] = origin[1] + menu_drawn.to[1] * fit;
+		*zoom = menu_drawn.zoom;
+		return;
+	}
 	/* (portrait's fit is the span's own: halo_screen_ui_offset) */
 	if (halo_ui_surface_width() < 640)
 		origin[0] += halo_ui_surface_width() * 0.5f - menu_drawn.to[0];
@@ -949,7 +1141,9 @@ static struct menu_window menu_window_now(void)
 {
 	struct menu_window window = menu_drawn;
 
-	if (!menu_window_drawing)
+	if (!menu_window_drawing && menu_view.index < 0 && menu_pointer_window_held)
+		window = menu_pointer_window;
+	else if (!menu_window_drawing)
 		menu_window_geometry(&window);
 	return window;
 }
@@ -969,7 +1163,8 @@ the menu window's zoom about column 320 and from its top row (the drawing coeffi
 menu_window_pointer, which inverts them), or, in portrait, fitted to the width and centered down the screen
 (halo_ui_layout.h). A screen column s in the centered design's units, -halo_ui_layout_margin at the left edge,
 is menu column c + (s - c) / zoom, about the screen's center c (halo_ui_layout_center); a screen row r is menu row top + r / zoom. The safe area takes the
-larger side inset on both sides, as the zoom does. */
+larger side inset on both sides, as the zoom does. In a split-screen view the screen is that view, whichever way up the
+window is. */
 void halo_screen_menu_screen_rect(int zoomed, struct halo_menu_screen *screen)
 {
 	float width = (float)halo_ui_surface_width();
@@ -978,7 +1173,7 @@ void halo_screen_menu_screen_rect(int zoomed, struct halo_menu_screen *screen)
 
 	ui_surface_insets(insets);
 	side = insets[0] > insets[1] ? insets[0] : insets[1];
-	if (width < 640.0f)
+	if (width < 640.0f && menu_view.index < 0)
 	{
 		/* portrait: the design fits the width, centered down the screen; the screen is that tall in menu rows */
 		float fit = halo_ui_layout_scale((int)width), offset = halo_ui_layout_y_offset((int)width);
@@ -995,7 +1190,6 @@ void halo_screen_menu_screen_rect(int zoomed, struct halo_menu_screen *screen)
 	else
 	{
 		struct menu_window window;
-		float margin = (float)halo_ui_layout_margin(halo_ui_surface_width());
 		int edge;
 
 		if (zoomed)
@@ -1004,14 +1198,17 @@ void halo_screen_menu_screen_rect(int zoomed, struct halo_menu_screen *screen)
 		{
 			menu_window_geometry(&window);
 			window.zoom = 1.0f;
-			window.from[1] = window.to[1] = 0.0f;
+			window.from[1] = 0.0f;
+			window.to[1] = window.origin[1];
+			if (menu_view.index >= 0)
+				window.to[0] = window.origin[0];
 		}
-		x[0] = -margin;
-		x[1] = width - margin;
+		x[0] = window.view[0];
+		x[1] = window.view[1];
 		x[2] = window.safe[0];
 		x[3] = window.safe[1];
-		y[0] = 0.0f;
-		y[1] = 480.0f;
+		y[0] = window.view[2];
+		y[1] = window.view[3];
 		y[2] = window.safe[2];
 		y[3] = window.safe[3];
 		for (edge = 0; edge < 4; edge++)
@@ -1035,8 +1232,8 @@ void halo_screen_menu_visible_bounds(float *top, float *bottom)
 {
 	struct menu_window window = menu_window_now();
 
-	*top = window.from[1] - window.to[1] / window.zoom;
-	*bottom = *top + 480.0f / window.zoom;
+	*top = window.from[1] + (window.view[2] - window.to[1]) / window.zoom;
+	*bottom = *top + (window.view[3] - window.view[2]) / window.zoom;
 }
 
 /* Undo precisely the widget-only viewport zoom after the display blit and
@@ -1045,7 +1242,10 @@ static void menu_window_pointer(struct halo_ui_pointer *pointer)
 {
 	struct menu_window window;
 
-	menu_window_geometry(&window);
+	if (menu_pointer_window_held)
+		window = menu_pointer_window;
+	else
+		menu_window_geometry(&window);
 	pointer->x = (short)floorf(window.from[0] + (pointer->x - window.to[0]) / window.zoom);
 	pointer->y = (short)floorf(window.from[1] + (pointer->y - window.to[1]) / window.zoom);
 	pointer->click_x = (short)floorf(window.from[0] + (pointer->click_x - window.to[0]) / window.zoom);

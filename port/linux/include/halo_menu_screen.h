@@ -17,4 +17,15 @@ struct halo_menu_screen
    widgets, their pointer and the in-game keyboard see it; 0 for a draw outside it (the fade) */
 void halo_screen_menu_screen_rect(int zoomed, struct halo_menu_screen *screen);
 
+/* The size of a screen made for the view being drawn (640x480, or half of either in a split-screen view), and of the
+   design the screen being drawn has (the same, but 640x480 for a full-screen design in a smaller view). Both return
+   whether the view is one of a split screen. */
+int halo_screen_menu_form(long *width, long *height);
+int halo_screen_menu_design(long *width, long *height);
+
+/* What the screen being drawn draws from top to bottom (its box, not its dim), in its form's units, and whether it is a
+   full-screen design rather than one made for the view; a split-screen view's fit alone uses it. Stated after
+   halo_screen_menu_content, which clears it. */
+void halo_screen_menu_extent(float top, float bottom, int whole_design);
+
 #endif

@@ -201,13 +201,17 @@ boolean halo_screen_ui_begin(short view, rectangle2d *bounds)
 		surface_hold(&surface, &layout, &layout);
 		if (bounds)
 			*bounds = layout;
+		halo_screen_menu_view(view, layout.x0, layout.y0, layout.x1, layout.y1);
 	}
+	else if (bounds && !held)
+		halo_screen_menu_view(view, bounds->x0, bounds->y0, bounds->x1, bounds->y1);
 	halo_screen_ui_offset(TRUE);
 	return own;
 }
 
 void halo_screen_ui_end(void)
 {
+	halo_screen_menu_view(NONE, 0, 0, 0, 0);
 	halo_screen_ui_offset(FALSE);
 	surface_release();
 }
