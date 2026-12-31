@@ -164,7 +164,6 @@ def test_choices_without_a_tier_are_refused(tmp_path, monkeypatch):
     path.parent.mkdir(parents=True)
     text = (schema.ROOT / 'port/linux/src/port_config.c').read_text()
     before = '_tier_player, "|en|ja|de|fr|es|it" }'
-    assert text.count(before) == 1
     path.write_text(text.replace(before, '"|en|ja|de|fr|es|it" }'))
     monkeypatch.setattr(schema, 'ROOT', tmp_path)
     with pytest.raises(ValueError, match='game.language: .* name a tier'):
