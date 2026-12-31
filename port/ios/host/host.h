@@ -24,12 +24,13 @@ void host_logf(int priority, const char *format, ...) __attribute__((format(prin
 /* one line (no newline) into ios-runtime.log alone: host_log_file.c, which bounds the file */
 void host_log_file_line(const char *text);
 /* around a name, a join code or a link in host_logf's format ("found " HOST_LOG_PRIVATE): the copy of the log
-that SEND LOG uploads leaves it out (host_log_redact.c) */
+that SEND LOG uploads leaves it out (host_log_redact.c), and keeps the rest of the line. The control character
+tells the mark's end from a bracket in the text; a mark without its end takes the rest of its line along */
 #define HOST_LOG_PRIVATE_OPEN "[private "
-#define HOST_LOG_PRIVATE HOST_LOG_PRIVATE_OPEN "%s]"
+#define HOST_LOG_PRIVATE_CLOSE "\x1f]"
+#define HOST_LOG_PRIVATE HOST_LOG_PRIVATE_OPEN "%s" HOST_LOG_PRIVATE_CLOSE
 /* a failure: the domain and the code, which the sent copy keeps, then the system's own words, which can quote a file, a
-disk or an account: host_logf(HOST_LOG_WARN, "not saved: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error)). Any other mark
-on the line goes after it: the sent copy loses everything from the first mark on */
+disk or an account: host_logf(HOST_LOG_WARN, "not saved: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error)) */
 #define HOST_LOG_FAILURE "%s %ld " HOST_LOG_PRIVATE
 #define HOST_LOG_FAILURE_OF(error) \
 	(error).domain.UTF8String ?: "no error given", (long)(error).code, (error).localizedDescription.UTF8String ?: ""

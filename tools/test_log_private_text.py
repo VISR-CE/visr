@@ -31,8 +31,6 @@ MAP_FILE_TEXT = re.compile(r'\b(?:name|path|reason|error|fileSystemRepresentatio
 TEXTURE_ERROR = re.compile(r'\bd->hash\b|the loading picture could not be made')
 # the system's own words for a failure can quote a file, a disk, or an account; Metal's name shaders and pipelines
 SYSTEM_TEXT = re.compile(r'\b(?:localizedDescription|localizedFailureReason|exception\.reason)\b')
-# the sent copy leaves out everything from a line's first mark to its last bracket, so a failure's code comes first
-HIDDEN_FAILURE = re.compile(r'\bHOST_LOG_PRIVATE\b.*\b(HOST_LOG_FAILURE)\b', re.DOTALL)
 # these arguments belong to HOST_LOG_FAILURE, which marks the words
 FAILURE_ARGUMENTS = re.compile(r'\bHOST_LOG_FAILURE_OF\b')
 METAL_FILES = {'gpu_metal.m'}
@@ -95,9 +93,6 @@ def unmarked(path, text, pattern=CALL):
         if at is None:
             printed = arguments
         else:
-            hidden = HIDDEN_FAILURE.search(arguments[at])
-            if hidden:
-                yield f'{path}:{line}: {hidden.group(1)} after another mark'
             marks = is_marked(arguments[at])
             values = arguments[at + 1:]
             printed = values if len(marks) != len(values) else [
@@ -160,13 +155,6 @@ def test_a_marked_failure_does_not_hide_an_unmarked_name():
     assert list(unmarked(Path('a.m'), call)) == ['a.m:1: map_name']
 
 
-def test_a_failure_after_another_mark_is_found():
-    call = 'platform_log("folder " HOST_LOG_PRIVATE ": " HOST_LOG_FAILURE, path, HOST_LOG_FAILURE_OF(error));'
-    assert list(unmarked(Path('a.m'), call)) == ['a.m:1: HOST_LOG_FAILURE after another mark']
-    call = 'platform_log("failed: " HOST_LOG_FAILURE ", " HOST_LOG_PRIVATE, HOST_LOG_FAILURE_OF(error), path);'
-    assert not list(unmarked(Path('a.m'), call))
-
-
 def test_a_condition_is_not_printed():
     assert not list(unmarked(Path('a.m'), 'platform_log("%s", target.path ? "yes" : "no");'))
     assert list(unmarked(Path('a.m'), 'platform_log("%s", target.path ?: "none");')) == ['a.m:1: path']
@@ -201,7 +189,8 @@ def test_the_failure_format_marks_the_systems_words(tmp_path):
              includes=[ROOT / 'port/ios/host', ROOT / 'port/runtime/include'],
              options=['-fobjc-arc', '-framework', 'Foundation'], apple=True)
     lines = subprocess.run([tmp_path / 'driver'], check=True, capture_output=True, text=True).stdout.splitlines()
-    assert lines == ["not saved: a.domain -7 [private Sam's Disk is full]", 'not saved: no error given 0 [private ]']
+    assert lines == ["not saved: a.domain -7 [private Sam's Disk is full\x1f]",
+                     'not saved: no error given 0 [private \x1f]']
 
 
 def test_sent_logs_are_redacted():

@@ -335,7 +335,7 @@ static void external_fit(UIView *root) {
 static NSString *audio_route_text(void) {
     NSMutableArray<NSString *> *ports=[NSMutableArray array];
     for(AVAudioSessionPortDescription *port in AVAudioSession.sharedInstance.currentRoute.outputs)
-        [ports addObject:[NSString stringWithFormat:@"%@:" HOST_LOG_PRIVATE_OPEN "%@:%@]",port.portType,port.UID,port.portName]];
+        [ports addObject:[NSString stringWithFormat:@"%@:" HOST_LOG_PRIVATE_OPEN "%@:%@" HOST_LOG_PRIVATE_CLOSE,port.portType,port.UID,port.portName]];
     return [ports componentsJoinedByString:@", "];
 }
 /* an output that carries a display or a car as well as sound: a route change to or from one reopens the sound

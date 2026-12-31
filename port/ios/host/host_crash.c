@@ -563,7 +563,7 @@ static void log_messages(const char *messages)
 		size_t length = strcspn(line, "\r\n"), plain = halt_location(line);
 
 		if (length)
-			host_logf(HOST_LOG_ERROR, "%.*s" HOST_LOG_PRIVATE_OPEN "%.*s]", (int)plain, line, (int)(length - plain), line + plain);
+			host_logf(HOST_LOG_ERROR, "%.*s" HOST_LOG_PRIVATE_OPEN "%.*s" HOST_LOG_PRIVATE_CLOSE, (int)plain, line, (int)(length - plain), line + plain);
 		line += length;
 		line += strspn(line, "\r\n");
 	}

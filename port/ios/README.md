@@ -504,9 +504,12 @@ the earlier part as `ios-runtime.rotated.log`), has the link itself (`join link:
 lines (`halo-linux:`: frame pacing, the external display's rate, dynamic resolution).
 In the builds that deliver performance reports, the menus' SEND LOG row uploads these logs to the app's iCloud
 container (a `GameLog` record, `host/host_log_send.m`) when the player presses it, and shows a code, which names the record.
-What is sent leaves out device names, join codes and links, network addresses, and folder names that can name
-somebody (`host/host_log_redact.c`); the files on the device keep them. A log that does
-not start with `HOST_LOG_MARKER` is from a build before these marks, and only its name and size go. Log such text with `HOST_LOG_PRIVATE`.
+What is sent leaves out device names, host names, network and hardware addresses, email addresses, join codes,
+passwords, links, and folder and file names that can name somebody, wherever they are on a line
+(`host/host_log_redact.c`; `tests/log_redact_lines.h` lists examples); the files on the device keep them. Free text
+that has no such pattern, such as a player's name, needs a mark: log it with `HOST_LOG_PRIVATE`. A log that does
+not start with `HOST_LOG_MARKER` is from a build before these marks, and only its name and
+size go.
 Internet play reaches the brokers and the host over the internet, which
 needs no Local Network permission; only a host on the same network as the
 device is reached through it, and the join keeps trying for 90 seconds,

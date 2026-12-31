@@ -104,7 +104,7 @@ void host_join_link_open(const char *url)
 		return;
 	if (parsed < 0)
 	{
-		host_logf(HOST_LOG_WARN, "join link: ignored a halo: link that is not a join link " HOST_LOG_PRIVATE_OPEN "%.80s]", url);
+		host_logf(HOST_LOG_WARN, "join link: ignored a halo: link that is not a join link " HOST_LOG_PRIVATE_OPEN "%.80s" HOST_LOG_PRIVATE_CLOSE, url);
 		refused_waiting = 1;
 		return;
 	}
