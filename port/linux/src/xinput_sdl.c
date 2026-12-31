@@ -2327,6 +2327,22 @@ int halo_look_stick_latest(float *read_x, float *read_y, float *now_x, float *no
 	return 1;
 }
 
+#ifdef HALO_IOS
+/* the host's Start for a player taken away from the game (host_auto_pause.h): not a controller's, so it changes no
+glyphs. It goes to the first port with a local player on it, since the game takes Start as PAUSE only from such a
+port; with no such port the first one reads it, and the gate's 0 drops it */
+static void host_pause_start(int port, XINPUT_GAMEPAD *pad)
+{
+	int halo_external_pause_allowed(void);
+	short halo_external_pause_port(void);
+	int host_auto_pause_start(int allow_pause);
+	short pause_port = halo_external_pause_port();
+
+	if (port == (pause_port < 0 ? 0 : pause_port) && host_auto_pause_start(halo_external_pause_allowed()))
+		pad->wButtons |= XINPUT_GAMEPAD_START;
+}
+#endif
+
 DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 {
 	int port = controller_port(device);
@@ -2393,14 +2409,6 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 			sense_gamepad_state(input.menus != FALSE, &activity);
 			glyph_pad_activity(&sense_use, &activity);
 		}
-		{
-			/* the host's Start for a player taken away from the game
-			(host_auto_pause.h): not a controller's, so it changes no glyphs */
-			int halo_external_pause_allowed(void);
-			int host_auto_pause_start(int allow_pause);
-			if (host_auto_pause_start(halo_external_pause_allowed()))
-				state->Gamepad.wButtons |= XINPUT_GAMEPAD_START;
-		}
 #endif
 		probe_policy = mp_benchmark_probe_or_test_gamepad(&state->Gamepad, port);
 		if (abs(state->Gamepad.sThumbRX) > STICK_AIMING_DEFLECTION ||
@@ -2443,6 +2451,10 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 	{
 		sdl_gamepad_state(port_gamepad(gamepads, count, port), &state->Gamepad);
 	}
+
+#ifdef HALO_IOS
+	host_pause_start(port, &state->Gamepad);
+#endif
 
 	/* (a closed Duo's second player: ui_surface.c. After scripted and replayed input too, on purpose: a test hears what a
 	player would) */

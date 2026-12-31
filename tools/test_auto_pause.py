@@ -42,11 +42,16 @@ class AutoPauseTests(unittest.TestCase):
     def test_what_the_game_reports(self):
         """The game's answer, run: nothing where Start would not open the pause menu (the scores of a finished
         multiplayer game take it as PICK GAME), the menu level in a network session, the stopping level locally."""
-        function = probe_source.inline("port/linux/game/scene_class.c", "halo_external_pause_allowed")
+        function = "\n".join(probe_source.inline("port/linux/game/scene_class.c", name)
+                             for name in ("halo_external_pause_port", "halo_external_pause_allowed"))
         program = """#include <assert.h>
 #include "host_auto_pause.h"
-enum { CONFIG_SCENE_GAMEPLAY = 7, _game_connection_local = 0 };
+enum { CONFIG_SCENE_GAMEPLAY = 7, _game_connection_local = 0, MAXIMUM_NUMBER_OF_LOCAL_PLAYERS = 4, NONE = -1 };
+typedef unsigned char boolean;
 static int in_progress, time_paused, widgets, start_ignored, scene, engine_allows, connection;
+static int pads, players; /* fake: one bit per controller port */
+static boolean input_has_gamepad(short port) { return pads >> port & 1; }
+static boolean local_player_exists(long port) { return players >> port & 1; }
 static int game_in_progress(void) { return in_progress; }
 static int game_time_get_paused(void) { return time_paused; }
 static int ui_widgets_active(void) { return widgets; }
@@ -56,7 +61,7 @@ static int game_engine_allow_pause(void) { return engine_allows; }
 static int game_connection(void) { return connection; }
 static void playing(void) {
     in_progress = 1, time_paused = 0, widgets = 0, start_ignored = 0, scene = CONFIG_SCENE_GAMEPLAY;
-    engine_allows = 1, connection = 0;
+    engine_allows = 1, connection = 0, pads = 1, players = 1;
 }
 __FUNCTION__
 int main(void) {
@@ -70,6 +75,13 @@ int main(void) {
     playing(); widgets = 1; assert(halo_external_pause_allowed() == 0);
     /* the game drops a Start pressed now, so the host waits and asks on a later frame */
     playing(); start_ignored = 1; assert(halo_external_pause_allowed() == 0);
+    /* whose Start: the first port with a controller and a local player, the game's own test */
+    playing(); assert(halo_external_pause_port() == 0);
+    playing(); pads = 6, players = 5; assert(halo_external_pause_port() == 2);
+    assert(halo_external_pause_allowed() == HOST_AUTO_PAUSE_STOPS);
+    playing(); pads = 2, players = 1; assert(halo_external_pause_port() == NONE);
+    assert(halo_external_pause_allowed() == 0);
+    playing(); in_progress = 0; assert(halo_external_pause_port() == NONE);
     playing(); scene = CONFIG_SCENE_GAMEPLAY + 1; assert(halo_external_pause_allowed() == 0);
     return 0;
 }

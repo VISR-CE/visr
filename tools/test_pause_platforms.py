@@ -7,11 +7,14 @@ with the window out of sight. The press is one shared latch (`host_auto_pause.c`
 one's pad, and every platform reports its frames to the one gate."""
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from c_probe import run_probe  # noqa: E402
+from probekit import cc  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -57,16 +60,47 @@ class PausePlatformsTests(unittest.TestCase):
                 for text in every(path, "host_touch_replay_active"):
                     self.assertIn("host_auto_pause_replay(active)", text)
 
-    def test_the_game_reads_the_press_as_player_one(self):
-        text = masked("port/linux/src/xinput_sdl.c")
-        read = "host_auto_pause_start(halo_external_pause_allowed())"
-        self.assertEqual(text.count(read), 1)
-        use = text.index(read)
-        self.assertIn("XINPUT_GAMEPAD_START", text[use:use + 120])
-        # inside the first player's Apple block: the nearest branch on the port above it is port 0's
-        above = text[:use]
-        self.assertNotIn("#endif", above[above.rindex("#ifdef HALO_IOS"):])
-        self.assertEqual(re.findall(r"\bif \(port[^)]*\)", above)[-1], "if (port == 0)")
+    def test_the_game_reads_the_press_for_the_player_who_can_pause(self):
+        """The read, run: the press lands on the port the game names and nowhere else, keeps the buttons the
+        controller holds, is read with what Start would do now, and falls to the first port when no port can
+        pause (so a press granted earlier is still read and dropped)."""
+        path = "port/linux/src/xinput_sdl.c"
+        program = """#include <assert.h>
+enum { XINPUT_GAMEPAD_START = 0x10, HELD = 0x4001 };
+typedef struct { unsigned short wButtons; } XINPUT_GAMEPAD;
+static int pause_port, allowed, pressed, told = -1; /* fake: the game's answers and the host's latch */
+int halo_external_pause_allowed(void) { return allowed; }
+short halo_external_pause_port(void) { return (short)pause_port; }
+int host_auto_pause_start(int allow_pause) { int was = pressed; told = allow_pause; pressed = 0; return was; }
+__FUNCTION__
+static unsigned short read_port(int port) {
+    XINPUT_GAMEPAD pad = { HELD };
+    host_pause_start(port, &pad);
+    return pad.wButtons;
+}
+int main(void) {
+    pause_port = 0, allowed = 2, pressed = 1;
+    assert(read_port(1) == HELD && pressed);
+    assert(read_port(0) == (HELD | XINPUT_GAMEPAD_START) && told == 2 && !pressed);
+    assert(read_port(0) == HELD);
+    pause_port = 2, pressed = 1;
+    assert(read_port(0) == HELD && pressed);
+    assert(read_port(2) == (HELD | XINPUT_GAMEPAD_START));
+    pause_port = -1, allowed = 0, pressed = 1, told = -1;
+    assert(read_port(1) == HELD && pressed);
+    read_port(0);
+    assert(told == 0 && !pressed);
+    return 0;
+}
+""".replace("__FUNCTION__", probe_source.function(path, "host_pause_start"))
+        with tempfile.TemporaryDirectory(prefix="pause-read-") as temporary:
+            probe = pathlib.Path(temporary) / "pause_read.c"
+            probe.write_text(program)
+            executable = pathlib.Path(temporary) / "pause_read"
+            cc.build([probe], output=executable, extra_warnings=True)
+            subprocess.run([str(executable)], check=True)
+        # every port's read ends in it, scripted and replayed input included
+        self.assertIn("host_pause_start", probe_source.called_names(probe_source.body(path, "XInputGetState")))
         # and the latch is released once per polled frame, where the pad latch is
         poll = probe_source.body("port/ios/host/host_sdl.c", "host_sdl_poll_event")
         self.assertIn("host_auto_pause_input_frame", probe_source.called_names(poll))
