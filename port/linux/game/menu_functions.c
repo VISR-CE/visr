@@ -541,12 +541,39 @@ static void server_browser_initialize(struct widget_instance *screen)
 	}
 }
 
-/* begins editing player 1's profile (as the campaign has it); FALSE if
-there is none */
+/* the local player whose SETTINGS is open: the one whose screen ran "profile set edit begin" (a pause menu belongs to
+the player who paused, ui_widget.c loads it for that player). Player 1 at the main menu and wherever nothing says. */
+static short settings_player;
+
+unsigned char pc_menu_split_players(void);
+
+/* the profile the settings edit when it is not player 1's: in a game with several players on this device (split
+screen), the active profile of the player who opened SETTINGS. Several players are counted as pc_menu_split_players
+counts them: player_spawn_count alone is 2 only in co-op here, and 1 in a split-screen network game. NONE at the main
+menu, in a game of one player here, for player 1 and for a player with no profile: those take player 1's, as the
+campaign has it. */
+static long settings_player_profile(void)
+{
+	if (settings_player <= 0 || settings_player >= MAXIMUM_LOCAL_PLAYERS || main_menu_is_active() ||
+		!pc_menu_split_players())
+		return NONE;
+	return player_ui_get_active_player_profile_index(settings_player);
+}
+
+/* begins editing the opening player's profile (settings_player_profile), else player 1's (as the campaign has it);
+FALSE if there is none */
 boolean pc_menu_profile_edit_begin(void)
 {
 	struct player_profile profile;
+	long players = settings_player_profile();
 
+	if (players != NONE)
+	{
+		player_ui_begin_editing_profile(players);
+		if (player_ui_get_edit_profile_index() == players)
+			return TRUE;
+		platform_log("menus: the opening player's profile could not be read; editing player 1's");
+	}
 	if (!campaign_profile(0, &profile))
 		return FALSE;
 	player_ui_begin_editing_profile(player_ui_get_active_player_profile_index(0));
@@ -579,6 +606,7 @@ and only fails. */
 static boolean profile_edit_begin(struct widget_instance *widget, struct event_record *event,
 	boolean *widget_deleted)
 {
+	settings_player = widget ? controller_of(widget) : 0;
 	if (pc_menu_profile_edit_begin())
 		return TRUE;
 	/* (a press: the profile is made on its controller) */

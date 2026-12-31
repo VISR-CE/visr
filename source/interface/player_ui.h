@@ -105,6 +105,9 @@ boolean player_ui_edit_profile_is_default_profile(
 	void);
 void player_ui_remember_player1_profile(
 	boolean save);
+/* port: the saved game file index of the profile or gametype being edited, or NONE */
+long player_ui_get_edit_profile_index(
+	void);
 void player_ui_begin_editing_profile(
 	long profile_index);
 void player_ui_set_active_player_profile(
