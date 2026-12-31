@@ -850,11 +850,26 @@ void hs_runtime_initialize_for_new_map(
 			if (TEST_FLAG(internal_thread->flags, _hs_thread_in_function_call_bit))
 			{
 				hs_thread_main(internal_thread_index);
-				if (global->type==_hs_type_object_list)
+				/* port: an initializer that sleeps never gives its value
+				(the original halted here: "a global initialization
+				attempted to sleep."). Its frames are let go, so the next
+				global starts on an empty stack, and the global starts at
+				its type's default, as one whose initializer isn't
+				evaluated does */
+				if (internal_thread->sleep_until!=0)
+				{
+					error(_error_silent, "the initializer of script global #%d attempted to sleep. (the global was given its default value)",
+						(int)global_index);
+					internal_thread->stack = (struct hs_stack_frame *)internal_thread->stack_data;
+					internal_thread->stack->size = 0;
+					internal_thread->flags = 0;
+					internal_thread->sleep_until = 0;
+					global_datum->value = hs_type_default_value(global->type);
+				}
+				else if (global->type==_hs_type_object_list)
+				{
 					object_list_add_reference(hs_global_evaluate(global_index));
-				match_hs_assert("c:\\halo\\SOURCE\\hs\\hs_runtime.c", 0xe7, internal_thread_index,
-					internal_thread->sleep_until==0,
-					"a global initialization attempted to sleep.");
+				}
 			}
 			hs_global_reconcile_write(global_index);
 		}
