@@ -1239,6 +1239,58 @@ static boolean collision_surfaces_check(
 	return TRUE;
 }
 
+/* A plane of a collision bsp reaches the collision test as it is in the map
+(collision_features.c copies it into the prism it builds), and the test halts
+on a plane whose normal is not a unit vector or whose distance is not a number
+(collisions.c). Only a plane the game's own check refuses is changed: one whose
+normal has a direction is scaled to unit length, its distance by as much, which
+leaves every point on the side it was on; one with no direction faces up. */
+static void collision_planes_check(
+	struct tag_validation *validation,
+	struct collision_bsp *bsp)
+{
+	real_plane3d *planes = bsp->bsp3d.planes.address;
+	long plane_index;
+	long corrected_count = 0;
+	long first_corrected_index = NONE;
+
+	for (plane_index = 0; plane_index < bsp->bsp3d.planes.count; plane_index++)
+	{
+		real_plane3d *plane = &planes[plane_index];
+		double length_squared;
+
+		if (valid_real_plane3d(plane))
+			continue;
+		length_squared = (double)plane->n.i * plane->n.i + (double)plane->n.j * plane->n.j +
+			(double)plane->n.k * plane->n.k;
+		if (isfinite(length_squared) && length_squared > 0.0)
+		{
+			double scale = 1.0 / sqrt(length_squared);
+
+			plane->n.i = (real)(plane->n.i * scale);
+			plane->n.j = (real)(plane->n.j * scale);
+			plane->n.k = (real)(plane->n.k * scale);
+			plane->d = (real)(plane->d * scale);
+		}
+		if (!valid_real_plane3d(plane))
+		{
+			if (!valid_real_normal3d(&plane->n))
+			{
+				plane->n.i = 0.0f;
+				plane->n.j = 0.0f;
+				plane->n.k = 1.0f;
+			}
+			if (!valid_real(plane->d))
+				plane->d = 0.0f;
+		}
+		if (!corrected_count++)
+			first_corrected_index = plane_index;
+	}
+	if (corrected_count)
+		tag_validate_correct(validation, "%ld planes are not a unit normal and a distance (the first is #%ld): made so",
+			corrected_count, first_corrected_index);
+}
+
 static boolean collision_bsp_graph_check(
 	struct tag_validation *validation,
 	struct collision_bsp *bsp,
@@ -1254,6 +1306,7 @@ static boolean collision_bsp_graph_check(
 			bsp->bsp3d.nodes.count, bsp->surfaces.count, bsp->bsp2d_references.count);
 		return FALSE;
 	}
+	collision_planes_check(validation, bsp);
 	bsp3d_check(validation, bsp);
 	bsp2d_check(validation, bsp);
 	collision_leaves_check(validation, bsp);
