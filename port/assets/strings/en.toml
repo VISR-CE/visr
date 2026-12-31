@@ -2,6 +2,11 @@
 # collected by tools/menu_catalog.py. Do not edit: change the menu generator or code.toml and run
 # `python3 tools/menu_catalog.py --write`.
 
+[code.aim]
+head = "Aiming with your head"
+controller = "Aiming with the controller"
+holding = "Holding gameplay aim"
+
 [code.audio_output]
 title = "Audio Output"
 choose = "Choose audio output"

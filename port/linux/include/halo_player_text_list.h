@@ -328,6 +328,9 @@
 	X(_text_disc_image_mixed_builds, "code.disc_image.mixed_builds", "The maps are from mixed map releases.") \
 	X(_text_text_prompt_name, "code.text_prompt.name", "Name") \
 	X(_text_text_prompt_text, "code.text_prompt.text", "Text") \
+	X(_text_aim_head, "code.aim.head", "Aiming with your head") \
+	X(_text_aim_controller, "code.aim.controller", "Aiming with the controller") \
+	X(_text_aim_holding, "code.aim.holding", "Holding gameplay aim") \
 	X(_text_headset_enter, "code.headset.enter", "Enter VR") \
 	X(_text_headset_enter_hint, "code.headset.enter_hint", "Plays the game around you in the headset")
 
