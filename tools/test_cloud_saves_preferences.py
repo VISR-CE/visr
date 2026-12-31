@@ -344,6 +344,7 @@ static struct cloud_engine *cloud_engine;
 static enum cloud_status delete_result, restore_result;
 static void (^during_deletion)(void);
 static int cloud_profile_has_container(NSString *name) { (void)name; return in_container; }
+/* fake: whether the store opens is what each case sets */
 static int host_cloudkit_store(const char *name, struct cloud_store *store) {
     (void)name; memset(store, 0, sizeof(*store)); return store_opens;
 }
