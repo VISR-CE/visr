@@ -17,7 +17,8 @@ from probekit import cc, source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
-HARNESS = r'''
+# the window a menu is drawn in, for the "ui-surface" and "menu-window" regions
+PRELUDE = r'''
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <math.h>
@@ -48,6 +49,9 @@ float halo_screen_pixel_scale(void) { return 3; }
 void platform_video_window_size(int *w, int *h) { *w = width; *h = height; }
 void platform_video_safe_insets(float *insets) { memcpy(insets, insets_now, sizeof(insets_now)); }
 int host_sdl_menu_height_points(void) { return height; }
+'''
+
+HARNESS = PRELUDE + r'''
 static struct { struct { rectangle2d screen_bounds, frame_bounds; } reserved04; } rasterizer_globals;
 static boolean hud_split_screen_layout(void) { return FALSE; }
 
