@@ -2115,18 +2115,66 @@ void hs_return(
 	return;
 }
 
+/* port: whether a script value of this type names an element its scenario
+has. Types that do not index a scenario block are always valid here. */
+static boolean hs_scenario_index_argument_valid(
+	short type,
+	long value)
+{
+	struct scenario const *scenario = global_scenario_try_and_get();
+	struct tag_block const *block;
+	short index = (short)value;
+
+	switch (type)
+	{
+	case _hs_type_trigger_volume: block = scenario ? &scenario->trigger_volumes : NULL; break;
+	case _hs_type_cutscene_flag: block = scenario ? &scenario->cutscene_flags : NULL; break;
+	case _hs_type_cutscene_camera_point: block = scenario ? &scenario->cutscene_camera_points : NULL; break;
+	case _hs_type_cutscene_title: block = scenario ? &scenario->cutscene_chapter_titles : NULL; break;
+	case _hs_type_cutscene_recording: block = scenario ? &scenario->recorded_animations : NULL; break;
+	case _hs_type_device_group: block = scenario ? &scenario->device_groups : NULL; break;
+	case _hs_type_ai_command_list: block = scenario ? &scenario->ai_command_lists : NULL; break;
+	case _hs_type_starting_profile: block = scenario ? &scenario->starting_profiles : NULL; break;
+	case _hs_type_conversation: block = scenario ? &scenario->ai_conversations : NULL; break;
+	default: return TRUE;
+	}
+
+	return block && index>=0 && index<block->count;
+}
+
 long *hs_macro_function_evaluate(
 	short function_index,
 	long thread_index,
 	boolean initialize)
 {
 	struct hs_function_definition *function = hs_function_get(function_index);
-
-	return hs_arguments_evaluate(
+	long *arguments = hs_arguments_evaluate(
 		thread_index,
 		function->parameter_count,
 		function->parameter_types,
 		initialize);
+
+	/* port: a map's compiled scripts are data it supplies, and an argument
+	that names a scenario element is an index nothing has checked. The
+	compiler only writes the index of a name it found, so a call whose index
+	is outside its block comes from a damaged map: it is skipped, and gives
+	its type's default, instead of every function reading past the block. */
+	if (arguments)
+	{
+		short parameter_index;
+
+		for (parameter_index = 0; parameter_index<function->parameter_count; parameter_index++)
+		{
+			if (!hs_scenario_index_argument_valid(
+				function->parameter_types[parameter_index], arguments[parameter_index]))
+			{
+				hs_return(thread_index, hs_type_default_value(function->return_type));
+				return NULL;
+			}
+		}
+	}
+
+	return arguments;
 }
 
 void hs_evaluate_begin(
