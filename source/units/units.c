@@ -4153,9 +4153,12 @@ boolean unit_start_user_animation(
 				{
 					boolean animation_allowed = TRUE;
 
+					/* port: (and only an animation this graph has: the unit may
+					be playing a larger graph's, whose index halted the lookup) */
 					if (unit->unit.animation.state ==
 							_unit_state_user_animation &&
-						unit->object.animation.state.index != NONE)
+						unit->object.animation.state.index != NONE &&
+						unit->object.animation.state.index < animation_graph->animations.count)
 					{
 						struct animation *current_animation =
 							TAG_BLOCK_GET_ELEMENT(
