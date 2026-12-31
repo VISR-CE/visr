@@ -2499,6 +2499,15 @@ static void text_field_end(boolean keep)
 		done(text_field.text);
 }
 
+/* a widget is about to be deleted (ui_widget.c). A screen can close under a field being typed in, as an invite or the
+host's start does: a widget later made at the same address must not be taken for the field, nor its text entry stay up
+over a game */
+void ui_widget_port_widget_deleted(struct widget_instance *widget)
+{
+	if (widget && text_field_editing(widget))
+		text_field_end(FALSE);
+}
+
 static void text_field_insert(char const *text)
 {
 	size_t length = strlen(text_field.text);

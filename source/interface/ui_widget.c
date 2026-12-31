@@ -1472,6 +1472,11 @@ static wchar_t const *const kills_to_win_extra_descriptions[] =
 	L"Five hundred kills to win. You'll be here a while.",
 };
 
+/* port: a widget is about to be deleted; a text field being typed in is let go
+with it (port/linux/game/menu_functions.c) */
+void ui_widget_port_widget_deleted(
+	struct widget_instance *widget);
+
 /* port: an error message of the port's own text (display_error_text_deferred):
 the text waiting for its dialog, then the dialog's text box showing it */
 static wchar_t const *ui_widget_port_error_pending_text = NULL;
@@ -2327,6 +2332,7 @@ void ui_widget_delete(
 			}
 		}
 	}
+	ui_widget_port_widget_deleted(widget); /* port */
 	ui_widget_delete_children_recursive(widget);
 	if (widget->previous)
 		widget->previous->next = widget->next;
