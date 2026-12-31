@@ -44,12 +44,14 @@ static int soft_particles = 1;
 static int halo_soft_particles_effective(void) { return soft_particles; }
 static int traced_shadows = 0;
 static int halo_traced_shadows_effective(void) { return traced_shadows; }
+static const char *anti_aliasing = "off";
+static const char *halo_anti_aliasing_effective(void) { return anti_aliasing; }
 ''' + actual + r'''
 int main(void) {
     char json[CONFIG_GRAPHICS_MAXIMUM_BYTES];
     assert(benchmark_graphics_snapshot_json(0,json,sizeof(json)));
     puts(json);
-    shadow_target=512; sampler_max=8; texture_replacement_selections=3; ambient_occlusion=1; soft_particles=0; traced_shadows=1;
+    shadow_target=512; sampler_max=8; texture_replacement_selections=3; ambient_occlusion=1; soft_particles=0; traced_shadows=1; anti_aliasing="smaa";
     assert(benchmark_graphics_snapshot_json(0,json,sizeof(json)));
     puts(json);
     char tiny[32]="unsafe";
@@ -86,6 +88,9 @@ def test_renderer_observations_do_not_infer_assets_or_shadow_targets(tmp_path):
     # object shadows as drawn: traced only where the frame decided to (halo_traced_shadows_effective)
     assert first["renderer_state"]["traced_shadows"] is False
     assert last["renderer_state"]["traced_shadows"] is True
+    # antialiasing as drawn: what stands in for a method the GPU cannot run (halo_anti_aliasing_effective)
+    assert first["renderer_state"]["anti_aliasing"] == "off"
+    assert last["renderer_state"]["anti_aliasing"] == "smaa"
 
 
 def test_reports_record_ambient_occlusion_as_drawn():
@@ -114,7 +119,8 @@ def test_report_validator_accepts_exactly_what_the_suite_emits(tmp_path):
         # A list ends at its first line without a continuation.
         return {key for name in names
                 for key in re.findall(r'X\("(\w+)"', re.search(rf"define {name}\(X\)((?:.*\\\n)+.*)", header)[1])}
-    keys = listed("GRAPHICS_CAPTURE_RENDERER_STATE_KEYS", "GRAPHICS_CAPTURE_DRAWN_FLAGS")
+    keys = listed("GRAPHICS_CAPTURE_RENDERER_STATE_KEYS", "GRAPHICS_CAPTURE_DRAWN_FLAGS",
+                  "GRAPHICS_CAPTURE_DRAWN_CHOICES")
     overrides = listed("GRAPHICS_CAPTURE_OVERRIDE_NUMBERS", "GRAPHICS_CAPTURE_OVERRIDE_DETAILS")
     assert keys and overrides
     emitted = emitted_snapshots(tmp_path)
@@ -189,4 +195,12 @@ def test_performance_reports_record_every_drawn_flag_as_drawn():
         assert f'@"display.{name}"' in reports, name
         assert f"int {getter}(void);" in suite, getter
         assert f'{getter}() ? "true" : "false"' in suite.replace("\n\t\t", " "), getter
+        assert source.defined("port/linux/src/d3d8_device.c", getter), getter
+    choices = header[header.index("GRAPHICS_CAPTURE_DRAWN_CHOICES(X)"):header.index("GRAPHICS_CAPTURE_DRAWN_FLAGS(X)")]
+    choices = re.findall(r'X\("(\w+)", (\w+)\)', choices)
+    assert [name for name, _ in choices] == ["anti_aliasing"]
+    assert "GRAPHICS_CAPTURE_DRAWN_CHOICES(GRAPHICS_DRAWN_CHOICE)" in snapshot
+    for name, getter in choices:
+        assert f'@"display.{name}"' in reports, name
+        assert f"const char *{getter}(void);" in suite, getter
         assert source.defined("port/linux/src/d3d8_device.c", getter), getter

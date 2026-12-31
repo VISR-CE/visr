@@ -60,6 +60,9 @@
     X("texture_replacement_selections") \
     X("texture_replacement_source") \
     X("upscaled_texture_assets")
+/* The same for settings with a name for a value (the getter returns one of anti_aliasing_choice.h's names). */
+#define GRAPHICS_CAPTURE_DRAWN_CHOICES(X) \
+    X("anti_aliasing", halo_anti_aliasing_effective)
 /* Settings whose drawn answer can differ from the configured one (a GPU that cannot run the pass, a mode, stereo).
    Each is a true/false renderer_state key, named after the display.* setting it reports (the benchmark tools rely on
    that), with the front end's getter for what was drawn. Performance reports replace the configured value of
