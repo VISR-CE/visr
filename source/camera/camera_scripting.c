@@ -225,7 +225,8 @@ void scripted_camera_set_animation(
 	struct animation *animation;
 	short animation_index;
 
-	if (animation_graph_index != NONE)
+	/* port: a map's script may name a tag it does not have */
+	if (tag_index_is_group(animation_graph_index, ANIMATION_GRAPH_TAG))
 	{
 		animation_graph = animation_graph_definition_get(animation_graph_index);
 		if (animation_graph->nodes.count == 1)

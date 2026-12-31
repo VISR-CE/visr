@@ -4125,7 +4125,8 @@ boolean unit_start_user_animation(
 
 	if (!unit_scripting_missing(unit_index))
 	{
-		if (animation_graph_index != NONE)
+		/* port: a map's script may name a tag it does not have */
+		if (tag_index_is_group(animation_graph_index, ANIMATION_GRAPH_TAG))
 		{
 			struct unit_datum *unit;
 			struct animation_graph *animation_graph;

@@ -2130,8 +2130,10 @@ static boolean hs_scenario_index_argument_valid(
 	short index = (short)value;
 
 	/* a sound, an effect or another tag: tag_get halts on one the map does not
-	have, or has as another kind of tag */
-	if (HS_TYPE_IS_TAG_REFERENCE(type))
+	have, or has as another kind of tag. The functions that start an animation
+	check its graph themselves: over an empty object list the answer is TRUE,
+	whatever the graph */
+	if (HS_TYPE_IS_TAG_REFERENCE(type) && type!=_hs_type_animation_graph)
 		return tag_index_is_group(value, hs_tag_reference_type_group_tags[type-_hs_type_sound]);
 
 	switch (type)

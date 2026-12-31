@@ -5,7 +5,7 @@ The class: a map's compiled scripts are data the map supplies. An argument of a 
 cutscene flag, a trigger volume, a chapter title, a recorded animation, a device group, a command list, a starting
 profile, a conversation, a camera point) is an index into a scenario block, and the functions read the block with it.
 The compiler only writes the index of a name it found, so only a damaged map holds one outside its block. A tag (a sound,
-an effect, an animation graph) comes from the map the same way.
+an effect, a sound) comes from the map the same way.
 
 A function that answers such a value itself keeps its answer: those types pass through here, and so does a value of an
 enumeration (a team, an AI state, an actor type, a HUD corner) or an AI reference. `test_script_answers_for_no_element.py`,
@@ -188,6 +188,13 @@ int main(int argc, char **argv)
         }
         for (index = _hs_type_sound; index <= _hs_type_object_definition; index++)
         {
+            if (index == _hs_type_animation_graph)
+            {
+                /* the functions check it: test_script_animation_graphs.py */
+                expect("no animation graph", call((short)index, NONE), 1);
+                expect("an animation graph the map does not have", call((short)index, 0x65660002), 1);
+                continue;
+            }
             expect("no tag", call((short)index, NONE), 0);
             expect("a tag the map does not have", call((short)index, 0x65660002), 0);
             if (index != _hs_type_effect) expect("a tag of another kind", call((short)index, EFFECT_TAG), 0);
