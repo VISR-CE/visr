@@ -338,16 +338,16 @@
 		<frame png="pictures/port/main_menu/settings_select/player_setup/player_profile_edit/maps/header_maps.png" width="512" height="64"/>
 	</bitmap>
 	<bitmap name="pause/pausebox_left">
-		<frame png="pictures/port/pause/pausebox_left__0.png" width="16" height="256"/>
-		<frame png="pictures/port/pause/pausebox_left__1.png" width="16" height="256"/>
+		<frame png="pictures/port/pause/pausebox_left__0.png" width="16" height="206"/>
+		<frame png="pictures/port/pause/pausebox_left__1.png" width="16" height="245"/>
 	</bitmap>
 	<bitmap name="pause/pausebox_center">
-		<frame png="pictures/port/pause/pausebox_center__0.png" width="4" height="256"/>
-		<frame png="pictures/port/pause/pausebox_center__1.png" width="4" height="256"/>
+		<frame png="pictures/port/pause/pausebox_center__0.png" width="4" height="206"/>
+		<frame png="pictures/port/pause/pausebox_center__1.png" width="4" height="245"/>
 	</bitmap>
 	<bitmap name="pause/pausebox_right">
-		<frame png="pictures/port/pause/pausebox_right__0.png" width="16" height="256"/>
-		<frame png="pictures/port/pause/pausebox_right__1.png" width="16" height="256"/>
+		<frame png="pictures/port/pause/pausebox_right__0.png" width="16" height="206"/>
+		<frame png="pictures/port/pause/pausebox_right__1.png" width="16" height="245"/>
 	</bitmap>
 	<bitmap name="blank">
 		<frame png="pictures/port/blank__0.png" width="4" height="4"/>

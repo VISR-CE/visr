@@ -6,7 +6,7 @@ then applied to a half- or quarter-screen form drawn (and clipped) in one view. 
 the split line, and the dims stopped short of the view's sides.
 
 The probe compiles the production window geometry, drawing coefficients and pointer inverse from `d3d8_device.c`, the
-fill call sites from `ui_widget.c` and the views themselves from `main.c` (`compute_window_bounds`), and checks where
+fill call sites and the menu measurement from `ui_widget.c` and the views themselves from `main.c` (`compute_window_bounds`), and checks where
 each corner is drawn.
 """
 from pathlib import Path
@@ -50,9 +50,37 @@ void platform_video_safe_insets(float *insets) { memcpy(insets, insets_now, size
 int host_sdl_menu_height_points(void) { return height; }
 static struct { struct { rectangle2d screen_bounds, frame_bounds; } reserved04; } rasterizer_globals;
 static boolean hud_split_screen_layout(void) { return FALSE; }
+
+/* a menu's widgets, as ui_widget.c walks them */
+#define NONE -1
+#define WINDOW_MAXIMUM_ROWS 16
+#define _ui_widget_type_column_list 1
+struct ref { int index; };
+struct ui_widget_definition { struct ref background_bitmap, text_font; rectangle2d bounds; };
+struct widget_instance {
+    int visible, definition_tag_index, vertical_offset, type;
+    struct widget_instance *child, *next;
+    struct { struct { struct widget_instance *extended_description; } list; } parameters;
+};
+enum { ROOT, BOX, TITLE, LIST, ROW, HINTS, WIDGETS = ROW + 8 };
+static struct ui_widget_definition definitions[WIDGETS];
+static int we_are_at_the_main_menu;
+static const char *root_name;
+static struct ui_widget_definition *ui_widget_definition_get(int index) { return &definitions[index]; }
+static const char *tag_get_name(int index) { return index == ROOT ? root_name : "pause/pausebox_center"; }
+static int pc_menu_list_window(int index) { (void)index; return 0; }
+static short column_list_window_begin(struct widget_instance *widget, struct ui_widget_definition *definition,
+    short window, boolean *saved) { (void)widget; (void)definition; (void)window; (void)saved; return 0; }
+static void column_list_window_end(struct widget_instance *widget, short count, boolean *saved) {
+    (void)widget; (void)count; (void)saved; }
 __HELPERS__
 __CALL_SITES__
+__CONTENT__
 __VIEWS__
+static int failures;
+#define EXPECT(condition, ...) do { if (!(condition)) { failures++; printf("FAIL %s: ", #condition); \
+    printf(__VA_ARGS__); printf("\n"); } } while (0)
+
 struct viewport { float viewport_scale[1][4], viewport_offset[1][4]; };
 static rectangle2d view;
 
@@ -72,10 +100,6 @@ static void drawn(float x, float y, float *out_x, float *out_y) {
     *out_x = (ndc_x + 1) * width / 2;
     *out_y = (1 - ndc_y) * 240;
 }
-static int failures;
-#define EXPECT(condition, ...) do { if (!(condition)) { failures++; printf("FAIL %s: ", #condition); \
-    printf(__VA_ARGS__); printf("\n"); } } while (0)
-
 /* the view is a picture's worth of the screen; a full-form dim covers it and nothing smaller is left bare */
 static void dim_covers(const char *where, int zoomed) {
     struct halo_menu_screen screen;
@@ -95,17 +119,74 @@ static void dim_covers(const char *where, int zoomed) {
         where, zoomed, x0, x1, y0, y1, view.x0, view.x1, view.y0, view.y1);
 }
 
-struct menu { const char *name; float top, bottom, extent_top, extent_bottom; int whole; };
-/* (measured content; a box taller than the form; a full-screen design) */
+/* rows > 0: a pause menu of that many buttons, its box's top in the form's units; else content as stated, or a design */
+struct menu { const char *name; int rows; float top, bottom; const char *root; };
 static struct menu const menus[] = {
-    {"form", 0, 0, 0, 0, 0},
-    {"measured", 60, 225, 0, 0, 0},
-    {"3 rows", 29, 235, 29, 235, 0},
-    {"4 rows", 3, 248, 3, 248, 0},
-    {"5 rows", -20, 264, -20, 264, 0},
-    {"6 rows", -40, 283, -40, 283, 0},
-    {"whole design", 41, 443, 0, 480, 1},
+    {"form", 0, 0, 0, NULL},
+    {"measured", 0, 60, 225, NULL},
+    {"3 rows", 3, 29, 0, "pause"},
+    {"4 rows", 4, 3, 0, "pause"},
+    {"5 rows", 5, -20, 0, "pause"},
+    {"6 rows", 6, -40, 0, "pause"},
+    {"whole design", 0, 0, 0, "xbox/settings"},
 };
+#define PAUSE_BOX_ROWS_TOP 44
+#define PAUSE_BOX_HEIGHT(rows) (89 + 39 * (rows)) /* port_settings.pause_box_height, the art's own height */
+
+/* What ui_widget.c states for a menu in the current view (ui_widget_menu_content), and what that comes to. */
+static void state_menu(struct menu const *menu) {
+    static struct ui_widget_definition const text = {{NONE}, {0}, {0, 0, 24, 232}};
+    struct widget_instance widgets[WIDGETS];
+    rectangle2d clip;
+    long columns, rows;
+    int index, top = (int)menu->top, height = PAUSE_BOX_HEIGHT(menu->rows);
+
+    halo_screen_menu_form(&columns, &rows);
+    if (!menu->root) {
+        halo_screen_menu_content(menu->top, menu->bottom);
+        return;
+    }
+    memset(widgets, 0, sizeof(widgets));
+    for (index = 0; index < WIDGETS; index++) {
+        definitions[index] = text;
+        widgets[index].visible = TRUE;
+        widgets[index].definition_tag_index = index;
+        widgets[index].next = index + 1 < WIDGETS ? &widgets[index + 1] : NULL;
+    }
+    root_name = menu->root;
+    /* the root is the dim, the form's size; the box (three pieces on screen) is its picture's
+       height and narrower than the view */
+    definitions[ROOT] = (struct ui_widget_definition){{BOX}, {NONE}, {0, 0, (short)rows, (short)columns}};
+    definitions[BOX] = (struct ui_widget_definition){{BOX}, {NONE}, {0, 48, (short)height, 48 + 224}};
+    widgets[ROOT].child = &widgets[BOX];
+    widgets[ROOT].next = NULL;
+    widgets[BOX].vertical_offset = top;
+    widgets[TITLE].vertical_offset = top + 14;
+    widgets[LIST].type = _ui_widget_type_column_list;
+    widgets[LIST].vertical_offset = top + PAUSE_BOX_ROWS_TOP;
+    definitions[LIST] = (struct ui_widget_definition){{NONE}, {NONE}, {0, 0, 0, 0}};
+    widgets[LIST].child = &widgets[ROW];
+    widgets[LIST].next = &widgets[HINTS];
+    widgets[HINTS].next = NULL;
+    widgets[HINTS].vertical_offset = top + height - 30;
+    /* (HINTS sits between the first row and the others) */
+    widgets[ROW].next = menu->rows > 1 ? &widgets[HINTS + 1] : NULL;
+    for (index = 1; index < menu->rows; index++) {
+        widgets[HINTS + index].vertical_offset = 39 * index;
+        widgets[HINTS + index].next = index + 1 < menu->rows ? &widgets[HINTS + index + 1] : NULL;
+    }
+    clip = (rectangle2d){0, 0, (short)rows, (short)columns};
+    ui_widget_menu_content(&widgets[ROOT], &clip);
+    if (menu->rows) {
+        EXPECT(menu_extent[0] == top && menu_extent[1] == top + height && !menu_whole_design,
+            "%s box %.0f..%.0f, not its art's %d..%d", menu->name, menu_extent[0], menu_extent[1], top, top + height);
+        EXPECT(menu_content_top == top + 14 && menu_content_bottom == top + height - 6,
+            "%s content %.0f..%.0f", menu->name, menu_content_top, menu_content_bottom);
+        EXPECT(clip.y0 <= MIN(0, top) && clip.y1 >= MAX(rows, top + height), "%s clipped %d..%d", menu->name,
+            clip.y0, clip.y1);
+    } else
+        EXPECT(menu_whole_design && clip.x1 == 640 && clip.y1 == 480, "%s is not a full-screen design", menu->name);
+}
 
 static float zoom_of(void) {
     float from[2], to[2], zoom;
@@ -124,10 +205,9 @@ static void menu_fits(const char *shape, int players, int player, struct menu co
     snprintf(where, sizeof(where), "%s, %d players, player %d, %s", shape, players, player + 1, menu->name);
     halo_screen_menu_view(player, view.x0, view.y0, view.x1, view.y1);
     halo_screen_menu_form(&form_columns, &form_rows);
-    halo_screen_menu_content(menu->top, menu->bottom);
-    if (menu->extent_bottom > menu->extent_top) halo_screen_menu_extent(menu->extent_top, menu->extent_bottom, menu->whole);
+    state_menu(menu);
     halo_screen_menu_design(&columns, &rows);
-    assert(menu->whole ? columns == 640 && rows == 480 : columns == form_columns && rows == form_rows);
+    assert(menu_whole_design ? columns == 640 && rows == 480 : columns == form_columns && rows == form_rows);
 
     /* the unzoomed dims (a fade) */
     dim_covers(where, FALSE);
@@ -136,11 +216,9 @@ static void menu_fits(const char *shape, int players, int player, struct menu co
 
     /* the menu's box, or its form where that is larger */
     float body_top = 0, body_bottom = rows;
-    int leaves = !menu->whole && menu->extent_bottom > menu->extent_top &&
-        (menu->extent_top < 0 || menu->extent_bottom > rows);
-    if (leaves) {
-        body_top = menu->extent_top;
-        body_bottom = menu->extent_bottom;
+    if (menu->rows && (menu->top < 0 || menu->top + PAUSE_BOX_HEIGHT(menu->rows) > rows)) {
+        body_top = menu->top;
+        body_bottom = menu->top + PAUSE_BOX_HEIGHT(menu->rows);
     }
     drawn(0, body_top, &x0, &y0);
     drawn(columns, body_bottom, &x1, &y1);
@@ -149,9 +227,8 @@ static void menu_fits(const char *shape, int players, int player, struct menu co
         where, x0, x1, y0, y1, view.x0, view.x1, view.y0, view.y1);
 
     /* what it shows clears the safe area (a form that states no content is all content) */
-    int stated = menu->bottom > menu->top;
-    drawn(0, stated ? menu->top : body_top, &left, &top);
-    drawn(columns, stated ? menu->bottom : body_bottom, &right, &bottom);
+    drawn(0, menu_content_active ? menu_content_top : body_top, &left, &top);
+    drawn(columns, menu_content_active ? menu_content_bottom : body_bottom, &right, &bottom);
     EXPECT(left >= fmaxf(view.x0, side) - 0.05f && right <= fminf(view.x1, width - side) + 0.05f &&
         top >= safe_y0 - 0.05f && bottom <= safe_y1 + 0.05f,
         "%s content x %.1f..%.1f y %.1f..%.1f", where, left, right, top, bottom);
@@ -190,8 +267,7 @@ static void menu_fits(const char *shape, int players, int player, struct menu co
                 "%s touch at %.1f,%.1f reads %d,%d", where, x, y, pointer.x, pointer.y);
         }
     }
-    if (menu->extent_top == 3 || menu->extent_top == -40 || !menu->extent_bottom)
-        printf("%s: zoom %.3f x %.1f..%.1f y %.1f..%.1f\n", where, zoom, x0, x1, y0, y1);
+    printf("%s: zoom %.3f x %.1f..%.1f y %.1f..%.1f\n", where, zoom, x0, x1, y0, y1);
 }
 
 /* one view's window, by what it draws and what it reads */
@@ -264,6 +340,8 @@ def probe(tmp_path_factory):
         "__HELPERS__": probe_source.region(device, "ui-surface") + probe_source.region(device, "menu-window"),
         "__CALL_SITES__": "\n".join(probe_source.function(widget, name) for name in (
             "ui_widget_screen_fill_kind", "ui_widget_screen_fill_extend")),
+        "__CONTENT__": "\n".join(probe_source.function(widget, name) for name in (
+            "ui_widget_view_fill", "ui_widget_content_bounds", "ui_widget_menu_content")),
         "__VIEWS__": "\n".join(probe_source.function(game, name) for name in (
             "compute_subframe_counts", "compute_window_bounds")),
         "__COEFFICIENTS__": probe_source.region(device, "menu-zoom-coefficients"),

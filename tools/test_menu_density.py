@@ -198,6 +198,10 @@ def test_pause_buttons_are_comfortable_rows():
     # the pause box holds its 39-unit rows plus the stock 89 units of margin and legend
     import port_settings
     assert [port_settings.pause_box_height(n) for n in port_settings.PAUSE_BOX_BUTTONS] == [206, 245]
+    # and its art is exactly that tall: a split view fits the box by its picture's height (ui_widget_menu_content)
+    for side in ('left', 'center', 'right'):
+        frames = bitmaps[f'pause/pausebox_{side}'].findall('frame')
+        assert [int(f.get('height')) for f in frames] == [206, 245]
 
 
 def test_tall_rows_are_said_outright_and_never_guessed_from_a_name():

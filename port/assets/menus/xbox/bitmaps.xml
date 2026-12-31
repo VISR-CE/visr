@@ -252,16 +252,16 @@
 		<frame png="pictures/port/pause/pause_row__1.png" width="232" height="36" />
 	</bitmap>
 	<bitmap name="pause/pausebox_center">
-		<frame png="pictures/port/pause/pausebox_center__0.png" width="4" height="256" />
-		<frame png="pictures/port/pause/pausebox_center__1.png" width="4" height="256" />
+		<frame png="pictures/port/pause/pausebox_center__0.png" width="4" height="206" />
+		<frame png="pictures/port/pause/pausebox_center__1.png" width="4" height="245" />
 	</bitmap>
 	<bitmap name="pause/pausebox_left">
-		<frame png="pictures/port/pause/pausebox_left__0.png" width="16" height="256" />
-		<frame png="pictures/port/pause/pausebox_left__1.png" width="16" height="256" />
+		<frame png="pictures/port/pause/pausebox_left__0.png" width="16" height="206" />
+		<frame png="pictures/port/pause/pausebox_left__1.png" width="16" height="245" />
 	</bitmap>
 	<bitmap name="pause/pausebox_right">
-		<frame png="pictures/port/pause/pausebox_right__0.png" width="16" height="256" />
-		<frame png="pictures/port/pause/pausebox_right__1.png" width="16" height="256" />
+		<frame png="pictures/port/pause/pausebox_right__0.png" width="16" height="206" />
+		<frame png="pictures/port/pause/pausebox_right__1.png" width="16" height="245" />
 	</bitmap>
 	<bitmap name="xbox/map/ui/shell/bitmaps/colors_sm">
 		<frame map="ui\shell\bitmaps\colors_sm" index="0" png="pictures/shell/bitmaps/game_type_grafix__5.png" width="256" height="128" />

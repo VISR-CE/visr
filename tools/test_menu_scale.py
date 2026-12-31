@@ -333,7 +333,7 @@ int main(void) {
     struct widget_instance root = {1,0,20,0,&box,0,{{0}}};
     long top = 480, bottom = 0, pieces[2] = {480, 0};
     ui_widget_content_bounds(&root, 0, &top, &bottom, pieces);
-    assert(top == 120 && bottom == 396 && pieces[0] == 100 && pieces[1] == 356);
+    assert(top == 120 && bottom == 396 && pieces[0] == 100 && pieces[1] == 396);
     hints.vertical_offset = 300;
     top = 480; bottom = 0;
     ui_widget_content_bounds(&root, 0, &top, &bottom, pieces);

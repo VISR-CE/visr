@@ -946,9 +946,9 @@ def pause_row_svg(focused: bool) -> str:
 
 def pause_box_svg(piece: str, height: int) -> str:
     """a piece of the pause box (left cap, centre strip, right cap; 9-slice:
-    the strip tiles across), height units high in its 256-high texture"""
+    the strip tiles across), height units high: the picture's height is the box's"""
     width = 4 if piece == "center" else 16
-    lines = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="256" viewBox="0 0 {width} 256">']
+    lines = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">']
     if piece == "center":
         lines += [f'  <rect x="0" y="2" width="4" height="{height - 4}" fill="#0a2649" fill-opacity="0.75"/>',
                   '  <rect x="0" y="0" width="4" height="2" fill="#2896ff"/>',

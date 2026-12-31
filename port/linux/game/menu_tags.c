@@ -2255,7 +2255,9 @@ static void pause_box_redraw(struct ui_widget_definition const *box, long button
 		sequence->first_bitmap_index = (short)PIN(buttons - PAUSE_BOX_FIRST_BUTTONS, 0, group->bitmaps.count - 1);
 		sequence->bitmap_count = 1;
 		reference_set(&definition->background_bitmap, BITMAP_GROUP_TAG, build.bitmap_tags[bitmap]);
-		definition->bounds.y1 = (short)(definition->bounds.y0 + 256);
+		/* (as tall as that frame's picture: its height is the box's, tools/port_settings.py) */
+		definition->bounds.y1 = (short)(definition->bounds.y0 +
+			((struct bitmap_data *)group->bitmaps.address)[sequence->first_bitmap_index].height);
 		/* (wider for the wider rows: the strip longer, the right cap over) */
 		if (piece == 1)
 			definition->bounds.x1 = (short)(definition->bounds.x1 + pause_widen);

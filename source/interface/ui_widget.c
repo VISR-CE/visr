@@ -11154,9 +11154,9 @@ static boolean ui_widget_view_fill(struct ui_widget_definition const *definition
 
 /* port: measure the active pause layout, including its title and button hints.
 Full-screen dims and the pausebox pieces are backdrop, not content. Use the
-same list window as rendering so hidden rows cannot enlarge the crop. box: the
-pausebox pieces' own top and bottom. */
-static void ui_widget_content_bounds(struct widget_instance *widget, long y, long *top, long *bottom, long box[2])
+same list window as rendering so hidden rows cannot enlarge the crop. drawn: top
+and bottom of all that is drawn, the backdrop's pieces included, dims not. */
+static void ui_widget_content_bounds(struct widget_instance *widget, long y, long *top, long *bottom, long drawn[2])
 {
 	struct ui_widget_definition *definition;
 	struct widget_instance *child;
@@ -11170,41 +11170,37 @@ static void ui_widget_content_bounds(struct widget_instance *widget, long y, lon
 	y += widget->vertical_offset;
 	bitmap_name = definition->background_bitmap.index == NONE ? NULL :
 		tag_get_name(definition->background_bitmap.index);
-	if ((definition->text_font.index != NONE ||
-		(!widget->child && bitmap_name && !strstr(bitmap_name, "pausebox"))) &&
+	if ((definition->text_font.index != NONE || bitmap_name) &&
 		definition->bounds.y1 - definition->bounds.y0 < 480 &&
 		!ui_widget_view_fill(definition))
 	{
-		*top = MIN(*top, y + definition->bounds.y0);
-		*bottom = MAX(*bottom, y + definition->bounds.y1);
-	}
-	else if (bitmap_name && strstr(bitmap_name, "pausebox"))
-	{
-		box[0] = MIN(box[0], y + definition->bounds.y0);
-		box[1] = MAX(box[1], y + definition->bounds.y1);
+		drawn[0] = MIN(drawn[0], y + definition->bounds.y0);
+		drawn[1] = MAX(drawn[1], y + definition->bounds.y1);
+		if (definition->text_font.index != NONE ||
+			(!widget->child && !strstr(bitmap_name, "pausebox")))
+		{
+			*top = MIN(*top, y + definition->bounds.y0);
+			*bottom = MAX(*bottom, y + definition->bounds.y1);
+		}
 	}
 	window = widget->type == _ui_widget_type_column_list ?
 		pc_menu_list_window(widget->definition_tag_index) : 0;
 	if (window > 0)
 		count = column_list_window_begin(widget, definition, window, saved);
 	if (widget->type == _ui_widget_type_column_list)
-		ui_widget_content_bounds(widget->parameters.list.extended_description, y, top, bottom, box);
+		ui_widget_content_bounds(widget->parameters.list.extended_description, y, top, bottom, drawn);
 	for (child = widget->child; child; child = child->next)
-		ui_widget_content_bounds(child, y, top, bottom, box);
+		ui_widget_content_bounds(child, y, top, bottom, drawn);
 	if (count > 0)
 		column_list_window_end(widget, count, saved);
 }
-
-/* port: a pause box ends this far below its button hints; its picture's rows
-below that are empty, up to a texture of 256 (tools/port_settings.py). */
-#define PAUSE_BOX_FOOT 10
 
 /* port: clip, when given, is the form's own rectangle in a split-screen view,
 grown to let through a screen that reaches out of it: the view's fit
 (halo_screen_menu_window) brings all of it back inside the view. */
 static void ui_widget_menu_content(struct widget_instance *widget, rectangle2d *clip)
 {
-	long top = 480, bottom = 0, box[2] = { 480, 0 }, width, height;
+	long top = 480, bottom = 0, drawn[2] = { 480, -480 }, width, height;
 	char const *name = widget ? tag_get_name(widget->definition_tag_index) : NULL;
 	boolean split = halo_screen_menu_form(&width, &height), whole = FALSE;
 
@@ -11218,10 +11214,10 @@ static void ui_widget_menu_content(struct widget_instance *widget, rectangle2d *
 	}
 	else
 	{
-		/* (a box may start above a split-screen view's form) */
+		/* (a menu may start above a split-screen view's form) */
 		if (split)
 			bottom = -480;
-		ui_widget_content_bounds(widget, 0, &top, &bottom, box);
+		ui_widget_content_bounds(widget, 0, &top, &bottom, drawn);
 		if (split && widget)
 		{
 			struct ui_widget_definition *definition = ui_widget_definition_get(widget->definition_tag_index);
@@ -11232,10 +11228,11 @@ static void ui_widget_menu_content(struct widget_instance *widget, rectangle2d *
 	halo_screen_menu_content((float)top, (float)bottom);
 	if (!split)
 		return;
-	if (box[1] > box[0] && bottom > top)
+	/* (a view fits the menu's box too, not only what is in it) */
+	if (!whole && bottom > top)
 	{
-		top = MIN(top, box[0]);
-		bottom = MAX(bottom, MIN(box[1], bottom + PAUSE_BOX_FOOT));
+		top = MIN(top, drawn[0]);
+		bottom = MAX(bottom, drawn[1]);
 	}
 	halo_screen_menu_extent((float)top, (float)bottom, whole);
 	if (!clip || bottom <= top)
