@@ -25,10 +25,12 @@ INDEX_TYPES = ("trigger_volume", "cutscene_flag", "cutscene_camera_point", "cuts
                "device_group", "ai_command_list", "starting_profile", "conversation")
 
 PRELUDE = r'''
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 typedef unsigned char boolean;
+typedef unsigned char byte;
 #define TRUE 1
 #define FALSE 0
 #define NONE (-1)
@@ -40,7 +42,12 @@ struct scenario
 };
 static struct scenario scenario;
 static boolean scenario_loaded;
-static struct scenario *global_scenario_try_and_get(void) { return scenario_loaded ? &scenario : NULL; }
+static int scenario_asked;
+static struct scenario *global_scenario_try_and_get(void)
+{
+    scenario_asked++;
+    return scenario_loaded ? &scenario : NULL;
+}
 typedef boolean (*hs_function_parse_proc)(short function_index, long expression_index);
 typedef void (*hs_evaluate_procedure)(short function_index, long thread_index, boolean initialize);
 '''
@@ -111,9 +118,14 @@ int main(int argc, char **argv)
             expect("first element", call(types[index], 0), 1);
             expect("last element", call(types[index], 1), 1);
         }
-        /* a number is not an index, whatever it holds */
+        /* a number is not an index, whatever it holds, and checking it does not ask for the scenario: most
+        arguments of most calls are numbers and objects, and this runs for every one of them */
+        scenario_asked = 0;
         expect("a short", call(_hs_type_short_integer, 30000), 1);
         expect("a long", call(_hs_type_long_integer, NONE), 1);
+        if (scenario_asked) { puts("a number asked for the scenario"); exit(1); }
+        expect("an index", call(types[0], 0), 1);
+        if (scenario_asked != 1) { puts("an index asks for the scenario once"); exit(1); }
         /* arguments still being evaluated: nothing is returned yet */
         values_ready = FALSE;
         returns = 0;

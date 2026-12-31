@@ -2121,25 +2121,31 @@ static boolean hs_scenario_index_argument_valid(
 	short type,
 	long value)
 {
-	struct scenario const *scenario = global_scenario_try_and_get();
+	struct scenario const *scenario;
 	struct tag_block const *block;
+	size_t block_offset;
 	short index = (short)value;
 
 	switch (type)
 	{
-	case _hs_type_trigger_volume: block = scenario ? &scenario->trigger_volumes : NULL; break;
-	case _hs_type_cutscene_flag: block = scenario ? &scenario->cutscene_flags : NULL; break;
-	case _hs_type_cutscene_camera_point: block = scenario ? &scenario->cutscene_camera_points : NULL; break;
-	case _hs_type_cutscene_title: block = scenario ? &scenario->cutscene_chapter_titles : NULL; break;
-	case _hs_type_cutscene_recording: block = scenario ? &scenario->recorded_animations : NULL; break;
-	case _hs_type_device_group: block = scenario ? &scenario->device_groups : NULL; break;
-	case _hs_type_ai_command_list: block = scenario ? &scenario->ai_command_lists : NULL; break;
-	case _hs_type_starting_profile: block = scenario ? &scenario->starting_profiles : NULL; break;
-	case _hs_type_conversation: block = scenario ? &scenario->ai_conversations : NULL; break;
+	case _hs_type_trigger_volume: block_offset = offsetof(struct scenario, trigger_volumes); break;
+	case _hs_type_cutscene_flag: block_offset = offsetof(struct scenario, cutscene_flags); break;
+	case _hs_type_cutscene_camera_point: block_offset = offsetof(struct scenario, cutscene_camera_points); break;
+	case _hs_type_cutscene_title: block_offset = offsetof(struct scenario, cutscene_chapter_titles); break;
+	case _hs_type_cutscene_recording: block_offset = offsetof(struct scenario, recorded_animations); break;
+	case _hs_type_device_group: block_offset = offsetof(struct scenario, device_groups); break;
+	case _hs_type_ai_command_list: block_offset = offsetof(struct scenario, ai_command_lists); break;
+	case _hs_type_starting_profile: block_offset = offsetof(struct scenario, starting_profiles); break;
+	case _hs_type_conversation: block_offset = offsetof(struct scenario, ai_conversations); break;
 	default: return TRUE;
 	}
 
-	return block && index>=0 && index<block->count;
+	/* only a type that indexes a scenario block asks for the scenario */
+	scenario = global_scenario_try_and_get();
+	if (!scenario) return FALSE;
+	block = (struct tag_block const *)((byte const *)scenario + block_offset);
+
+	return index>=0 && index<block->count;
 }
 
 long *hs_macro_function_evaluate(
