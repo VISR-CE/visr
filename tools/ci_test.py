@@ -173,6 +173,30 @@ def strict_environment() -> dict[str, str] | None:
     return env
 
 
+def not_run(*, apple: bool = False, linux: bool = False, part: tuple[int, int] = (1, 1)) -> list[str]:
+    """One line for each group of test files these options leave out, naming the command that runs it."""
+    lines = []
+
+    def left_out(names: set[str], where: str) -> None:
+        if names:
+            lines.append(f"ci_test.py did not run {len(names)} test file{'' if len(names) == 1 else 's'} ({where}): {', '.join(sorted(names))}")
+
+    if apple:
+        everything = {Path(name).name for name in test_files()}
+        lines.append(f"ci_test.py --apple did not run {len(everything - set(APPLE_FILES))} test files "
+                     "(run by tools/ci_test.py without --apple)")
+        left_out(set(LINUX_ONLY), "run by tools/ci_test.py --linux on Linux")
+    else:
+        number, count = part
+        if count > 1:
+            lines.append(f"ci_test.py ran part {number} of {count}; the other parts run in their own jobs")
+        standalone = STANDALONE - MAC_ONLY if linux and number == 1 else set()
+        left_out(STANDALONE - LINUX_ONLY - standalone, "run by tools/ci_test.py --apple on a Mac")
+        left_out(LINUX_ONLY - standalone, "run by tools/ci_test.py --linux on Linux")
+    left_out(APPLE_PROBES, "run by tools/ios_test.py and tools/macos_test.py on a Mac")
+    return lines
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--junit", type=Path, help="write pytest's JUnit report")
@@ -182,6 +206,13 @@ def main() -> int:
     parser.add_argument("--shard", type=shard, default=(1, 1), metavar="N/M",
                         help="run part N of M of the test files; the checks that are not pytest run in part 1")
     args = parser.parse_args()
+    status = run_checks(parser, args)
+    # Last, so a passing run on its own does not read as a run of every test.
+    print("\n".join(not_run(apple=args.apple, linux=args.linux, part=args.shard)), flush=True)
+    return status
+
+
+def run_checks(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if args.linux and sys.platform != "linux":
         parser.error("--linux requires Linux to execute the ELF linker probe")
     if args.apple and (sys.platform != "darwin" or args.linux or args.shard != (1, 1)):

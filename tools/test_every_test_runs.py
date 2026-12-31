@@ -8,6 +8,7 @@ import ast
 import functools
 import re
 import sys
+from pathlib import Path
 
 import pytest
 import yaml
@@ -215,6 +216,26 @@ def test_each_standalone_program_runs_on_the_systems_it_can(monkeypatch):
     assert ci_test.main() == 0
     expected = [(f'tools/{name}',) for name in sorted(ci_test.STANDALONE - ci_test.MAC_ONLY)]
     assert commands[-len(expected):] == expected and not {(f'tools/{name}',) for name in ci_test.MAC_ONLY} & set(commands)
+
+
+@pytest.mark.parametrize('platform, arguments', [('linux', ['--linux']), ('linux', []), ('darwin', []), ('darwin', ['--apple'])])
+def test_a_passing_run_names_every_file_it_left_out(monkeypatch, capsys, platform, arguments):
+    ran = set()
+    monkeypatch.setattr(ci_test, 'run', lambda *command, **_: ran.update(Path(part).name for part in command))
+    monkeypatch.setattr(ci_test, 'skipped_tests', lambda report: {})
+    monkeypatch.setattr(sys, 'platform', platform)
+    monkeypatch.setattr(sys, 'argv', ['ci_test.py', *arguments])
+    assert ci_test.main() == 0
+    said = capsys.readouterr().out
+    pytest_files = {Path(name).name for name in ci_test.test_files()}
+    for name in sorted(ci_test.APPLE_PROBES | ci_test.STANDALONE):
+        assert (name in ran) != (name in said), f'{name}: ran {name in ran}, named as left out {name in said}'
+    left = pytest_files - ran
+    assert not left or f'did not run {len(left)} test files' in said
+
+
+def test_a_part_says_there_are_other_parts():
+    assert 'part 2 of 4' in '\n'.join(ci_test.not_run(linux=True, part=(2, 4)))
 
 
 def test_the_jobs_run_the_lists():
