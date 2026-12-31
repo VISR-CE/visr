@@ -521,6 +521,15 @@ static boolean find_turning_point(
 			if (edge_index == chain_start_edge_index)
 				return FALSE;
 
+			/* port: an edge whose next edge around the vertex does not touch the
+			vertex (a map's edge indices; every retail one does) is no boundary to
+			follow: there is no turning point, as for a fan that doesn't close */
+			if (collision_edge->vertex_indices[0] != next_vertex_index &&
+				collision_edge->vertex_indices[1] != next_vertex_index)
+			{
+				return FALSE;
+			}
+
 #line 631 "c:\\halo\\SOURCE\\ai\\path_smoothing.c"
 			match_assert("c:\\halo\\SOURCE\\ai\\path_smoothing.c", 0x277, collision_edge->vertex_indices[0]==next_vertex_index || collision_edge->vertex_indices[1]==next_vertex_index);
 		}
