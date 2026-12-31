@@ -2676,7 +2676,12 @@ long actor_create_for_unit(
 					actor_attach_unit(actor_index, unit_index);
 				}
 
-				actor_verify_activation(actor_index);
+				/* port: a swarm attach that failed (no swarm components left) has just
+				set actor_index to NONE, and this halted on it. Every caller handles NONE. */
+				if (actor_index != NONE)
+				{
+					actor_verify_activation(actor_index);
+				}
 			}
 		}
 	}
