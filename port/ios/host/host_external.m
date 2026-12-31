@@ -1685,7 +1685,8 @@ void host_external_topology_now(struct host_topology *out) {
 void host_external_menu_splash(void) {}
 void host_external_attach(void *window,int metal) { (void)window;(void)metal; }
 void host_external_poll(void) {}
-void host_external_commit(int allow_pause) { (void)allow_pause; }
+/* (no second display; the frame still tells the pause gate what Start would do) */
+void host_external_commit(int allow_pause) { host_lifecycle_pause_frame(allow_pause); }
 int host_external_active(void) { return 0; }
 void host_external_device_screen(struct host_device_screen *out) { memset(out,0,sizeof(*out)); }
 void host_external_displays(struct host_external_displays *out) {

@@ -57,7 +57,7 @@ APPLE_C_HEADERS = {
 }
 PORTABLE_HEADERS = {
     'capture_settings.h', 'frame_waits.h', 'gpu_call_hash.h', 'gpu_capture.h', 'gpu_owner_check.h', 'gpu_queue.h', 'gpu_stream_ring.h',
-    'host.h', 'host_astc_store.h', 'host_audio_output.h', 'host_audio_session.h', 'host_benchmark.h',
+    'host.h', 'host_astc_store.h', 'host_audio_output.h', 'host_auto_pause.h', 'host_audio_session.h', 'host_benchmark.h',
     'host_cloud_saves.h', 'host_config.h', 'host_controller_age.h', 'host_crash.h', 'host_data_updates.h',
     'host_duo_dual.h', 'host_duo_dual_policy.h', 'host_external.h', 'host_external_mode.h', 'host_present_stall.h', 'host_frame_counter_stats.h', 'host_frame_timeline.h',
     'host_game_thread.h', 'host_geometry.h', 'host_guest_environment.h', 'host_hinge.h', 'host_join_link.h',
@@ -104,7 +104,7 @@ NEUTRAL = {
 # the probe pass on a made-up zero. Add a name here only when zero is a sound answer for every probe.
 ZERO_OK = {
     'gpu_queue_eye_span_begin', 'gpu_queue_eye_span_end', 'host_stereo_replay_begin', 'host_stereo_replay_end',
-    'host_benchmark_running', 'host_device_profile_pending', 'host_external_active', 'host_external_audio_interrupted', 'host_perf_metal_dropped',
+    'host_benchmark_running', 'host_auto_pause_start', 'host_device_profile_pending', 'host_external_active', 'host_external_audio_interrupted', 'host_perf_metal_dropped',
     'host_stereo_entered', 'host_window_up', 'host_external_size', 'host_display_supports_portrait',
     'host_benchmark_presented', 'host_texture_upscale_first_run_phase', 'host_texture_upscale_enabled',
     'host_texture_upscale_busy', 'texture_refine_cancelled', 'host_config_profile_installed',

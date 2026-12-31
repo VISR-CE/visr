@@ -187,20 +187,6 @@ static void lifecycle_event(enum host_lifecycle_event event) {
     atomic_store(&hold_suspect,suspect);
 }
 
-/* The pause for a player taken away from a game (host_auto_pause.h). */
-static struct host_auto_pause auto_pause;
-
-/* (the game's thread, each frame) what a Start press would do: 0, HOST_AUTO_PAUSE_MENU or HOST_AUTO_PAUSE_STOPS */
-void host_lifecycle_pause_frame(int allow_pause) {
-    host_auto_pause_frame(&auto_pause,allow_pause);
-}
-
-/* (any thread) Presses Start once for a game in play where that does at_least as much; 1 if it pressed. */
-int host_lifecycle_pause_request(int at_least) {
-    if(!host_auto_pause_request(&auto_pause,at_least))return 0;
-    return host_ios_touch_pause();
-}
-
 void host_lifecycle_install(void) {
     if(host_game_thread_enabled() && !host_on_main_thread()){
         host_main_sync(^{ host_lifecycle_install(); });
@@ -226,13 +212,23 @@ void host_lifecycle_install(void) {
         }];
     /* Control Center, the app switcher, a call or the lock button over a game that Start stops: the
        player comes back to the pause menu, not to a game that went on without them. A network game
-       cannot stop, so it is left alone. */
+       cannot stop, so it is left alone. A game that cannot pause yet (a load, a cutscene) pauses on
+       its first frame that can while the player is still away (host_auto_pause.h). */
     [center addObserverForName:UISceneWillDeactivateNotification object:nil queue:nil
         usingBlock:^(NSNotification *notification){
+            /* (not the scene of a window the app put away itself: Vision Pro's VR, host_theater.m) */
             if(host_scene_is_games((__bridge void *)notification.object) &&
-                    host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS))
+                    host_lifecycle_scene_inactive(host_theater_window_parked()))
                 host_logf(HOST_LOG_INFO,"lifecycle: the game's scene is no longer active; paused");
         }];
+    /* back when the scene is active again, and when it is gone: a scene that closed while its player was
+       away never says it is active, and the scene the game shows in next was never the one that left */
+    for(NSNotificationName name in @[UISceneDidActivateNotification,UISceneDidDisconnectNotification])
+        [center addObserverForName:name object:nil queue:nil
+            usingBlock:^(NSNotification *notification){
+                if(host_scene_is_games((__bridge void *)notification.object))
+                    host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
+            }];
     for(NSNotificationName name in @[UISceneDidActivateNotification,UIApplicationDidBecomeActiveNotification,
         UIApplicationDidEnterBackgroundNotification])
         [center addObserverForName:name object:nil queue:nil

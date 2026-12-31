@@ -155,6 +155,7 @@ boolean ui_main_menu_music_active(
 	void);
 void ui_widgets_disable_pause_game(
 	long duration_ticks);
+boolean ui_widget_port_pause_disabled(void); /* port */
 short remap_sticks_for_local_player(
 	short icon,
 	short local_player_index);

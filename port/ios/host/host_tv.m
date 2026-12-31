@@ -15,6 +15,7 @@
 #include "host_gamepad_merge.h"
 #include "host_pad_latch.h"
 #include "host_touch_latch.h"
+#include "host_auto_pause.h"
 #include "host_player_text.h"
 #include <stdlib.h>
 
@@ -25,18 +26,19 @@
    either can work the menus, and Back backs out (B). The remote's keys are
    consumed here: the game's keyboard mapping (xinput_sdl.c) would otherwise
    also read Back, which SDL reports as Escape, as Start. */
-int host_ios_touch_pause(void) { return 0; }
+/* the host's own Start for player one: the shared press (host_auto_pause.h), read by XInputGetState */
+int host_ios_touch_pause(void) { return host_auto_pause_press(); }
 /* (no touch controls to show or hide; host_sdl.c forwards VISR_TOUCH_GAMEPLAY on every platform) */
 void host_ios_touch_gameplay_changed(int gameplay) { (void)gameplay; }
 #if TARGET_OS_VISION
 /* the menus' pointer (host_menu_pointer.m on the window, host_menu_gaze.h in the room): a replay holds it */
 static int replay_holds_pointer;
-void host_touch_replay_active(int active) { replay_holds_pointer=active!=0; host_menu_pointer_block(active); }
+void host_touch_replay_active(int active) { replay_holds_pointer=active!=0; host_auto_pause_replay(active); host_menu_pointer_block(active); }
 int host_ios_touch_blocked(void) { return replay_holds_pointer; }
 /* (no touch controls to shrink) */
 void host_ios_touch_menu_changed(int menus) { (void)menus; }
 #else
-void host_touch_replay_active(int active) { (void)active; }
+void host_touch_replay_active(int active) { host_auto_pause_replay(active); }
 #endif
 static SDL_Joystick *remote_joystick;
 #if TARGET_OS_VISION

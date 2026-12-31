@@ -413,6 +413,7 @@ __attribute__((weak)) void host_turn_warp_wait(void)
 #include "host_astc_store.h"
 #include "host_audio_output.h"
 #include "host_audio_session.h"
+#include "host_auto_pause.h"
 #include "host_benchmark.h"
 #include "host_cloud_saves.h"
 #include "host_config.h"
@@ -611,6 +612,16 @@ __attribute__((weak)) void host_audio_session_release(void)
 { }
 __attribute__((weak)) void host_audio_session_set_mix_only(int enabled)
 { }
+__attribute__((weak)) void host_auto_pause_input_frame(void)
+{ }
+__attribute__((weak)) int host_auto_pause_press(void)
+{ fprintf(stderr, "host_stubs: probe called host_auto_pause_press without defining it\n"); abort(); }
+__attribute__((weak)) int host_auto_pause_read(struct host_touch_latch *latch, int allow_pause)
+{ fprintf(stderr, "host_stubs: probe called host_auto_pause_read without defining it\n"); abort(); }
+__attribute__((weak)) void host_auto_pause_replay(int active)
+{ }
+__attribute__((weak)) int host_auto_pause_start(int allow_pause)
+{ int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
 __attribute__((weak)) void host_benchmark_compile(double seconds)
 { }
 __attribute__((weak)) void host_benchmark_compositor_frame(int view, int width, int height)
@@ -1181,10 +1192,16 @@ __attribute__((weak)) void host_lifecycle_install(void)
 { }
 __attribute__((weak)) void host_lifecycle_layer_paused(void)
 { }
+__attribute__((weak)) int host_lifecycle_pause_away(int who)
+{ fprintf(stderr, "host_stubs: probe called host_lifecycle_pause_away without defining it\n"); abort(); }
+__attribute__((weak)) void host_lifecycle_pause_back(int who)
+{ }
 __attribute__((weak)) void host_lifecycle_pause_frame(int allow_pause)
 { }
 __attribute__((weak)) int host_lifecycle_pause_request(int at_least)
 { fprintf(stderr, "host_stubs: probe called host_lifecycle_pause_request without defining it\n"); abort(); }
+__attribute__((weak)) int host_lifecycle_scene_inactive(int put_away)
+{ fprintf(stderr, "host_stubs: probe called host_lifecycle_scene_inactive without defining it\n"); abort(); }
 __attribute__((weak)) int host_linux_errno(int native_errno)
 { fprintf(stderr, "host_stubs: probe called host_linux_errno without defining it\n"); abort(); }
 __attribute__((weak)) int host_load_image(const void *elf, size_t size)

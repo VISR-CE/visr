@@ -50,8 +50,9 @@ def test_paused_touch_input_and_shared_hardware():
                        if line.startswith("static atomic_int glyph_touch_active"))
     primary_pad = next(line for line in source.splitlines() if line.startswith("static SDL_Gamepad *primary_pad("))
     pause = probe_source.inline("port/ios/host/host_touch.m", "host_ios_touch_pause")
-    gate = "\n".join(probe_source.inline("port/ios/host/host_lifecycle.m", name)
-                     for name in ("host_lifecycle_pause_frame", "host_lifecycle_pause_request"))
+    gate = "\n".join(probe_source.inline("port/ios/host/host_auto_pause.c", name)
+                     for name in ("granted_press", "host_lifecycle_pause_frame", "host_lifecycle_pause_request"))
+    gate_read = probe_source.inline("port/ios/host/host_auto_pause.c", "host_auto_pause_read")
     if not cc.available():
         raise SkipTest("A C compiler is required for the touch pause probe")
     harness = r'''
@@ -114,12 +115,16 @@ static void SDL_SetJoystickVirtualAxis(SDL_Gamepad *pad, int axis, Sint16 value)
 static float warp_look[2];
 /* fake: the turn warp's copy of the look stick (host_turn_warp.m) */
 void host_turn_warp_touch_look(int axis, float value) { warp_look[axis] = value; }
+#include "host_auto_pause.h"
+static struct host_auto_pause auto_pause;
+static int start_does = HOST_AUTO_PAUSE_STOPS;
+/* fake: what Start would do now, as each case sets it (the guest's halo_external_pause_allowed) */
+int halo_external_pause_allowed(void) { return start_does; }
+__GATE_READ__
 __SETTERS__
 __READER__
 __FRAME_RESET__
 __PAUSE__
-#include "host_auto_pause.h"
-static struct host_auto_pause auto_pause;
 __GATE__
 /* every button, as sdl_gamepad_state reads the pad */
 static unsigned pad_read(void) {
@@ -259,6 +264,27 @@ int main(void) {
     assert(pad_read() == 1u << SDL_GAMEPAD_BUTTON_START);
     host_ios_touch_frame();
     assert(pad_read() == 0);
+    /* A press the host was granted is read with what Start would do now. The game went online, or into a menu,
+       before the read (a sheet was up, say): the press is dropped unread, and it opens nothing. */
+    host_lifecycle_pause_frame(0);
+    host_lifecycle_pause_frame(HOST_AUTO_PAUSE_STOPS);
+    assert(host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+    start_does = HOST_AUTO_PAUSE_MENU;
+    assert(pad_read() == 0);
+    host_ios_touch_frame();
+    assert(pad_read() == 0);
+    host_lifecycle_pause_frame(HOST_AUTO_PAUSE_STOPS);
+    assert(host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
+    start_does = 0;
+    assert(pad_read() == 0);
+    host_ios_touch_frame();
+    /* the player's own press was granted by nobody: it is read whatever Start would do */
+    assert(host_ios_touch_pause());
+    assert(pad_read() == 1u << SDL_GAMEPAD_BUTTON_START);
+    host_ios_touch_frame();
+    assert(pad_read() == 0);
+    start_does = HOST_AUTO_PAUSE_STOPS;
+    host_lifecycle_pause_frame(0);
     /* A menu, loading or a cutscene: nothing. */
     host_lifecycle_pause_frame(0);
     assert(!host_lifecycle_pause_request(HOST_AUTO_PAUSE_MENU));
@@ -377,7 +403,7 @@ int main(void) {
         executable = Path(temporary) / "touch_pause"
         probe.write_text(harness.replace("__READER__", reader).replace("__GLYPH_STATE__", glyph_state)
                          .replace("__LATCHES__", latches).replace("__SETTERS__", setters)
-                         .replace("__PAUSE__", pause).replace("__GATE__", gate)
+                         .replace("__PAUSE__", pause).replace("__GATE__", gate).replace("__GATE_READ__", gate_read)
                          .replace("__FRAME_RESET__", frame_reset).replace("__PRIMARY_PAD__", primary_pad))
         # SDL itself is not needed (nor installed on every CI runner): host_gamepad_merge.h gets these few names
         (Path(temporary) / "SDL3").mkdir()

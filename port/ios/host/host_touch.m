@@ -10,6 +10,7 @@
 #include "host_touch_replay.h"
 #include "host_pad_latch.h"
 #include "host_touch_latch.h"
+#include "host_auto_pause.h"
 #include "host_touch_controller.h"
 #include "host_gamepad_merge.h"
 #include "host_turn_warp.h"
@@ -135,8 +136,10 @@ int host_ios_gamepad_button(SDL_Gamepad *pad,int button) {
     SDL_Gamepad *physical=host_gamepad_merge_is_virtual(&merge,pad)?primary_pad():NULL;
     int physical_down=physical && host_pad_button(physical,button);
     if(physical_down)atomic_store(&glyph_touch_active,0);
+    /* the press may be the host's own (host_auto_pause.h): read with what Start would do now, the guest's word */
+    int halo_external_pause_allowed(void);
     if(button==SDL_GAMEPAD_BUTTON_START && host_gamepad_merge_is_virtual(&merge,pad) && !host_touch_replay_blocked(&replay_gate) &&
-        host_touch_latch_read(&pause_latch))
+        host_auto_pause_read(&pause_latch,halo_external_pause_allowed()))
         return 1;
     return (!(host_gamepad_merge_is_virtual(&merge,pad) && (host_touch_replay_blocked(&replay_gate) ||
                 (touch_menu_up() && !touch_menu_button(button)))) &&

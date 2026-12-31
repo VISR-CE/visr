@@ -1,0 +1,344 @@
+"""The game's window comes back when VR closes, and only then.
+
+Bug class: an answer that arrives after the state it was asked in. Leaving VR asks for a window scene, and a controller's
+chord can open VR again before that scene connects. The scene used to take the game's window anyway: the window and its
+Enter VR button sat in the space, and closing it quit the game. A refused scene also quit the game while it was being
+played in VR or while VR was opening, and a request nobody answered left the player with neither VR nor a window.
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
+from probekit import cc, source  # noqa: E402
+
+THEATER = ROOT / 'port/ios/host/host_theater.m'
+FUNCTIONS = ('window_adopt', 'scenes_close', 'scene_is_window', 'window_scene_arrived', 'window_park', 'vr_open_or_opening',
+             'window_refused', 'window_wait_start', 'window_request', 'window_unpark', 'host_theater_open_failed')
+PRELUDE = r'''
+#import <Foundation/Foundation.h>
+#include <errno.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
+#define HOST_LOG_INFO 0
+#define HOST_LOG_WARN 1
+#define HOST_LOG_FAILURE "%ld"
+#define HOST_LOG_FAILURE_OF(error) (long)(error).code
+#define HOST_LAUNCH_PARK 1
+#define UISceneWillConnectNotification @"connect"
+@interface UISceneSession : NSObject
+@property BOOL space;
+@end
+@implementation UISceneSession
+@end
+@class UIWindow;
+@interface Space : NSObject
+@property CGRect bounds;
+@end
+@implementation Space
+@end
+@interface UIScene : NSObject
+@property UISceneSession *session;
+@end
+@implementation UIScene
+@end
+@interface UIWindowSceneGeometryPreferencesVision : NSObject
+@property CGSize size;
+@end
+@implementation UIWindowSceneGeometryPreferencesVision
+- (instancetype)initWithSize:(CGSize)size { self = [super init]; _size = size; return self; }
+@end
+@interface UIWindowScene : UIScene
+@property NSArray<UIWindow *> *windows;
+@property Space *coordinateSpace;
+@property CGSize asked;
+@end
+@implementation UIWindowScene
+- (void)requestGeometryUpdateWithPreferences:(UIWindowSceneGeometryPreferencesVision *)wanted
+    errorHandler:(void (^)(NSError *))handler { self.asked = wanted.size; }
+@end
+@interface UIWindow : NSObject
+@property BOOL hidden;
+@property UIWindowScene *windowScene;
+@property id rootViewController;
+@end
+@implementation UIWindow
+- (void)makeKeyAndVisible { self.hidden = NO; }
+@end
+@interface UIApplication : NSObject
+@property NSMutableSet<UIScene *> *connectedScenes;
+@property int requests;
+@property (copy) void (^refused)(NSError *);
+@property (class, readonly) UIApplication *sharedApplication;
+@end
+@implementation UIApplication
++ (UIApplication *)sharedApplication
+{
+	static UIApplication *app;
+	if (!app) { app = [UIApplication new]; app.connectedScenes = [NSMutableSet set]; }
+	return app;
+}
+/* the system closes the scene on a later turn */
+- (void)requestSceneSessionDestruction:(UISceneSession *)session options:(id)options errorHandler:(id)handler
+{
+	dispatch_async(dispatch_get_main_queue(), ^{
+		for (UIScene *scene in self.connectedScenes.allObjects)
+			if (scene.session == session)
+				[self.connectedScenes removeObject:scene];
+	});
+}
+- (void)requestSceneSessionActivation:(id)session userActivity:(id)activity options:(id)options
+    errorHandler:(void (^)(NSError *))handler { self.requests++; self.refused = handler; }
+@end
+#define WINDOW_ANSWER_SECONDS 0.4
+static _Atomic int renderer_open, space_opening;
+static unsigned window_wait;
+static UIWindow *parked_window, *game_window;
+static CGSize parked_size;
+static BOOL window_restoring, ornament_shown;
+static id scene_connect_observer;
+static int quits;
+/* fake: the session's role */
+static BOOL scene_is_space(UIScene *scene) { return scene.session.space; }
+/* fake: everything here is on the main thread, where the real one runs the block at once */
+static void host_main_async(void (^block)(void)) { block(); }
+/* fake: the launch has settled */
+static BOOL launch_unsettled_defer(unsigned action, const char *what) { return NO; }
+/* fake: SDL's window */
+static UIWindow *sdl_window(void) { return game_window; }
+/* fake: hides the window under VR */
+static void window_hidden(BOOL hidden) { game_window.hidden = hidden; }
+/* fake: counts, where the real one ends the game */
+static void host_exit(int code) { quits++; }
+/* fake: no log */
+static void host_logf(int level, const char *format, ...) { }
+/* fake: no extra scene */
+static void host_extra_scene_restore_watch(void) { }
+/* fake: no ornament */
+static void host_theater_ornament(void *controller, int shown) { }
+/* fake: no stereo mode */
+static void host_stereo_set_entered(int entered) { }
+/* fake: counts the absences taken back, where the real one tells the pausing code */
+static int absences_over;
+int host_lifecycle_scene_inactive(int put_away) { absences_over += put_away; return put_away; }
+/* fake: records whether the Enter VR button is up */
+static void enter_ornament_shown(BOOL shown) { ornament_shown = shown; }
+'''
+MAIN = r'''
+static UIWindowScene *scene_new(double width)
+{
+	UIWindowScene *scene = [UIWindowScene new];
+	scene.session = [UISceneSession new];
+	scene.coordinateSpace = [Space new];
+	scene.coordinateSpace.bounds = CGRectMake(0, 0, width, 700);
+	scene.windows = @[[UIWindow new]];
+	return scene;
+}
+static void turns(void) { [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]]; }
+/* until `want` requests or quits have been counted, for at most 20 waits */
+static int reaches(const int *count_of_quits, int want)
+{
+	for (int turn = 0; turn < 160; turn++)
+	{
+		if ((count_of_quits ? *count_of_quits : UIApplication.sharedApplication.requests) >= want)
+			return 1;
+		turns();
+	}
+	return 0;
+}
+static void waits(double count)
+{
+	[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:count * WINDOW_ANSWER_SECONDS]];
+}
+static void vr_opens(void) { atomic_store(&renderer_open, 1); atomic_store(&space_opening, 0); window_park(); }
+static void vr_closes(void) { atomic_store(&renderer_open, 0); window_hidden(NO); window_unpark(); }
+static UIWindowScene *scene_connects(void)
+{
+	UIWindowScene *scene = scene_new(400);
+	[UIApplication.sharedApplication.connectedScenes addObject:scene];
+	[NSNotificationCenter.defaultCenter postNotificationName:UISceneWillConnectNotification object:scene];
+	return scene;
+}
+static int check(int ok, const char *what) { if (!ok) printf("FAILED: %s\n", what); return !ok; }
+/* the window is up in `scene` at the size it was put away at */
+static int back_in(UIWindowScene *scene)
+{
+	return !parked_window && !window_restoring && game_window.windowScene == scene && !game_window.hidden &&
+		ornament_shown && scene.asked.width == 1280;
+}
+int main(int argc, char **argv)
+{
+	@autoreleasepool
+	{
+		UIApplication *app = UIApplication.sharedApplication;
+		UIWindowScene *first = scene_new(1280), *space = scene_new(1), *scene;
+		int bad = 0;
+
+		space.session.space = YES;
+		[app.connectedScenes addObject:first];
+		[app.connectedScenes addObject:space];
+		game_window = [UIWindow new];
+		game_window.windowScene = first;
+		vr_opens();
+		turns();
+		vr_closes();
+		if (!strcmp(argv[1], "leave"))
+		{
+			scene = scene_connects();
+			turns();
+			bad |= check(back_in(scene), "the window came back");
+		}
+		else if (!strcmp(argv[1], "reopen"))
+		{
+			absences_over = 0;
+			vr_opens();
+			bad |= check(absences_over == 1, "opening VR with the window away takes the absence back");
+			scene = scene_connects();
+			turns();
+			bad |= check(parked_window && game_window.hidden && !ornament_shown, "the window stays away in VR");
+			bad |= check(![app.connectedScenes containsObject:scene], "the late scene closes");
+			bad |= check([app.connectedScenes containsObject:space], "the space stays open");
+			vr_closes();
+			bad |= check(app.requests == 2, "leaving VR asks for a window again");
+			scene = scene_connects();
+			turns();
+			bad |= check(back_in(scene), "the window came back at its old size");
+		}
+		else if (!strcmp(argv[1], "reopen-close"))
+		{
+			vr_opens();
+			scene = scene_connects();
+			vr_closes();
+			turns();
+			bad |= check(back_in(scene) && [app.connectedScenes containsObject:scene], "the late scene is used after all");
+		}
+		else if (!strcmp(argv[1], "refused-in-vr"))
+		{
+			vr_opens();
+			app.refused([NSError errorWithDomain:@"x" code:1 userInfo:nil]);
+			bad |= check(!quits, "the game goes on in VR");
+			vr_closes();
+			bad |= check(app.requests == 2, "leaving VR asks for a window again");
+		}
+		else if (!strcmp(argv[1], "refused"))
+		{
+			app.refused([NSError errorWithDomain:@"x" code:1 userInfo:nil]);
+			bad |= check(quits == 1, "no window to come back to ends the game");
+		}
+		else if (!strcmp(argv[1], "refused-opening"))
+		{
+			atomic_store(&space_opening, 1);
+			app.refused([NSError errorWithDomain:@"x" code:1 userInfo:nil]);
+			bad |= check(!quits, "the game goes on while VR opens");
+		}
+		else if (!strcmp(argv[1], "opening-fails"))
+		{
+			atomic_store(&space_opening, 1);
+			app.refused([NSError errorWithDomain:@"x" code:1 userInfo:nil]);
+			host_theater_open_failed();
+			bad |= check(!quits && app.requests == 2, "a failed opening asks for the window again");
+			scene = scene_connects();
+			turns();
+			bad |= check(back_in(scene), "the window came back");
+		}
+		else if (!strcmp(argv[1], "unanswered-once"))
+		{
+			void (^late)(NSError *) = app.refused;
+
+			bad |= check(reaches(NULL, 2) && !quits, "an unanswered request is made again");
+			late([NSError errorWithDomain:@"x" code:1 userInfo:nil]);
+			bad |= check(!quits, "the first request's late refusal doesn't count");
+			scene = scene_connects();
+			waits(2.5);
+			bad |= check(back_in(scene) && !quits && app.requests == 2, "the window came back and stays");
+		}
+		else if (!strcmp(argv[1], "unanswered-twice"))
+		{
+			bad |= check(reaches(&quits, 1) && app.requests == 2, "two unanswered requests are a refusal");
+		}
+		else if (!strcmp(argv[1], "unanswered-in-vr"))
+		{
+			vr_opens();
+			waits(2.5);
+			bad |= check(!quits && app.requests == 1, "nothing is asked while VR is open");
+			vr_closes();
+			bad |= check(reaches(NULL, 2), "leaving VR starts the wait again");
+			scene = scene_connects();
+			turns();
+			bad |= check(back_in(scene), "the window came back");
+		}
+		else if (!strcmp(argv[1], "unanswered-opening-fails"))
+		{
+			atomic_store(&space_opening, 1);
+			waits(2.5);
+			bad |= check(!quits && app.requests == 1, "nothing is asked while VR opens");
+			host_theater_open_failed();
+			bad |= check(reaches(NULL, 2), "the failed opening starts the wait again");
+		}
+		else if (!strcmp(argv[1], "suspended"))
+		{
+			[NSThread sleepForTimeInterval:2.5 * WINDOW_ANSWER_SECONDS];
+			turns();
+			bad |= check(app.requests == 1 && !quits, "time spent suspended is not time to answer");
+			bad |= check(reaches(NULL, 2), "the wait starts over");
+		}
+		else
+			bad = 2;
+		return bad;
+	}
+}
+'''
+needs_apple = pytest.mark.skipif(not cc.available(apple=True), reason='needs the Apple toolchain')
+
+
+def _build(tmp_path, edit=None):
+    text = 'static void scenes_close(BOOL (*which)(UIScene *), const char *what);\nstatic void window_request(BOOL last);\n'
+    text += ''.join(source.function(THEATER, name) for name in FUNCTIONS)
+    if edit:
+        assert edit[0] in text, edit[0]
+        text = text.replace(*edit)
+    path = tmp_path / 'window_returns.m'
+    path.write_text(PRELUDE + text + MAIN)
+    probe = tmp_path / 'window_returns'
+    cc.build([path], output=probe, std='gnu11', relaxed=['unused-function', 'unused-parameter'],
+             options=['-fobjc-arc', '-framework', 'Foundation'])
+    return probe
+
+
+def _run(probe, case):
+    return subprocess.run([str(probe), case], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
+
+
+CASES = ('leave', 'reopen', 'reopen-close', 'refused-in-vr', 'refused', 'refused-opening', 'opening-fails',
+         'unanswered-once', 'unanswered-twice', 'unanswered-in-vr', 'unanswered-opening-fails', 'suspended')
+
+
+@needs_apple
+def test_the_window_comes_back_only_when_vr_is_closed(tmp_path):
+    probe = _build(tmp_path)
+    for case in CASES:
+        result = _run(probe, case)
+        assert result.returncode == 0, (case, result.stdout + result.stderr)
+
+
+@needs_apple
+@pytest.mark.parametrize('edit, case', [
+    (('window_scene_arrived((UIWindowScene *)scene);', 'window_adopt((UIWindowScene *)scene);'), 'reopen'),
+    (('return atomic_load(&renderer_open) || ', 'return '), 'refused-in-vr'),
+    ((' || atomic_load(&space_opening);', ';'), 'refused-opening'),
+    (('enter_ornament_shown(YES);\n\t/*', 'enter_ornament_shown(YES);\n\treturn;\n\t/*'), 'opening-fails'),
+    (('window_request(YES);', ';'), 'unanswered-once'),
+    (('wait == window_wait && window_restoring', 'wait || 1'), 'unanswered-once'),
+    (('else if (last)', 'else if (0)'), 'unanswered-twice'),
+    (('window_wait_start(NO);', ';'), 'unanswered-in-vr'),
+    (('window_wait_start(NO);', ';'), 'unanswered-opening-fails'),
+    (('CFAbsoluteTimeGetCurrent() > due + WINDOW_ANSWER_SECONDS', 'due < 0'), 'suspended'),
+])
+def test_the_probe_sees_the_old_behavior(tmp_path, edit, case):
+    """Without the fix the late scene takes the window into VR, a refusal quits the game, and silence is forever."""
+    assert _run(_build(tmp_path, edit), case).returncode == 1
