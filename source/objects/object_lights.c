@@ -1428,9 +1428,11 @@ void light_particle(
 			&lightmap->materials,
 			material_index,
 			struct structure_material);
-		struct shader *shader = shader_definition_get(material->shader.index);
+		/* port: a material (from the map) with no shader has no lightmap
+		sample */
+		struct shader *shader = structure_material_shader_try_and_get(material);
 
-		if (shader->base.type == _shader_type_environment)
+		if (shader != NULL && shader->base.type == _shader_type_environment)
 		{
 			struct shader_environment_definition *shader_environment =
 				shader_environment_definition_get(shader);
@@ -3217,8 +3219,10 @@ boolean lights_distant_lighting_at_point(
 				&lightmap->materials,
 				material_index,
 				struct structure_material);
-			shader = shader_definition_get(material->shader.index);
-			if (shader->base.type == _shader_type_environment)
+			/* port: a material (from the map) with no shader has no
+			lightmap sample */
+			shader = structure_material_shader_try_and_get(material);
+			if (shader != NULL && shader->base.type == _shader_type_environment)
 			{
 				struct shader_environment_definition *shader_environment =
 					shader_environment_definition_get(shader);

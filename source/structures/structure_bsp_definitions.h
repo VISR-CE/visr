@@ -228,6 +228,12 @@ struct structure_collision_material
 
 /* ---------- prototypes/STRUCTURE_BSP_DEFINITIONS.C */
 
+/* port: a material's shader, or NULL: a map's material may name none, and
+its surfaces are then neither drawn nor sampled for light (they keep their
+place in the bsp's surfaces, which the materials are searched by) */
+#define structure_material_shader_try_and_get(material) \
+	((material)->shader.index != NONE ? shader_definition_get((material)->shader.index) : NULL)
+
 /* port: whether a map's bsp fits what the engine holds of one */
 boolean structure_bsp_port_verify(struct structure_bsp const *structure_bsp);
 unsigned long *structure_bsp_get_cluster_pvs(struct structure_bsp *structure_bsp, short cluster_index);
