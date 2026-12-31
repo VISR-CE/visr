@@ -137,6 +137,9 @@ static struct menu const menus[] = {
 #define PAUSE_BOX_ROWS_TOP 44
 #define PAUSE_BOX_HEIGHT(rows) (89 + 39 * (rows)) /* port_settings.pause_box_height, the art's own height */
 
+/* the box widget's own height, when it is not its art's */
+static int box_height;
+
 /* What ui_widget.c states for a menu in the current view (ui_widget_menu_content), and what that comes to. */
 static void state_menu(struct menu const *menu) {
     static struct ui_widget_definition const text = {{NONE}, {0}, {0, 0, 24, 232}};
@@ -145,7 +148,10 @@ static void state_menu(struct menu const *menu) {
     long columns, rows;
     int index, top = (int)menu->top, height = PAUSE_BOX_HEIGHT(menu->rows);
 
-    halo_screen_menu_form(&columns, &rows);
+    int split = halo_screen_menu_form(&columns, &rows);
+
+    if (!split)
+        columns = 640, rows = 480;
     if (!menu->root) {
         halo_screen_menu_content(menu->top, menu->bottom);
         return;
@@ -161,7 +167,7 @@ static void state_menu(struct menu const *menu) {
     /* the root is the dim, the form's size; the box (three pieces on screen) is its picture's
        height and narrower than the view */
     definitions[ROOT] = (struct ui_widget_definition){{BOX}, {NONE}, {0, 0, (short)rows, (short)columns}};
-    definitions[BOX] = (struct ui_widget_definition){{BOX}, {NONE}, {0, 48, (short)height, 48 + 224}};
+    definitions[BOX] = (struct ui_widget_definition){{BOX}, {NONE}, {0, 48, (short)(box_height ? box_height : height), 48 + 224}};
     widgets[ROOT].child = &widgets[BOX];
     widgets[ROOT].next = NULL;
     widgets[BOX].vertical_offset = top;
@@ -181,6 +187,8 @@ static void state_menu(struct menu const *menu) {
     }
     clip = (rectangle2d){0, 0, (short)rows, (short)columns};
     ui_widget_menu_content(&widgets[ROOT], &clip);
+    if (!split)
+        return;
     if (menu->rows) {
         EXPECT(menu_extent[0] == top && menu_extent[1] == top + height && !menu_whole_design,
             "%s box %.0f..%.0f, not its art's %d..%d", menu->name, menu_extent[0], menu_extent[1], top, top + height);
@@ -291,6 +299,37 @@ static void one_view_of(int views, int right, float out[8]) {
 
 static void one_view(float out[8]) { one_view_of(1, width, out); }
 
+/* one view's pause menus are placed by what is in the box, so by nothing of how tall the box's art is */
+static void one_view_pause_box(const char *shape) {
+    int index;
+
+    for (index = 0; index < (int)(sizeof(menus) / sizeof(menus[0])); index++) {
+        float seen[2][5];
+        int tall;
+
+        /* (the port's boxes; a taller one starts above its form, as only a split view's may) */
+        if (!menus[index].rows || menus[index].top < 0)
+            continue;
+        for (tall = 0; tall < 2; tall++) {
+            box_height = tall ? 256 : 0;
+            memset(seen[tall], 0, sizeof(seen[tall]));
+            view = (rectangle2d){0, 0, 480, (short)width};
+            halo_screen_menu_view(0, 1, 0, 0, width, 480);
+            state_menu(&menus[index]);
+            halo_screen_menu_window(1);
+            menu_window_draw(&seen[tall][0], &seen[tall][2], &seen[tall][4]);
+            EXPECT(menu_content_top == menus[index].top + 14 &&
+                menu_content_bottom == menus[index].top + PAUSE_BOX_HEIGHT(menus[index].rows) - 6,
+                "%s: one view's %s content %.0f..%.0f", shape, menus[index].name, menu_content_top, menu_content_bottom);
+            halo_screen_menu_window(0);
+            halo_screen_menu_view(-1, 0, 0, 0, 0, 0);
+        }
+        box_height = 0;
+        EXPECT(!memcmp(seen[0], seen[1], sizeof(seen[0])), "%s: one view's %s moved with its box's height", shape,
+            menus[index].name);
+    }
+}
+
 /* a player's view for one frame, with a menu open in it or none */
 static void view_frame(int players, int player, struct menu const *menu) {
     rectangle2d safe;
@@ -332,6 +371,60 @@ static void closed_menus(const char *shape, int players) {
         EXPECT(!memcmp(&closed, &whole, sizeof(closed)), "%s, %d players: a touch after player 1 closes %s reads %d,%d, not %d,%d",
             shape, players, menus[index].name, closed.x, closed.y, whole.x, whole.y);
     }
+}
+
+/* a Duo's outer display, player 2's own, in the lower half of a 698-column frame */
+static struct halo_ui_surface const own_surface = {.width = 712, .insets = {0.1239f, 0, 0, 0.073f},
+    .height_points = 457, .lines = 240, .y = 240, .columns = 698, .rows = 240};
+
+/* A menu over the whole screen, drawn outside any view, takes the pointer from a split view's menu by itself. One on a
+view's own display does not: the pointer reads the main display. */
+static void whole_screen_menu(const char *shape, int players) {
+    struct halo_ui_pointer whole, open, now;
+    halo_screen_menu_content(0, 0);
+    menu_pointer_window_held = 0;
+    whole = touch_read();
+    view_frame(players, 0, &menus[0]);
+    open = touch_read();
+    halo_ui_surface_set(&own_surface);
+    halo_screen_menu_window(1);
+    halo_screen_menu_window(0);
+    halo_ui_surface_set(NULL);
+    now = touch_read();
+    EXPECT(menu_pointer_window_held && !memcmp(&now, &open, sizeof(now)),
+        "%s, %d players: a menu on another display took the pointer from player 1's", shape, players);
+    halo_screen_menu_window(1);
+    halo_screen_menu_window(0);
+    now = touch_read();
+    EXPECT(!menu_pointer_window_held && !memcmp(&now, &whole, sizeof(now)),
+        "%s, %d players: a touch on a whole-screen menu reads player 1's: %d,%d, not %d,%d", shape, players,
+        now.x, now.y, whole.x, whole.y);
+}
+
+/* A view with a display to itself is laid out for that display, so a smaller rectangle (its share of the split) is not
+fitted a second time. */
+static void own_display(const char *shape) {
+    static const short rectangles[][2] = {{712, 240}, {356, 480}, {356, 240}};
+    float whole[5], now[5];
+    long form_width, form_height;
+    int index;
+    halo_ui_surface_set(&own_surface);
+    for (index = -1; index < 3; index++) {
+        int right = index < 0 ? 712 : rectangles[index][0], bottom = index < 0 ? 480 : rectangles[index][1];
+        float *out = index < 0 ? whole : now;
+        halo_screen_menu_view(1, index < 0 ? 1 : 2, 0, 0, right, bottom);
+        halo_screen_menu_form(&form_width, &form_height);
+        halo_screen_menu_content(41, 443);
+        halo_screen_menu_window(1);
+        menu_window_draw(&out[0], &out[2], &out[4]);
+        halo_screen_menu_window(0);
+        EXPECT(menu_view.index < 0 && form_width == 640 && form_height == 480 &&
+                (index < 0 || !memcmp(whole, now, sizeof(now))),
+            "%s: a view with its own display is fitted again to %dx%d", shape, right, bottom);
+        halo_screen_menu_view(-1, 0, 0, 0, 0, 0);
+    }
+    halo_ui_surface_set(NULL);
+    halo_screen_menu_content(0, 0);
 }
 
 /* A press on a menu drawn small reaches more menu units, up to the widest press there is; a mouse has no reach. */
@@ -398,14 +491,17 @@ int main(int argc, char **argv) {
     /* a one-view screen after them is what it was before them */
     one_view(after);
     EXPECT(!memcmp(before, after, sizeof(before)), "%s: the split views' window reached a one-view screen", argv[1]);
-    /* nor is one view a split while its rectangle lags a rotation or fold, or one of two that has a display to itself */
+    /* nor is one view a split while its rectangle lags a rotation or fold, or one of two that fills the screen */
     one_view_of(1, width - 40, after);
     EXPECT(!memcmp(before, after, sizeof(before)), "%s: a lagging rectangle made one view a split", argv[1]);
     one_view_of(2, width, after);
-    EXPECT(!memcmp(before, after, sizeof(before)), "%s: a view with its own display is fitted as a split", argv[1]);
+    EXPECT(!memcmp(before, after, sizeof(before)), "%s: a view as large as the screen is fitted as a split", argv[1]);
+    one_view_pause_box(argv[1]);
+    own_display(argv[1]);
     sizes_without_a_jump(argv[1]);
     for (players = 2; players <= 4; players++) {
         closed_menus(argv[1], players);
+        whole_screen_menu(argv[1], players);
         press_reach(argv[1], players);
     }
     return failures != 0;
