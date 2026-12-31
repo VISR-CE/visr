@@ -128,8 +128,10 @@ int main(void) {
         call that knows the window was put away, and putting it away takes back an absence already told
         (both orders are played in auto_pause_start_probe.c)."""
         self.assertIn("host_theater_window_parked", probe_source.called_names(masked("port/ios/host/host_lifecycle.m")))
-        self.assertIn("host_lifecycle_scene_inactive",
-                      probe_source.called_names(probe_source.body("port/ios/host/host_theater.m", "window_park")))
+        park = probe_source.body("port/ios/host/host_theater.m", "window_park")
+        self.assertIn("host_lifecycle_scene_inactive", probe_source.called_names(park))
+        # also when the window is still away from the last time: before the return that then puts nothing away
+        self.assertLess(park.index("host_lifecycle_scene_inactive(1)"), park.index("if (parked_window"))
 
     def test_a_scene_that_goes_takes_its_absence_back(self):
         """A scene destroyed while the player is away is never active again, and the scene that replaces it

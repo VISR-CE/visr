@@ -609,11 +609,12 @@ static void window_park(void)
 		UIWindow *window = sdl_window();
 		UIWindowScene *scene = window.windowScene;
 
+		/* its scene closes next, or is closed already, and is never active again: that is not the player leaving
+		(host_auto_pause.h) */
+		host_lifecycle_scene_inactive(1);
 		if (parked_window || !window || !scene)
 			return;
 		parked_window = window;
-		/* its scene closes next and is never active again: that is not the player leaving (host_auto_pause.h) */
-		host_lifecycle_scene_inactive(1);
 		parked_size = scene.coordinateSpace.bounds.size;
 		host_logf(HOST_LOG_INFO, "theater: putting the game's window away while VR is open (%.0fx%.0f)",
 			parked_size.width, parked_size.height);

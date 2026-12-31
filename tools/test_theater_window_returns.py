@@ -123,6 +123,9 @@ static void host_extra_scene_restore_watch(void) { }
 static void host_theater_ornament(void *controller, int shown) { }
 /* fake: no stereo mode */
 static void host_stereo_set_entered(int entered) { }
+/* fake: counts the absences taken back, where the real one tells the pausing code */
+static int absences_over;
+int host_lifecycle_scene_inactive(int put_away) { absences_over += put_away; return put_away; }
 /* fake: records whether the Enter VR button is up */
 static void enter_ornament_shown(BOOL shown) { ornament_shown = shown; }
 '''
@@ -192,7 +195,9 @@ int main(int argc, char **argv)
 		}
 		else if (!strcmp(argv[1], "reopen"))
 		{
+			absences_over = 0;
 			vr_opens();
+			bad |= check(absences_over == 1, "opening VR with the window away takes the absence back");
 			scene = scene_connects();
 			turns();
 			bad |= check(parked_window && game_window.hidden && !ornament_shown, "the window stays away in VR");
