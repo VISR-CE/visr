@@ -137,7 +137,9 @@ static NSString *upload_page(void)
     }
     /* JSON is JavaScript, but a "</script>" in it would end the script */
     NSData *json=[NSJSONSerialization dataWithJSONObject:@{@"lost":host_player_text(_text_tv_upload_page_lost),
-        @"sending":host_player_text(_text_tv_upload_page_sending),@"refused":host_player_text(_text_tv_upload_page_refused)}
+        /* the page's script puts in the file and the percentage as it sends */
+        @"sending":host_player_text_filled(_text_tv_upload_page_sending,PLAYER_TEXT_STRING("file","{file}"),PLAYER_TEXT_STRING("percent","{percent}")),
+        @"refused":host_player_text(_text_tv_upload_page_refused)}
         options:NSJSONWritingSortedKeys error:nil];
     NSString *script=[[[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]
         stringByReplacingOccurrencesOfString:@"<" withString:@"\\u003c"];
