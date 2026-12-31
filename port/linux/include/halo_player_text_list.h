@@ -55,6 +55,7 @@
 	X(_text_cloud_saves_up_to_date_one, "code.cloud_saves.up_to_date_one", "Up to date \302\267 {count} save \302\267 {time}") \
 	X(_text_cloud_saves_up_to_date_many, "code.cloud_saves.up_to_date_many", "Up to date \302\267 {count} saves \302\267 {time}") \
 	X(_text_cloud_saves_waiting, "code.cloud_saves.waiting", "Waiting for iCloud") \
+	X(_text_cloud_saves_delete_failed, "code.cloud_saves.delete_failed", "Could not delete. Try again later.") \
 	X(_text_cloud_saves_no_account, "code.cloud_saves.no_account", "Not signed in to iCloud") \
 	X(_text_cloud_saves_full, "code.cloud_saves.full", "iCloud storage is full") \
 	X(_text_cloud_saves_other_account, "code.cloud_saves.other_account", "Paused: another iCloud account") \

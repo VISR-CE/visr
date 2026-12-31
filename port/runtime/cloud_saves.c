@@ -3215,13 +3215,6 @@ static enum cloud_status account_now(struct cloud_engine *engine, char hash[CLOU
 	return status;
 }
 
-enum cloud_status cloud_engine_account(struct cloud_engine *engine, char hash[CLOUD_HASH_SIZE])
-{
-	copy_text(hash, CLOUD_HASH_SIZE,
-		engine->paused == CLOUD_STATE_ACCOUNT_CHANGED ? engine->pending_account : engine->account);
-	return account_now(engine, hash);
-}
-
 /* the account, then the cloud's records; 0 with the pass's state set when the pass cannot go on */
 static int pass_begin(struct cloud_engine *engine, enum cloud_state *state)
 {
