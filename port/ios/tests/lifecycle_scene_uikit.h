@@ -11,6 +11,7 @@ typedef NSUInteger UIBackgroundTaskIdentifier;
 static NSNotificationName const UISceneDidEnterBackgroundNotification = @"scene background";
 static NSNotificationName const UISceneWillEnterForegroundNotification = @"scene foreground";
 static NSNotificationName const UISceneDidActivateNotification = @"scene active";
+static NSNotificationName const UISceneWillDeactivateNotification = @"scene inactive";
 static NSNotificationName const UIApplicationDidBecomeActiveNotification = @"app active";
 static NSNotificationName const UIApplicationDidEnterBackgroundNotification = @"app background";
 
