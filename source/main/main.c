@@ -1420,6 +1420,7 @@ void set_window_camera_values(
 	window->rasterizer_camera.mirrored = FALSE;
 	window->rasterizer_camera.z_near = rasterizer_globals.near_clip_distance;
 	window->rasterizer_camera.z_far = rasterizer_globals.far_clip_distance;
+	rasterizer_clip_distances_repair(&window->rasterizer_camera.z_near, &window->rasterizer_camera.z_far);
 	if (!debug_render_freeze)
 		window->render_camera = window->rasterizer_camera;
 
@@ -3804,6 +3805,7 @@ void halt_and_catch_fire(
 			window_parameters.camera.viewport_bounds.y0 = 0;
 			window_parameters.camera.viewport_bounds.y1 = 480;
 			window_parameters.camera.z_far = rasterizer_globals.far_clip_distance;
+			rasterizer_clip_distances_repair(&window_parameters.camera.z_near, &window_parameters.camera.z_far);
 			render_camera_build_frustum(
 				&window_parameters.camera,
 				NULL,
