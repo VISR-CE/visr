@@ -9,6 +9,7 @@ whose behavior (defer before the settle, run once after it, nothing after a canc
 frame and a render replay settle the launch, the waiting work runs on a later main-queue turn, and leaving VR drops it.
 """
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -24,13 +25,59 @@ REPLAY = "port/ios/host/host_render_replay.c"
 GATE = "launch_unsettled_defer"
 GATED = ("space_open", "window_park")
 SETTLE = "host_theater_launch_settled"
+HIDES_WINDOW = r"\bwindow_hidden\s*\(\s*YES\s*\)"
+CLOSES_SCENE = r"\brequestSceneSessionDestruction\b"
+# what must wait for the launch: opening the space, hiding the window, closing its scene
+HELD_BACK = re.compile(rf"\bhost_theater_open\s*\(|{HIDES_WINDOW}|{CLOSES_SCENE}")
+# the gate as an `if` of its own whose branch always returns, after nothing but plain statements
+GUARD = re.compile(rf"(?<=[{{;}}])\s*if\s*\(\s*(?P<gate>{GATE}\s*\([^()]*\))\s*\)\s*"
+                   r"(?:return\s*;|\{(?:(?!\b(?:if|else|for|while|switch)\b)[^{}])*\breturn\s*;\s*\})")
 
 
-def gate_first(text, name):
-    """`name` asks the gate before it calls anything else (the main-thread hop aside)."""
-    names = [called for called in probe_source.called_names(probe_source.body_in(text, name, THEATER))
-             if called != "host_main_async"]
-    return bool(names) and names[0] == GATE
+def gate_guards(text, name):
+    """`name` returns when the gate defers, and does so ahead of everything the gate holds back.
+
+    The return value counts: a bare call to the gate, or one whose answer is dropped, guards nothing. Calls that are not
+    in `HELD_BACK` (a log line, say) may come first.
+    """
+    body = probe_source.mask(probe_source.body_in(text, name, THEATER))
+    held = [match.start() for match in HELD_BACK.finditer(body)]
+    guard = GUARD.search(body)
+    if not held or not guard or guard.end() > min(held):
+        return False
+    # the guard's own block encloses every held-back call: a guard inside a narrower `if` covers only that branch
+    for position in held:
+        depth = 0
+        for character in body[guard.end():position]:
+            depth += {"{": 1, "}": -1}.get(character, 0)
+            if depth < 0:
+                return False
+    return True
+
+
+def callers_of(text, pattern):
+    """The functions of the file whose code matches the pattern, in order."""
+    return [name for name, _, brace, end in probe_source.definitions(text)
+            if re.search(pattern, probe_source.mask(text[brace:end]))]
+
+
+def conditions_around(text, call):
+    """The preprocessor conditions the one call of `call` sits under, outermost first; an #else reads as `!(...)`."""
+    stack, found = [], []
+    for line in probe_source.mask(text).splitlines():
+        directive = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b\s*(.*)", line)
+        if directive:
+            word, rest = directive[1], directive[2].strip()
+            if word in ("if", "ifdef", "ifndef"):
+                stack.append(rest if word == "if" else ("" if word == "ifdef" else "!") + f"defined({rest})")
+            elif word == "endif":
+                stack.pop()
+            else:
+                stack[-1] = f"!({stack[-1]})" + (f" && {rest}" if word == "elif" else "")
+        elif re.search(rf"\b{call}\s*\(\s*\)\s*;", line):
+            found.append(list(stack))
+    assert len(found) == 1, f"expected one call of {call}, found {len(found)}"
+    return found[0]
 
 
 def settle_body(text):
@@ -42,10 +89,10 @@ def settles_on_a_later_turn(body):
                                        "space_open", "window_park")
 
 
-def test_space_open_and_window_park_ask_the_one_gate_first():
+def test_space_open_and_window_park_wait_for_the_one_gate():
     text = probe_source.read(THEATER)
     for name in GATED:
-        assert gate_first(text, name), f"{name} must ask {GATE} before anything else"
+        assert gate_guards(text, name), f"{name} must return when {GATE} defers, before it acts"
 
 
 def test_the_gate_is_the_probed_c_gate():
@@ -54,10 +101,16 @@ def test_the_gate_is_the_probed_c_gate():
 
 
 def test_only_space_open_asks_swift_for_the_space():
-    text = probe_source.read(THEATER)
-    callers = [name for name, start, _, end in probe_source.definitions(text)
-               if "host_theater_open" in probe_source.called_names(text[start:end]) and name != "host_theater_open"]
+    callers = callers_of(probe_source.read(THEATER), r"\bhost_theater_open\s*\(")
     assert callers == ["space_open"], f"the space opens only through space_open, not {callers}"
+
+
+def test_only_window_park_puts_the_game_window_away():
+    text = probe_source.read(THEATER)
+    assert callers_of(text, HIDES_WINDOW) == ["window_park"]
+    # scenes_close closes the scenes its caller picks (the space, spare windows), so it never waits for the launch
+    assert callers_of(text, CLOSES_SCENE) == ["window_park", "scenes_close"], \
+        "a scene closes only in window_park, behind the gate, or through scenes_close"
 
 
 def test_the_settle_runs_the_waiting_work_on_a_later_main_queue_turn():
@@ -71,6 +124,8 @@ def test_the_settle_runs_the_waiting_work_on_a_later_main_queue_turn():
 
 def test_the_first_ready_presented_frame_settles_the_launch():
     probe_source.assert_reaches(DISPATCH, "data_updates_presented", SETTLE)
+    assert conditions_around(probe_source.read(DISPATCH), SETTLE) == ["TARGET_OS_VISION"], \
+        "the settle call must be compiled on visionOS"
 
 
 def test_a_render_replay_settles_before_it_holds_the_main_thread():
@@ -93,12 +148,20 @@ def test_the_gate_defers_until_the_settle_runs_once_and_drops_canceled_work():
 
 def test_the_guards_catch_their_mutations():
     text = probe_source.read(THEATER)
-    skipped = probe_source.mutated(text, "if (launch_unsettled_defer(HOST_LAUNCH_PARK", "if (0 && (HOST_LAUNCH_PARK")
-    assert not gate_first(skipped, "window_park")
     for name in GATED:
         body = probe_source.body_in(text, name, THEATER)
-        early = body.replace("host_main_async(^{", "host_main_async(^{ host_theater_open();", 1)
-        assert early != body and not gate_first(probe_source.mutated(text, body, early), name)
+        guard = GUARD.search(body)
+        faults = {"the gate's answer is ignored": body.replace(guard[0], guard["gate"] + ";"),
+                  "the gate is gone": body.replace(guard[0], ""),
+                  "the guard covers one branch": body.replace(guard[0], "if (parked_window) { " + guard[0] + " }"),
+                  "the window goes before the gate": body.replace(guard[0], "window_hidden(YES); " + guard[0])}
+        for what, faulty in faults.items():
+            assert faulty != body and not gate_guards(probe_source.mutated(text, body, faulty), name), (name, what)
+        harmless = body.replace(guard[0], 'host_logf(HOST_LOG_INFO, "theater: asked"); ' + guard[0])
+        assert gate_guards(probe_source.mutated(text, body, harmless), name), f"{name}: a log line is harmless"
+    dispatch = probe_source.read(DISPATCH)
+    assert conditions_around(re.sub(rf"#if TARGET_OS_VISION(?=[^#]*{SETTLE})", "#if !TARGET_OS_VISION", dispatch),
+                             SETTLE) == ["!TARGET_OS_VISION"]
     inline = probe_source.mutated(text, "dispatch_async(dispatch_get_main_queue(), ^{\n\t\tunsigned run",
                                   "host_main_sync(^{\n\t\tunsigned run")
     assert not settles_on_a_later_turn(settle_body(inline))

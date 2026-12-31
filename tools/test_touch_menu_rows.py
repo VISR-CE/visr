@@ -403,6 +403,29 @@ def test_dropdown_art_can_be_regenerated(tmp_path):
                                                  int(dimensions.get('height')) * 4)
 
 
+def test_dropdown_art_takes_its_sizes_from_the_menu_geometry(tmp_path, monkeypatch):
+    """A dropdown size changed in menu_geometry moves the drawn art with it: the art has no copy of its own."""
+    from PIL import Image
+    from tools import xbox_menu_art
+    geometry = xbox_menu_art.menu_geometry
+    monkeypatch.setattr(geometry, 'DROPDOWN_PITCH', 60)
+    monkeypatch.setattr(geometry, 'CHEVRON_WIDTH', 16)
+    monkeypatch.setattr(geometry, 'CHEVRON_HEIGHT', 10)
+
+    def draw(command, check):
+        Image.new('RGB', (1, 1)).save(command[command.index('--output') + 1])
+
+    monkeypatch.setattr(xbox_menu_art.subprocess, 'run', draw)
+    xbox_menu_art.dropdown_art(tmp_path)
+
+    def size(name):
+        root = ET.parse(tmp_path / f'{name}.svg').getroot()
+        return int(root.get('width')), int(root.get('height'))
+
+    assert size('dropdown_chevron') == (16, 10)
+    assert [size(f'dropdown_panel__{rows - 1}')[1] for rows in range(1, 8)] == [rows * 60 + 3 for rows in range(1, 8)]
+
+
 def test_dropdown_modal_pointer_and_selection(tmp_path):
     """Catch clicks/wheels leaking to the page, Escape leaks, and truncated selection."""
     source = (ROOT / 'source/interface/ui_widget.c').read_text()

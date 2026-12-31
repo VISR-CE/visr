@@ -420,7 +420,6 @@ static const struct setting_environment setting_environments[] = {
 	{ "display.turn_warp_rung", "HALO_TURN_WARP_RUNG", _setting_environment_value },
 	{ "display.two_screens", "HALO_TWO_SCREENS", _setting_environment_value },
 	{ "display.ui_redraw", "HALO_UI_REDRAW", _setting_environment_value },
-	{ "display.ui_redraw_pictures", "HALO_UI_REDRAW_PICTURES", _setting_environment_value },
 	{ "display.upscaled_textures", "HALO_UPSCALED_TEXTURES", _setting_environment_value },
 	{ "display.upscaled_textures_memory", "HALO_UPSCALED_TEXTURES_MEMORY", _setting_environment_value },
 	{ "display.upscaler", "HALO_UPSCALER", _setting_environment_value },
