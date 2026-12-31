@@ -615,7 +615,7 @@ run('python3', 'tools/run_tests.py', 'tools/test_chip_rows.py')
 probe('menu-gaze-probe', ['port/ios/tests/menu_gaze_probe.c'],
     flags=['-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host', '-Iport/linux/src',
     '-Iport/runtime/include'])
-compile_step(['port/runtime/include/halo_host_pointer.h'], product='syntax', compiler=guest_compiler,
+compile_step(['port/runtime/include/halo_host_pointer.h', 'port/runtime/include/halo_text_field.h'], product='syntax', compiler=guest_compiler,
              flags=[*GUEST, '-fno-stack-protector', '-ffreestanding', '-Iport/runtime/include', '-x', 'c'])
 # a recorded route replays: tools/route_check.py's verdicts, and the suite's difficulty for the next map
 probe('input-replay-probe', ['port/ios/tests/input_replay_probe.c'],

@@ -10,6 +10,7 @@
 #include "host_menu_pointer.h"
 #import "host_player_text.h"
 #include "host_development_env.h"
+#include "halo_text_field.h"
 
 #define pointer_state (*host_menu_pointer_shared())
 /* HALO_TOUCH_DEBUG=1 logs every touch the recognizer sees (debug only) */
@@ -139,7 +140,7 @@ static HaloMenuText *menu_text;
 
 int host_menu_text_active(void) { return atomic_load(&menu_text_up); }
 
-static int menu_text_prompt_main(int on, const char *title, const char *text, int masked) {
+static int menu_text_prompt_main(int on, const char *title, const char *text, int kind) {
     if (!menu_text) menu_text = [HaloMenuText new];
     if (!on) {
         [menu_text.alert dismissViewControllerAnimated:NO completion:nil];
@@ -161,8 +162,8 @@ static int menu_text_prompt_main(int on, const char *title, const char *text, in
     menu_text.answer = nil;
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
         field.text = [NSString stringWithUTF8String:text ?: ""];
-        field.secureTextEntry = masked != 0;
-        field.keyboardType = title && !strcmp(title, "Server Port") ?
+        field.secureTextEntry = kind == HALO_TEXT_FIELD_PASSWORD;
+        field.keyboardType = kind == HALO_TEXT_FIELD_NUMBER ?
             UIKeyboardTypeNumbersAndPunctuation : UIKeyboardTypeASCIICapable;
         field.autocorrectionType = UITextAutocorrectionTypeNo;
         field.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -182,9 +183,9 @@ static int menu_text_prompt_main(int on, const char *title, const char *text, in
 
 /* The game thread calls these from host_sdl_poll_event; UIKit presentation and
    the alert's state belong to the main thread. */
-int host_menu_text_prompt(int on, const char *title, const char *text, int masked) {
+int host_menu_text_prompt(int on, const char *title, const char *text, int kind) {
     __block int presented = 0;
-    host_main_sync(^{ presented = menu_text_prompt_main(on, title, text, masked); });
+    host_main_sync(^{ presented = menu_text_prompt_main(on, title, text, kind); });
     return presented;
 }
 

@@ -96,6 +96,16 @@ static int asked(void)
     return active;
 }
 
+/* the prompt's field for a kind, under a title that says something else */
+static UITextField *field_for(const char *title, int kind)
+{
+    static UITextField *field;
+    assert(host_menu_text_prompt(1, title, "1", kind));
+    field = menu_text.alert.textFields.firstObject;
+    host_menu_text_prompt(0, NULL, NULL, 0);
+    return field;
+}
+
 int main(void) { @autoreleasepool {
     char answer[16];
     int way;
@@ -118,6 +128,12 @@ int main(void) { @autoreleasepool {
         host_menu_text_prompt(0, NULL, NULL, 0);
         assert(!asked());
     }
+    /* the caller's kind picks the keyboard and hides the text; the title never does */
+    assert(field_for("Name", HALO_TEXT_FIELD_NUMBER).keyboardType == UIKeyboardTypeNumbersAndPunctuation);
+    assert(!field_for("Name", HALO_TEXT_FIELD_NUMBER).secureTextEntry);
+    assert(field_for("Server Port", HALO_TEXT_FIELD_PLAIN).keyboardType == UIKeyboardTypeASCIICapable);
+    assert(field_for("Name", HALO_TEXT_FIELD_PASSWORD).secureTextEntry);
+    assert(!field_for("Password", HALO_TEXT_FIELD_PLAIN).secureTextEntry);
     /* something else is on screen: no prompt goes up */
     root.presentedViewController = [UIViewController new];
     assert(!host_menu_text_prompt(1, "Name", "", 0));
@@ -130,8 +146,8 @@ int main(void) { @autoreleasepool {
 def test_the_poll_follows_the_text_prompt_without_waiting_for_main(tmp_path):
     production = probe_source.region("port/ios/host/host_menu_pointer.m", "menu-text-prompt")
     path = tmp_path / "menu_text.m"
-    header = probe_source.ROOT / "port/ios/host/host_player_text.h"
-    path.write_text(f'#include "{header}"\n' + HARNESS.replace("__PRODUCTION__", production))
+    headers = ["port/ios/host/host_player_text.h", "port/runtime/include/halo_text_field.h"]
+    path.write_text("".join(f'#include "{probe_source.ROOT / header}"\n' for header in headers) + HARNESS.replace("__PRODUCTION__", production))
     binary = tmp_path / "menu_text"
     cc.build([path], output=binary, apple=True, options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"],
              host_stubs=True)

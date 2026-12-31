@@ -16,6 +16,7 @@
 #include "host_pad_latch.h"
 #include "host_touch_latch.h"
 #include "host_player_text.h"
+#include "halo_text_field.h"
 #include <stdlib.h>
 
 /* The Siri Remote isn't a joystick (host_main.m), so SDL delivers its presses
@@ -370,10 +371,10 @@ static bool SDLCALL text_prompt_watch(void *userdata,SDL_Event *event) {
 }
 @end
 
-int host_tv_text_prompt(int on, const char *title, const char *text, int masked) {
+int host_tv_text_prompt(int on, const char *title, const char *text, int kind) {
     if(host_game_thread_enabled() && !host_on_main_thread()) {
         __block int result;
-        host_main_sync(^{ result=host_tv_text_prompt(on,title,text,masked); });
+        host_main_sync(^{ result=host_tv_text_prompt(on,title,text,kind); });
         return result;
     }
 
@@ -396,7 +397,7 @@ int host_tv_text_prompt(int on, const char *title, const char *text, int masked)
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:@(title&&*title?title:player_text(_text_text_prompt_text))
         message:nil preferredStyle:UIAlertControllerStyleAlert];
     NSString *initial=@(text?text:"");
-    BOOL secure=masked!=0;
+    BOOL secure=kind==HALO_TEXT_FIELD_PASSWORD;
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field){
         field.text=initial;
         field.secureTextEntry=secure;

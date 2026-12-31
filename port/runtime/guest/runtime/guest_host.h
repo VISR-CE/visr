@@ -228,7 +228,7 @@ int host_sdl_poll_event(void *event);
 int host_sdl_set_clipboard_text(const char *text);
 void host_sdl_get_clipboard_text(char *buffer, unsigned int size);
 /* the system's keyboard up for a menu's text field (its title, its text,
-and whether it is a password's), or put away (xinput_sdl.c's
+and the kind of text it takes, halo_text_field.h), or put away (xinput_sdl.c's
 platform_text_field). On a phone, a tablet or a headset its keys come as key
 events; an Apple TV asks with a dialog of its own (host_tv.m), whose text
 host_sdl_text_result gives once it is done: 1 and the text, 2 if it was
@@ -238,7 +238,7 @@ touch is the guest's answer to whether the menus' input is a finger
 whose text host_sdl_text_result gives too. The host takes that answer and
 never works it out again from the attached devices, which can disagree with
 the input the menus show */
-void host_sdl_text_input(int on, const char *title, const char *text, int masked, int touch);
+void host_sdl_text_input(int on, const char *title, const char *text, int kind, int touch);
 int host_sdl_text_result(char *buffer, unsigned int size);
 
 /* ---------- fingers and pointer devices in the menus (d3d8_device.c's halo_ui_pointer_update)

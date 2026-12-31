@@ -1808,17 +1808,17 @@ text_input_stop_main on host_main_sync_f, the touch and tvOS prompts through
 their own host_main_sync. */
 
 #if !TARGET_OS_TV && !TARGET_OS_VISION && !HALO_NATIVE_MAC
-int host_menu_text_prompt(int on, const char *title, const char *text, int masked);
+int host_menu_text_prompt(int on, const char *title, const char *text, int kind);
 int host_menu_text_result(char *buffer, uint32_t size);
 #endif
-static int text_input_wanted, text_input_on, text_input_masked;
+static int text_input_wanted, text_input_on, text_input_kind;
 #if !TARGET_OS_TV
 static int text_input_touch, text_input_touch_wanted;
 static unsigned int text_input_revision, text_input_applied;
 #endif
 static char text_input_title[64], text_input_text[512];
 
-void host_sdl_text_input(int on, const char *title, const char *text, int masked, int touch)
+void host_sdl_text_input(int on, const char *title, const char *text, int kind, int touch)
 {
 #if TARGET_OS_TV
 	(void)touch;
@@ -1833,7 +1833,7 @@ void host_sdl_text_input(int on, const char *title, const char *text, int masked
 #endif
 		SDL_strlcpy(text_input_title, title ? title : "", sizeof(text_input_title));
 		SDL_strlcpy(text_input_text, text ? text : "", sizeof(text_input_text));
-		text_input_masked = masked != 0;
+		text_input_kind = kind;
 	}
 	text_input_wanted = on != 0;
 }
@@ -2655,7 +2655,7 @@ static void text_input_update(void)
 #endif
 	if (text_input_wanted == text_input_on) return;
 #if TARGET_OS_TV
-	if (host_tv_text_prompt(text_input_wanted, text_input_title, text_input_text, text_input_masked))
+	if (host_tv_text_prompt(text_input_wanted, text_input_title, text_input_text, text_input_kind))
 		text_input_on = text_input_wanted;
 #else
 #if !TARGET_OS_VISION && !HALO_NATIVE_MAC
@@ -2663,7 +2663,7 @@ static void text_input_update(void)
 		text_input_touch = text_input_touch_wanted;
 	if (text_input_touch)
 	{
-		if (host_menu_text_prompt(text_input_wanted, text_input_title, text_input_text, text_input_masked))
+		if (host_menu_text_prompt(text_input_wanted, text_input_title, text_input_text, text_input_kind))
 			text_input_on = text_input_wanted;
 		return;
 	}
