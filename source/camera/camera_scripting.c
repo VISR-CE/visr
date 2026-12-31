@@ -182,6 +182,22 @@ static long camera_script_ticks;
 
 /* ---------- public code */
 
+/* port: the whole seconds a transition of that many ticks takes, as the game counts it: under a second's worth is
+none, and the camera is there at once */
+static long camera_transition_seconds(
+	word transition_time)
+{
+	/* port: a script may ask for a time below zero, and a command with one ends the game */
+	return (short)transition_time > 0 ? (short)transition_time / TICKS_PER_SECOND : 0;
+}
+
+/* port: a map's camera point may lie outside the space a camera command allows */
+static real camera_script_coordinate(
+	real coordinate)
+{
+	return coordinate == coordinate ? PIN(coordinate, -5000.f, 5000.f) : 0.f;
+}
+
 void scripted_camera_enable(
 	boolean enabled)
 {
@@ -307,17 +323,19 @@ void scripted_camera_set(
 		&global_scenario_get()->cutscene_camera_points,
 		camera_point_index,
 		struct scenario_cutscene_camera_point);
-	camera_time = (short)transition_time / TICKS_PER_SECOND;
+	camera_time = camera_transition_seconds(transition_time);
 	camera_script_globals.mode = _camera_script_mode_point;
 	camera_script_globals.first_update = TRUE;
 	camera_script_globals.camera_point_index = camera_point_index;
-	camera_script_globals.point = camera_point->position;
+	camera_script_globals.point.x = camera_script_coordinate(camera_point->position.x);
+	camera_script_globals.point.y = camera_script_coordinate(camera_point->position.y);
+	camera_script_globals.point.z = camera_script_coordinate(camera_point->position.z);
 	vectors3d_from_euler_angles3d(
 		&camera_script_globals.forward,
 		&camera_script_globals.up,
 		&camera_point->orientation);
 	if (camera_point->field_of_view != 0.f)
-		camera_script_globals.field_of_view = camera_point->field_of_view;
+		camera_script_globals.field_of_view = camera_map_field_of_view(camera_point->field_of_view);
 	else
 		camera_script_globals.field_of_view = 1.22173047f;
 	camera_script_globals.relative_object_index = relative_object_index;
@@ -355,8 +373,8 @@ void scripted_camera_set_camera_point_relative(
 	else
 		camera_script_globals.field_of_view = 1.22173047f;
 	camera_script_globals.timer =
-		(real)((short)transition_time / TICKS_PER_SECOND);
-	camera_script_ticks = ((short)transition_time / TICKS_PER_SECOND) * TICKS_PER_SECOND;
+		(real)camera_transition_seconds(transition_time);
+	camera_script_ticks = camera_transition_seconds(transition_time) * TICKS_PER_SECOND;
 	camera_script_globals.relative_object_index = relative_object_index;
 
 	director_update(0.f);

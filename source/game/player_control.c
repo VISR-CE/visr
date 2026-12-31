@@ -534,7 +534,8 @@ real player_control_get_field_of_view(
 			field_of_view = definition->unit.camera_field_of_view;
 		}
 	}
-	return field_of_view;
+	/* port: the unit's and the weapon's are a map's */
+	return camera_map_field_of_view(field_of_view);
 }
 
 void player_control_get_unit_camera_info(
