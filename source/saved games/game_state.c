@@ -100,6 +100,7 @@ symbols in this file:
 #include "real_math.h"
 #include "console.h"
 #include "game_state.h"
+#include "network_coop.h" /* port: what goes with a kept checkpoint */
 #include "saved_game_persist.h" /* port: each checkpoint becomes the profile's saved game */
 #include "../../port/linux/src/port_config.h" /* port: checkpoint revival is a local respawn boundary */
 #include "game.h"
@@ -337,6 +338,9 @@ void game_state_save(
 	(saved_game_persist.h). */
 	game_state_globals.saved_game_valid = (game_state_write_to_file()!=FALSE);
 	main_start_time();
+	/* port: never associate attachments with an older or failed save. */
+	if (game_state_globals.saved_game_valid)
+		network_coop_checkpoint_saved();
 	game_state_note_event("checkpoint saved");
 
 	return;

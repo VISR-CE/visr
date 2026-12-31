@@ -476,6 +476,7 @@ static struct
 	long played_time;
 } coop_presentation;
 
+/* probe-region: coop events */
 /* host: events still to be sent; client: the last one applied */
 static struct
 {
@@ -486,6 +487,7 @@ static struct
 	word applied_number;
 	boolean applied_any;
 } coop_events;
+/* probe-region-end: coop events */
 
 /* host: each device group as last sent, indexed by group */
 static struct
@@ -515,6 +517,7 @@ static struct
 	real maximum_shield;
 } players_vitality;
 
+/* probe-region: coop resend */
 /* host: the client machines it had last tick. On the tick a new one
 appears, and every OBJECT_REFRESH_TICKS, the state a client that joined
 since would lack is sent again (refresh), and on the join every device that
@@ -526,6 +529,7 @@ static struct
 	boolean joined;
 	boolean refresh;
 } host_resend;
+/* probe-region-end: coop resend */
 
 /* client: the host's snap count last seen for each of its groups */
 static struct
@@ -1251,6 +1255,7 @@ void network_coop_handle_screen_effect(
 	rasterizer_screen_effect_port_set(&state);
 }
 
+/* probe-region: coop attachments */
 /* host: what its scripts have attached, sent again every
 OBJECT_REFRESH_TICKS for a client that joined since */
 enum
@@ -1258,7 +1263,7 @@ enum
 	MAXIMUM_ATTACHMENTS = 32,
 };
 
-static struct
+static struct script_attachment
 {
 	long parent_index;
 	long child_index;
@@ -1266,6 +1271,10 @@ static struct
 	short child_marker_index;
 } host_attachments[MAXIMUM_ATTACHMENTS];
 static short host_attachment_count;
+/* those of the checkpoint, NONE with no checkpoint noted */
+static struct script_attachment checkpoint_attachments[MAXIMUM_ATTACHMENTS];
+static short checkpoint_attachment_count = NONE;
+/* probe-region-end: coop attachments */
 
 /* host: the HUD state the scripts set that a late joiner would lack: the
 objective, and the nav points active (their kind, nav index, target, marker
@@ -2037,6 +2046,7 @@ void network_coop_new_game(
 	csmemset(&host_resend, 0, sizeof(host_resend));
 	csmemset(&players_vitality, 0, sizeof(players_vitality));
 	host_attachment_count = 0;
+	checkpoint_attachment_count = NONE;
 	host_looping_sound_count = 0;
 	host_hud_state.objective = NONE;
 	host_hud_state.nav_point_count = 0;
@@ -2046,6 +2056,18 @@ void network_coop_new_game(
 	skip_vote.cooldown_until = 0;
 	skip_vote.skip_save_written = FALSE;
 	coop_enemies_new_game();
+}
+
+/* game_state.c calls only after the checkpoint was kept. What it notes stays
+outside the saved image, as host_attachments does. */
+void network_coop_checkpoint_saved(
+	void)
+{
+	checkpoint_attachment_count = NONE;
+	if (!coop_host())
+		return;
+	csmemcpy(checkpoint_attachments, host_attachments, sizeof(checkpoint_attachments));
+	checkpoint_attachment_count = host_attachment_count;
 }
 
 /* A network game on a campaign scenario with no game engine. Checking the
@@ -2529,6 +2551,17 @@ static void send_attach(
 	event->frame = child_marker_index;
 }
 
+/* The attachments go back with the game state a load brings back: one that
+ended after the checkpoint is in force again, and the clients have to hear it. */
+static void host_attachments_restore(
+	void)
+{
+	if (checkpoint_attachment_count == NONE)
+		return;
+	csmemcpy(host_attachments, checkpoint_attachments, sizeof(host_attachments));
+	host_attachment_count = checkpoint_attachment_count;
+}
+
 /* the child's attachment in host_attachments, or NONE */
 static short host_attachment_find(
 	long child_index)
@@ -2725,6 +2758,7 @@ void network_coop_reverted(
 		game_state_port_restamp_revert_time();
 		hs_runtime_port_shift_sleep_times(ticks);
 	}
+	host_attachments_restore();
 	network_objects_coop_reverted();
 	/* (the dropships' riders kept are of the game state reverted from) */
 	coop_enemies_reset();

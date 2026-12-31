@@ -14,6 +14,7 @@ static int reverted_epochs;
 static void network_distributed_reverted(void) { CHECK(refreshed > 0, "epoch advanced before the world was sent"); reverted_epochs++; }
 #define error(...) ((void)0)
 static void event_new(int kind) { }
+static void host_attachments_restore(void) { }
 static void network_objects_coop_reverted(void)
 {
 	CHECK(tick == 300, "object state sent before clock repair"); refreshed++;
