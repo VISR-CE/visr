@@ -26,6 +26,7 @@ typedef unsigned short word;
 #define csmemmove(destination, source, size) memmove(destination, source, size)
 #define _error_silent 0
 #define error(level, ...) ((void)0)
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define CHECK_FAILED 1
 #define _transport_result_operation_would_block (-2)
 #define _transport_error_none 0
@@ -241,6 +242,70 @@ static short read_endpoint(struct transport_endpoint *endpoint, void *buffer, sh
 	memcpy(buffer, fake_pending + fake_pending_read, (size_t)bytes);
 	fake_pending_read += bytes;
 	return (short)bytes;
+}
+
+/* (the sending side: what each of two connections wrote, kept until the
+checks have read it, and how its socket takes the bytes) */
+enum
+{
+	FAKE_SENDERS = 2,
+	FAKE_SENT_BYTES = 0x100000
+};
+
+static int fake_send_endpoints[FAKE_SENDERS];
+static byte fake_sent[FAKE_SENDERS][FAKE_SENT_BYTES];
+static long fake_sent_size[FAKE_SENDERS];
+static boolean fake_send_blocked[FAKE_SENDERS];
+static boolean fake_send_stutters;
+static long fake_upload_limit = 0x100000;
+static boolean fake_connect_decided;
+static boolean fake_connect_made;
+
+static long write_endpoint(struct transport_endpoint *endpoint, void const *buffer, long size)
+{
+	short index;
+	long taken = size;
+
+	for (index = 0; index < FAKE_SENDERS; index++)
+	{
+		if (endpoint == (struct transport_endpoint *)&fake_send_endpoints[index])
+			break;
+	}
+	if (index == FAKE_SENDERS)
+		return size;
+	if (fake_send_blocked[index])
+		return _transport_result_operation_would_block;
+	if (fake_send_stutters)
+	{
+		long roll = fake_below(4);
+
+		if (roll == 0)
+			return _transport_result_operation_would_block;
+		if (roll == 1)
+			taken = 1 + fake_below(size);
+	}
+	if (taken > FAKE_SENT_BYTES - fake_sent_size[index])
+	{
+		printf("a connection wrote more than the checks keep\n");
+		exit(CHECK_FAILED);
+	}
+	memcpy(fake_sent[index] + fake_sent_size[index], buffer, (size_t)taken);
+	fake_sent_size[index] += taken;
+	return taken;
+}
+
+static long upload_limit(void)
+{
+	return fake_upload_limit;
+}
+
+struct connection;
+
+static boolean connection_connected(struct connection *connection, boolean *connected)
+{
+	(void)connection;
+	*connected = fake_connect_made;
+	return fake_connect_decided;
 }
 
 static void connection_close(struct connection *connection, char const *reason);
@@ -852,6 +917,411 @@ static boolean fake_repeated_hello(void)
 	return matched;
 }
 
+/* The sending side. Two connections ask for pieces at random (pieces had,
+not had, past the file, of a file that is not sent, of a file whose bytes
+cannot be read, and requests that are not requests), while their sockets
+block and take part of what is written. A plain model says what each must
+be serving; every frame written is read back against it. */
+enum
+{
+	SERVING_ROUNDS = 600,
+	DRAIN_ROUNDS = 400,
+	UNREADABLE_FILE = 1
+};
+
+struct fake_served
+{
+	short file;
+	long piece;
+	unsigned long offset;
+};
+
+static struct fake_served fake_queue[FAKE_SENDERS][SERVING_PER_CONNECTION];
+static short fake_queue_count[FAKE_SENDERS];
+static long fake_parsed[FAKE_SENDERS];
+static boolean fake_had[8];
+static unsigned long fake_block_bytes;
+static byte fake_stream[FAKE_SENT_BYTES + OUTPUT_BYTES];
+
+static void fake_queue_pop(short index)
+{
+	fake_queue_count[index]--;
+	memmove(&fake_queue[index][0], &fake_queue[index][1],
+		(size_t)fake_queue_count[index] * sizeof(fake_queue[index][0]));
+}
+
+static boolean fake_model_sendable(short index, short file, long piece)
+{
+	if (file == 0)
+		return piece >= 0 && piece < map_share_globals.download.files[0].piece_count && fake_had[piece];
+	return index == 1 && file == UNREADABLE_FILE && piece >= 0 && piece < fake_catalog_file.piece_count;
+}
+
+/* (the frames a connection has made since the last look, written or still
+waiting: after a request, at most the one refusal; after serving, blocks of
+the piece at the head of its line, in order, or the refusal of a piece that
+could not be read) */
+static boolean fake_sent_frames(short index, boolean serving, short refused_file, long refused_piece, long *frames)
+{
+	struct connection *connection = &map_share_globals.connections[index];
+	long total = fake_sent_size[index] + connection->output_size;
+	long dropped;
+
+	*frames = 0;
+	if (connection->output_size < 0 || connection->output_size > OUTPUT_BYTES)
+		return FALSE;
+	memcpy(fake_stream, fake_sent[index], (size_t)fake_sent_size[index]);
+	memcpy(fake_stream + fake_sent_size[index], connection->output, (size_t)connection->output_size);
+	while (fake_parsed[index] < total)
+	{
+		byte const *frame = fake_stream + fake_parsed[index];
+		long size;
+		byte const *body = frame + 5;
+
+		if (total - fake_parsed[index] < 5)
+			return FALSE;
+		size = (long)get_long(frame) - 1;
+		if (size < 0 || size > total - fake_parsed[index] - 5)
+			return FALSE;
+		if (!serving)
+		{
+			if (frame[4] != _frame_refuse || size != 5 || body[0] != (byte)refused_file ||
+				get_long(body + 1) != (unsigned long)refused_piece)
+			{
+				return FALSE;
+			}
+		}
+		else
+		{
+			struct fake_served *head = &fake_queue[index][0];
+
+			if (!fake_queue_count[index] || size < 5 || body[0] != (byte)head->file ||
+				get_long(body + 1) != (unsigned long)head->piece)
+			{
+				return FALSE;
+			}
+			if (frame[4] == _frame_refuse)
+			{
+				if (size != 5 || head->file != UNREADABLE_FILE)
+					return FALSE;
+				fake_queue_pop(index);
+			}
+			else if (frame[4] == _frame_block)
+			{
+				unsigned long file_size = fake_sizes[0];
+				unsigned long position = (unsigned long)head->piece * MAP_SHARE_PIECE_BYTES + head->offset;
+				unsigned long bytes = MIN((unsigned long)MAP_SHARE_BLOCK_BYTES,
+					MIN(file_size - position, MAP_SHARE_PIECE_BYTES - head->offset));
+				unsigned long byte_index;
+
+				if (head->file != 0 || (unsigned long)size != 9 + bytes || get_long(body + 5) != head->offset)
+					return FALSE;
+				for (byte_index = 0; byte_index < bytes; byte_index++)
+				{
+					if (body[9 + byte_index] != fake_byte_of(0, position + byte_index))
+						return FALSE;
+				}
+				head->offset += bytes;
+				fake_block_bytes += bytes;
+				if (position + bytes >= file_size || head->offset >= MAP_SHARE_PIECE_BYTES)
+					fake_queue_pop(index);
+			}
+			else
+			{
+				return FALSE;
+			}
+		}
+		fake_parsed[index] += 5 + size;
+		(*frames)++;
+	}
+	dropped = MIN(fake_parsed[index], fake_sent_size[index]);
+	memmove(fake_sent[index], fake_sent[index] + dropped, (size_t)(fake_sent_size[index] - dropped));
+	fake_sent_size[index] -= dropped;
+	fake_parsed[index] -= dropped;
+	return TRUE;
+}
+
+static boolean fake_serving_agrees(short index)
+{
+	struct connection *connection = &map_share_globals.connections[index];
+	short entry;
+
+	if (connection->serving_count != fake_queue_count[index])
+		return FALSE;
+	for (entry = 0; entry < fake_queue_count[index]; entry++)
+	{
+		if (connection->serving[entry].file != fake_queue[index][entry].file ||
+			connection->serving[entry].piece != fake_queue[index][entry].piece ||
+			connection->serving[entry].offset != fake_queue[index][entry].offset)
+		{
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+static boolean fake_request_once(short index)
+{
+	struct connection *connection = &map_share_globals.connections[index];
+	byte body[8];
+	long size = fake_below(8) ? 5 : fake_below(8);
+	short file = (short)(fake_below(8) ? fake_below(FAKE_FILES) : fake_below(256));
+	long piece = fake_below(8) ? fake_below(5) - 1 : (long)(fake_below(0x7FFFFFFF) * 3);
+	boolean room = frame_room(connection, 5);
+	boolean refused = FALSE;
+	long frames;
+
+	memset(body, 0, sizeof(body));
+	body[0] = (byte)file;
+	put_long(body + 1, (unsigned long)piece);
+	piece = (long)get_long(body + 1);
+	frame_request(connection, body, size);
+	if (size == 5 && file < FAKE_FILES)
+	{
+		if (fake_model_sendable(index, file, piece) && fake_queue_count[index] < SERVING_PER_CONNECTION)
+		{
+			struct fake_served *served = &fake_queue[index][fake_queue_count[index]++];
+
+			served->file = file;
+			served->piece = piece;
+			served->offset = 0;
+		}
+		else
+		{
+			refused = TRUE;
+		}
+	}
+	return fake_sent_frames(index, FALSE, file, piece, &frames) && frames == (refused && room ? 1 : 0) &&
+		fake_serving_agrees(index);
+}
+
+static boolean fake_serve_once(unsigned long *allowed, unsigned long milliseconds)
+{
+	short index;
+	long frames;
+
+	fake_now += milliseconds;
+	*allowed += MIN(milliseconds, 1000ul) * (unsigned long)fake_upload_limit / 1000;
+	/* (as an update does: what waited for the socket goes first) */
+	for (index = 0; index < FAKE_SENDERS; index++)
+		connection_flush(&map_share_globals.connections[index]);
+	serve_blocks();
+	for (index = 0; index < FAKE_SENDERS; index++)
+	{
+		if (!fake_sent_frames(index, TRUE, NONE, NONE, &frames) || !fake_serving_agrees(index))
+			return FALSE;
+	}
+	return fake_block_bytes <= *allowed;
+}
+
+static char const *fake_serving(void)
+{
+	struct map_share_globals *globals = &map_share_globals;
+	struct download_file *file;
+	unsigned long allowed = 0;
+	unsigned long position;
+	char const *failure = NULL;
+	short index;
+	long piece;
+	long round;
+
+	fake_plain_download_begin();
+	file = &globals->download.files[0];
+	for (position = 0; position < fake_sizes[0]; position++)
+		fputc(fake_byte_of(0, position), file->stream);
+	fflush(file->stream);
+	for (piece = 0; piece < file->piece_count; piece++)
+	{
+		fake_had[piece] = fake_below(4) != 0;
+		if (fake_had[piece])
+			file->have[piece >> 3] |= (byte)(1 << (piece & 7));
+	}
+	for (index = 0; index < FAKE_SENDERS; index++)
+	{
+		struct connection *connection = index ? fake_connection_new(index) : &globals->connections[0];
+
+		connection->endpoint = (struct transport_endpoint *)&fake_send_endpoints[index];
+		connection->hello_heard = TRUE;
+		connection->file_count = FAKE_FILES;
+		connection->download_file[0] = 0;
+		connection->download_file[1] = index ? NONE : 1;
+		connection->catalog_file[0] = NONE;
+		connection->catalog_file[1] = index ? 0 : NONE;
+		fake_sent_size[index] = fake_parsed[index] = 0;
+		fake_queue_count[index] = 0;
+	}
+	fake_block_bytes = 0;
+	fake_upload_limit = fake_below(2) ? MAP_SHARE_BLOCK_BYTES * 4 : 0x100000;
+	globals->upload_tokens = 0;
+	globals->upload_at = fake_now;
+	globals->next_connection = 0;
+	for (round = 0; round < SERVING_ROUNDS && !failure; round++)
+	{
+		long requests = fake_below(4);
+
+		while (requests-- > 0 && !failure)
+		{
+			if (!fake_request_once((short)fake_below(FAKE_SENDERS)))
+				failure = "a request was answered wrongly";
+		}
+		for (index = 0; index < FAKE_SENDERS; index++)
+			fake_send_blocked[index] = fake_below(4) == 0;
+		fake_send_stutters = fake_below(2) != 0;
+		if (!failure && !fake_serve_once(&allowed, fake_below(4) ? (unsigned long)fake_below(200) : 0))
+			failure = "what was served was not what was asked for, or more than the upload limit lets through";
+	}
+	fake_send_stutters = FALSE;
+	for (index = 0; index < FAKE_SENDERS; index++)
+		fake_send_blocked[index] = FALSE;
+	for (round = 0; round < DRAIN_ROUNDS && !failure && (fake_queue_count[0] || fake_queue_count[1]); round++)
+	{
+		if (!fake_serve_once(&allowed, 1000))
+			failure = "what was served at the end was not what was asked for";
+	}
+	for (index = 0; index < FAKE_SENDERS && !failure; index++)
+	{
+		struct connection *connection = &globals->connections[index];
+		long frames;
+
+		connection_flush(connection);
+		if (!fake_sent_frames(index, TRUE, NONE, NONE, &frames) || frames || connection->serving_count ||
+			connection->output_size || !connection->used)
+		{
+			failure = "pieces asked for were never all served";
+		}
+	}
+	fake_download_end();
+	return failure;
+}
+
+/* The timers, each at its edge: a millisecond before, the connection
+stays; at the time, it goes. */
+static struct connection *fake_timer_connection(void)
+{
+	struct connection *connection;
+
+	fake_now += 1000;
+	connection = fake_plain_download_begin();
+	connection->endpoint = (struct transport_endpoint *)&fake_send_endpoints[0];
+	connection->created_at = connection->opened_at = connection->heard_at = connection->sent_at = fake_now;
+	fake_sent_size[0] = fake_parsed[0] = 0;
+	fake_send_blocked[0] = fake_send_stutters = FALSE;
+	fake_pending_size = fake_pending_read = 0;
+	return connection;
+}
+
+/* (heard: whether the other end goes on being heard from meanwhile; fresh:
+another time that goes on being renewed) */
+static boolean fake_closes_at(struct connection *connection, unsigned long at, boolean heard, unsigned long *fresh)
+{
+	unsigned long step;
+	boolean closed = FALSE;
+
+	for (step = 0; step < 2; step++)
+	{
+		if (closed)
+			return FALSE;
+		fake_now = at - 1 + step;
+		if (heard)
+			connection->heard_at = fake_now;
+		if (fresh)
+			*fresh = fake_now;
+		connections_update();
+		closed = !connection->used;
+	}
+	fake_download_end();
+	return closed;
+}
+
+static char const *fake_timers(void)
+{
+	struct download *download = &map_share_globals.download;
+	struct connection *connection;
+	boolean right;
+
+	connection = fake_timer_connection();
+	connection->state = _connection_connecting;
+	fake_connect_decided = FALSE;
+	if (!fake_closes_at(connection, fake_now + CONNECT_TIMEOUT, FALSE, NULL))
+		return "a connect that never ended was not given up at its time";
+
+	connection = fake_timer_connection();
+	connection->state = _connection_connecting;
+	fake_connect_decided = TRUE;
+	fake_connect_made = FALSE;
+	connections_update();
+	right = !connection->used;
+	fake_download_end();
+	if (!right)
+		return "a connect that failed was kept";
+
+	connection = fake_timer_connection();
+	connection->state = _connection_connecting;
+	fake_connect_made = TRUE;
+	connections_update();
+	right = connection->used && connection->state == _connection_open && connection->opened_at == fake_now &&
+		fake_sent_size[0] >= 5 && fake_sent[0][4] == _frame_hello;
+	fake_download_end();
+	if (!right)
+		return "a connect that was made did not open with a hello";
+
+	connection = fake_timer_connection();
+	if (!fake_closes_at(connection, fake_now + HELLO_TIMEOUT, TRUE, NULL))
+		return "a connection without a hello was not closed at its time";
+
+	connection = fake_timer_connection();
+	connection->hello_heard = TRUE;
+	if (!fake_closes_at(connection, fake_now + CONNECTION_IDLE_TIMEOUT, FALSE, NULL))
+		return "a silent connection was not closed at its time";
+
+	connection = fake_timer_connection();
+	connection->hello_heard = TRUE;
+	connection->request_count = 1;
+	connection->requests[0].file = 0;
+	connection->requests[0].piece = 0;
+	connection->requests[0].asked_at = fake_now;
+	if (!fake_closes_at(connection, fake_now + REQUEST_TIMEOUT, TRUE, NULL))
+		return "a piece that did not come was not given up at its time";
+
+	connection = fake_timer_connection();
+	connection->hello_heard = TRUE;
+	download->files[0].hashes_connection = 0;
+	download->files[0].hashes_asked_at = download->files[0].hashes_started_at = fake_now;
+	if (!fake_closes_at(connection, fake_now + REQUEST_TIMEOUT, TRUE, NULL))
+		return "hashes that stopped coming were not given up at their time";
+
+	connection = fake_timer_connection();
+	connection->hello_heard = TRUE;
+	download->files[0].hashes_connection = 0;
+	download->files[0].hashes_asked_at = download->files[0].hashes_started_at = fake_now;
+	if (!fake_closes_at(connection, fake_now + HASHES_TIMEOUT, TRUE, &download->files[0].hashes_asked_at))
+		return "hashes that came too slowly were not given up at their time";
+
+	connection = fake_timer_connection();
+	connection->hello_heard = TRUE;
+	connections_update();
+	right = connection->used && !connection->output_size && connection->sent_at == fake_now;
+	if (right)
+	{
+		unsigned long sent_at = fake_now;
+
+		fake_sent_size[0] = 0;
+		fake_now = connection->heard_at = sent_at + KEEP_ALIVE_INTERVAL - 1;
+		connections_update();
+		right = connection->used && !fake_sent_size[0] && !connection->output_size;
+		fake_now = connection->heard_at = sent_at + KEEP_ALIVE_INTERVAL;
+		connections_update();
+		right = right && connection->used && fake_sent_size[0] == 5 && get_long(fake_sent[0]) == 1 &&
+			fake_sent[0][4] == _frame_keep_alive;
+		connections_update();
+		right = right && fake_sent_size[0] == 5;
+	}
+	fake_download_end();
+	if (!right)
+		return "a quiet connection was not kept alive at its time, or was more than once";
+	return NULL;
+}
+
 int main(int argc, char **argv)
 {
 	unsigned long seed = argc > 1 ? strtoul(argv[1], NULL, 10) : 1;
@@ -867,6 +1337,7 @@ int main(int argc, char **argv)
 	boolean refused_admitted;
 	boolean other_admitted;
 	boolean whole;
+	char const *failure;
 
 	fake_random_state = seed ? seed : 1;
 	honest = fake_honest_download();
@@ -893,6 +1364,14 @@ int main(int argc, char **argv)
 	if (fake_repeated_hello())
 	{
 		printf("a file listed twice in a hello was matched twice, or the first of them not at all\n");
+		return CHECK_FAILED;
+	}
+	failure = fake_serving();
+	if (!failure)
+		failure = fake_timers();
+	if (failure)
+	{
+		printf("%s\n", failure);
 		return CHECK_FAILED;
 	}
 	for (download_number = 0; download_number < downloads; download_number++)

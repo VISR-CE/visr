@@ -30,7 +30,9 @@ FUNCTIONS = ("put_long", "get_long", "elapsed", "current_file_with_hash", "downl
              "remote_pieces_forget", "connection_free", "connection_close", "request_remove", "download_piece_had",
              "piece_judges_file", "piece_choose", "download_unasked_pieces", "connection_ask", "frame_hello",
              "frame_state", "frame_have", "piece_sendable", "frame_request", "frame_block", "frame_refuse",
-             "frame_hashes_request", "frame_hashes", "connection_read")
+             "frame_hashes_request", "frame_hashes", "connection_read", "connection_flush",
+             "connection_send_hashes", "serving_file_size", "block_read", "serve_blocks", "hashes_source",
+             "connections_update")
 
 # a check taken out of the code and the function it is in: the sanitizers must stop the run
 # the limit on the frames of one connection handled in one update, taken away
@@ -44,6 +46,18 @@ NEGATIVE_CONTROLS = {
     "frames_without_limit": (FRAME_LIMIT, "connection_read"),
     "refused_address_let_in": ((" ||\n\t\t\tdownload_address_refused(address.address.long_words[0]))", ")"), "connection_accept"),
     "repeated_file_matched": (("if (earlier < index)", "if (FALSE)"), "connection_match_files"),
+    # the sending side: a line of pieces to serve without an end, and blocks that cost nothing
+    "serving_past_limit": ((" || connection->serving_count >= SERVING_PER_CONNECTION", ""), "frame_request"),
+    "upload_without_limit": (("globals->upload_tokens -= (long)bytes;", "(void)bytes;"), "serve_blocks"),
+    # the timers: a piece that never comes, and a connection never heard from again
+    "request_never_times_out": (
+        ("connection->request_count && elapsed(connection->requests[0].asked_at, now, REQUEST_TIMEOUT)", "FALSE"),
+        "connections_update",
+    ),
+    "silent_never_closed": (
+        ("elapsed(connection->heard_at, now, CONNECTION_IDLE_TIMEOUT)", "FALSE"),
+        "connections_update",
+    ),
 }
 
 
