@@ -209,3 +209,75 @@ def test_actual_generated_guest_rules_rebuild_when_epoch_changes(tmp_path, monke
     assert "GUEST" in build("86401")
     assert contains_date("Jan  2 1970 00:00:01")
     assert "no work to do" in build("86401").lower()
+
+
+def test_unpinned_guest_units_take_the_time_from_the_commit(tmp_path, monkeypatch):
+    """Two clean builds of one commit agree, though the clock moved between
+    them; a unit that does not print the time keeps the same command in every
+    commit, so a commit does not rebuild the guest."""
+    import io
+    import time
+    from pathlib import Path
+    from types import SimpleNamespace
+    from tools.ninja_syntax import Writer
+    clang, ninja = shutil.which("clang"), shutil.which("ninja")
+    if not clang or not ninja:
+        pytest.skip("requires Clang and Ninja")
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.chdir(root)
+    monkeypatch.delenv("VISR_GUEST_SOURCE_DATE_EPOCH", raising=False)
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    monkeypatch.setattr(ios_guest_build, "fetch_third_party", lambda: None)
+    monkeypatch.setattr(ios_guest_build, "xdk_headers", lambda: [])
+    monkeypatch.setattr(ios_guest_build, "source_commit_epoch", lambda: "86401")
+    timed, plain = tmp_path / "timed.c", tmp_path / "plain.c"
+    timed.write_text('const char guest_date[] = __DATE__ " " __TIME__;\n')
+    plain.write_text("const int guest_number = 7;\n")
+    monkeypatch.setattr(ios_guest_build, "_musl_sources", lambda: [timed, plain])
+    replaced = {"guest_cc": shlex.quote(clang), "cflags": "--target=arm64-apple-ios16.0 -ffreestanding"}
+    objects = []
+
+    class Stop(Exception):
+        pass
+
+    class Units(Writer):
+        def variable(self, key, value, indent=0):
+            super().variable(key, replaced.get(key, value), indent)
+
+        def build(self, outputs, rule, inputs=None, variables=None, **_kwargs):
+            if rule != "guest_cc":
+                return
+            objects.append(str(outputs))
+            super().build(outputs, rule, inputs, variables=variables)
+            if inputs == plain:
+                raise Stop
+
+    text = io.StringIO()
+    with pytest.raises(Stop):
+        ios_guest_build.generate_ios_guest_build(Units(text), SimpleNamespace(
+            ios=True, ios_llvm="/unused", ios_lld="/unused", compiler_launcher=None))
+    assert text.getvalue().count("SOURCE_DATE_EPOCH=86401") == 1
+
+    made = []
+    for name in ("first", "second"):
+        checkout = tmp_path / name
+        (checkout / "tools").mkdir(parents=True)
+        (checkout / "tools/ios_asm_convert.py").symlink_to(root / "tools/ios_asm_convert.py")
+        (checkout / "build.ninja").write_text(text.getvalue())
+        subprocess.run([ninja, *objects], cwd=checkout, check=True, capture_output=True)
+        made.append((checkout / objects[0]).read_bytes())
+        time.sleep(1.1)
+    assert made[0] == made[1]
+    assert b"Jan  2 1970 00:00:01" in made[0]
+
+
+def test_commit_epoch_is_the_commit_time_or_nothing(tmp_path, monkeypatch):
+    from tools.guest_epoch import source_commit_epoch
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    assert source_commit_epoch(tmp_path) is None
+    dated = {**os.environ, "GIT_COMMITTER_DATE": "@86401 +0000", "GIT_AUTHOR_DATE": "@5 +0000"}
+    for command in (["init", "--quiet"],
+                    ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                     "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--allow-empty", "--message", "x"]):
+        subprocess.run(["git", "-C", str(tmp_path), *command], check=True, env=dated)
+    assert source_commit_epoch(tmp_path) == "86401"
