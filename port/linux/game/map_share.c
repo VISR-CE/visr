@@ -107,6 +107,8 @@ enum
 	the download's own), and of those, ones that have not said hello yet */
 	MAXIMUM_CONNECTIONS = 24,
 	MAXIMUM_CONNECTIONS_PER_ADDRESS = 4,
+	/* the addresses a download remembers as not to be heard again */
+	MAXIMUM_REFUSED_ADDRESSES = 16,
 	MAXIMUM_INCOMING = MAXIMUM_CONNECTIONS - MAXIMUM_OUTGOING - 1,
 	MAXIMUM_INCOMING_WITHOUT_HELLO = 8,
 	/* a connection's buffers: a whole frame in (the largest a block), and
@@ -421,6 +423,10 @@ struct download
 	struct download_file files[MAXIMUM_FILES];
 	short source_count;
 	struct source sources[MAXIMUM_SOURCES + 1];
+	/* the addresses that sent what was not the map's, the newest kept: no
+	connection from them is taken while this download lasts */
+	unsigned long refused_addresses[MAXIMUM_REFUSED_ADDRESSES];
+	long refused_address_count;
 	unsigned long asked_at;
 	unsigned long offered_at;
 	unsigned long progress_at;
@@ -1281,6 +1287,24 @@ static boolean host_machine_address(
 	return FALSE;
 }
 
+/* whether `address` sent this download what was not the map's */
+static boolean download_address_refused(
+	unsigned long address)
+{
+	struct download *download = &map_share_globals.download;
+	long count = MIN(download->refused_address_count, MAXIMUM_REFUSED_ADDRESSES);
+	long index;
+
+	if (download->state != _download_transferring)
+		return FALSE;
+	for (index = 0; index < count; index++)
+	{
+		if (download->refused_addresses[index] == address)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 static void connection_accept(
 	void)
 {
@@ -1307,7 +1331,8 @@ static void connection_accept(
 		if (set_endpoint_blocking(endpoint, FALSE) != _transport_error_none ||
 			get_endpoint_address(endpoint, &address) != _transport_error_none ||
 			(!map_share_sending() && map_share_globals.download.state != _download_transferring) ||
-			(map_share_host() && !host_machine_address(address.address.long_words[0])))
+			(map_share_host() && !host_machine_address(address.address.long_words[0])) ||
+			download_address_refused(address.address.long_words[0]))
 		{
 			delete_transport_endpoint(endpoint);
 			continue;
@@ -2400,6 +2425,25 @@ static void connection_ask(
 	}
 }
 
+/* a connection that sent what was not the map's is closed, and neither it
+nor its address is heard again while this download lasts: not asked, if the
+host named it, and not let in, if it connects by itself */
+static void connection_distrust(
+	struct connection *connection,
+	char const *reason)
+{
+	struct download *download = &map_share_globals.download;
+
+	if (connection->source != NONE)
+		download->sources[connection->source].banned = TRUE;
+	if (!download_address_refused(connection->address))
+	{
+		download->refused_addresses[download->refused_address_count % MAXIMUM_REFUSED_ADDRESSES] = connection->address;
+		download->refused_address_count++;
+	}
+	connection_close(connection, reason);
+}
+
 /* the request of the connection's at `index` done with (had, refused or
 given up on) */
 static void request_remove(
@@ -2618,9 +2662,7 @@ static void frame_block(
 	p2p_blake2b_256(request->buffer, piece_bytes, hash);
 	if (!file->piece_hashes || csmemcmp(hash, file->piece_hashes + piece * MAP_SHARE_HASH_BYTES, MAP_SHARE_HASH_BYTES))
 	{
-		if (connection->source != NONE)
-			download->sources[connection->source].banned = TRUE;
-		connection_close(connection, "a piece that is not the map's");
+		connection_distrust(connection, "a piece that is not the map's");
 		return;
 	}
 	download_piece_had(request->file, piece, request->buffer);
@@ -2702,9 +2744,7 @@ static void frame_hashes(
 	if (csmemcmp(hash, file->hash, MAP_SHARE_HASH_BYTES))
 	{
 		file->hashes_received = 0;
-		if (connection->source != NONE)
-			download->sources[connection->source].banned = TRUE;
-		connection_close(connection, "pieces' hashes that are not the map's");
+		connection_distrust(connection, "pieces' hashes that are not the map's");
 		return;
 	}
 	file->piece_hashes = file->hashes_coming;

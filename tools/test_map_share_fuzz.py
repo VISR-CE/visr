@@ -26,6 +26,7 @@ STRUCTURES = ("distributed_map_share_request", "download_file", "source", "downl
 FUNCTIONS = ("put_long", "get_long", "elapsed", "current_file_with_hash", "download_file_with_hash",
              "download_file_has_pieces", "sent_catalog_file", "sent_download_file", "frame_room", "frame_begin",
              "frame_piece", "send_hello", "send_state", "connection_match_files", "remote_piece_had",
+             "connection_new", "download_address_refused", "connection_accept", "connection_distrust",
              "remote_pieces_forget", "connection_free", "connection_close", "request_remove", "download_piece_had",
              "piece_judges_file", "piece_choose", "download_unasked_pieces", "connection_ask", "frame_hello",
              "frame_state", "frame_have", "piece_sendable", "frame_request", "frame_block", "frame_refuse",
@@ -41,6 +42,7 @@ NEGATIVE_CONTROLS = {
     "block_past_piece": (("bytes > piece_bytes - offset || ", ""), "frame_block"),
     "hashes_past_file": (("count > file->piece_count - file->hashes_received)", "0)"), "frame_hashes"),
     "frames_without_limit": (FRAME_LIMIT, "connection_read"),
+    "refused_address_let_in": ((" ||\n\t\t\tdownload_address_refused(address.address.long_words[0]))", ")"), "connection_accept"),
 }
 
 

@@ -28,6 +28,7 @@ typedef unsigned short word;
 #define error(level, ...) ((void)0)
 #define CHECK_FAILED 1
 #define _transport_result_operation_would_block (-2)
+#define _transport_error_none 0
 #ifndef MIN
 #define MIN(first, second) ((first) < (second) ? (first) : (second))
 #endif
@@ -61,6 +62,19 @@ static boolean fake_ended;
 static const unsigned long fake_sizes[FAKE_FILES] = {2 * MAP_SHARE_PIECE_BYTES + 1000, 700};
 static struct map_share_file fake_catalog_file;
 static int fake_endpoint_storage;
+/* the addresses of the machines that wait at the listener, the next first */
+static unsigned long fake_arrivals[4];
+static short fake_arrival_count;
+static short fake_arrival_next;
+
+/* (as much of the real one as the code under test reads) */
+struct transport_address
+{
+	struct
+	{
+		unsigned long long_words[4];
+	} address;
+};
 
 static struct map_share_globals map_share_globals;
 
@@ -172,6 +186,45 @@ static boolean download_file_open(struct download_file *file, short index)
 static void delete_transport_endpoint(struct transport_endpoint *endpoint)
 {
 	(void)endpoint;
+}
+
+static boolean endpoint_readable(struct transport_endpoint *endpoint, long milliseconds)
+{
+	(void)endpoint;
+	(void)milliseconds;
+	return fake_arrival_next < fake_arrival_count;
+}
+
+static struct transport_endpoint *accept_endpoint(struct transport_endpoint *listener)
+{
+	(void)listener;
+	return (struct transport_endpoint *)&fake_endpoint_storage;
+}
+
+static short set_endpoint_blocking(struct transport_endpoint *endpoint, boolean blocking)
+{
+	(void)endpoint;
+	(void)blocking;
+	return _transport_error_none;
+}
+
+static short get_endpoint_address(struct transport_endpoint *endpoint, struct transport_address *address)
+{
+	(void)endpoint;
+	address->address.long_words[0] = fake_arrivals[fake_arrival_next++];
+	return _transport_error_none;
+}
+
+/* (a machine that joined: the host's list of machines is not asked) */
+static boolean map_share_host(void)
+{
+	return FALSE;
+}
+
+static boolean host_machine_address(unsigned long address)
+{
+	(void)address;
+	return TRUE;
 }
 
 static short read_endpoint(struct transport_endpoint *endpoint, void *buffer, short size)
@@ -617,6 +670,33 @@ static void fake_hello_and_states(void)
 	}
 }
 
+/* the blocks of the piece `request` asks for, whole: the map's own bytes, or
+with `wrong` bytes that are not the map's */
+static void fake_piece_frames(struct connection *connection, struct request const *request, boolean wrong)
+{
+	unsigned long start = (unsigned long)request->piece * MAP_SHARE_PIECE_BYTES;
+	unsigned long piece_bytes = MIN(MAP_SHARE_PIECE_BYTES, fake_sizes[request->file] - start);
+	unsigned long offset;
+	short file;
+
+	for (offset = 0; offset < piece_bytes; offset += MAP_SHARE_BLOCK_BYTES)
+	{
+		unsigned long bytes = MIN(MAP_SHARE_BLOCK_BYTES, piece_bytes - offset);
+		unsigned long position;
+
+		for (file = 0; file < connection->file_count; file++)
+		{
+			if (connection->download_file[file] == request->file)
+				fake_body[0] = (byte)file;
+		}
+		put_long(fake_body + 1, (unsigned long)request->piece);
+		put_long(fake_body + 5, offset);
+		for (position = 0; position < bytes; position++)
+			fake_body[9 + position] = (byte)(fake_byte_of(request->file, start + offset + position) ^ (wrong ? 0x55 : 0));
+		fake_frame(_frame_block, fake_body, 9 + (long)bytes);
+	}
+}
+
 /* a machine that answers at once and in full: each piece asked of it, whole,
 before the next update. The updates the download takes, which a limit on the
 frames of one update must not add to; NONE if it does not end */
@@ -637,30 +717,11 @@ static long fake_honest_download(void)
 		for (index = 0; index < connection->request_count; index++)
 		{
 			struct request *request = &connection->requests[index];
-			unsigned long start = (unsigned long)request->piece * MAP_SHARE_PIECE_BYTES;
-			unsigned long piece_bytes = MIN(MAP_SHARE_PIECE_BYTES, fake_sizes[request->file] - start);
-			unsigned long offset;
-			short file;
 
 			if (answered[request->file][request->piece])
 				continue;
 			answered[request->file][request->piece] = TRUE;
-			for (offset = 0; offset < piece_bytes; offset += MAP_SHARE_BLOCK_BYTES)
-			{
-				unsigned long bytes = MIN(MAP_SHARE_BLOCK_BYTES, piece_bytes - offset);
-				unsigned long position;
-
-				for (file = 0; file < connection->file_count; file++)
-				{
-					if (connection->download_file[file] == request->file)
-						fake_body[0] = (byte)file;
-				}
-				put_long(fake_body + 1, (unsigned long)request->piece);
-				put_long(fake_body + 5, offset);
-				for (position = 0; position < bytes; position++)
-					fake_body[9 + position] = fake_byte_of(request->file, start + offset + position);
-				fake_frame(_frame_block, fake_body, 9 + (long)bytes);
-			}
+			fake_piece_frames(connection, request, FALSE);
 		}
 		connection_read(connection);
 		if (!connection->used)
@@ -714,6 +775,57 @@ static long fake_flood(boolean *whole)
 	return most;
 }
 
+/* a machine the host did not name connects, is asked for a piece and sends
+bytes that are not the map's: whether its address is then let in again
+(`refused_admitted`), and whether another address still is (`other_admitted`) */
+static void fake_wrong_piece_then_accept(boolean *refused_admitted, boolean *other_admitted)
+{
+	struct map_share_globals *globals = &map_share_globals;
+	struct connection *connection = fake_plain_download_begin();
+	unsigned long refused = connection->address;
+	unsigned long other = refused + 100;
+	short index;
+
+	*refused_admitted = *other_admitted = FALSE;
+	connection->outgoing = FALSE;
+	connection->source = NONE;
+	fake_whole_reads = TRUE;
+	fake_hello_and_states();
+	connection_read(connection);
+	connection->output_size = 0;
+	connection_ask(connection);
+	if (connection->used && connection->request_count > 0)
+	{
+		fake_pending_compact();
+		fake_piece_frames(connection, &connection->requests[0], TRUE);
+		for (index = 0; index < 64 && connection->used; index++)
+			connection_read(connection);
+	}
+	if (!connection->used)
+	{
+		fake_arrivals[0] = refused;
+		fake_arrivals[1] = other;
+		fake_arrival_count = 2;
+		fake_arrival_next = 0;
+		globals->listener = (struct transport_endpoint *)&fake_endpoint_storage;
+		connection_accept();
+		globals->listener = NULL;
+		fake_arrival_count = fake_arrival_next = 0;
+		for (index = 0; index < MAXIMUM_CONNECTIONS; index++)
+		{
+			struct connection *accepted = &globals->connections[index];
+
+			if (accepted->used && !accepted->outgoing)
+			{
+				*refused_admitted = *refused_admitted || accepted->address == refused;
+				*other_admitted = *other_admitted || accepted->address == other;
+			}
+		}
+	}
+	fake_whole_reads = FALSE;
+	fake_download_end();
+}
+
 int main(int argc, char **argv)
 {
 	unsigned long seed = argc > 1 ? strtoul(argv[1], NULL, 10) : 1;
@@ -726,6 +838,8 @@ int main(int argc, char **argv)
 	short reads;
 	long honest;
 	long flood;
+	boolean refused_admitted;
+	boolean other_admitted;
 	boolean whole;
 
 	fake_random_state = seed ? seed : 1;
@@ -743,6 +857,13 @@ int main(int argc, char **argv)
 		return CHECK_FAILED;
 	}
 	printf("flood %ld frames in one update\n", flood);
+	fake_wrong_piece_then_accept(&refused_admitted, &other_admitted);
+	if (refused_admitted || !other_admitted)
+	{
+		printf("after a piece that was not the map's: its address let in again %d, another address let in %d\n",
+			(int)refused_admitted, (int)other_admitted);
+		return CHECK_FAILED;
+	}
 	for (download_number = 0; download_number < downloads; download_number++)
 	{
 		fake_download_begin();
