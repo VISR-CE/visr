@@ -232,6 +232,16 @@ static int refuse_private_address(uint32_t address, char *error, int error_size)
 	return 1;
 }
 
+/* a mapping answered as made but with external port 0 names no port anybody
+could send to, so it is no forwarding either */
+static int refuse_no_port(uint16_t external_port, char *error, int error_size)
+{
+	if (external_port)
+		return 0;
+	snprintf(error, (size_t)error_size, "the router gave no external port for the mapping");
+	return 1;
+}
+
 /* natpmp_map_udp over fd, a socket connected to the router, which stays the
 caller's */
 static int map_udp_over(int fd, uint32_t client_address, uint16_t port, uint16_t external_port,
@@ -265,6 +275,8 @@ static int map_udp_over(int fd, uint32_t client_address, uint16_t port, uint16_t
 			return 0;
 		}
 		router_speaks = 1;
+		if (refuse_no_port(answer.external_port, error, error_size))
+			return 0;
 		*external_address = address;
 		*mapped_port = answer.external_port;
 		*lifetime = answer.lifetime;
@@ -294,7 +306,8 @@ static int map_udp_over(int fd, uint32_t client_address, uint16_t port, uint16_t
 	}
 	router_speaks = 2;
 	/* (PCP gives the address with the mapping, which is made by now) */
-	if (refuse_private_address(answer.address, error, error_size))
+	if (refuse_private_address(answer.address, error, error_size) ||
+		refuse_no_port(answer.external_port, error, error_size))
 	{
 		pcp_map(fd, client_address, port, 0, 0, &answer, 2);
 		return 0;
