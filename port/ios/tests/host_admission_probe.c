@@ -45,6 +45,8 @@ enum
 	_network_client_machine_validated_bit = 1,
 	_network_client_machine_level_loaded_bit,
 	_kick_none = 0,
+	_network_game_server_state_pregame = 0,
+	_network_game_server_state_ingame,
 	_rejection_code_game_is_full = 4,
 	_rejection_code_game_is_closed,
 	_rejection_code_blacklisted_machine,
@@ -58,9 +60,10 @@ struct transport_address { struct transport_address_data address; word address_l
 struct network_connection { struct transport_address address; };
 struct network_machine { char machine_index; boolean valid; };
 struct network_game { struct network_machine machines[MAXIMUM_NETWORK_MACHINE_COUNT]; };
-struct network_game_server_client_machine { struct network_connection *connection; short machine_index; long flags; };
+struct network_game_server_client_machine { struct network_connection *connection; short machine_index; long flags; unsigned long last_heard_time; };
 struct network_game_server
 {
+	short state;
 	struct network_game game;
 	struct network_game_server_client_machine client_machines[MAXIMUM_NETWORK_MACHINE_COUNT];
 };
@@ -163,7 +166,7 @@ static boolean network_game_server_client_machine_is_local(struct network_game_s
 }
 static void drop(long index)
 {
-	the_server.client_machines[index] = (struct network_game_server_client_machine){ NULL, NONE, 0 };
+	the_server.client_machines[index] = (struct network_game_server_client_machine){ NULL, NONE, 0, 0 };
 	the_server.game.machines[index].valid = FALSE;
 	network_game_server_client_machine_addresses[index] = 0;
 	network_game_server_client_machine_ports[index].port = 0;
@@ -192,6 +195,7 @@ static void reset(void)
 
 	for (index = 0; index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
 		drop(index);
+	the_server.state = _network_game_server_state_ingame;
 	local_machine_index = NONE;
 	internet_peer_address = 0;
 	banned_hardware_id = "";
@@ -420,6 +424,36 @@ static void inputs_not_taken(void)
 	wire_epoch_size = 0;
 }
 
+/* two players of one name behind one router, neither telling a hardware id:
+the one playing stays while it is heard from, and goes when it is silent, as
+one that crashed and joins again is */
+static void one_name(void)
+{
+	long a = join(ROUTER, L"Ann", ""), b, again;
+
+	the_server.client_machines[a].last_heard_time = now_milliseconds - 100;
+	b = join(ROUTER, L"Ann", "");
+	CHECK(b != NONE && joined(a) && joined(b));
+	/* both crash, and one is back at once: in, and nobody is left behind */
+	now_milliseconds += 2500;
+	again = join(ROUTER, L"Ann", "");
+	CHECK(again != NONE && joined(again) && !joined(a) && !joined(b));
+	/* the silence of a machine that loads, or of the lobby, says nothing */
+	the_server.client_machines[again].last_heard_time = now_milliseconds;
+	SET_FLAG(the_server.client_machines[again].flags, _network_client_machine_level_loaded_bit, FALSE);
+	b = join(ROUTER, L"Ann", "");
+	CHECK(b != NONE && !joined(again) && joined(b));
+	the_server.state = _network_game_server_state_pregame;
+	the_server.client_machines[b].last_heard_time = now_milliseconds;
+	again = join(ROUTER, L"Ann", "");
+	CHECK(again != NONE && !joined(b) && joined(again));
+	/* one hardware id is one machine, heard from or not */
+	reset();
+	a = join(ROUTER, L"Ann", "aa");
+	the_server.client_machines[a].last_heard_time = now_milliseconds;
+	CHECK(join(ROUTER, L"Ann", "aa") != NONE && !joined(a));
+}
+
 /* what the host does today when the first input that names a machine's player
 is not from the machine: the port is that one's until it has been silent two
 seconds, then the machine's own; the other machine is not touched */
@@ -544,7 +578,7 @@ int main(int argc, char **argv)
 {
 	static struct { char const *name; void (*run)(void); } const cases[] = {
 		{ "two-behind-a-router", two_behind_a_router }, { "one-each", one_each }, { "joins-again", joins_again },
-		{ "one-sided-hardware-id", one_sided_hardware_id }, { "port-changes", port_changes },
+		{ "one-sided-hardware-id", one_sided_hardware_id }, { "one-name", one_name }, { "port-changes", port_changes },
 		{ "inputs-not-taken", inputs_not_taken }, { "foreign-first-claim", foreign_first_claim },
 		{ "limit", limit }, { "kept-out", kept_out }, { "input-player", input_player },
 	};
