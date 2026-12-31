@@ -78,6 +78,11 @@ symbols in this file:
 #include "saved games/game_state.h"
 #include "main/main.h"
 #include "cseries/profile_sections.h"
+#include "halo_tick_rate.h" /* port: the session's tick rate, held outside the saved game state */
+
+/* port: the fast-step arithmetic divides the session rate by the world tick rate, so the
+   two definitions of the world rate must agree. */
+typedef char halo_tick_rate_world_rate_matches[(HALO_WORLD_TICKS_PER_SECOND == TICKS_PER_SECOND) ? 1 : -1];
 
 /* port: whether the main menu scenario is loaded (main.c) */
 boolean main_port_main_menu_loaded(void);
@@ -157,6 +162,15 @@ void game_time_initialize_for_new_map(
 	match_assert("c:\\halo\\SOURCE\\game\\game_time.c", 131, game_time_globals && !game_time_globals->initialized);
 	memset(game_time_globals, 0, sizeof(*game_time_globals));
 	game_time_globals->initialized = TRUE;
+	/* port: the session's tick rate is decided here and held outside the saved game state.
+	   Nothing bears on it yet (no setting, profile cap, host offer or recording rate), and
+	   this build's limit is 30, so every session is 30 and has one fast step a tick. */
+	{
+		struct halo_tick_rate_request tick_rate_request;
+
+		memset(&tick_rate_request, 0, sizeof(tick_rate_request));
+		halo_tick_rate_session_begin(halo_tick_rate_resolve(&tick_rate_request));
+	}
 
 	return;
 }
@@ -169,6 +183,7 @@ void game_time_dispose_from_old_map(
 		game_time_globals->initialized = FALSE;
 		game_time_globals->active = FALSE;
 	}
+	halo_tick_rate_session_end(); /* port: no session, so the rate reads 30 again */
 
 	return;
 }

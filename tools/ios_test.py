@@ -1224,6 +1224,11 @@ probe('projectile-offset-probe', ['port/ios/tests/projectile_offset_probe.c'],
 # fallback and each frame's reset (the probe includes port/linux/game/hud_group.c)
 probe('hud-group-probe', ['port/ios/tests/hud_group_probe.c'],
     flags=['-O2', '-fsanitize=address,undefined', '-Iport/linux/src'])
+# the session tick rate rule (setting, device cap, frame rate, host offer, recording rate, the
+# original look), this build's limit of 30 and the fast-step length (the probe includes
+# port/linux/game/tick_rate.c)
+probe('tick-rate-probe', ['port/ios/tests/tick_rate_probe.c'],
+    flags=['-O2', '-fsanitize=address,undefined'])
 # and the call sites the probe can't see: every crosshair draw goes through the reticle's
 # redirect, and each group's drawing function opens its span
 weapon_source = (ROOT / 'source/interface/hud_weapon.c').read_text()
