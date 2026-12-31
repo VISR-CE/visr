@@ -304,6 +304,7 @@ struct device
 {
 	char label[32], root[256], save_root[300], state_path[300], image[32];
 	int saved_game_version;
+	size_t state_size;                 /* what this device's build of the game loads; 0: STATE_SIZE */
 	struct cloud_engine *engine;
 	int game_started, random;
 	int end_after_write;               /* 1: the app ends as soon as the next local change is made (device_ends_there) */
@@ -450,7 +451,7 @@ static struct cloud_config device_config(struct device *device)
 	config.platform = "test";
 	config.app = "1.0 (1)";
 	config.image = device->image;
-	config.state_size = STATE_SIZE;
+	config.state_size = device->state_size ? device->state_size : STATE_SIZE;
 	config.saved_game_version = device->saved_game_version;
 	config.network_version = 26;
 	config.context = device;
@@ -2346,6 +2347,43 @@ static void test_saved_game_of_another_size(void)
 	device_end(&a); device_end(&b);
 }
 
+/* The player of a device deletes a profile that also has a saved game that device's build cannot load: only the device that
+   made it has it, and it removes it when it meets the deletion. It is set aside first. */
+static void test_delete_keeps_a_saved_game_only_listed(void)
+{
+	struct device a, b;
+	char first[CLOUD_RECORD_NAME_SIZE], other[CLOUD_RECORD_NAME_SIZE] = "";
+	int i;
+
+	cloud_reset();
+	device_make(&a, "iPhone"); device_make(&b, "Vision Pro");
+	put_profile(&a, SLOT, "Chief", 2, 1, 100);
+	put_saved_game(&a, SLOT, "a30", 1, 100);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && saved_game_records(SLOT) == 1);
+	snprintf(first, sizeof(first), "%s", saved_game_unit(SLOT));
+	b.state_size = STATE_SIZE * 2;
+	device_restart(&b);
+	CHECK(launch(&b) == CLOUD_STATE_IDLE && has_file(&b, SLOT, "blam.sav") && !has_file(&b, SLOT, "savegame.bin"));
+	put_saved_game_of(&b, SLOT, "a50", 0x33333333, STATE_SIZE * 2, 5, 20);
+	CHECK(running(&b) == CLOUD_STATE_IDLE && saved_game_records(SLOT) == 2);
+	for (i = 0; i < cloud.count; i++)
+		if (!cloud.records[i].record.copy && !strncmp(cloud.records[i].record.name, "save-", 5) &&
+			strcmp(cloud.records[i].record.name, first))
+			snprintf(other, sizeof(other), "%s", cloud.records[i].record.name);
+	CHECK(other[0] && !cloud_copies(other));
+	/* the first device lists it and leaves it alone, then its player deletes the profile */
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && file_variation(&a, SLOT, "savegame.bin") == 1);
+	game_deletes(&a, SLOT);
+	CHECK(running(&a) == CLOUD_STATE_IDLE && cloud_is_deleted("slot-" SLOT) && cloud_is_deleted(other));
+	CHECK(cloud_copies(other) == 1 && copy_holds_file(other, &b, "savegame.bin"));
+	CHECK(launch(&b) == CLOUD_STATE_IDLE && !has_file(&b, SLOT, "savegame.bin") && !has_file(&b, SLOT, "blam.sav"));
+	CHECK(cloud_copies(other) == 1);
+	/* the copy alone has no profile to go back into: the profile returns first, and then the saved game */
+	device_restart(&b);
+	CHECK(cloud_engine_restore_copy(b.engine, NULL) == CLOUD_OK && file_variation(&b, SLOT, "blam.sav") == 1);
+	device_end(&a); device_end(&b);
+}
+
 /* a payload as the core packs it, from files the core would refuse to make */
 static size_t pack(uint8_t *out, int count, const char *const *names, const uint8_t *const *data, const size_t *sizes)
 {
@@ -2523,6 +2561,7 @@ int main(int argc, char **argv)
 		{ "a saved game that is not one", test_saved_game_that_is_not_one },
 		{ "layouts keep their own saved games", test_layouts_keep_their_own_saved_games },
 		{ "a saved game of another size", test_saved_game_of_another_size },
+		{ "a deletion keeps a saved game it only saw listed", test_delete_keeps_a_saved_game_only_listed },
 		{ "damaged and hostile payloads", test_damaged_and_hostile_payloads },
 		{ "copies are pruned", test_copies_are_pruned },
 		{ "a state file that is not one", test_state_file_that_is_not_one },
