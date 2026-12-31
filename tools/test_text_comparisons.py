@@ -6,7 +6,8 @@ finds, in every shipped C, Objective-C and Swift file, a comparison with
 
 - a string literal that is a text of the catalog (`port/assets/strings/en.toml`),
 - a text looked up in the comparison (`player_text`, `player_text_wide`, `host_player_text`), or
-- a local variable of the same function that such a lookup was assigned to.
+- a local variable of the same function that such a lookup was assigned to, or that `player_text_copy` or a
+  `player_text_fill` function wrote its text into.
 
 `halo_code_text_find` is the one lookup by English text. It finds what to draw for a text, and falls back to that text.
 """
@@ -25,13 +26,16 @@ from probekit import source  # noqa: E402
 
 CATALOG = ROOT / 'port/assets/strings/en.toml'
 COMPARISON = re.compile(
-    r'\b(?P<call>strn?cmp|strn?casecmp|_?strn?icmp|_?wcsn?i?cmp|ustrn?i?cmp|strstr|wcsstr|SDL_strn?(?:case)?cmp)\s*\(|'
+    r'\b(?P<call>strn?cmp|strn?casecmp|_?strn?icmp|_?wcsn?i?cmp|ustrn?i?cmp|memcmp|wmemcmp|'
+    r'strstr|strcasestr|wcsstr|SDL_strn?(?:case)?cmp|SDL_str(?:case)?str|SDL_memcmp)\s*\(|'
     r'\b(?P<message>isEqualToString|isEqual|hasPrefix|hasSuffix|containsString|compare|caseInsensitiveCompare|'
     r'localizedCompare|localizedCaseInsensitiveCompare|rangeOfString)\s*:|'
     r'(?P<swift>[=!]=)\s*(?=")|\.(?P<swiftcall>hasPrefix|hasSuffix|contains)\s*\(')
 LITERAL = re.compile(r'@?L?"((?:[^"\\\n]|\\.)*)"')
 LOOKUP = re.compile(r'\b(?:player_text(?:_wide|_filled)?|host_player_text(?:_filled)?|halo_code_text_find)\s*\(')
 ASSIGNED = re.compile(r'\b(\w+)\s*=(?!=)[^;=]*?\b(?:player_text(?:_wide|_filled)?|host_player_text(?:_filled)?|halo_code_text_find)\s*\(')
+# The buffer is the first argument of each.
+FILLED = re.compile(r'\b(?:player_text_copy|player_text_fill(?:_values)?(?:_wide)?)\s*\(\s*(\w+)\s*,')
 
 
 def catalog_texts():
@@ -88,11 +92,15 @@ def comparisons(name, text, texts):
             why.append('a lookup')
         if not why:
             if scopes is None:
-                scopes = [(start, end, set(ASSIGNED.findall(masked[start:end])))
-                          for _, start, _, end in source.definitions(text, name)] if LOOKUP.search(masked) else []
+                looks_up = LOOKUP.search(masked) or FILLED.search(masked)
+                scopes = [(start, end, {word for names in (ASSIGNED, FILLED) for word in names.findall(masked[start:end])})
+                          for _, start, _, end in source.definitions(text, name)] if looks_up else []
+            code = LITERAL.sub('""', compared)
+            # Bytes at an offset into a text (`memcmp(name, text + 1, size)`) are a parser's, not the whole text.
+            part = r'(?!\s*[+-])' if 'mem' in (match.group('call') or '') else ''
             for start, end, names in scopes:
                 if start <= match.start() < end:
-                    why += [f'{word} holds a lookup' for word in names if re.search(rf'\b{word}\b', compared)]
+                    why += [f'{word} holds a lookup' for word in names if re.search(rf'\b{word}\b{part}', code)]
         if why:
             found.append((text.count('\n', 0, match.start()) + 1, ', '.join(why), ' '.join(compared.split())[:120]))
     return found
@@ -117,11 +125,27 @@ int wide(const wchar_t *title) {
 }
 int value(const char *text, const char *off) {
     log_line(player_text(_text_cloud_off));
+    char *password = host_player_text(_text_cloud_off);
     return !strcmp(text, "1") || !strcmp(text, off) || !strcmp(text, "password"); /* strcmp(text, "Server Port") */
 }
 """
     assert [line for line, _, _ in comparisons('probe.m', code, texts)] == [2, 7, 10, 13]
     assert [line for line, _, _ in comparisons('probe.swift', 'if title == "Server Port" { }\n', texts)] == [1]
+
+
+@pytest.mark.parametrize('line', [
+    'player_text_copy(shown, sizeof(shown), id, english); return !strcmp(title, shown);',
+    'player_text_fill(shown, sizeof(shown), entry, value); return !strcmp(title, shown);',
+    'player_text_fill_wide(shown, 80, entry, value); return !ustrcmp(title, shown);',
+    'player_text_fill_values(shown, sizeof(shown), entry, values, 1); return !strcmp(title, shown);',
+    'player_text_fill_values_wide(shown, 80, entry, values, 1); return !ustrcmp(title, shown);',
+    'return !memcmp(title, "Server Port", 11);',
+    'return strcasestr(title, "Server Port") != NULL;',
+])
+def test_a_text_written_into_a_buffer_is_the_players_too(line):
+    """One control for each function that writes a text into a buffer, and for each comparison without a string type."""
+    code = f'int same(char *title) {{\n    {line}\n}}\n'
+    assert [number for number, _, _ in comparisons('probe.c', code, catalog_texts())] == [2]
 
 
 def test_nothing_is_decided_by_the_players_text():
