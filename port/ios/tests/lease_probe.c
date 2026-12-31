@@ -67,6 +67,12 @@ int main(void)
 		}
 		assert(retries >= 12 && retries <= 24);
 	}
+	/* what a release asks the router to end: the forwarding in use, else
+	one that ran out, else nothing */
+	assert(p2p_lease_release_port(1, 1234, 0) == 1234);
+	assert(p2p_lease_release_port(1, 1234, 999) == 1234);
+	assert(p2p_lease_release_port(0, 1234, 999) == 999);
+	assert(p2p_lease_release_port(0, 1234, 0) == 0);
 	printf("lease_probe: PASS\n");
 	return 0;
 }

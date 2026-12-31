@@ -496,6 +496,11 @@ static struct
 	lasts from then (0: not known), after which upnp_candidate is dropped */
 	unsigned long upnp_lease_time;
 	int upnp_lease_seconds;
+	/* the external port of a forwarding dropped because its lease ran out
+	(network order, as upnp_candidate.port; 0: none): the router may still
+	have it, so it is released like one in use, unless a newer one took its
+	place */
+	unsigned short upnp_lapsed_port;
 	int upnp_renew_now;
 	int upnp_stop_wanted;
 	/* this app in the background (posix_app_in_background): its peers told,
@@ -3723,11 +3728,10 @@ static void *upnp_thread(void *unused)
 	(void)unused;
 	pthread_mutex_lock(&p2p_lock);
 	port = p2p.tunnel_port;
-	if (p2p.upnp_forwarded)
-		previous_port = p2p.upnp_candidate.port;
+	previous_port = p2p_lease_release_port(p2p.upnp_forwarded, p2p.upnp_candidate.port, p2p.upnp_lapsed_port);
 	pthread_mutex_unlock(&p2p_lock);
-	/* a renewal asks for the port the router gave before; if it gives
-	another, the old forwarding goes */
+	/* a renewal asks for the port the router gave before (also one whose
+	lease ran out); if it gives another, the old forwarding goes */
 	forwarded = posix_upnp_forward_udp(port, previous_port ? previous_port : port, &address, &external_port,
 		error, sizeof(error));
 	if (forwarded && previous_port && previous_port != external_port)
@@ -3747,6 +3751,7 @@ static void *upnp_thread(void *unused)
 				address_text(address, external_port, text), upnp_method_name());
 		}
 		p2p.upnp_forwarded = 1;
+		p2p.upnp_lapsed_port = 0;
 		p2p.upnp_candidate.address = address;
 		p2p.upnp_candidate.port = external_port;
 		/* (sooner than usual where the router gave a shorter lease) */
@@ -3771,23 +3776,28 @@ static void *upnp_thread(void *unused)
 	return NULL;
 }
 
-/* hosting stopped (and no join under way): the router forwards the port
-no longer, on a thread of its own (it takes a moment) */
+/* hosting stopped (and no join under way), or the forwarding's lease ran
+out and it is not wanted anew: the router forwards the port no longer, on a
+thread of its own (it takes a moment) */
 static void *upnp_stop_thread(void *unused)
 {
 	unsigned short external_port;
+	int forwarded;
 
 	(void)unused;
 	pthread_mutex_lock(&p2p_lock);
-	external_port = p2p.upnp_candidate.port;
+	forwarded = p2p.upnp_forwarded;
+	external_port = p2p_lease_release_port(forwarded, p2p.upnp_candidate.port, p2p.upnp_lapsed_port);
 	pthread_mutex_unlock(&p2p_lock);
 	posix_upnp_stop_forwarding_udp(external_port);
 	pthread_mutex_lock(&p2p_lock);
 	p2p.upnp_forwarded = 0;
+	p2p.upnp_lapsed_port = 0;
 	p2p.upnp_asked = 0;
 	p2p.upnp_working = 0;
 	p2p.upnp_time = p2p_now();
-	platform_log("Internet play: the router forwards the port no longer (hosting stopped)");
+	platform_log(forwarded ? "Internet play: the router forwards the port no longer (hosting stopped)" :
+		"Internet play: the router was asked to end the forwarding that ran out");
 	pthread_mutex_unlock(&p2p_lock);
 	return NULL;
 }
@@ -3820,10 +3830,11 @@ static void upnp_release(void)
 		pthread_mutex_lock(&p2p_lock);
 	}
 	/* (still under way: posix_upnp.c takes one caller at a time) */
-	if (p2p.upnp_forwarded && !p2p.upnp_working)
+	if (!p2p.upnp_working)
 	{
-		external_port = p2p.upnp_candidate.port;
+		external_port = p2p_lease_release_port(p2p.upnp_forwarded, p2p.upnp_candidate.port, p2p.upnp_lapsed_port);
 		p2p.upnp_forwarded = 0;
+		p2p.upnp_lapsed_port = 0;
 	}
 	pthread_mutex_unlock(&p2p_lock);
 	if (external_port)
@@ -3873,7 +3884,7 @@ static void update_upnp(void)
 	if (p2p.upnp_stop_wanted)
 	{
 		p2p.upnp_stop_wanted = 0;
-		if (p2p.upnp_forwarded && !p2p.hosting && !p2p.joining && !p2p.join_requested)
+		if ((p2p.upnp_forwarded || p2p.upnp_lapsed_port) && !p2p.hosting && !p2p.joining && !p2p.join_requested)
 		{
 			p2p.upnp_working = 1;
 			if (pthread_create(&thread, NULL, upnp_stop_thread, NULL) != 0)
@@ -3890,6 +3901,7 @@ static void update_upnp(void)
 		anymore, and is asked for anew like one never made */
 		platform_log("Internet play: %s: the forwarding ran out without a renewal", upnp_method_name());
 		p2p.upnp_forwarded = 0;
+		p2p.upnp_lapsed_port = p2p.upnp_candidate.port;
 	}
 	if (p2p.upnp_forwarded)
 		ask = p2p.upnp_renew_now || elapsed(p2p.upnp_time, p2p.upnp_renew_interval ? p2p.upnp_renew_interval :
@@ -3898,7 +3910,22 @@ static void update_upnp(void)
 		ask = upnp_needed() && (!p2p.upnp_asked || p2p.upnp_renew_now || elapsed(p2p.upnp_time, UPNP_RETRY_INTERVAL));
 	p2p.upnp_renew_now = 0;
 	if (!ask)
+	{
+		/* a forwarding that ran out and is not wanted anew: the router
+		is told once, in case it still has it */
+		if (p2p.upnp_lapsed_port && !p2p.upnp_forwarded && !upnp_needed())
+		{
+			p2p.upnp_working = 1;
+			if (pthread_create(&thread, NULL, upnp_stop_thread, NULL) != 0)
+			{
+				p2p.upnp_working = 0;
+				p2p.upnp_lapsed_port = 0;
+			}
+			else
+				pthread_detach(thread);
+		}
 		return;
+	}
 	p2p.upnp_working = 1;
 	p2p.upnp_asked = 1;
 	if (!p2p.upnp_release_registered)

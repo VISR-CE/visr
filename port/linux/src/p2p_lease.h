@@ -48,4 +48,12 @@ static inline unsigned long p2p_lease_retry(unsigned long now, unsigned long mad
 	return half < usual ? half : usual;
 }
 
+/* the external port a release asks the router to stop forwarding: the one
+forwarded now, else the one of a forwarding that ran out without a renewal
+(the router may count its time differently and still have it), else none */
+static inline unsigned short p2p_lease_release_port(int forwarded, unsigned short port, unsigned short lapsed_port)
+{
+	return forwarded ? port : lapsed_port;
+}
+
 #endif

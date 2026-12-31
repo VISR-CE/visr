@@ -776,7 +776,11 @@ required('port/linux/src/p2p.c',
     'if (p2p.upnp_forwarded && p2p_lease_over(p2p_now(), p2p.upnp_lease_time, p2p.upnp_lease_seconds))',
     'p2p.upnp_lease_seconds = posix_upnp_lease_seconds();',
     'the router did not renew the forwarding: %s',
-    'p2p.upnp_renew_interval = p2p_lease_retry(p2p.upnp_time, p2p.upnp_lease_time, p2p.upnp_lease_seconds,')
+    'p2p.upnp_renew_interval = p2p_lease_retry(p2p.upnp_time, p2p.upnp_lease_time, p2p.upnp_lease_seconds,',
+    'p2p.upnp_lapsed_port = p2p.upnp_candidate.port;',
+    'previous_port = p2p_lease_release_port(p2p.upnp_forwarded, p2p.upnp_candidate.port, p2p.upnp_lapsed_port);',
+    'external_port = p2p_lease_release_port(forwarded, p2p.upnp_candidate.port, p2p.upnp_lapsed_port);',
+    'if (p2p.upnp_lapsed_port && !p2p.upnp_forwarded && !upnp_needed())')
 # the reach probe's call sites (reach-probe above)
 required('port/linux/src/p2p.c',
     'return p2p_reach_candidate(network_long(candidate->address), candidate->port);',
