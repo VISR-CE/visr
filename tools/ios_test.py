@@ -545,6 +545,11 @@ run('python3', 'tools/test_frame_workgroup_uikit.py')
 run('xcrun', 'clang', '-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host',
     'port/ios/tests/visibility_history_probe.c', '-o', BUILD/'visibility-history-probe')
 run(BUILD/'visibility-history-probe')
+# the Metal backend's ring of visibility entries (visibility_ring.h): no entry handed out again before the handler
+# that reads it has run, whatever order the handlers run in, and a full ring refuses instead of lapping
+run('xcrun', 'clang', '-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host',
+    'port/ios/tests/visibility_ring_probe.c', '-o', BUILD/'visibility-ring-probe')
+run(BUILD/'visibility-ring-probe')
 # Low Power Mode's frame rate: the power-state notice posted as the system posts it, and the rate across transitions
 run('xcrun', 'clang', '-O2', '-Wall', '-Wextra', '-Werror', '-fobjc-arc', '-fblocks', '-fsanitize=address,undefined',
     '-DHALO_LOW_POWER_TESTING=1', '-Iport/ios/host', '-framework', 'Foundation',
