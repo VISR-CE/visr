@@ -23,17 +23,27 @@ NSString *host_typed_outbox_store(NSString *folder, NSData *report, NSString *pr
     if(![report writeToFile:path options:NSDataWritingAtomic error:error] || !sync_file(path) || !sync_file(folder))return nil;
     return path;
 }
+/* the reports named with this prefix and extension, in name order */
+static NSArray<NSString *> *outbox_files(NSString *folder, NSString *prefix, NSString *extension) {
+    NSMutableArray *files=[NSMutableArray array];
+    NSArray *names=[NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:nil];
+    for(NSString *name in [names sortedArrayUsingSelector:@selector(compare:)])
+        if([name hasPrefix:[prefix stringByAppendingString:@"-"]] && [name hasSuffix:extension])
+            [files addObject:[folder stringByAppendingPathComponent:name]];
+    return files;
+}
 NSArray<NSString *> *host_typed_outbox_pending(NSString *folder, NSString *prefix) {
     NSMutableArray *pending=[NSMutableArray array];
-    NSArray *names=[NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:nil];
-    for(NSString *name in [names sortedArrayUsingSelector:@selector(compare:)]) {
-        NSString *path=[folder stringByAppendingPathComponent:name];
-        if([name hasPrefix:[prefix stringByAppendingString:@"-"]] && [name.pathExtension isEqual:@"json"] &&
-            ![NSFileManager.defaultManager fileExistsAtPath:[path stringByAppendingPathExtension:@"sent"]] &&
+    for(NSString *path in outbox_files(folder,prefix,@".json"))
+        if(![NSFileManager.defaultManager fileExistsAtPath:[path stringByAppendingPathExtension:@"sent"]] &&
             ![NSFileManager.defaultManager fileExistsAtPath:[path stringByAppendingPathExtension:@"damaged"]])
             [pending addObject:path];
-    }
     return pending;
+}
+NSArray<NSString *> *host_typed_outbox_damaged(NSString *folder, NSString *prefix) {
+    NSMutableArray *damaged=[NSMutableArray array];
+    for(NSString *note in outbox_files(folder,prefix,@".json.damaged"))[damaged addObject:note.stringByDeletingPathExtension];
+    return damaged;
 }
 static const HostOutboxValidator benchmark_report=^BOOL(NSDictionary *value) {
     return [value[@"code"] isKindOfClass:NSString.class] && [value[@"runs"] isKindOfClass:NSArray.class];

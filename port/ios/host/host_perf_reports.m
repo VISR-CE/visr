@@ -418,13 +418,28 @@ static NSString *finish_report(BOOL interrupted) {
     if(valid){[NSFileManager.defaultManager removeItemAtPath:working error:nil];[NSFileManager.defaultManager removeItemAtPath:[ROOT stringByAppendingPathComponent:@"working.json"] error:nil];}
     return valid?path:nil;
 }
+static NSDictionary *file_attributes(NSString *path) { return [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil]; }
+static uint64_t stored_size(NSString *path) { return file_attributes([path stringByAppendingPathExtension:@"gz"]).fileSize+file_attributes(path).fileSize; }
+static NSDate *stored_date(NSString *path) { return (file_attributes(path) ?: file_attributes([path stringByAppendingPathExtension:@"damaged"])).fileModificationDate; }
+static NSArray<NSString *> *oldest_first(NSArray<NSString *> *paths) {
+    return [paths sortedArrayUsingComparator:^NSComparisonResult(NSString *a,NSString *b){return [stored_date(a) compare:stored_date(b)];}];
+}
+/* Drops what is over a week old, then the oldest over the limits. Damaged reports share the size limit but go first, so
+   they never push out one that can still be sent. */
 static void trim(void) {
-    NSArray *paths=[host_typed_outbox_pending(OUTBOX,@"perf") sortedArrayUsingComparator:^NSComparisonResult(NSString *a,NSString *b){return [[NSFileManager.defaultManager attributesOfItemAtPath:a error:nil][NSFileModificationDate] compare:[NSFileManager.defaultManager attributesOfItemAtPath:b error:nil][NSFileModificationDate]];}];
-    uint64_t total=0;for(NSString *path in paths)total+=[[NSFileManager.defaultManager attributesOfItemAtPath:[path stringByAppendingPathExtension:@"gz"] error:nil][NSFileSize] unsignedLongLongValue]+[[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil][NSFileSize] unsignedLongLongValue];
-    NSUInteger remaining=paths.count;
-    for(NSString *path in paths){NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];if(remaining<=128 && total<=64*1024*1024 && [attrs[NSFileModificationDate] timeIntervalSinceNow]>-7*86400)continue;
-        NSString *asset=[path stringByAppendingPathExtension:@"gz"];uint64_t size=[[NSFileManager.defaultManager attributesOfItemAtPath:asset error:nil][NSFileSize] unsignedLongLongValue]+[attrs[NSFileSize] unsignedLongLongValue];
-        [NSFileManager.defaultManager removeItemAtPath:asset error:nil];[NSFileManager.defaultManager removeItemAtPath:path error:nil];total-=MIN(total,size);remaining--;[delivery[@"retries"] removeObjectForKey:path.lastPathComponent];delivery[@"evicted"]=@([delivery[@"evicted"] unsignedLongLongValue]+1);
+    NSArray *damaged=oldest_first(host_typed_outbox_damaged(OUTBOX,@"perf")),*pending=oldest_first(host_typed_outbox_pending(OUTBOX,@"perf"));
+    NSArray *paths=[damaged arrayByAddingObjectsFromArray:pending];
+    uint64_t total=0;for(NSString *path in paths)total+=stored_size(path);
+    NSUInteger remaining=pending.count,index=0;
+    for(NSString *path in paths){
+        BOOL is_damaged=index++<damaged.count;
+        if((is_damaged || remaining<=128) && total<=64*1024*1024 && [stored_date(path) timeIntervalSinceNow]>-7*86400)continue;
+        uint64_t size=stored_size(path);
+        /* the note goes last: without it, what is left of a damaged report would be pending again */
+        for(NSString *file in @[[path stringByAppendingPathExtension:@"gz"],path,[path stringByAppendingPathExtension:@"damaged"]])
+            [NSFileManager.defaultManager removeItemAtPath:file error:nil];
+        total-=MIN(total,size);if(!is_damaged)remaining--;
+        [delivery[@"retries"] removeObjectForKey:path.lastPathComponent];delivery[@"evicted"]=@([delivery[@"evicted"] unsignedLongLongValue]+1);
     }
     persist(delivery,[ROOT stringByAppendingPathComponent:@"delivery.json"]);
 }

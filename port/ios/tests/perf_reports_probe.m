@@ -157,6 +157,19 @@ int main(void) {@autoreleasepool {
     assert(([left isEqual:[@[later,locked] arrayByAddingObjectsFromArray:whole]]));
     for(NSString *file in spoiled)
         assert([NSFileManager.defaultManager fileExistsAtPath:file] && [NSFileManager.defaultManager fileExistsAtPath:[file stringByAppendingPathExtension:@"gz"]]!=[file hasSuffix:@"!2.json"]);
+    /* Set aside, they age out after a week like any other, frames, note, and all, even one that lost its own file. */
+    NSArray *(^parts)(NSString *)=^NSArray *(NSString *file){NSMutableArray *found=[NSMutableArray array];for(NSString *part in @[file,[file stringByAppendingPathExtension:@"gz"],[file stringByAppendingPathExtension:@"damaged"]])if([NSFileManager.defaultManager fileExistsAtPath:part])[found addObject:part];return found;};
+    void (^dated)(NSString *,double)=^(NSString *file,double days){assert([NSFileManager.defaultManager setAttributes:@{NSFileModificationDate:[NSDate dateWithTimeIntervalSinceNow:-days*86400]} ofItemAtPath:file error:nil]);};
+    for(NSString *file in spoiled)dated(file,6);
+    trim();for(NSString *file in spoiled)assert(parts(file).count==([file hasSuffix:@"!2.json"] ? 2 : 3));
+    dated(spoiled[0],8);dated(spoiled[2],8);
+    assert([NSFileManager.defaultManager removeItemAtPath:spoiled[1] error:nil]);dated([spoiled[1] stringByAppendingPathExtension:@"damaged"],8);
+    trim();for(NSUInteger i=0;i<spoiled.count;i++)assert(parts(spoiled[i]).count==(i<3 ? 0 : 3));
+    /* Over the size limit, the oldest one set aside goes, never a newer one or an older report that can still be sent. */
+    dated(spoiled[4],6.5);dated(later,6.9);
+    for(NSUInteger i=3;i<5;i++)assert(!truncate([spoiled[i] stringByAppendingPathExtension:@"gz"].fileSystemRepresentation,40*1024*1024));
+    trim();assert(parts(spoiled[3]).count==3 && !parts(spoiled[4]).count && parts(spoiled[5]).count==3);
+    assert([host_typed_outbox_pending(OUTBOX,@"perf") isEqual:left]);
     host_report_delivery_release();atomic_store(&enabled,false);atomic_store(&menu,false);
     delivery=[NSMutableDictionary dictionary];assert(!working_metadata_valid(@{}));
     assert([[@"orphan" dataUsingEncoding:NSUTF8StringEncoding] writeToFile:[ROOT stringByAppendingPathComponent:@"working.bin"] atomically:YES]);
