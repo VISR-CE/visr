@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""A script call whose argument names a scenario element the scenario does not have is skipped.
+"""A script call whose function would halt on a scenario element the scenario does not have is skipped.
 
 The class: a map's compiled scripts are data the map supplies. An argument of a type that names a scenario element (a
 cutscene flag, a trigger volume, a chapter title, a recorded animation, a device group, a command list, a starting
 profile, a conversation, a camera point) is an index into a scenario block, and the functions read the block with it.
 The compiler only writes the index of a name it found, so only a damaged map holds one outside its block.
+
+A function that answers such a value itself keeps its answer: those types pass through here, and
+`test_script_answers_for_no_element.py` covers the functions.
 
 The probe runs the real `hs_macro_function_evaluate` of `source/hs/hs_runtime.c`, which every script function gets its
 arguments from, over a scenario with two elements in each block.
@@ -21,8 +24,10 @@ from probekit import cc, source as probe_source
 RUNTIME = "source/hs/hs_runtime.c"
 HS_HEADER = "source/hs/hs.h"
 
-INDEX_TYPES = ("trigger_volume", "cutscene_flag", "cutscene_camera_point", "cutscene_title", "cutscene_recording",
-               "device_group", "ai_command_list", "starting_profile", "conversation")
+INDEX_TYPES = ("cutscene_flag", "cutscene_title", "starting_profile")
+# the functions of these answer an index outside the block themselves, so every value reaches them
+ANSWERED_TYPES = ("trigger_volume", "cutscene_camera_point", "cutscene_recording", "device_group", "ai_command_list",
+                  "conversation")
 
 PRELUDE = r'''
 #include <stddef.h>
@@ -104,6 +109,7 @@ static void expect(char const *what, int got, int wanted)
 int main(int argc, char **argv)
 {
     static short const types[] = { INDEX_TYPES };
+    static short const answered[] = { ANSWERED_TYPES };
     struct tag_block *blocks = (struct tag_block *)&scenario;
     unsigned index;
 
@@ -133,6 +139,11 @@ int main(int argc, char **argv)
     }
     else
     {
+        for (index = 0; index < sizeof(answered) / sizeof(answered[0]); index++)
+        {
+            expect("an index the function answers", call(answered[index], 2), 1);
+            expect("no element the function answers", call(answered[index], NONE), 1);
+        }
         for (index = 0; index < sizeof(types) / sizeof(types[0]); index++)
         {
             expect("one past the block", call(types[index], 2), 0);
@@ -153,6 +164,7 @@ def probe() -> str:
     runtime = probe_source.read(RUNTIME)
     checked = [name for name in ("hs_scenario_index_argument_valid",) if probe_source.defined_in(runtime, name)]
     types = ", ".join(f"_hs_type_{name}" for name in INDEX_TYPES)
+    answered = ", ".join(f"_hs_type_{name}" for name in ANSWERED_TYPES)
     return "\n".join((
         PRELUDE,
         probe_source.enumeration(HS_HEADER, "_hs_type_trigger_volume"),
@@ -160,6 +172,7 @@ def probe() -> str:
         STORE,
         *(probe_source.function(RUNTIME, name) for name in (*checked, "hs_macro_function_evaluate")),
         f"#define INDEX_TYPES {types}",
+        f"#define ANSWERED_TYPES {answered}",
         TESTS,
     ))
 

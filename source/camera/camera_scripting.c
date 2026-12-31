@@ -333,6 +333,11 @@ void scripted_camera_set(
 	struct scenario_cutscene_camera_point *camera_point;
 	long camera_time;
 
+	/* port: a damaged map's script can name a camera point the scenario does
+	not have, and the read below halts on it. The camera stays where it is. */
+	if (!VALID_INDEX(camera_point_index, global_scenario_get()->cutscene_camera_points.count))
+		return;
+
 	camera_point = TAG_BLOCK_GET_ELEMENT(
 		&global_scenario_get()->cutscene_camera_points,
 		camera_point_index,
