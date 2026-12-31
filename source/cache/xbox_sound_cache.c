@@ -410,6 +410,10 @@ void sound_cache_flush(
 	struct data_iterator iterator;
 	struct xbox_cache_sound_datum *cache_sound;
 
+	/* port: a sound still being read has no references yet; freeing its block
+	let the read land in whatever sound took the block next */
+	cache_file_block_until_not_busy();
+
 	data_iterator_new(&iterator, xbox_sound_cache_globals.cache_sounds);
 	while ((cache_sound = data_iterator_next(&iterator)) != NULL)
 	{
