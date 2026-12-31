@@ -65,6 +65,8 @@ static long animation_frame_data_offset(struct animation const *animation, short
 static byte *animation_get_frame_data(struct animation const *animation, short frame_index)
 { return (byte *)animation->data.address + animation_frame_data_offset(animation, frame_index); }
 static byte *animation_get_default_data(struct animation const *animation) { return animation->default_data.address; }
+static boolean animation_is_compressed(struct animation const *animation)
+{ return TEST_FLAG(animation->flags, _animation_compressed_bit) && hs_model_animation_compression_enabled; }
 static boolean animation_frame_valid(struct animation const *animation, short frame_index, boolean reads_default_data)
 { (void)animation; (void)frame_index; (void)reads_default_data; return TRUE; }
 static boolean animation_data_contains(struct animation const *animation, long a, long b, long c, long d, long e)
@@ -103,7 +105,7 @@ int main(int argc, char **argv)
     real scale = 8;
     struct animation animation;
     struct real_orientation orientations[2];
-    short frame_size = mode == 'w' ? 28 : 24;
+    short frame_size = mode == 'w' || mode == 'r' ? 28 : 24;
     short node;
     byte *out;
 
@@ -127,6 +129,17 @@ int main(int argc, char **argv)
     out = defaults.bytes;
     memcpy(out, &rotation, 8); memcpy(out + 8, &translation, 12); memcpy(out + 20, &scale, 4);
 
+    if (mode == 'r')
+    {
+        /* a replacement animation with wide frames, laid over a pose: only the node it holds changes */
+        animation.type = _animation_replacement;
+        replacement_animation_apply(&animation, 1, orientations);
+        printf("replaced: rotation %g %g %g %g translation %g %g %g scale %g, node 1 scale %g\n",
+            orientations[0].rotation.i, orientations[0].rotation.j, orientations[0].rotation.k,
+            orientations[0].rotation.w, orientations[0].translation.x, orientations[0].translation.y,
+            orientations[0].translation.z, orientations[0].scale, orientations[1].scale);
+        return 0;
+    }
     animation_get_node_orientations(NULL, &animation, 1, orientations);
     for (node = 0; node < 2; node++)
     {
@@ -147,7 +160,8 @@ POSE = [
 
 @pytest.fixture(scope="module")
 def binary():
-    parts = [PRELUDE, probe_source.function(SOURCE, "animation_get_node_orientations"), MAIN]
+    parts = [PRELUDE, probe_source.function(SOURCE, "animation_get_node_orientations"),
+             probe_source.function(SOURCE, "replacement_animation_apply"), MAIN]
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "probe.c"
         output = Path(folder) / "probe"
@@ -171,6 +185,22 @@ def test_an_animation_with_more_data_than_its_nodes_need_plays_the_same(binary, 
     result = run(binary, mode)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.splitlines() == POSE
+
+
+def test_the_other_frame_decoders_take_wide_frames_too(binary):
+    """The same check sat at the end of every decoder of a frame; a replacement animation stands for them here."""
+    result = run(binary, "replacement with wide frames")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines() == ["replaced: rotation 1 2 3 4 translation 5 6 7 scale 8, node 1 scale 0"]
+
+
+DECODERS = ["replacement_animation_apply", "overlay_animation_apply", "overlay_animation_apply_scaled",
+            "overlay_animation_apply_continuous", "overlay_animation_apply_continuous_scaled"]
+
+
+@pytest.mark.parametrize("name", DECODERS)
+def test_every_frame_decoder_checks_the_frame_is_inside_the_data(name):
+    probe_source.assert_reaches(SOURCE, name, "animation_frame_valid(", depth=1)
 
 
 if __name__ == "__main__":

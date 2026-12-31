@@ -1089,10 +1089,9 @@ void replacement_animation_apply(
 			scale_flags >>= 1;
 		}
 
-		match_assert(
-			"c:\\halo\\SOURCE\\models\\model_animations.c",
-			391,
-			compressed || ((byte *)data-(byte *)animation_get_frame_data(animation, frame_index)==animation->frame_size));
+		/* port: the original stopped the game here unless the decode had read exactly frame_size bytes of each frame.
+		   A custom map's animation may carry spare bytes, which is harmless: animation_frame_valid keeps every read
+		   inside the data (see animation_get_node_orientations). */
 	}
 
 	return;
@@ -1185,10 +1184,9 @@ void overlay_animation_apply(
 			scale_flags >>= 1;
 		}
 
-		match_assert(
-			"c:\\halo\\SOURCE\\models\\model_animations.c",
-			470,
-			compressed || ((byte *)data-(byte *)animation_get_frame_data(animation, frame_index)==animation->frame_size));
+		/* port: the original stopped the game here unless the decode had read exactly frame_size bytes of each frame.
+		   A custom map's animation may carry spare bytes, which is harmless: animation_frame_valid keeps every read
+		   inside the data (see animation_get_node_orientations). */
 	}
 
 	return;
@@ -1285,10 +1283,9 @@ void overlay_animation_apply_scaled(
 			scale_flags >>= 1;
 		}
 
-		match_assert(
-			"c:\\halo\\SOURCE\\models\\model_animations.c",
-			554,
-			compressed || ((byte *)data-(byte *)animation_get_frame_data(animation, frame_index)==animation->frame_size));
+		/* port: the original stopped the game here unless the decode had read exactly frame_size bytes of each frame.
+		   A custom map's animation may carry spare bytes, which is harmless: animation_frame_valid keeps every read
+		   inside the data (see animation_get_node_orientations). */
 	}
 
 	return;
@@ -1466,14 +1463,9 @@ void overlay_animation_apply_continuous(
 			scale_flags >>= 1;
 		}
 
-		match_assert(
-			"c:\\halo\\SOURCE\\models\\model_animations.c",
-			693,
-			compressed || ((byte *)data-(byte *)animation_get_frame_data(animation, frame_index)==animation->frame_size));
-		match_assert(
-			"c:\\halo\\SOURCE\\models\\model_animations.c",
-			694,
-			compressed || ((byte *)next_data-(byte *)animation_get_frame_data(animation, next_frame_index)==animation->frame_size));
+		/* port: the original stopped the game here unless the decode had read exactly frame_size bytes of each frame.
+		   A custom map's animation may carry spare bytes, which is harmless: animation_frame_valid keeps every read
+		   inside the data (see animation_get_node_orientations). */
 	}
 
 	return;
@@ -1740,14 +1732,9 @@ void overlay_animation_apply_continuous_scaled(
 			scale_flags >>= 1;
 		}
 
-		match_assert(
-			"c:\\halo\\SOURCE\\models\\model_animations.c",
-			820,
-			compressed || ((byte *)data-(byte *)animation_get_frame_data(animation, frame_index)==animation->frame_size));
-		match_assert(
-			"c:\\halo\\SOURCE\\models\\model_animations.c",
-			821,
-			compressed || ((byte *)next_data-(byte *)animation_get_frame_data(animation, next_frame_index)==animation->frame_size));
+		/* port: the original stopped the game here unless the decode had read exactly frame_size bytes of each frame.
+		   A custom map's animation may carry spare bytes, which is harmless: animation_frame_valid keeps every read
+		   inside the data (see animation_get_node_orientations). */
 	}
 
 	return;
