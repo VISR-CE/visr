@@ -12,6 +12,7 @@ Six-plane rejection and conservative facing summaries for structure buckets.
 #include "cseries/profile.h"
 #include "interface/interface.h"
 #include "scenario/scenario.h"
+#include "tag_files/tag_groups.h"
 #include "structures/structure_bsp_definitions.h"
 #include "shaders/shader_definitions.h"
 #include "rasterizer/rasterizer_geometry_environment.h"
@@ -149,7 +150,6 @@ static unsigned long structure_culling_recorded[2][BIT_VECTOR_SIZE_IN_LONGS(MAXI
 
 /* ---------- prototypes */
 
-boolean tag_index_is_group(long tag_index, long group_tag);
 static void structure_culling_pairing_points(
 	struct structure_bsp *structure, struct structure_culling_pairing const *pairing, real_point3d *points);
 

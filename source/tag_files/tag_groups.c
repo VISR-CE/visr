@@ -61,9 +61,6 @@ void *tag_empty_data(
 	return tag_empty_data_bytes;
 }
 
-/* port: (cache_files.c) */
-boolean tag_index_is_group(long tag_index, long group_tag);
-
 long verify_tag_reference(
 	const struct tag_reference *reference)
 {
