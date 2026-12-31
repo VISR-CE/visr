@@ -880,6 +880,15 @@ void scenario_location_from_line(
 	return;
 }
 
+/* port: whether the current structure has this cluster. NONE is not one. */
+boolean scenario_cluster_index_valid(
+	short cluster_index)
+{
+	struct structure_bsp *structure_bsp = global_structure_bsp_get();
+
+	return cluster_index >= 0 && cluster_index < structure_bsp->clusters.count;
+}
+
 boolean scenario_test_pvs(
 	short cluster_index0,
 	short cluster_index1)
