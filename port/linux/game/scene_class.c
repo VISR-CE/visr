@@ -323,13 +323,15 @@ int halo_scene_class(void)
 
 /* port: the host presses Start only while the player is playing (an unplugged display, the app losing its place).
 What that press would do, in host_auto_pause.h's terms: 0 nothing the host wants (a menu, loading, a cutscene, a game
-already paused, a multiplayer game that is over, whose scores take Start as PICK GAME: game_engine_allow_pause is
-the game's own test before it opens the pause menu), 1 open the pause menu over a game that goes on (a network session, where no player can stop the
+already paused, the ticks after a menu closes in which the game ignores Start, a multiplayer game that is over,
+whose scores take Start as PICK GAME: game_engine_allow_pause is the game's own test before it opens the pause
+menu), 1 open the pause menu over a game that goes on (a network session, where no player can stop the
 game), 2 open it and stop the game. */
 int halo_external_pause_allowed(void)
 {
     if (!game_in_progress() || game_time_get_paused() || ui_widgets_active() ||
-        halo_scene_class() != CONFIG_SCENE_GAMEPLAY || !game_engine_allow_pause())
+        ui_widget_port_pause_disabled() || halo_scene_class() != CONFIG_SCENE_GAMEPLAY ||
+        !game_engine_allow_pause())
         return 0;
     return game_connection() == _game_connection_local ? 2 : 1;
 }

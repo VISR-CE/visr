@@ -2735,6 +2735,13 @@ void ui_widgets_disable_pause_game(
 	return;
 }
 
+/* port: whether Start is being ignored for a while (ui_widgets_disable_pause_game), for a host that would press it:
+ui_check_for_pause_game drops a press made now. */
+boolean ui_widget_port_pause_disabled(void)
+{
+	return widget_globals.pause_disabled_ticks > 0;
+}
+
 struct widget_instance *widget_instance_get_topmost_parent(
 	struct widget_instance *widget)
 {
