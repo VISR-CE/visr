@@ -16,6 +16,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 import player_text  # noqa: E402
+import test_hardcoded_text as hardcoded  # noqa: E402
 from probekit import cc, source  # noqa: E402
 
 PROBE = r"""
@@ -119,6 +120,63 @@ def test_the_pseudo_locale_fits_the_buffers(run, file, function, name, prefixes,
 
 def test_a_buffer_too_small_is_reported(run):
     assert too_long(run('en-XA'), ['code.fatal.level_not_loaded'], 100, 8) == ['code.fatal.level_not_loaded']
+
+
+HUD_CALL = re.compile(r'\bhud_print_message\s*\(([^;]*)\);')
+TEXT_ID = re.compile(r'\b_text_\w+')
+
+
+def hud_texts(text):
+    """The catalog entries (`_text_...`) a C file's functions give the HUD's message line: those a `hud_print_message`
+    call names, or, when it is given a variable, every one its function names."""
+    found = set()
+    for name, start, _, end in source.definitions(text):
+        body = text[start:end]
+        for call in HUD_CALL.finditer(source.mask(body)):
+            found.update(TEXT_ID.findall(call.group(1)) or TEXT_ID.findall(body))
+    return found
+
+
+def longest_hud_text(english):
+    """Its characters with the longest machine name and the longest wait."""
+    name = buffer_size('port/linux/game/network_away.c', 'network_away_update', 'name') - 1
+    seconds = len(source.macro('port/linux/src/p2p_away.h', 'P2P_AWAY_MAXIMUM_SECONDS').split()[-1])
+    longest = {'{player}': 'W' * name, '{seconds}': '9' * seconds}
+    return len(player_text.PLACEHOLDER.sub(lambda match: longest[match.group()], english))
+
+
+def hud_room():
+    """The characters the message line keeps, without the end."""
+    kept = source.structure('source/interface/hud_messaging.c', 'hud_message_definition')
+    return int(re.search(r'wchar_t text\[(\d+)\]', kept).group(1)) - 1
+
+
+def test_every_hud_message_fits_with_the_longest_name_and_number(run):
+    ids = {'_text_' + entry.removeprefix('code.').replace('.', '_'): line for entry, line in zip(ENTRIES, run())}
+    shown = set().union(*(hud_texts(text) for name, text in hardcoded.sources()
+                          if name.endswith('.c') and 'hud_print_message' in text))
+    assert {'_text_away_player_waiting', '_text_saves_failed_play'} <= shown <= ids.keys()
+    long = {entry: longest_hud_text(ids[entry]) for entry in shown if longest_hud_text(ids[entry]) > hud_room()}
+    assert not long, f'the HUD keeps {hud_room()} characters: {long}'
+
+
+HUD_SAMPLE = """
+static void told(short player)
+{
+	hud_print_message(player, player_text_wide(_text_named));
+	log_line(_text_not_shown);
+}
+static void filled(short player)
+{
+	player_text_fill_wide(text, 62, _text_filled);
+	hud_print_message(player, text);
+}
+"""
+
+
+def test_a_hud_message_too_long_is_reported():
+    assert hud_texts(HUD_SAMPLE) == {'_text_named', '_text_filled'}
+    assert longest_hud_text("{player}'s game is in the background: waiting up to {seconds} seconds") > hud_room()
 
 
 def test_a_long_hud_message_has_an_end():

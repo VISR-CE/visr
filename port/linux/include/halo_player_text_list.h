@@ -285,13 +285,13 @@
 	X(_text_fatal_sdl, "code.fatal.sdl", "SDL initialization: {error}") \
 	X(_text_fatal_display_clock, "code.fatal.display_clock", "The native display clock has no SDL window") \
 	X(_text_fatal_gl_function, "code.fatal.gl_function", "OpenGL ES entry point unavailable: {name}") \
-	X(_text_away_player_waiting, "code.away.player_waiting", "{player}'s game is in the background: waiting up to {seconds} seconds") \
+	X(_text_away_player_waiting, "code.away.player_waiting", "{player} is away: waiting up to {seconds} s") \
 	X(_text_away_player_back, "code.away.player_back", "{player} is back") \
 	X(_text_away_player_gone, "code.away.player_gone", "{player} did not come back in time") \
-	X(_text_away_host_waiting, "code.away.host_waiting", "The host's game is in the background: waiting up to {seconds} seconds") \
+	X(_text_away_host_waiting, "code.away.host_waiting", "The host is away: waiting up to {seconds} s") \
 	X(_text_away_host_back, "code.away.host_back", "The host is back") \
 	X(_text_away_host_gone, "code.away.host_gone", "The host did not come back in time") \
-	X(_text_away_someone_waiting, "code.away.someone_waiting", "A player's game is in the background: waiting up to {seconds} seconds") \
+	X(_text_away_someone_waiting, "code.away.someone_waiting", "A player is away: waiting up to {seconds} s") \
 	X(_text_away_someone_back, "code.away.someone_back", "A player is back") \
 	X(_text_away_someone_gone, "code.away.someone_gone", "A player did not come back in time") \
 	X(_text_saves_failed_menu, "code.saves.failed_menu", "Unable to save. Check the saved game file and available storage.") \

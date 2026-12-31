@@ -7,9 +7,10 @@ its next frame, port/ios/host/host_lifecycle.m), so internet play's peer
 says it is away and how long it is waited for (p2p.c, network.background_grace):
 the host waits for a joiner that long rather than dropping it at 15 seconds
 (network_server_manager.c), and a connection to it waits as long
-(network_connection.c). The players see it here: "NAME's game is in the
-background", "NAME is back", or "NAME did not come back in time", on each
-local player's screen (hud_print_message). A joiner sees its host's.
+(network_connection.c). The players see it here: "NAME is away: waiting
+up to N s", "NAME is back", or "NAME did not come back in time", on each
+local player's screen (hud_print_message, which keeps 62 characters). A
+joiner sees its host's.
 */
 
 /* ---------- headers */

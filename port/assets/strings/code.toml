@@ -315,13 +315,13 @@ display_clock = "The native display clock has no SDL window"
 gl_function = "OpenGL ES entry point unavailable: {name}"
 
 [code.away]
-player_waiting = "{player}'s game is in the background: waiting up to {seconds} seconds"
+player_waiting = "{player} is away: waiting up to {seconds} s"
 player_back = "{player} is back"
 player_gone = "{player} did not come back in time"
-host_waiting = "The host's game is in the background: waiting up to {seconds} seconds"
+host_waiting = "The host is away: waiting up to {seconds} s"
 host_back = "The host is back"
 host_gone = "The host did not come back in time"
-someone_waiting = "A player's game is in the background: waiting up to {seconds} seconds"
+someone_waiting = "A player is away: waiting up to {seconds} s"
 someone_back = "A player is back"
 someone_gone = "A player did not come back in time"
 
