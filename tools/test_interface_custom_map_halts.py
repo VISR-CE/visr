@@ -1,10 +1,13 @@
 """A custom map's HUD and first-person data must not trip the game's own assertions, and a guard the port wrote for
 such data must be able to run (Apple builds keep assertions: a failed one ends the game).
 
-- an overlay effector's fade outside [0, 1] (a map's out bounds) is pinned before the assertion on it.
+- an overlay effector's fade outside [0, 1] (a map's out bounds) is pinned before the assertion on it;
+- no assertion in `source/interface` stands just before a test of the same condition's failure, where it would halt
+  first (a message's custom icon past the eighth).
 """
 from __future__ import annotations
 
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -70,3 +73,45 @@ def test_each_overlay_map_fade_is_pinned_before_its_assertion():
     body = probe_source.body(HUD_DRAW, "hud_draw_multitexture_overlay")
     # (the primary, secondary and tertiary maps each set a fade)
     assert probe_source.calls_in_order(body, *["hud_overlay_fade_pin", "match_assert"] * 3)
+
+
+ASSERT = re.compile(r"match_v?assert\(")
+
+
+def assertions_before_their_own_guard(text: str) -> list[tuple[int, str]]:
+    """(line, condition) of each assertion that is just `a < b` or `a != NONE`, followed within 20 lines by
+    `if (a >= b)` or `if (a == NONE)`: the test after it shows the case was meant to be survived, and the assertion
+    halts first"""
+    masked = probe_source.mask(text)
+    found = []
+    for match in ASSERT.finditer(masked):
+        depth, end = 1, match.end()
+        while depth and end < len(masked):
+            depth += {"(": 1, ")": -1}.get(masked[end], 0)
+            end += 1
+        arguments = " ".join(masked[match.end():end - 1].split()).split(",")
+        after = "\n".join(masked[end:].split("\n")[:20])
+        # (the whole condition, the third argument, is the one comparison: part of a larger one is not this case)
+        condition = arguments[2].strip() if len(arguments) > 2 else ""
+        for left, operator, right in re.findall(r"^(\w[\w.>\[\]-]*) ?(<|!=) ?(\w+)$", condition):
+            opposite = {"<": ">=", "!=": "=="}[operator]
+            if operator == "!=" and right != "NONE":
+                continue
+            if re.search(r"if \(" + re.escape(left) + r" ?" + re.escape(opposite) + r" ?" + re.escape(right) + r"\)", after):
+                found.append((masked.count("\n", 0, match.start()) + 1, f"{left} {operator} {right}"))
+    return found
+
+
+def test_no_interface_assertion_stands_before_its_own_guard():
+    found = {}
+    for path in sorted((ROOT / "source/interface").glob("*.c")):
+        hits = assertions_before_their_own_guard(probe_source.read(path))
+        if hits:
+            found[path.name] = hits
+    assert not found, found
+
+
+def test_the_guard_scan_sees_an_assertion_before_its_guard():
+    text = ("void f(short custom_index)\n{\n\tmatch_vassert(\"file\", 1, custom_index < NUMBER_OF_HUD_CUSTOM_ICONS, \"text\");\n"
+            "\tif (custom_index >= NUMBER_OF_HUD_CUSTOM_ICONS)\n\t\treturn;\n}\n")
+    assert assertions_before_their_own_guard(text) == [(3, "custom_index < NUMBER_OF_HUD_CUSTOM_ICONS")]
