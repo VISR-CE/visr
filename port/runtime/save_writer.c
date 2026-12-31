@@ -399,11 +399,13 @@ static struct
 	const struct save_writer_io *io;
 	void (*log)(int warning, const char *line);
 	int thread_started, busy;
+	pthread_t thread; /* once thread_started: it never ends */
 	struct request queued, active;
 	unsigned long replaced, failed;
 	/* files (save_writer_replace_file) asked for and not yet over */
 	int files_pending;
-} writer = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, &save_writer_posix_io, NULL, 0, 0, { 0 }, { 0 }, 0, 0, 0 };
+} writer = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, &save_writer_posix_io, NULL,
+	.thread_started = 0 };
 
 /* one file is replaced at a time: two writes of one file then never share its temporary file */
 static pthread_mutex_t file_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -475,7 +477,7 @@ static void *worker(void *unused)
 {
 	(void)unused;
 #ifdef __APPLE__
-	/* never ahead of the game's own threads */
+	/* below the game's own threads, except while somebody waits for it (wait_for_worker_locked) */
 	pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
 #endif
 	pthread_mutex_lock(&writer.lock);
@@ -508,6 +510,27 @@ void save_writer_start(const struct save_writer_io *io, void (*log)(int warning,
 	writer.io = io ? io : &save_writer_posix_io;
 	writer.log = log;
 	pthread_mutex_unlock(&writer.lock);
+}
+
+/* Waits for the writer to change, until the time given or (NULL) however long that takes; 0 once the time is up.
+   Under the lock. The worker is raised to user-initiated meanwhile, whatever its waiter's own level is: left at
+   its own, a busy or slow device runs everything else first, its disk writes too, and whoever waits (the game's
+   thread, or the app's exit, which gives up in the end and loses the save) waits for all of that. */
+static int wait_for_worker_locked(const struct timespec *until)
+{
+	int result;
+#ifdef __APPLE__
+	pthread_override_t raised = writer.thread_started ?
+		pthread_override_qos_class_start_np(writer.thread, QOS_CLASS_USER_INITIATED, 0) : NULL;
+#endif
+
+	result = until ? pthread_cond_timedwait(&writer.changed, &writer.lock, until) :
+		pthread_cond_wait(&writer.changed, &writer.lock);
+#ifdef __APPLE__
+	if (raised)
+		pthread_override_qos_class_end_np(raised);
+#endif
+	return result == 0;
 }
 
 static int temporary_name(const char *name)
@@ -583,11 +606,9 @@ int save_writer_checkpoint_store(const uint8_t *image, size_t size, const char *
 	{
 		if (!writer.thread_started)
 		{
-			pthread_t thread;
-
-			if (pthread_create(&thread, NULL, worker, NULL) == 0)
+			if (pthread_create(&writer.thread, NULL, worker, NULL) == 0)
 			{
-				pthread_detach(thread);
+				pthread_detach(writer.thread);
 				writer.thread_started = 1;
 			}
 			else
@@ -726,7 +747,7 @@ static void quiesce_locked(void)
 	if (writer.busy)
 		atomic_store(&writer_withdrawn, 1);
 	while (writer.busy)
-		pthread_cond_wait(&writer.changed, &writer.lock);
+		wait_for_worker_locked(NULL);
 }
 
 int save_writer_write_now(const char *session_path, const char *target_path, const uint8_t *image, size_t size)
@@ -755,7 +776,7 @@ static void withdraw_locked(const char *target_path)
 	{
 		atomic_store(&writer_withdrawn, 1);
 		while (writer.busy)
-			pthread_cond_wait(&writer.changed, &writer.lock);
+			wait_for_worker_locked(NULL);
 	}
 }
 
@@ -793,8 +814,7 @@ int save_writer_wait(double seconds)
 		until.tv_nsec -= 1000000000L;
 	}
 	pthread_mutex_lock(&writer.lock);
-	while ((writer.queued.valid || writer.busy || writer.files_pending) &&
-		pthread_cond_timedwait(&writer.changed, &writer.lock, &until) == 0)
+	while ((writer.queued.valid || writer.busy || writer.files_pending) && wait_for_worker_locked(&until))
 		;
 	idle = !writer.queued.valid && !writer.busy && !writer.files_pending;
 	pthread_mutex_unlock(&writer.lock);

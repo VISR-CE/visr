@@ -12,7 +12,8 @@
 #include <TargetConditionals.h>
 #endif
 #if TARGET_OS_TV
-void host_defaults_backup_soon(void); /* host_defaults_backup.m */
+void host_defaults_backup_removing(const char *folder); /* host_defaults_backup.m */
+void host_defaults_backup_soon(void);
 #endif
 
 static void writer_log(int warning, const char *line)
@@ -43,6 +44,16 @@ void host_save_withdraw_folder(const char *folder_path)
 		save_writer_withdraw_folder(folder_path);
 }
 
+void host_save_folder_removing(const char *folder_path)
+{
+#if TARGET_OS_TV
+	if (folder_path)
+		host_defaults_backup_removing(folder_path);
+#else
+	(void)folder_path;
+#endif
+}
+
 void host_save_folder_removed(void)
 {
 #if TARGET_OS_TV
@@ -55,27 +66,45 @@ int host_save_checkpoint_failed(void)
 	return save_writer_failed_count() != 0;
 }
 
-void host_save_writer_wait(double seconds)
+/* save_writer_wait, and how long it took */
+static int timed_wait(double seconds, double *milliseconds)
 {
-	if (!save_writer_wait(seconds))
-		host_logf(HOST_LOG_INFO, "saved game: a save was still being written after %.0f s; the file stays the one before it", seconds);
+	struct timespec began, ended;
+	int idle;
+
+	clock_gettime(CLOCK_MONOTONIC, &began);
+	idle = save_writer_wait(seconds);
+	clock_gettime(CLOCK_MONOTONIC, &ended);
+	*milliseconds = (double)(ended.tv_sec - began.tv_sec) * 1e3 + (double)(ended.tv_nsec - began.tv_nsec) / 1e6;
+	return idle;
+}
+
+int host_save_writer_wait(double seconds)
+{
+	double milliseconds;
+	int idle = timed_wait(seconds, &milliseconds);
+
+	if (idle)
+		host_logf(HOST_LOG_INFO, "saved game: nothing was being written after %.0f ms", milliseconds);
+	else
+		host_logf(HOST_LOG_INFO, "saved game: timed out, a save was still being written after %.0f ms; the file stays the "
+			"one before it", milliseconds);
+	return idle;
 }
 
 static void *background_wait_thread(void *context)
 {
 	double seconds = *(double *)context;
-	struct timespec began, ended;
+	double milliseconds;
 	int idle;
 
 	free(context);
-	clock_gettime(CLOCK_MONOTONIC, &began);
-	idle = save_writer_wait(seconds);
-	clock_gettime(CLOCK_MONOTONIC, &ended);
+	idle = timed_wait(seconds, &milliseconds);
 	/* (the game's thread may still ask for a write before it holds at its next frame; and a wait cut short by
 	   the app's suspension ends when the app runs again, which the time shows) */
 	if (idle)
 		host_logf(HOST_LOG_INFO, "in the background: nothing was being written to a save file after %.0f ms",
-			(double)(ended.tv_sec - began.tv_sec) * 1e3 + (double)(ended.tv_nsec - began.tv_nsec) / 1e6);
+			milliseconds);
 	else
 		host_logf(HOST_LOG_INFO, "in the background: a save file was still being written after %.0f s; the write goes on "
 			"while the app runs, and the file is the one before it until then", seconds);

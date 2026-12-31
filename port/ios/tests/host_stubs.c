@@ -1479,6 +1479,8 @@ __attribute__((weak)) void host_save_file_pending(int change)
 { }
 __attribute__((weak)) void host_save_folder_removed(void)
 { }
+__attribute__((weak)) void host_save_folder_removing(const char *folder_path)
+{ }
 __attribute__((weak)) int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size)
 { fprintf(stderr, "host_stubs: probe called host_save_replace_file without defining it\n"); abort(); }
 __attribute__((weak)) void host_save_withdraw_folder(const char *folder_path)
@@ -1489,8 +1491,8 @@ __attribute__((weak)) void host_save_writer_start(const char *save_root)
 { }
 __attribute__((weak)) void host_save_writer_unlinking(const char *path)
 { }
-__attribute__((weak)) void host_save_writer_wait(double seconds)
-{ }
+__attribute__((weak)) int host_save_writer_wait(double seconds)
+{ return 1; }
 __attribute__((weak)) void host_save_writer_wait_in_background(double seconds)
 { }
 __attribute__((weak)) int host_save_writes_pending(void)

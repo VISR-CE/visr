@@ -96,6 +96,7 @@ NEUTRAL = {
     'host_config_real': 'return fallback;',
     'host_config_boolean': 'return fallback;',
     'host_config_integer': 'return fallback;',
+    'host_save_writer_wait': 'return 1;', # no writer, so nothing is left to wait for
 }
 
 # Non-void functions whose zero default is accepted. Any other non-void default prints its name and
