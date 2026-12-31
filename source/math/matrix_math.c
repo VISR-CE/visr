@@ -254,13 +254,44 @@ void matrix4x3_from_point_and_quaternion(
 	return;
 }
 
+/* port: a map's model or animation can hold a node pose that is not a number (NaN or infinity). A root matrix built from
+   it fails the checks of object_compute_node_matrices, which end the game; so does any other node's as soon as an object
+   attached to that node (a weapon in a hand, a passenger in a seat) takes it as its parent's. Replace only the parts that
+   are not finite with the rest pose (no rotation, no offset, scale 1); a finite pose is left exactly as it is. */
+static void orientation_make_finite(
+	real_orientation *orientation)
+{
+	if (!valid_real(orientation->rotation.v.i) || !valid_real(orientation->rotation.v.j) ||
+		!valid_real(orientation->rotation.v.k) || !valid_real(orientation->rotation.w))
+	{
+		orientation->rotation.v.i = 0.f;
+		orientation->rotation.v.j = 0.f;
+		orientation->rotation.v.k = 0.f;
+		orientation->rotation.w = 1.f;
+	}
+	if (!valid_real(orientation->translation.x) || !valid_real(orientation->translation.y) ||
+		!valid_real(orientation->translation.z))
+	{
+		orientation->translation.x = 0.f;
+		orientation->translation.y = 0.f;
+		orientation->translation.z = 0.f;
+	}
+	if (!valid_real(orientation->scale))
+	{
+		orientation->scale = 1.f;
+	}
+}
+
 void matrix4x3_from_orientation(
 	real_matrix4x3 *matrix,
 	real_orientation const *orientation)
 {
-	matrix4x3_rotation_from_quaternion(matrix, &orientation->rotation);
-	matrix->scale = orientation->scale;
-	matrix->position = orientation->translation;
+	real_orientation pose = *orientation;
+
+	orientation_make_finite(&pose);
+	matrix4x3_rotation_from_quaternion(matrix, &pose.rotation);
+	matrix->scale = pose.scale;
+	matrix->position = pose.translation;
 
 	return;
 }
