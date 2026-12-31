@@ -2,11 +2,27 @@
 # collected by tools/menu_catalog.py. Do not edit: change the menu generator or code.toml and run
 # `python3 tools/menu_catalog.py --write`.
 
+[code.aim]
+head = "Aiming with your head"
+controller = "Aiming with the controller"
+holding = "Holding gameplay aim"
+
 [code.audio_output]
 title = "Audio Output"
 choose = "Choose audio output"
 delay = "Wireless audio can be delayed. Use this device's speakers or wired audio for faster response."
 television = "Play on a TV: open Control Center, tap Screen Mirroring, and choose your TV. Keep your controller connected to this device."
+
+[code.away]
+player_waiting = "{player} is away: waiting up to {seconds} s"
+player_back = "{player} is back"
+player_gone = "{player} did not come back in time"
+host_waiting = "The host is away: waiting up to {seconds} s"
+host_back = "The host is back"
+host_gone = "The host did not come back in time"
+someone_waiting = "A player is away: waiting up to {seconds} s"
+someone_back = "A player is back"
+someone_gone = "A player did not come back in time"
 
 [code.benchmark]
 warm = "The device is warm"
@@ -40,7 +56,6 @@ not_here = "Not here."
 finished = "Benchmark finished · report {code}"
 download_back = "With a phone or computer on this network, scan the code or open the address, then download the report.\nPress Back when you are done."
 download_keep_open = "With a phone or computer on this network, scan the code or open the address, then download the report.\nKeep this screen open until the download finishes."
-done = "Done"
 connect = "Connect this device to your network to get the report."
 graph = "Render intervals in milliseconds"
 graph_value = "{renders} most recent renders. Peak {peak} milliseconds. {clipped} above the graph range."
@@ -76,6 +91,8 @@ not_kept = "Could not queue this report. Keep this screen open; the original rep
 saved_one = "{count} report saved on this device. Upload will retry automatically."
 saved_many = "{count} reports saved on this device. Upload will retry automatically."
 uploaded = "Benchmark data uploaded."
+stop_tv = "Choose Finish or press Back to save available data and return to the menu."
+stop = "Leave the device alone until the benchmark says it has finished."
 
 [code.cloud_saves]
 off = "Off"
@@ -84,6 +101,7 @@ checking = "Checking iCloud"
 up_to_date_one = "Up to date · {count} save · {time}"
 up_to_date_many = "Up to date · {count} saves · {time}"
 waiting = "Waiting for iCloud"
+delete_failed = "Could not delete. Try again later."
 no_account = "Not signed in to iCloud"
 full = "iCloud storage is full"
 other_account = "Paused: another iCloud account"
@@ -119,6 +137,7 @@ normal = "Normal"
 heroic = "Heroic"
 legendary = "Legendary"
 cancel = "Cancel"
+done = "Done"
 quit = "Quit"
 
 [code.data_updates]
@@ -129,10 +148,65 @@ update_needed = "Benchmarking is no longer supported on this version. Update to 
 no_server = "Can't reach the profile server. Benchmarking disabled."
 no_recordings = "Benchmark recordings are unavailable"
 
+[code.disc_image]
+damaged = "The disc image has a damaged directory tree."
+truncated = "The disc image is truncated. Download it again, then choose it."
+unreadable = "Could not read the disc image."
+memory_reading = "Not enough memory to read the disc image."
+memory_importing = "Not enough memory to import the disc image."
+unsafe_name = "The disc image has an unsafe filename."
+duplicate_names = "The disc image has duplicate filenames."
+too_many_files = "The disc image has too many files."
+not_xiso = "This is not an Xbox XISO. Choose an uncompressed Halo: Combat Evolved .iso or .xiso file."
+no_maps_folder = "This disc image has no maps folder."
+no_maps = "This disc image has no maps."
+listing_stopped = "Listing stopped."
+write_failed = "Could not write {name}. Check available storage."
+create_failed = "Could not create {name}. Check available storage."
+create_failed_reason = "Could not create {name} ({reason}). Check available storage."
+open_failed = "Could not open the disc image."
+open_failed_reason = "Could not open the disc image ({reason})."
+folder_has_maps = "The folder already contains maps."
+import_folder_has_maps = "The import folder already contains maps."
+maps_folder_failed = "Could not create the maps folder. Check available storage."
+maps_folder_failed_reason = "Could not create the maps folder ({reason}). Check available storage."
+import_folder_failed = "Could not create the import folder. Check available storage."
+copy_failed_reason = "Could not finish the copy ({reason})."
+finish_failed = "Could not finish the import. Check available storage."
+map_missing = "{name} is missing."
+map_unreadable = "{name} could not be read."
+map_not_xbox = "{name} is not an original Xbox Halo map."
+map_build = "Unsupported Xbox map build {build} in {name}."
+mixed_builds = "The maps are from mixed map releases."
+
 [code.external]
 playing_on = "Playing on {display}"
 playing_on_external = "Playing on External display"
 playing_on_display = "Playing on display"
+
+[code.fatal]
+metal_multisample_compile = "Metal: cannot compile the multisample depth fill: {error}"
+metal_multisample_pipeline = "Metal: cannot create the multisample fill pipeline: {error}"
+metal_shaders = "Metal: cannot compile the backend's own shaders: {error}"
+metal_unavailable = "Metal is unavailable (layer {layer}, device {device})"
+renderer_not_metal = "visionOS draws with Metal only, but display.renderer isn't \"metal\""
+level_not_loaded = "The level {level} could not be loaded. Its map file ({level}.map) may be damaged or missing: import the game again."
+save_progress = "Could not save map preparation progress: {error}"
+import_screen = "Could not open the game import screen."
+tv_import_folder = "Could not create the import folder. Check the Apple TV's free storage."
+maps_unusable = "The imported maps are not usable ({reason})."
+touch_controls = "Could not initialize touch controls: {error}"
+remote_controls = "Could not initialize remote controls: {error}"
+data_folder = "Could not create the native app's data folder: {error}"
+data_folder_path = "Could not create the native app's data folder: expected an absolute path"
+data_folder_long = "The native app's data folder path is too long"
+sdl = "SDL initialization: {error}"
+display_clock = "The native display clock has no SDL window"
+gl_function = "OpenGL ES entry point unavailable: {name}"
+
+[code.headset]
+enter = "Enter VR"
+enter_hint = "Plays the game around you in the headset"
 
 [code.import]
 cancel = "Cancel import"
@@ -166,18 +240,25 @@ tv_address = "Scan the code, or open {address}"
 tv_send = "To play, send your own Halo: Combat Evolved Xbox disc image (.iso or .xiso)\nfrom a phone or computer on the same network. No game files are included."
 mac_failed_title = "Import did not complete"
 mac_choose_title = "Choose your Halo disc image"
-mac_canceled = "Import canceled."
 mac_progress = "Import progress"
 mac_importing = "Importing Halo"
 mac_pictures = "Preparing map pictures"
 mac_choose = "Select an original Xbox PAL or NTSC-US ISO or XISO. No game files are included."
 mac_failed = "The import did not complete."
 mac_unchanged = "Your original disc image stays unchanged."
+importing_file = "Importing {file}"
 
 [code.invite]
 qr_code = "Invite QR code"
 code_unavailable = "Join code unavailable"
 not_an_invite = "That link isn't a Halo invite, or it's from an older version of the game."
+title = "Invite"
+
+[code.join_refusal]
+title = "{product}: cannot join this game"
+lockstep = "The host is using the lockstep network code, which this version no longer has.\n\nAsk the host to update the game."
+host_newer = "The host is using a newer version of the network code than you.\n\nYou are on version {ours}. The host is on version {theirs}.\n\nUpdate the game to join this host."
+host_older = "The host is using an older version of the network code than you.\n\nYou are on version {ours}. The host is on version {theirs}.\n\nAsk the host to update the game."
 
 [code.log_send]
 nothing = "NO LOG TO SEND"
@@ -199,6 +280,24 @@ view_menu = "View"
 about = "About VISR"
 quit = "Quit VISR"
 benchmark_complete = "Benchmark complete"
+
+[code.map_share]
+no_space = "There is not enough free space for it: it needs {needed} MB and {free} MB are free."
+
+[code.multiplayer]
+unavailable = "Halo: multiplayer unavailable"
+map_unsupported = "The map {map} (build {build}) isn't supported for multiplayer yet.\n\nAsk in the Discord to get it added."
+maps_unsupported = "Your maps (build {build}) aren't supported for multiplayer yet.\n\nAsk in the Discord to get them added."
+map_not_loaded = "Couldn't load this map. It may be missing or different from the host's."
+no_late_joiners = "The host is not accepting late joiners."
+
+[code.saves]
+failed_menu = "Unable to save. Check the\r\nsaved game file and\r\navailable storage."
+failed_play = "Unable to save. Check available storage."
+
+[code.text_prompt]
+name = "Name"
+text = "Text"
 
 [code.touch]
 move = "MOVE"
@@ -251,6 +350,15 @@ not_found = "Not found."
 bad_request = "Bad request."
 server_failed = "Could not start the import server."
 waiting = "Waiting for the disc image…"
+page_title = "VISR for Apple TV"
+page_intro = "Send your own Halo: Combat Evolved Xbox disc image (.iso or .xiso) to your Apple TV. Keep the VISR setup screen open on the TV until the import finishes."
+page_code = "Code shown on the TV"
+page_file = "Disc image"
+page_drop = "Drop the disc image here, or choose it"
+page_sending = "Sending {file} · {percent}%"
+page_lost = "Lost contact with the Apple TV."
+page_refused = "The Apple TV refused the upload."
+code = "Code {code}"
 
 [code.two_screens]
 camera_refused = "Allow camera access in Settings to use the outer display"
@@ -270,6 +378,7 @@ skip_controller = "Press A to Skip"
 skip = "Skip"
 not_used = "Not used on this device"
 ready = "{ready} of {textures} ready"
+ready_to_start = "ready to start"
 
 [xbox.dialogs.xbox_error_error_abort_to_dashboard_a_butn_touch_caption]
 text = "OK"

@@ -60,10 +60,13 @@ const char *host_macos_data_root(void) {
     NSError *error = nil;
     if (![path isAbsolutePath] || ![NSFileManager.defaultManager createDirectoryAtPath:path
         withIntermediateDirectories:YES attributes:nil error:&error])
-        host_fatal("Could not create the native app's data folder: " HOST_LOG_PRIVATE,
+        host_fatal_text(error ? host_player_text_filled(_text_fatal_data_folder,
+            PLAYER_TEXT_STRING("error", error.localizedDescription.UTF8String)).UTF8String
+            : player_text(_text_fatal_data_folder_path),
+            "Could not create the native app's data folder: " HOST_LOG_PRIVATE,
             error.localizedDescription.UTF8String ?: "expected an absolute path");
     if (!path.fileSystemRepresentation || strlen(path.fileSystemRepresentation) >= sizeof(root))
-        host_fatal("The native app's data folder path is too long");
+        host_fatal_text(player_text(_text_fatal_data_folder_long), "The native app's data folder path is too long");
     snprintf(root, sizeof(root), "%s", path.fileSystemRepresentation);
     return root;
 }
@@ -97,7 +100,8 @@ void host_macos_install(void) {
         /* SDL must create its Cocoa application/delegate before an open panel creates NSApp. */
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"0");
         if (!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD))
-            host_fatal("SDL initialization: %s",SDL_GetError());
+            host_fatal_text(host_player_text_filled(_text_fatal_sdl,
+                PLAYER_TEXT_STRING("error", SDL_GetError())).UTF8String, "SDL initialization: %s",SDL_GetError());
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     });
 }
@@ -213,7 +217,7 @@ CADisplayLink *host_macos_display_link(id target, SEL selector) {
     host_main_sync(^{
         require_main();
         NSWindow *window = game_window();
-        if (!window) host_fatal("The native display clock has no SDL window");
+        if (!window) host_fatal_text(player_text(_text_fatal_display_clock), "The native display clock has no SDL window");
         /* NSWindow's display link follows the window across screens. It does not take over its delegate. */
         link = [window displayLinkWithTarget:target selector:selector];
     });

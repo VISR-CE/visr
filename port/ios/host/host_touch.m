@@ -81,7 +81,8 @@ void host_ios_touch_initialize(void) {
     desc.name="Halo Touch Controls";
     merge.virtual_id=SDL_AttachVirtualJoystick(&desc);
     touch_joystick=SDL_OpenJoystick(merge.virtual_id);
-    if(!touch_joystick)host_fatal("Could not initialize touch controls: %s",SDL_GetError());
+    if(!touch_joystick)host_fatal_text(host_player_text_filled(_text_fatal_touch_controls,
+        PLAYER_TEXT_STRING("error", SDL_GetError())).UTF8String, "Could not initialize touch controls: %s",SDL_GetError());
     axis_state(SDL_GAMEPAD_AXIS_LEFT_TRIGGER,-1);
     axis_state(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-1);
 }
@@ -136,10 +137,9 @@ int host_ios_gamepad_button(SDL_Gamepad *pad,int button) {
     SDL_Gamepad *physical=host_gamepad_merge_is_virtual(&merge,pad)?primary_pad():NULL;
     int physical_down=physical && host_pad_button(physical,button);
     if(physical_down)atomic_store(&glyph_touch_active,0);
-    /* the press may be the host's own (host_auto_pause.h): read with what Start would do now, the guest's word */
-    int halo_external_pause_allowed(void);
+    /* the press may be the host's own (host_auto_pause.h): the read drops one the game has moved on from */
     if(button==SDL_GAMEPAD_BUTTON_START && host_gamepad_merge_is_virtual(&merge,pad) && !host_touch_replay_blocked(&replay_gate) &&
-        host_auto_pause_read(&pause_latch,halo_external_pause_allowed()))
+        host_auto_pause_read(&pause_latch))
         return 1;
     return (!(host_gamepad_merge_is_virtual(&merge,pad) && (host_touch_replay_blocked(&replay_gate) ||
                 (touch_menu_up() && !touch_menu_button(button)))) &&

@@ -1,5 +1,6 @@
 /* Apache-2.0. The upscaling bar's "ready to start" mark (host_upscale_tick.h). */
 #import "host_upscale_tick.h"
+#import "host_player_text.h"
 
 UIColor *halo_upscale_bar_blue(void) { return [UIColor colorWithRed:0.247 green:0.839 blue:1 alpha:1]; }
 
@@ -15,7 +16,7 @@ UIColor *halo_upscale_bar_blue(void) { return [UIColor colorWithRed:0.247 green:
     tick->position=-1;
     tick->line=[UIView new];tick->line.backgroundColor=halo_upscale_bar_blue();
     tick->line.layer.cornerRadius=1;[tick addSubview:tick->line];
-    tick->label=[UILabel new];tick->label.text=@"ready to start";tick->label.textColor=halo_upscale_bar_blue();
+    tick->label=[UILabel new];tick->label.text=host_player_text(_text_upscale_ready_to_start);tick->label.textColor=halo_upscale_bar_blue();
 #if TARGET_OS_TV
     tick->label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
 #else

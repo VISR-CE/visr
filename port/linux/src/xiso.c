@@ -32,12 +32,12 @@ the maps and their movies.
 
 #include "xiso.h"
 #include "posix.h"
+#include "../include/halo_player_text.h"
 #include "../../runtime/import_limits.h"
 
 #include <stdlib.h>
 #include <SDL3/SDL.h>
 #include <ctype.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -82,18 +82,21 @@ struct image
 	int error_size;
 };
 
-static int fail(struct image *image, const char *format, ...)
+static int fail(struct image *image, enum player_text_entry entry)
 {
 	if (image->error && image->error_size > 0)
-	{
-		va_list arguments;
-
-		va_start(arguments, format);
-		vsnprintf(image->error, (size_t)image->error_size, format, arguments);
-		va_end(arguments);
-	}
+		snprintf(image->error, (size_t)image->error_size, "%s", player_text(entry));
 	return 0;
 }
+
+static int fail_values(struct image *image, enum player_text_entry entry, const struct player_text_value *values,
+	size_t count)
+{
+	if (image->error && image->error_size > 0)
+		player_text_fill_values(image->error, (size_t)image->error_size, entry, values, count);
+	return 0;
+}
+#define fail_filled(image, entry, ...) fail_values(image, entry, PLAYER_TEXT_VALUES(__VA_ARGS__))
 
 static unsigned int read16(const unsigned char *p)
 {
@@ -191,21 +194,21 @@ static int directory_load(struct image *image, unsigned int sector, unsigned int
 	if (!size)
 		return 1;
 	if (size > DIRECTORY_MAXIMUM)
-		return fail(image, "The disc image has a damaged directory tree.");
+		return fail(image, _text_disc_image_damaged);
 	at = extent(image, sector, size);
 	if (at == NOT_THERE)
-		return fail(image, "The disc image is truncated. Download it again, then choose it.");
+		return fail(image, _text_disc_image_truncated);
 	directory->table = malloc(size);
 	seen = calloc(words / 8 + 1, 1);
 	stack = malloc((words + 1) * sizeof(*stack));
 	if (!directory->table || !seen || !stack)
 	{
-		fail(image, "Not enough memory to read the disc image.");
+		fail(image, _text_disc_image_memory_reading);
 		goto done;
 	}
 	if (!read_at(image, at, directory->table, size))
 	{
-		fail(image, "Could not read the disc image.");
+		fail(image, _text_disc_image_unreadable);
 		goto done;
 	}
 	stack[stack_count++] = 0;
@@ -234,7 +237,7 @@ static int directory_load(struct image *image, unsigned int sector, unsigned int
 			grown = realloc(directory->entries, capacity * sizeof(*grown));
 			if (!grown)
 			{
-				fail(image, "Not enough memory to read the disc image.");
+				fail(image, _text_disc_image_memory_reading);
 				goto done;
 			}
 			directory->entries = grown;
@@ -259,7 +262,7 @@ static int directory_load(struct image *image, unsigned int sector, unsigned int
 	ok = 1;
 	goto done;
 damaged:
-	fail(image, "The disc image has a damaged directory tree.");
+	fail(image, _text_disc_image_damaged);
 done:
 	free(seen);
 	free(stack);
@@ -291,12 +294,12 @@ static int names_usable(struct image *image, const struct directory *directory)
 
 	for (i = 0; i < directory->count; i++)
 		if (!safe_name(&directory->entries[i]))
-			return fail(image, "The disc image has an unsafe filename.");
+			return fail(image, _text_disc_image_unsafe_name);
 	if (directory->count < 2)
 		return 1;
 	sorted = malloc(directory->count * sizeof(*sorted));
 	if (!sorted)
-		return fail(image, "Not enough memory to read the disc image.");
+		return fail(image, _text_disc_image_memory_reading);
 	for (i = 0; i < directory->count; i++)
 		sorted[i] = &directory->entries[i];
 	qsort(sorted, directory->count, sizeof(*sorted), compare_pointers);
@@ -305,7 +308,7 @@ static int names_usable(struct image *image, const struct directory *directory)
 		if (!fold_compare(sorted[i - 1], sorted[i]))
 		{
 			free(sorted);
-			return fail(image, "The disc image has duplicate filenames.");
+			return fail(image, _text_disc_image_duplicate_names);
 		}
 	}
 	free(sorted);
@@ -343,10 +346,10 @@ static int copy_file(struct image *image, const struct entry *entry, const char 
 	name[entry->length] = 0;
 	snprintf(path, sizeof(path), "%s/%s", folder, name);
 	if (at == NOT_THERE)
-		return fail(image, "The disc image is truncated. Download it again, then choose it.");
+		return fail(image, _text_disc_image_truncated);
 	file = SDL_IOFromFile(path, "wb");
 	if (!file)
-		return fail(image, "Could not create %s (%s). Check available storage.", name, SDL_GetError());
+		return fail_filled(image, _text_disc_image_create_failed_reason, PLAYER_TEXT_STRING("name", name), PLAYER_TEXT_STRING("reason", SDL_GetError()));
 	while (left)
 	{
 		size_t chunk = left < COPY_BUFFER ? (size_t)left : COPY_BUFFER;
@@ -354,12 +357,12 @@ static int copy_file(struct image *image, const struct entry *entry, const char 
 		if (!read_at(image, at, buffer, chunk))
 		{
 			SDL_CloseIO(file);
-			return fail(image, "The disc image is truncated. Download it again, then choose it.");
+			return fail(image, _text_disc_image_truncated);
 		}
 		if (SDL_WriteIO(file, buffer, chunk) != chunk)
 		{
 			SDL_CloseIO(file);
-			return fail(image, "Could not write %s. Check available storage.", name);
+			return fail_filled(image, _text_disc_image_write_failed, PLAYER_TEXT_STRING("name", name));
 		}
 		at += chunk;
 		left -= chunk;
@@ -368,7 +371,7 @@ static int copy_file(struct image *image, const struct entry *entry, const char 
 			progress(context, name, *done, total);
 	}
 	if (!SDL_CloseIO(file))
-		return fail(image, "Could not write %s. Check available storage.", name);
+		return fail_filled(image, _text_disc_image_write_failed, PLAYER_TEXT_STRING("name", name));
 	return 1;
 }
 
@@ -405,10 +408,10 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	snprintf(maps_path, sizeof(maps_path), "%s/maps", destination);
 	snprintf(partial_path, sizeof(partial_path), "%s/maps.partial", destination);
 	if (SDL_GetPathInfo(maps_path, &info))
-		return fail(&image, "The folder already contains maps.");
+		return fail(&image, _text_disc_image_folder_has_maps);
 	image.stream = SDL_IOFromFile(image_path, "rb");
 	if (!image.stream)
-		return fail(&image, "Could not open the disc image (%s).", SDL_GetError());
+		return fail_filled(&image, _text_disc_image_open_failed_reason, PLAYER_TEXT_STRING("reason", SDL_GetError()));
 	{
 		Sint64 length = SDL_GetIOSize(image.stream);
 
@@ -416,7 +419,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	}
 	if (!find_partition(&image) || !read_at(&image, image.base + VOLUME_OFFSET, descriptor, sizeof(descriptor)))
 	{
-		fail(&image, "This is not an Xbox XISO. Choose an uncompressed Halo: Combat Evolved .iso or .xiso file.");
+		fail(&image, _text_disc_image_not_xiso);
 		goto done;
 	}
 	if (!directory_load(&image, read32(descriptor + 0x14), read32(descriptor + 0x18), &root))
@@ -431,7 +434,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	}
 	if (!maps_entry)
 	{
-		fail(&image, "This disc image has no maps folder.");
+		fail(&image, _text_disc_image_no_maps_folder);
 		goto done;
 	}
 	if (!directory_load(&image, maps_entry->sector, maps_entry->size, &maps) || !names_usable(&image, &maps))
@@ -439,7 +442,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	limits = malloc((maps.count + 1) * sizeof(*limits));
 	if (!limits)
 	{
-		fail(&image, "Not enough memory to import the disc image.");
+		fail(&image, _text_disc_image_memory_importing);
 		goto done;
 	}
 	for (i = 0; i < maps.count; i++)
@@ -448,7 +451,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 			continue;
 		if (extent(&image, maps.entries[i].sector, maps.entries[i].size) == NOT_THERE)
 		{
-			fail(&image, "The disc image is truncated. Download it again, then choose it.");
+			fail(&image, _text_disc_image_truncated);
 			goto done;
 		}
 		limits[files].start = extent(&image, maps.entries[i].sector, maps.entries[i].size);
@@ -458,34 +461,34 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	}
 	if (!files)
 	{
-		fail(&image, "This disc image has no maps.");
+		fail(&image, _text_disc_image_no_maps);
 		goto done;
 	}
 	if (files > IMPORT_LIMITS_FILES)
 	{
-		fail(&image, "The disc image has too many files.");
+		fail(&image, _text_disc_image_too_many_files);
 		goto done;
 	}
 	if (!import_limits_allow(limits, files, &total))
 	{
-		fail(&image, "The disc image has a damaged directory tree.");
+		fail(&image, _text_disc_image_damaged);
 		goto done;
 	}
 	buffer = malloc(COPY_BUFFER);
 	if (!buffer)
 	{
-		fail(&image, "Not enough memory to import the disc image.");
+		fail(&image, _text_disc_image_memory_importing);
 		goto done;
 	}
 	remove_folder(partial_path);
 	if (!has_room(destination, total))
 	{
-		fail(&image, "Could not create the maps folder. Check available storage.");
+		fail(&image, _text_disc_image_maps_folder_failed);
 		goto done;
 	}
 	if (!SDL_CreateDirectory(partial_path))
 	{
-		fail(&image, "Could not create the maps folder (%s). Check available storage.", SDL_GetError());
+		fail_filled(&image, _text_disc_image_maps_folder_failed_reason, PLAYER_TEXT_STRING("reason", SDL_GetError()));
 		goto done;
 	}
 	for (i = 0; i < maps.count; i++)
@@ -494,7 +497,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 			goto done;
 	if (!SDL_RenamePath(partial_path, maps_path))
 	{
-		fail(&image, "Could not finish the copy (%s).", SDL_GetError());
+		fail_filled(&image, _text_disc_image_copy_failed_reason, PLAYER_TEXT_STRING("reason", SDL_GetError()));
 		goto done;
 	}
 	ok = 1;

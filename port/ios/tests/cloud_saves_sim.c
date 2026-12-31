@@ -1170,13 +1170,20 @@ static enum cloud_status fake_save(void *context, const struct cloud_record *rec
 	return CLOUD_OK;
 }
 
+static int set_aside_silently(const struct cloud_record *copy)
+{
+	char reason[32];
+
+	return cloud_meta_get(copy->meta, "reason", reason, sizeof(reason)) && !strcmp(reason, "update");
+}
+
 static enum cloud_status fake_remove(void *context, const char *name)
 {
 	struct device *device = context;
 	struct account *account;
 	struct fake_record *found;
 	enum cloud_status status;
-	int copies = 0, i;
+	int copies = 0, by_kind, silent, i;
 
 	if (store_begin(device, 1, &status))
 		return status;
@@ -1186,11 +1193,15 @@ static enum cloud_status fake_remove(void *context, const char *name)
 	found = cloud_find(account, name);
 	if (!found)
 		return CLOUD_NOT_FOUND;
-	/* a copy beyond the five kept is the policy; fewer left behind is a loss the checks should see */
+	/* a copy beyond the five kept is the policy; fewer left behind is a loss the checks should see. The copies set aside
+	   without a word count among themselves (an older release counts every kind together) */
+	by_kind = device->app == &current_engine;
+	silent = set_aside_silently(&found->record);
 	for (i = 0; i < account->count; i++)
-		copies += account->records[i].record.copy && !strcmp(account->records[i].record.unit, found->record.unit);
+		copies += account->records[i].record.copy && !strcmp(account->records[i].record.unit, found->record.unit) &&
+			(!by_kind || set_aside_silently(&account->records[i].record) == silent);
 	/* (nor is it the policy to remove one this very pass set aside, or one the player has still to choose about) */
-	if (copies > CLOUD_MAX_COPIES && !(device->app == &current_engine &&
+	if (copies > (by_kind && silent ? CLOUD_MAX_UPDATE_COPIES : CLOUD_MAX_COPIES) && !(device->app == &current_engine &&
 		((found->aside_by == device->index + 1 && found->aside_pass == pass_serial) || found->asks)))
 		coverage_before();
 	else

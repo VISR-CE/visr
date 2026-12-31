@@ -683,7 +683,7 @@ static void text_typing_update(void)
 
 #ifdef HALO_IOS
 /* (guest_sdl.c: the host's system keyboard, and whether the menus' input is a finger) */
-void halo_host_text_input(int on, const char *title, const char *text, int masked, int touch);
+void halo_host_text_input(int on, const char *title, const char *text, int kind, int touch);
 int platform_text_touch(void);
 int halo_host_text_result(char *buffer, unsigned int size);
 #endif
@@ -702,7 +702,8 @@ int platform_text_system(void) { return 1; }
 int platform_text_touch(void) { return 0; }
 #endif
 
-void platform_text_field(int typing, const char *title, const char *text, int masked)
+/* (kind: what the field takes, halo_text_field.h) */
+void platform_text_field(int typing, const char *title, const char *text, int kind)
 {
 #ifdef HALO_IOS
 	/* (an Apple device's keyboard is the system's: on screen, up while the
@@ -711,11 +712,11 @@ void platform_text_field(int typing, const char *title, const char *text, int ma
 	host_sdl.c; the host asks with its own prompt when the menus' input is a
 	finger, and takes that answer from here instead of reading the devices) */
 	if ((typing != 0) != text_typing_field)
-		halo_host_text_input(typing != 0, title, text, masked, typing && platform_text_touch());
+		halo_host_text_input(typing != 0, title, text, kind, typing && platform_text_touch());
 #else
 	(void)title;
 	(void)text;
-	(void)masked;
+	(void)kind;
 #endif
 	text_typing_field = typing != 0;
 	text_typing_submit = FALSE;
@@ -2314,13 +2315,22 @@ glyphs. It goes to the first port with a local player on it, since the game take
 port; with no such port the first one reads it, and the gate's 0 drops it */
 static void host_pause_start(int port, XINPUT_GAMEPAD *pad)
 {
-	int halo_external_pause_allowed(void);
 	short halo_external_pause_port(void);
-	int host_auto_pause_start(int allow_pause);
+	int host_auto_pause_start(void);
 	short pause_port = halo_external_pause_port();
 
-	if (port == (pause_port < 0 ? 0 : pause_port) && host_auto_pause_start(halo_external_pause_allowed()))
+	if (port == (pause_port < 0 ? 0 : pause_port) && host_auto_pause_start())
 		pad->wButtons |= XINPUT_GAMEPAD_START;
+}
+
+/* what Start would do now, told to the host before any pad is read: a host's pad drops a pause the host pressed
+itself once the game has gone online or into a menu (host_auto_pause.h) */
+static void host_pause_start_does(void)
+{
+	int halo_external_pause_allowed(void);
+	void host_auto_pause_start_does(int allow_pause);
+
+	host_auto_pause_start_does(halo_external_pause_allowed());
 }
 #endif
 
@@ -2338,6 +2348,9 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		return ERROR_DEVICE_NOT_CONNECTED;
 	platform_pump_events();
 	controllers_update();
+#ifdef HALO_IOS
+	host_pause_start_does();
+#endif
 	count = sdl_gamepads(gamepads);
 	{
 		SDL_Gamepad *pad = port_is_scripted(port) ? NULL : port_gamepad(gamepads, count, port);

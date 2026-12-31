@@ -235,6 +235,19 @@ size_t player_text_fill_values(char *out, size_t size, enum player_text_entry en
 	return fill(&output, entry, values, count);
 }
 
+size_t player_text_copy(char *out, size_t size, const char *id, const char *english_text)
+{
+	struct player_text_output output = { .narrow = out, .size = size };
+	const char *found = language == _language_table ? translation_find(translations, translation_count, id) : NULL;
+	char *made = language == _language_pseudo ? pseudo_locale(english_text) : NULL;
+
+	put_string(&output, made ? made : found ? found : english_text);
+	free(made);
+	if (size)
+		out[output.written] = 0;
+	return output.length;
+}
+
 size_t player_text_fill_values_wide(unsigned short *out, size_t size, enum player_text_entry entry,
 	const struct player_text_value *values, size_t count)
 {

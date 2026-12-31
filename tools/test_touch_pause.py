@@ -117,9 +117,8 @@ static float warp_look[2];
 void host_turn_warp_touch_look(int axis, float value) { warp_look[axis] = value; }
 #include "host_auto_pause.h"
 static struct host_auto_pause auto_pause;
-static int start_does = HOST_AUTO_PAUSE_STOPS;
-/* fake: what Start would do now, as each case sets it (the guest's halo_external_pause_allowed) */
-int halo_external_pause_allowed(void) { return start_does; }
+/* what Start would do now, as the game last told the host (host_auto_pause.c's own value; each case sets it) */
+static atomic_int start_does = HOST_AUTO_PAUSE_STOPS;
 __GATE_READ__
 __SETTERS__
 __READER__

@@ -191,6 +191,7 @@ host_external_safe_insets
 host_external_commit
 # the host's Start for a player taken away from the game (host_auto_pause.c)
 host_auto_pause_start
+host_auto_pause_start_does
 # (external display, continued)
 host_external_cycle
 host_external_force

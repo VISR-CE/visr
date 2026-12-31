@@ -12,6 +12,7 @@
 #include "interface/player_ui.h"
 #include "interface/ui_widget.h"
 #include "network_coop.h"
+#include "halo_player_text.h"
 #include "../src/input_replay.h"
 #include "../src/port_config.h"
 #include "../src/posix.h"
@@ -260,7 +261,7 @@ void saved_game_persist_update(
 	/* (the main menu is a game in progress too, with a player and no HUD) */
 	if (main_menu_loaded)
 	{
-		display_error_text_deferred(L"Unable to save. Check the\r\nsaved game file and\r\navailable storage.", NONE);
+		display_error_text_deferred((wchar_t const *)player_text_wide(_text_saves_failed_menu), NONE);
 		save_failure_told = TRUE;
 	}
 	else if (game_in_progress())
@@ -272,7 +273,7 @@ void saved_game_persist_update(
 		{
 			if (local_player_get_player_index(local_index) != NONE)
 			{
-				hud_print_message(local_index, L"Unable to save. Check available storage.");
+				hud_print_message(local_index, (wchar_t const *)player_text_wide(_text_saves_failed_play));
 				save_failure_told = TRUE;
 			}
 		}
