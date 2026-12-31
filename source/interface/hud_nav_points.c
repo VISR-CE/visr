@@ -268,6 +268,17 @@ static void hud_activate_nav_point(
 	long reference_index,
 	float vertical_offset)
 {
+	/* (both indices can be a script's own numbers: a map's script can name an
+	arrow the HUD globals do not have or a flag the scenario does not have, and
+	drawing that nav point would halt) */
+	if (nav_index!=NONE && (!hud_globals || nav_index<0 || nav_index>=hud_globals->waypoint.arrows.count))
+		return;
+	if (type==_hud_nav_point_type_flag && reference_index!=NONE &&
+		(reference_index<0 || reference_index>=global_scenario_get()->cutscene_flags.count))
+	{
+		return;
+	}
+
 	if (player_index!=NONE)
 	{
 		short local_player_index = player_get(player_index)->local_player_index;

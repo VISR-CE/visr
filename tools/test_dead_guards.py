@@ -19,11 +19,12 @@ from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
-ASSERT = re.compile(r"\b(match_vassert|match_assert|cseries_match_assert|cseries_assert|vassert|assert)\s*\(")
+ASSERT = re.compile(r"\b(match_hs_assert|match_vassert|match_assert|cseries_match_assert|cseries_assert|vassert|assert)\s*\(")
 # which argument holds the asserted expression
 EXPRESSION_ARGUMENT = {
     "match_assert": 2,
     "match_vassert": 2,
+    "match_hs_assert": 3,
     "cseries_match_assert": 2,
     "cseries_assert": 0,
     "assert": 0,

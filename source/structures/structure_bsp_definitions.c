@@ -177,8 +177,9 @@ boolean structure_bsp_find_material_for_surface(
 
 	material = TAG_BLOCK_GET_ELEMENT(&lightmap->materials, *material_index, struct structure_material);
 
-	match_assert("c:\\halo\\SOURCE\\structures\\structure_bsp_definitions.c", 102, surface_index>=material->first_surface_index);
-	match_assert("c:\\halo\\SOURCE\\structures\\structure_bsp_definitions.c", 103, surface_index<material->first_surface_index+material->surface_count);
+	/* port: (the original asserted the material found has the surface, at
+	lines 102 and 103: a map's materials out of order, or with surfaces
+	between them that none has, end the search on one that does not) */
 
 	return surface_index >= material->first_surface_index &&
 		surface_index < material->first_surface_index + material->surface_count;

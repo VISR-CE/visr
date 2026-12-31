@@ -229,7 +229,7 @@ static void world_send(
 		{
 			struct structure_material *material = TAG_BLOCK_GET_ELEMENT(&lightmap->materials, material_index,
 				struct structure_material);
-			struct shader *shader = material->shader.index != NONE ? shader_definition_get(material->shader.index) : NULL;
+			struct shader *shader = structure_material_shader_try_and_get(material);
 			byte const *vertices = halo_vertex_buffer_bytes(material->vertices.hardware_format);
 			long stride = rasterizer_geometry_get_vertex_size(material->vertices.type);
 			long surface;
