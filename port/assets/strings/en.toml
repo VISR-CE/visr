@@ -8,6 +8,17 @@ choose = "Choose audio output"
 delay = "Wireless audio can be delayed. Use this device's speakers or wired audio for faster response."
 television = "Play on a TV: open Control Center, tap Screen Mirroring, and choose your TV. Keep your controller connected to this device."
 
+[code.away]
+player_waiting = "{player}'s game is in the background: waiting up to {seconds} seconds"
+player_back = "{player} is back"
+player_gone = "{player} did not come back in time"
+host_waiting = "The host's game is in the background: waiting up to {seconds} seconds"
+host_back = "The host is back"
+host_gone = "The host did not come back in time"
+someone_waiting = "A player's game is in the background: waiting up to {seconds} seconds"
+someone_back = "A player is back"
+someone_gone = "A player did not come back in time"
+
 [code.benchmark]
 warm = "The device is warm"
 warm_detail = "Waiting for it to cool before measuring, for up to five minutes."
@@ -226,12 +237,19 @@ about = "About VISR"
 quit = "Quit VISR"
 benchmark_complete = "Benchmark complete"
 
+[code.map_share]
+no_space = "There is not enough free space for it: it needs {needed} MB and {free} MB are free."
+
 [code.multiplayer]
 unavailable = "Halo: multiplayer unavailable"
 map_unsupported = "The map {map} (build {build}) isn't supported for multiplayer yet.\n\nAsk in the Discord to get it added."
 maps_unsupported = "Your maps (build {build}) aren't supported for multiplayer yet.\n\nAsk in the Discord to get them added."
 map_not_loaded = "Couldn't load this map. It may be missing or different from the host's."
 no_late_joiners = "The host is not accepting late joiners."
+
+[code.saves]
+failed_menu = "Unable to save. Check the saved game file and available storage."
+failed_play = "Unable to save. Check available storage."
 
 [code.touch]
 move = "MOVE"

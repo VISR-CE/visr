@@ -68,6 +68,7 @@ what it says it has grows.
 #include "custom_edition_cache.h"
 #include "custom_edition_maps.h"
 #include "map_share.h"
+#include "halo_player_text.h"
 #include "../src/p2p.h"
 
 #include <stdio.h>
@@ -1844,11 +1845,11 @@ static void download_offered(
 
 			if (free_bytes < needed)
 			{
-				static char reason[160];
+				static char reason[320];
 
-				snprintf(reason, sizeof(reason),
-					"There is not enough free space for it: it needs %lu MB and %lu MB are free.",
-					(unsigned long)((needed + 0xFFFFF) >> 20), (unsigned long)(free_bytes >> 20));
+				player_text_fill(reason, sizeof(reason), _text_map_share_no_space,
+					PLAYER_TEXT_NUMBER("needed", (needed + 0xFFFFF) >> 20),
+					PLAYER_TEXT_NUMBER("free", free_bytes >> 20));
 				download_fail(reason);
 				return;
 			}

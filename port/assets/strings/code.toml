@@ -308,3 +308,21 @@ data_folder_long = "The native app's data folder path is too long"
 sdl = "SDL initialization: {error}"
 display_clock = "The native display clock has no SDL window"
 gl_function = "OpenGL ES entry point unavailable: {name}"
+
+[code.away]
+player_waiting = "{player}'s game is in the background: waiting up to {seconds} seconds"
+player_back = "{player} is back"
+player_gone = "{player} did not come back in time"
+host_waiting = "The host's game is in the background: waiting up to {seconds} seconds"
+host_back = "The host is back"
+host_gone = "The host did not come back in time"
+someone_waiting = "A player's game is in the background: waiting up to {seconds} seconds"
+someone_back = "A player is back"
+someone_gone = "A player did not come back in time"
+
+[code.saves]
+failed_menu = "Unable to save. Check the saved game file and available storage."
+failed_play = "Unable to save. Check available storage."
+
+[code.map_share]
+no_space = "There is not enough free space for it: it needs {needed} MB and {free} MB are free."

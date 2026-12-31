@@ -417,11 +417,16 @@ static struct { boolean initialized, active, paused; } game_time_storage = { TRU
 static int host_save_checkpoint_failed(void) { return checkpoint_failed; }
 static boolean cinematic_in_progress(void) { return cinematic; }
 static long local_player_get_player_index(short local) { return local < players ? local : NONE; }
+/* fake: the catalog (player_text.c), one text an entry */
+enum player_text_entry { _text_saves_failed_menu, _text_saves_failed_play };
+static const void *player_text_wide(enum player_text_entry entry) {
+    return entry == _text_saves_failed_menu ? L"the menu's text" : L"the game's text";
+}
 static void hud_print_message(short local, const wchar_t *text) {
-    assert(local < players && !wcscmp(text, L"Unable to save. Check available storage.")); lines++;
+    assert(local < players && !wcscmp(text, L"the game's text")); lines++;
 }
 static void display_error_text_deferred(const wchar_t *text, short controller) {
-    assert(controller == NONE && wcsstr(text, L"available storage.")); dialogs++;
+    assert(controller == NONE && !wcscmp(text, L"the menu's text")); dialogs++;
 }
 """
 

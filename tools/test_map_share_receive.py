@@ -85,8 +85,10 @@ def build(work, fault=None, faulty_function=None):
     (work / "port/runtime/stock_maps.h").write_text(read("port/runtime/stock_maps.h"))
     executable = work / "map_share_receive"
     try:
-        cc.build([FIXTURE, work / "port/linux/game/map_share_policy.c", GAME / "cache_file_formats.c"],
-                 output=executable, std="gnu99", includes=[ROOT / "tools/harness/include", work, GAME],
+        cc.build([FIXTURE, work / "port/linux/game/map_share_policy.c", GAME / "cache_file_formats.c",
+                  ROOT / "port/linux/src/player_text.c"],
+                 output=executable, std="gnu99",
+                 includes=[ROOT / "tools/harness/include", work, GAME],
                  relaxed=["unused-function", "unused-variable"], options=["-O1", "-g"], port_stubs=True)
     except cc.BuildError as error:
         pytest.fail(f"map_share_receive.c does not compile:\n{error}")

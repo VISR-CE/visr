@@ -15,6 +15,7 @@ the constants and structures (config.inc) and the code (under_test.inc).
 #include <unistd.h>
 
 #include "cache_file_formats.h"
+#include "../../../port/linux/include/halo_player_text.h"
 #include "map_share_policy.h"
 
 typedef unsigned short word;
