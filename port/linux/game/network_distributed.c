@@ -4475,6 +4475,7 @@ static boolean distributed_message_epoch_valid(
 		distributed_checkpoint_epoch = epoch;
 		distributed_checkpoint_synchronized = FALSE;
 		distributed_restore_checkpoint();
+		network_coop_client_checkpoint();
 		/* (a ready sent before the boundary may have carried this client's
 		identity in epoch zero, which the host refused) */
 		distributed_identity_sent = FALSE;

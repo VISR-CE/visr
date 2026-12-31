@@ -923,6 +923,7 @@ static boolean network_objects_reconcile(long object_index, real_point3d const *
 #define distributed_client_send_predictions() ((void)0)
 #define network_damage_client_tick() ((void)0)
 #define network_coop_client_tick() ((void)0)
+#define network_coop_client_checkpoint() ((void)0)
 #define distributed_sync_log_tick() ((void)0)
 /* the dispatch's other kinds: counted and dropped */
 #define STUB_HANDLER(...) (counters.stub_messages++)
