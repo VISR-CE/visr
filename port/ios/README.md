@@ -508,8 +508,8 @@ What is sent leaves out device names, host names, network and hardware addresses
 passwords, links, and folder and file names that can name somebody, wherever they are on a line
 (`host/host_log_redact.c`; `tests/log_redact_lines.h` lists examples); the files on the device keep them. Free text
 that has no such pattern, such as a player's name, needs a mark: log it with `HOST_LOG_PRIVATE`. A log that does
-not start with `HOST_LOG_MARKER` is from a build before these marks, and only its name and
-size go.
+not start with `HOST_LOG_MARKER` is from a build before these marks: only its name and size go, with a line that says it
+was left out and that a crash report in it is missing.
 Internet play reaches the brokers and the host over the internet, which
 needs no Local Network permission; only a host on the same network as the
 device is reached through it, and the join keeps trying for 90 seconds,

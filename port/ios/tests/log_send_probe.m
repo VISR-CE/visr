@@ -91,7 +91,8 @@ int main(void) {
             [old writeToFile:@"ios-runtime.previous.log" atomically:YES encoding:NSUTF8StringEncoding error:nil];
             NSString *left = [[NSString alloc] initWithData:combined_logs() encoding:NSUTF8StringEncoding];
             NSString *start = [NSString stringWithFormat:@"===== ios-runtime.previous.log (%lu bytes) =====\n"
-                "(left out: written by an older version)\n===== ios-runtime.rotated.log", (unsigned long)old.length];
+                "(left out: written by an earlier version of the app, with private text this version cannot remove; "
+                "if that version crashed, its crash report was in this file)\n===== ios-runtime.rotated.log", (unsigned long)old.length];
             assert([left hasPrefix:start] && ![left containsString:@"Sam"]);
         }
         [@HOST_LOG_MARKER "kept" writeToFile:@"ios-runtime.previous.log" atomically:YES encoding:NSUTF8StringEncoding error:nil];
