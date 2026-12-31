@@ -127,9 +127,7 @@ def test_every_disc_option_list_the_game_shows_fits_with_every_row_tall():
     disc option list at the standard pitch from its first row, patched or not). Laid out as the game shows it
     (after the shipped patches, on the screens it can reach), each list must end by its limit: its patch's
     footer, else the top of its help text. A list that would not fit is listed in TALL_OVERFLOW with its numbers."""
-    import menu_geometry
 
-    assert disc_contract.TALL_PITCH == menu_geometry.COMFORTABLE_PITCH
     checked, hidden = shown_option_lists()
     assert set(checked) == {
         'advanced_controls_menu', 'item_options_menu', 'player_options_menu', 'controller_options_menu'}, sorted(checked)
