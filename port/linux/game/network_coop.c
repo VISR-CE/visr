@@ -3006,7 +3006,8 @@ static void host_send_broken_surfaces(
 	}
 	if (count <= 0 || (!host_resend.refresh && host_broken_surfaces.left <= 0))
 		return;
-	for (step = 0; step < count && sent < SURFACES_PER_REFRESH; step++)
+	/* (a full queue takes no more: the pane it would drop is the next one's turn) */
+	for (step = 0; step < count && sent < SURFACES_PER_REFRESH && coop_events.count < MAXIMUM_QUEUED_EVENTS; step++)
 	{
 		short index = (short)((host_broken_surfaces.cursor + step) % count);
 
@@ -3363,7 +3364,16 @@ void network_coop_note_player_structure_bsp(
 	short structure_bsp_index)
 {
 	if (player_index >= 0 && player_index < MAXIMUM_TRACKED_PLAYERS)
+	{
+		/* a machine in another structure BSP ignored the panes sent meanwhile: now that it is where the host is, it
+		gets them all without waiting for the slow round */
+		if (host_player_structure_bsps[player_index] != structure_bsp_index &&
+			structure_bsp_index == global_structure_bsp_index)
+		{
+			host_broken_surfaces.all = TRUE;
+		}
 		host_player_structure_bsps[player_index] = structure_bsp_index;
+	}
 }
 
 boolean network_coop_player_has_structure_bsp(
