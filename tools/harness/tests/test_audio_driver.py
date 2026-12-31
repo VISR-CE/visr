@@ -11,7 +11,7 @@ CASES = ["toggle-orders", "blocking-close", "no-gap", "open-failure"]
 NEGATIVE_CONTROLS = {
     "no-gate-on-close": (("__atomic_store_n(&silence_gate, 1, __ATOMIC_RELEASE);\n\t\taudio_clock_start();",
                           "audio_clock_start();"), "toggle-orders"),
-    "clock-not-stopped": (("audio_clock_stop();\n\t\t\taudio_driver = AUDIO_DRIVER_SDL;",
+    "clock-not-stopped": (("audio_clock_stop();\n\t\t\tcuts_forget();\n\t\t\taudio_driver = AUDIO_DRIVER_SDL;",
                            "audio_driver = AUDIO_DRIVER_SDL;"), "toggle-orders"),
     "no-clock-on-close": (("audio_clock_start();\n\t\taudio_driver = AUDIO_DRIVER_CLOCK;\n\t\taudio_stream = NULL;",
                            "audio_driver = AUDIO_DRIVER_CLOCK;\n\t\taudio_stream = NULL;"), "no-gap"),
