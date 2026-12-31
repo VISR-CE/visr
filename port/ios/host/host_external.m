@@ -841,7 +841,7 @@ static void label_layout(void) {
    and the device under them closed and opened again on that route. All of it, and `done` after it, runs off the main
    thread (host_sdl_audio_reopen): the game waits for this poll every frame. With sound off no device is open and the
    session belongs to other apps, so it stays as it is. */
-static void audio_activate(const char *why) {
+static int audio_activate(const char *why) {
     @autoreleasepool {
         NSError *error=nil;
         if(![AVAudioSession.sharedInstance setActive:YES error:&error])
@@ -850,6 +850,7 @@ static void audio_activate(const char *why) {
         host_logf(HOST_LOG_INFO,"audio route: reopening the sound device (%s), output %s",why,
             audio_route_text().UTF8String);
     }
+    return 1;
 }
 static void audio_reopen(const char *why, void (*done)(void)) {
     host_sdl_audio_reopen(why,audio_activate,done);
@@ -868,7 +869,25 @@ static void audio_route_log(void) {
 }
 /* An interruption whose end never came: let go of its hold once the sound runs again or the system gives the audio
    session back. The session keeps its category and options (with the game's music off it mixes with the player's
-   own), so asking never stops another app's sound; a refusal is the call still going on. */
+   own), so asking never stops another app's sound; a refusal is the call still going on, and leaves the streams as
+   they are. The asking takes the system a while either way, so it runs off the main thread too. */
+static atomic_int audio_hold_asked; /* the interruption the asking is about */
+static int audio_activate_held(const char *why) {
+    @autoreleasepool {
+        NSError *error=nil;
+        int token=atomic_load(&audio_hold_asked);
+        if(![AVAudioSession.sharedInstance setActive:YES error:&error]) {
+            host_logf(HOST_LOG_INFO, "audio route: no end of the interruption yet, and the system keeps the sound: " HOST_LOG_FAILURE,
+                HOST_LOG_FAILURE_OF(error));
+            return 0;
+        }
+        /* (its end came meanwhile, or another one began: the poll reopens for those) */
+        if(!atomic_compare_exchange_strong(&audio_interrupted,&token,0))return 0;
+        host_logf(HOST_LOG_INFO,"audio route: the interruption is over though the system never said so (it gives the "
+            "sound back); reopening the sound device (%s), output %s",why,audio_route_text().UTF8String);
+    }
+    return 1;
+}
 static void audio_hold_poll(unsigned long long now) {
     static struct host_audio_hold hold;
     static unsigned long long polled;
@@ -881,17 +900,13 @@ static void audio_hold_poll(unsigned long long now) {
         token && session.secondaryAudioShouldBeSilencedHint))return;
     /* (sound off: the session belongs to other apps) */
     if(!host_sdl_audio_any_open())return;
-    int silent=host_sdl_audio_stalled(now);
-    NSError *error=nil;
-    if(silent && ![session setActive:YES error:&error]) {
-        host_logf(HOST_LOG_INFO, "audio route: no end of the interruption yet, and the system keeps the sound: " HOST_LOG_FAILURE,
-            HOST_LOG_FAILURE_OF(error));
+    if(host_sdl_audio_stalled(now)) {
+        atomic_store(&audio_hold_asked,token);
+        host_sdl_audio_reopen("an interruption ended without notice",audio_activate_held,NULL);
         return;
     }
     if(!atomic_compare_exchange_strong(&audio_interrupted,&token,0))return;
-    host_logf(HOST_LOG_INFO,"audio route: the interruption is over though the system never said so (%s)",
-        silent?"it gives the sound back":"the sound is running");
-    if(silent)audio_reopen("an interruption ended without notice",NULL);
+    host_logf(HOST_LOG_INFO,"audio route: the interruption is over though the system never said so (the sound is running)");
 }
 #endif
 /* The built-in display's safe-area insets as fractions of the window (left, right, top, bottom), for the HUD's frame:

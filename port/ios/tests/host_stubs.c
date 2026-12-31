@@ -1493,7 +1493,7 @@ __attribute__((weak)) int host_sdl_audio_open_count(void)
 { fprintf(stderr, "host_stubs: probe called host_sdl_audio_open_count without defining it\n"); abort(); }
 __attribute__((weak)) void host_sdl_audio_pause(int paused)
 { }
-__attribute__((weak)) void host_sdl_audio_reopen(const char *why, void (*activate)(const char *why), void (*done)(void))
+__attribute__((weak)) void host_sdl_audio_reopen(const char *why, int (*activate)(const char *why), void (*done)(void))
 { }
 __attribute__((weak)) int host_sdl_audio_reopening(void)
 { fprintf(stderr, "host_stubs: probe called host_sdl_audio_reopening without defining it\n"); abort(); }

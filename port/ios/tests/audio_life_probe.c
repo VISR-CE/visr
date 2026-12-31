@@ -15,6 +15,7 @@
 
 /* the device's opens, some of which a test makes fail (the route is still changing) */
 static atomic_int failing_opens;
+static atomic_int device_opens;
 static SDL_AudioStream *open_or_fail(SDL_AudioDeviceID device, const SDL_AudioSpec *spec,
 	SDL_AudioStreamCallback callback, void *userdata)
 {
@@ -24,6 +25,7 @@ static SDL_AudioStream *open_or_fail(SDL_AudioDeviceID device, const SDL_AudioSp
 		SDL_SetError("the test's failure");
 		return NULL;
 	}
+	atomic_fetch_add(&device_opens, 1);
 	return SDL_OpenAudioDeviceStream(device, spec, callback, userdata);
 }
 #define SDL_OpenAudioDeviceStream open_or_fail
@@ -173,17 +175,27 @@ static void test_failed_reopen(void)
 static atomic_int requested, activations, activated_after_request, reopens_done;
 
 /* The system taking its time: the session is active only once the caller has gone on, or never (the wait's limit). */
-static void slow_activation(const char *why)
+static int slow_activation(const char *why)
 {
 	(void)why;
 	atomic_store(&activated_after_request, TEST_WAIT_UNTIL(atomic_load(&requested)));
 	atomic_fetch_add(&activations, 1);
+	return 1;
 }
 
-static void quick_activation(const char *why)
+static int quick_activation(const char *why)
 {
 	(void)why;
 	atomic_fetch_add(&activations, 1);
+	return 1;
+}
+
+/* a phone call that still holds the sound */
+static int refused_activation(const char *why)
+{
+	(void)why;
+	atomic_fetch_add(&activations, 1);
+	return 0;
 }
 
 static void reopen_done(void)
@@ -207,11 +219,16 @@ static void test_reopen_beside_the_caller(void)
 	expect(reopening, "a reopen counts from its request");
 	expect(atomic_load(&activations) == 1 && atomic_load(&reopens_done) == 1, "the session is made active once, and its report made");
 	expect(mixes_come(), "the reopened stream plays");
+	/* asked during a call, and refused: the streams stay as they are, for the next time */
+	int opens = atomic_load(&device_opens);
+	host_sdl_audio_reopen("a call goes on", refused_activation, NULL);
+	expect(TEST_WAIT_UNTIL(!host_sdl_audio_reopening()), "a refused reopen ends");
+	expect(atomic_load(&activations) == 2 && atomic_load(&device_opens) == opens, "a refusal leaves the stream open");
 	host_sdl_destroy_audio_stream(handle);
 	/* sound off: the session belongs to other apps */
 	host_sdl_audio_reopen("sound off", quick_activation, reopen_done);
 	expect(TEST_WAIT_UNTIL(!host_sdl_audio_reopening()), "a reopen with no device ends");
-	expect(atomic_load(&activations) == 1, "with no device open the session is left alone");
+	expect(atomic_load(&activations) == 2, "with no device open the session is left alone");
 	expect(atomic_load(&reopens_done) == 2, "and the route is still reported");
 }
 

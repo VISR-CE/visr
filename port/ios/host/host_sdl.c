@@ -1386,13 +1386,14 @@ static int audio_any_open_locked(void)
 }
 
 /* A reopen takes the system 100 ms and more, and the game waits for the main thread every frame, so it runs on a
-   queue of its own, one at a time. `activate` makes the audio session active: it runs under audio_life_lock, so the
-   guest cannot close its last stream between the check for one and the activation, and not at all while no stream is
-   open. `done`, which may be NULL, runs last whether or not anything was reopened. Neither may wait for the main
-   thread. `why` is kept until then: a string literal. */
+   queue of its own, one at a time. `activate` makes the audio session active, and returns 0 to leave the streams as
+   they are (an interruption still going on): it runs under audio_life_lock, so the guest cannot close its last stream
+   between the check for one and the activation, and not at all while no stream is open. `done`, which may be NULL,
+   runs last whether or not anything was reopened. Neither may wait for the main thread. `why` is kept until then: a
+   string literal. */
 struct audio_reopen_request {
     const char *why;
-    void (*activate)(const char *why);
+    int (*activate)(const char *why);
     void (*done)(void);
 };
 static atomic_int audio_reopenings;
@@ -1403,8 +1404,7 @@ static void audio_reopen_job(void *context)
     free(context);
     pthread_mutex_lock(&audio_life_lock);
     if(audio_any_open_locked()) {
-        request.activate(request.why);
-        audio_route_changed_locked();
+        if(request.activate(request.why))audio_route_changed_locked();
     } else host_logf(HOST_LOG_INFO,"audio route: no sound device open, nothing to reopen (%s)",request.why);
     pthread_mutex_unlock(&audio_life_lock);
     if(request.done)request.done();
@@ -1419,7 +1419,7 @@ static void audio_reopen_queue_make(void *context)
         dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL,QOS_CLASS_USER_INITIATED,0));
 }
 
-void host_sdl_audio_reopen(const char *why, void (*activate)(const char *why), void (*done)(void))
+void host_sdl_audio_reopen(const char *why, int (*activate)(const char *why), void (*done)(void))
 {
     static dispatch_once_t once;
     dispatch_once_f(&once,NULL,audio_reopen_queue_make);
