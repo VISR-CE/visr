@@ -76,10 +76,17 @@ struct breakable_surface_datum *breakable_surface_get(
 	short breakable_surface_index);
 /* port: breaks a surface as damage at `epicenter` would, shards and all,
 for a network co-op client the host told (port/linux/game/network_coop.c);
-nothing if it is already broken */
+nothing if it is already broken. An epicenter at the surface's own middle is
+the host repeating an old break (host_send_broken_surfaces): no shards or
+sound then. */
 void breakable_surface_port_break(
 	short breakable_surface_index,
 	real_point3d const *epicenter);
+/* port: makes every surface whole again, for a network co-op client whose
+host reverted to its last saved state; the host then tells which of them
+were broken in that state */
+void breakable_surfaces_port_restore(
+	void);
 void breakable_surfaces_initialize(
 	void);
 void breakable_surfaces_dispose(

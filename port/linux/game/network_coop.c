@@ -529,6 +529,18 @@ static struct
 	boolean joined;
 	boolean refresh;
 } host_resend;
+
+/* host: the resending of the broken surfaces (host_send_broken_surfaces):
+the next one to look at, and whether all are to be sent, a few each tick,
+since a client joined or was told to make them whole again, or the host is in
+another structure bsp (only the current one's are sent) */
+static struct
+{
+	short structure_bsp_index;
+	short cursor;
+	short left;
+	boolean all;
+} host_broken_surfaces;
 /* probe-region-end: coop resend */
 
 /* client: the host's snap count last seen for each of its groups */
@@ -1906,6 +1918,8 @@ static void client_apply_event(
 		break;
 	case _coop_event_reverted:
 		client_stop_script_sounds();
+		/* (the host sends the ones still broken after this, in order) */
+		breakable_surfaces_port_restore();
 		break;
 	case _coop_event_surface_broken:
 		if (event->frame == global_structure_bsp_index)
@@ -2092,6 +2106,7 @@ void network_coop_new_game(
 	csmemset(host_friendly_fire, 0, sizeof(host_friendly_fire));
 	csmemset(&host_sent_screen_effect, 0, sizeof(host_sent_screen_effect));
 	csmemset(&host_resend, 0, sizeof(host_resend));
+	csmemset(&host_broken_surfaces, 0, sizeof(host_broken_surfaces));
 	csmemset(&players_vitality, 0, sizeof(players_vitality));
 	host_attachment_count = 0;
 	checkpoint_attachment_count = NONE;
@@ -2957,22 +2972,29 @@ void network_coop_note_surface_broken(
 }
 
 /* host: a few broken surfaces again each refresh, round them all, for a
-machine that joined since or lost the message (broken from their middle) */
+machine that lost the message (broken from their middle). After a join, a
+revert or a change of structure bsp, a few each tick until all of them were sent. */
 static void host_send_broken_surfaces(
 	void)
 {
 	enum { SURFACES_PER_REFRESH = 8 };
-	static short cursor;
 	struct structure_bsp *structure_bsp = global_structure_bsp_get();
 	short count = (short)structure_bsp->breakable_surfaces.count;
 	short sent = 0;
 	short step;
 
-	if (!host_resend.refresh || count <= 0)
+	if (host_resend.joined || host_broken_surfaces.all ||
+		host_broken_surfaces.structure_bsp_index != global_structure_bsp_index)
+	{
+		host_broken_surfaces.structure_bsp_index = global_structure_bsp_index;
+		host_broken_surfaces.left = count;
+		host_broken_surfaces.all = FALSE;
+	}
+	if (count <= 0 || (!host_resend.refresh && host_broken_surfaces.left <= 0))
 		return;
 	for (step = 0; step < count && sent < SURFACES_PER_REFRESH; step++)
 	{
-		short index = (short)((cursor + step) % count);
+		short index = (short)((host_broken_surfaces.cursor + step) % count);
 
 		if (!breakable_surface_extant(index))
 		{
@@ -2983,7 +3005,8 @@ static void host_send_broken_surfaces(
 			sent++;
 		}
 	}
-	cursor = (short)((cursor + step) % count);
+	host_broken_surfaces.cursor = (short)((host_broken_surfaces.cursor + step) % count);
+	host_broken_surfaces.left = (short)(host_broken_surfaces.left > step ? host_broken_surfaces.left - step : 0);
 }
 
 void network_coop_note_object_effect(
@@ -3209,6 +3232,15 @@ void network_coop_reverted(
 	network_distributed_reverted();
 	error(_error_silent, "co-op: reverted %ld ticks, clock kept at %ld, enemy scaling players %d", ticks, now, coop_enemies_game_players());
 	event_new(_coop_event_reverted);
+	/* (a client makes its glass whole on that event) */
+	host_broken_surfaces.all = TRUE;
+}
+
+void network_coop_client_checkpoint(
+	void)
+{
+	if (coop_client())
+		breakable_surfaces_port_restore();
 }
 
 void network_coop_skip_done(

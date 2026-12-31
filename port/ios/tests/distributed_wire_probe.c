@@ -151,6 +151,7 @@ static void distributed_note_client_clock(long machine_index, long tick) { (void
 static boolean distributed_machine_clock_fast(long machine_index) { (void)machine_index; return FALSE; }
 static boolean distributed_machine_loaded(long machine_index) { return (machine_index & 1) != 0; }
 static void distributed_restore_checkpoint(void) {}
+static void network_coop_client_checkpoint(void) {}
 static void distributed_reset_checkpoint_state(boolean new_game) { (void)new_game; }
 static void network_damage_new_game(void) {}
 static void network_aim_assist_send_policy(long machine_index) { (void)machine_index; }
