@@ -179,6 +179,12 @@ qr_code = "Invite QR code"
 code_unavailable = "Join code unavailable"
 not_an_invite = "That link isn't a Halo invite, or it's from an older version of the game."
 
+[code.join_refusal]
+title = "{product}: cannot join this game"
+lockstep = "The host is using the lockstep network code, which this version no longer has.\n\nAsk the host to update the game."
+host_newer = "The host is using a newer version of the network code than you.\n\nYou are on version {ours}. The host is on version {theirs}.\n\nUpdate the game to join this host."
+host_older = "The host is using an older version of the network code than you.\n\nYou are on version {ours}. The host is on version {theirs}.\n\nAsk the host to update the game."
+
 [code.log_send]
 nothing = "NO LOG TO SEND"
 not_sent = "NOT SENT"
@@ -199,6 +205,13 @@ view_menu = "View"
 about = "About VISR"
 quit = "Quit VISR"
 benchmark_complete = "Benchmark complete"
+
+[code.multiplayer]
+unavailable = "Halo: multiplayer unavailable"
+map_unsupported = "The map {map} (build {build}) isn't supported for multiplayer yet.\n\nAsk in the Discord to get it added."
+maps_unsupported = "Your maps (build {build}) aren't supported for multiplayer yet.\n\nAsk in the Discord to get them added."
+map_not_loaded = "Couldn't load this map. It may be missing or different from the host's."
+no_late_joiners = "The host is not accepting late joiners."
 
 [code.touch]
 move = "MOVE"

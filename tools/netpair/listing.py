@@ -60,14 +60,18 @@ def build_advertise(directory, tree):
         [source.structure_in(client, name) for name in ("transport_key_id", "transport_key", "transport_xnaddr",
                                                         "network_advertised_game", "message_server_game_advertise")]
         + [f"static struct {versions} network_game_client_advertised_versions[MAXIMUM_NETWORK_ADVERTISED_GAMES];"]) + "\n")
-    (directory / "receiver.inc").write_text("\n".join(
-        source.function_in(client, name) for name in ("add_advertised_game",
-                                                      "network_game_client_advertised_game_compatible")) + "\n")
+    receiver, texts = ["add_advertised_game", "network_game_client_advertised_game_compatible"], []
+    if "static void show_join_refusal(" in client:  # a tree from before the catalog's refusals names the box itself
+        receiver.insert(0, "show_join_refusal")
+        texts = [tree / "port/linux/src/player_text.c"]
+    (directory / "receiver.inc").write_text(
+        ('#include "halo_code_text.h"\n#include "halo_player_text.h"\n' if texts else "")
+        + "\n".join(source.function_in(client, name) for name in receiver) + "\n")
     first, last = "unsigned version = delta_legacy_announce_version();", "|= HALO_PORT_ADVERTISED_IN_PROGRESS_FLAG;"
     if server.count(first) != 1 or server.count(last) != 1:
         raise LookupError("the host's advertisement no longer fills its reserved bytes in one place")
     (directory / "sender.inc").write_text(
         "{\n" + server[server.index(first):server.index(last) + len(last)] + "\n}\n")
-    return cc.build([HERE / "advertise.c", tree / "port/linux/src/delta_legacy_runtime.c"],
+    return cc.build([HERE / "advertise.c", tree / "port/linux/src/delta_legacy_runtime.c"] + texts,
                     output=directory / "advertise", includes=[], relaxed=["error"],
                     options=["-iquote", str(directory)] + include_options(tree, "port/linux/src", "port/linux/include"))

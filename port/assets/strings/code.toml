@@ -266,3 +266,17 @@ benchmark_complete = "Benchmark complete"
 camera_refused = "Allow camera access in Settings to use the outer display"
 open_to_continue = "OPEN THE DUO TO CONTINUE"
 open_for_player_2 = "OPEN THE DUO FOR PLAYER 2"
+
+# The boxes that say why a game cannot be joined. {product} is the game's name in the title.
+[code.join_refusal]
+title = "{product}: cannot join this game"
+lockstep = "The host is using the lockstep network code, which this version no longer has.\n\nAsk the host to update the game."
+host_newer = "The host is using a newer version of the network code than you.\n\nYou are on version {ours}. The host is on version {theirs}.\n\nUpdate the game to join this host."
+host_older = "The host is using an older version of the network code than you.\n\nYou are on version {ours}. The host is on version {theirs}.\n\nAsk the host to update the game."
+
+[code.multiplayer]
+unavailable = "Halo: multiplayer unavailable"
+map_unsupported = "The map {map} (build {build}) isn't supported for multiplayer yet.\n\nAsk in the Discord to get it added."
+maps_unsupported = "Your maps (build {build}) aren't supported for multiplayer yet.\n\nAsk in the Discord to get them added."
+map_not_loaded = "Couldn't load this map. It may be missing or different from the host's."
+no_late_joiners = "The host is not accepting late joiners."

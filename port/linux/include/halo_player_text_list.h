@@ -244,6 +244,15 @@
 	X(_text_mac_benchmark_complete, "code.mac.benchmark_complete", "Benchmark complete") \
 	X(_text_two_screens_camera_refused, "code.two_screens.camera_refused", "Allow camera access in Settings to use the outer display") \
 	X(_text_two_screens_open_to_continue, "code.two_screens.open_to_continue", "OPEN THE DUO TO CONTINUE") \
-	X(_text_two_screens_open_for_player_2, "code.two_screens.open_for_player_2", "OPEN THE DUO FOR PLAYER 2")
+	X(_text_two_screens_open_for_player_2, "code.two_screens.open_for_player_2", "OPEN THE DUO FOR PLAYER 2") \
+	X(_text_join_refusal_title, "code.join_refusal.title", "{product}: cannot join this game") \
+	X(_text_join_refusal_lockstep, "code.join_refusal.lockstep", "The host is using the lockstep network code, which this version no longer has.\n\nAsk the host to update the game.") \
+	X(_text_join_refusal_host_newer, "code.join_refusal.host_newer", "The host is using a newer version of the network code than you.\n\nYou are on version {ours}. The host is on version {theirs}.\n\nUpdate the game to join this host.") \
+	X(_text_join_refusal_host_older, "code.join_refusal.host_older", "The host is using an older version of the network code than you.\n\nYou are on version {ours}. The host is on version {theirs}.\n\nAsk the host to update the game.") \
+	X(_text_multiplayer_unavailable, "code.multiplayer.unavailable", "Halo: multiplayer unavailable") \
+	X(_text_multiplayer_map_unsupported, "code.multiplayer.map_unsupported", "The map {map} (build {build}) isn't supported for multiplayer yet.\n\nAsk in the Discord to get it added.") \
+	X(_text_multiplayer_maps_unsupported, "code.multiplayer.maps_unsupported", "Your maps (build {build}) aren't supported for multiplayer yet.\n\nAsk in the Discord to get them added.") \
+	X(_text_multiplayer_map_not_loaded, "code.multiplayer.map_not_loaded", "Couldn't load this map. It may be missing or different from the host's.") \
+	X(_text_multiplayer_no_late_joiners, "code.multiplayer.no_late_joiners", "The host is not accepting late joiners.")
 
 #endif

@@ -138,6 +138,7 @@ symbols in this file:
 #include "custom_edition_cache.h" /* port: port/linux/game/custom_edition_cache.c */
 #include "cache_file_formats.h" /* port: CUSTOM_EDITION_TAG_CACHE_BYTES */
 #include "models/models.h"
+#include "halo_player_text.h" /* port: the catalog's text in code */
 #include "map_share.h" /* port: port/linux/game/map_share.c */
 
 /* ---------- constants */
@@ -1066,28 +1067,21 @@ void cache_files_show_multiplayer_unavailable(
 {
 	void platform_log(char const *format, ...);
 	void platform_show_message(char const *title, char const *message);
-	char message[320];
+	char message[600];
 
 	if (map_name)
 	{
 		platform_log("multiplayer is unavailable: the map %s is of build %s, which is not supported", map_name, build);
-		snprintf(
-			message,
-			sizeof(message),
-			"The map %s (build %s) isn't supported for multiplayer yet.\n\nAsk in the Discord to get it added.",
-			tag_name_strip_path(map_name),
-			build);
+		player_text_fill(message, sizeof(message), _text_multiplayer_map_unsupported,
+			PLAYER_TEXT_STRING("map", tag_name_strip_path(map_name)), PLAYER_TEXT_STRING("build", build));
 	}
 	else
 	{
 		platform_log("multiplayer is unavailable: maps of build %s are not supported", build);
-		snprintf(
-			message,
-			sizeof(message),
-			"Your maps (build %s) aren't supported for multiplayer yet.\n\nAsk in the Discord to get them added.",
-			build);
+		player_text_fill(message, sizeof(message), _text_multiplayer_maps_unsupported,
+			PLAYER_TEXT_STRING("build", build));
 	}
-	platform_show_message("Halo: multiplayer unavailable", message);
+	platform_show_message(player_text(_text_multiplayer_unavailable), message);
 
 	return;
 }

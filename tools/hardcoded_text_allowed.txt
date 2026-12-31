@@ -313,7 +313,5 @@
 2	source/interface/ui_widget_event_handler_functions.c	L"Sorry, this profile's\r\nname can't be used in\r\nmultiplayer. Please\r\nrename the profile."
 1	source/interface/ui_widget_event_handler_functions.c	L"Unable to save. Check the\r\nsaved game file and\r\navailable storage."
 1	source/interface/virtual_keyboard.c	L".fortune"
-1	source/networking/network_client_manager.c	L"Couldn't load this map. It may be missing or different from the host's."
-1	source/networking/network_client_manager.c	L"The host is not accepting late joiners."
 2	source/networking/network_server_message_handler.c	L"Machine"
 1	source/networking/network_server_message_handler.c	L"Player"
