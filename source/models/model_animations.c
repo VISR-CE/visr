@@ -819,10 +819,14 @@ void animation_get_root_velocity(
 	struct real_orientation node_orientations[MAXIMUM_NODES_PER_ANIMATION];
 	struct real_orientation previous_node_orientations[MAXIMUM_NODES_PER_ANIMATION];
 
-	match_assert(
-		"c:\\halo\\SOURCE\\models\\model_animations.c",
-		221,
-		animation->frame_count>1);
+	/* port: one frame (a map's data) has no motion to measure; the assertion here
+	ended the game when a unit finished leaving a seat */
+	if (animation->frame_count<=1)
+	{
+		*root_velocity = *global_zero_vector3d;
+
+		return;
+	}
 
 	if (frame_index == 0)
 	{
