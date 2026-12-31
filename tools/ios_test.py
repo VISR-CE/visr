@@ -779,7 +779,7 @@ required('port/linux/src/p2p.c',
 # the reach probe's call sites (reach-probe above)
 required('port/linux/src/p2p.c',
     'return p2p_reach_candidate(network_long(candidate->address), candidate->port);',
-    'if (p2p_probe_allowed(&p2p.probes, peer->candidates[candidate].address, p2p_now()))',
+    'if (p2p_probe_allowed(&p2p.probes, &peer->probes[candidate], peer->candidates[candidate].address, p2p_now()))',
     'p2p_probe_answered(&p2p.probes, address, now);',
     'if (!p2p_reach_mapped(((unsigned long)ip[0] << 24)',
     'strict = p2p_reach_strict(p2p.reported_symmetric, ports, count);',

@@ -218,6 +218,9 @@ struct peer
 	int connection;
 	struct p2p_candidate candidates[P2P_MAXIMUM_CANDIDATES];
 	int candidate_count;
+	/* the packets sent to each of them before it answered (p2p_reach.h); a
+	candidate that replaces another takes over its count */
+	struct p2p_probe_candidate probes[P2P_MAXIMUM_CANDIDATES];
 	struct p2p_candidate endpoint;
 	/* its UDP stand-ins (indices in p2p.proxies) */
 	short proxies[MAXIMUM_PEER_PROXIES];
@@ -1437,7 +1440,7 @@ static void update_peers(void)
 				peer_ping(peer, &peer->endpoint);
 			for (candidate = 0; candidate < peer->candidate_count && peer->connection < 0; candidate++)
 			{
-				if (p2p_probe_allowed(&p2p.probes, peer->candidates[candidate].address, p2p_now()))
+				if (p2p_probe_allowed(&p2p.probes, &peer->probes[candidate], peer->candidates[candidate].address, p2p_now()))
 					peer_ping(peer, &peer->candidates[candidate]);
 			}
 			peer->sent_time = p2p_now();
