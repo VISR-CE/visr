@@ -477,7 +477,7 @@ static void *worker(void *unused)
 {
 	(void)unused;
 #ifdef __APPLE__
-	/* never ahead of the game's own threads, except while one waits for it (wait_for_worker_locked) */
+	/* below the game's own threads, except while somebody waits for it (wait_for_worker_locked) */
 	pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
 #endif
 	pthread_mutex_lock(&writer.lock);
@@ -513,9 +513,9 @@ void save_writer_start(const struct save_writer_io *io, void (*log)(int warning,
 }
 
 /* Waits for the writer to change, until the time given or (NULL) however long that takes; 0 once the time is up.
-   Under the lock. The worker is raised to its waiter's level meanwhile: left at its own, a busy or slow device
-   runs everything else first, its disk writes too, and whoever waits (the game's thread, or the app's exit, which
-   gives up in the end and loses the save) waits for all of that. */
+   Under the lock. The worker is raised to user-initiated meanwhile, whatever its waiter's own level is: left at
+   its own, a busy or slow device runs everything else first, its disk writes too, and whoever waits (the game's
+   thread, or the app's exit, which gives up in the end and loses the save) waits for all of that. */
 static int wait_for_worker_locked(const struct timespec *until)
 {
 	int result;

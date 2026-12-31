@@ -39,7 +39,7 @@
 #define CLOUD_ANSWER_SECONDS 20        /* for what a notice's button asks for */
 #define CLOUD_REQUEST_SECONDS (24 * 60 * 60)   /* a Settings request that cannot run: outlasts a short sign-out, and the player still remembers asking */
 
-static struct cloud_engine *cloud_engine;      /* cloud_queue only */
+static struct cloud_engine *cloud_engine;      /* set once at launch and used on cloud_queue; host_cloud_saves_directory_removed asks only whether it is there */
 static dispatch_queue_t cloud_queue;
 static dispatch_source_t cloud_timer;
 static pthread_mutex_t cloud_gate = PTHREAD_MUTEX_INITIALIZER;
