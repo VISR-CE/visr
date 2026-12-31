@@ -256,3 +256,102 @@ def test_oddball_halted_on_that_map_before():
     with probe_source.mutating(ODDBALL, ODDBALL_FIX, ODDBALL_BEFORE):
         run_probe(oddball_probe(), "spawn")
         run_probe(oddball_probe(), "none", halts=True)
+
+
+# ---------- Race
+
+RACE = "source/game/game_engine_race.c"
+
+RACE_PROBE = r"""
+enum { MAXIMUM_RACE_FLAGS = 32, MULTIPLAYER_MAXIMUM_PLAYERS = 128, LONG_BITS = 32 };
+RACE_TYPES
+RACE_GLOBALS
+static struct race_globals race_globals;
+struct game_variant { struct { long score_to_win; } universal_variant;
+	struct { struct { long race_type; } race; } game_engine_variant; };
+static struct game_variant the_variant = {{100}, {{_race_type_flag_rally}}};
+static struct game_variant *game_engine_get_variant(void) { return &the_variant; }
+struct player_datum { struct { struct { struct { long laps; } race_statistics; } multiplayer_statistics; } statistics; };
+static struct player_datum the_player;
+static struct player_datum *player_get(long index) { (void)index; return &the_player; }
+static struct { long touches[MULTIPLAYER_MAXIMUM_PLAYERS]; } race_events;
+enum { _multiplayer_sound_countdown_timer };
+static void game_engine_play_multiplayer_sound(long sound) { (void)sound; }
+static void race_complete_lap(long player_index) { (void)player_index; the_player.statistics.multiplayer_statistics.race_statistics.laps++; }
+PRODUCTION
+/* what race_engine_initialize_for_new_map does with the track flags, then the rally's first flag */
+static void start(void)
+{
+	long index;
+	for (index = 0; index < the_scenario.netgame_flags.count; index++)
+		if (the_flags[index].type == _netgame_flag_race_track)
+			SET_FLAG(race_globals.lap_completed_value, the_flags[index].team_index, TRUE);
+	race_globals.rally_flag = new_rally_flag(NONE);
+}
+/* the player goes to each track flag of the map until one counts */
+static void touch_all(void)
+{
+	long index, laps = the_player.statistics.multiplayer_statistics.race_statistics.laps;
+	for (index = 0; index < the_scenario.netgame_flags.count; index++)
+		if (the_flags[index].type == _netgame_flag_race_track &&
+			laps == the_player.statistics.multiplayer_statistics.race_statistics.laps)
+			race_touch_flag(0, index);
+}
+int main(int argc, char **argv)
+{
+	long flags = argc > 1 ? atol(argv[1]) : 0, index, tick;
+	long *laps = &the_player.statistics.multiplayer_statistics.race_statistics.laps;
+	add_flag(_netgame_flag_ctf_flag, 0, 0, 0, 0);
+	for (index = 0; index < flags; index++) add_flag(_netgame_flag_race_track, (short)index, 0, 0, 0);
+	race_globals.first_flag[0] = NONE;
+	start();
+	if (flags >= 2)
+	{
+		/* a map with its flags: a flag, another one after each touch, and a random number for each, as before */
+		EXPECT(race_globals.rally_flag == 0 && randoms == 1);
+		touch_all();
+		EXPECT(*laps == 1 && race_globals.rally_flag == 1 && randoms == 2);
+		touch_all();
+		EXPECT(*laps == 2 && race_globals.rally_flag == 0 && randoms == 3);
+	}
+	else if (flags == 1)
+	{
+		/* one flag: the first touch scores, and then there is none to go to */
+		EXPECT(race_globals.rally_flag == 0 && randoms == 1);
+		for (tick = 0; tick < 3; tick++) touch_all();
+		EXPECT(*laps == 1 && race_globals.rally_flag == NONE && randoms == 1);
+	}
+	else
+	{
+		/* none: no flag to touch, even one a map numbered -1 */
+		EXPECT(race_globals.rally_flag == NONE && randoms == 0);
+		add_flag(_netgame_flag_race_track, NONE, 0, 0, 0);
+		touch_all();
+		EXPECT(*laps == 0 && race_globals.rally_flag == NONE && randoms == 0);
+	}
+	puts("ok");
+	return 0;
+}
+"""
+
+RACE_FIX = "\tif (count <= 0)\n\t{\n"
+RACE_BEFORE = '\tmatch_assert("", 0x2A8, count > 0);\n\tif (FALSE)\n\t{\n'
+
+
+def race_probe() -> str:
+    return RACE_PROBE.replace("RACE_TYPES", probe_source.enumeration(RACE, "_race_type_flag_rally")).replace(
+        "RACE_GLOBALS", probe_source.structure(RACE, "race_globals")).replace(
+        "PRODUCTION", functions(RACE, "count_bits_32", "can_touch_team", "new_rally_flag", "race_touch_flag"))
+
+
+def test_a_rally_runs_on_a_map_with_fewer_than_two_track_flags():
+    for flags in ("3", "2", "1", "0"):
+        run_probe(race_probe(), flags)
+
+
+def test_a_rally_halted_on_those_maps_before():
+    with probe_source.mutating(RACE, RACE_FIX, RACE_BEFORE):
+        for flags in ("3", "2"):
+            run_probe(race_probe(), flags)
+        for flags in ("1", "0"):
+            run_probe(race_probe(), flags, halts=True)
