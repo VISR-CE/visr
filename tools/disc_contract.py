@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
 import ui_map_tags  # noqa: E402
+from menu_geometry import COMFORTABLE_PITCH, LEGEND_Y  # noqa: E402
 from probekit import source as probe_source  # noqa: E402
 
 HANDLERS = ROOT / 'source/interface/ui_widget_event_handler_functions.c'
@@ -129,9 +130,6 @@ OPTION_ROW_ART = 'option_bkds'
 # The kinds of disc rows the engine makes the standard tall row, by the art every row of a list draws: option rows
 # (a label and a value), and picture-list rows (text rows beside a picture panel, the first with a top variant).
 ROW_KINDS = {'option': {OPTION_ROW_ART}, 'picture': {'list_item_bkd', 'list_item_bkd_top'}}
-TALL_PITCH = 39
-# where a picture list's rows stop: the bottom bar (its panel, not a help text, is beside the rows)
-LEGEND_Y = 414
 
 
 def row_kind(layout, path):
@@ -172,9 +170,10 @@ def standard_lists_tall(layout, patches_root, ours=None):
         if patch is not None and patch.get('footer'):
             limit = int(patch.get('footer'))
         else:
+            # a picture list's rows stop at the bottom bar (its panel, not a help text, is beside the rows)
             limit = layout[widget['description']]['bounds'][1] if kind == 'option' else LEGEND_Y
         tops = disc_row_tops(layout, path) if kind == 'picture' else [child['y'] for child in disc]
-        bottom = min(tops) + rows * TALL_PITCH + (disc_gaps(tops) if kind == 'picture' else 0)
+        bottom = min(tops) + rows * COMFORTABLE_PITCH + (disc_gaps(tops) if kind == 'picture' else 0)
         screen = next(parent for parent, other in layout.items()
                       if any(child['widget'] == path for child in other['children']))
         found[path] = (rows, bottom, limit, screen, kind)

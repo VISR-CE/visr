@@ -50,7 +50,7 @@
 /* host_defaults_backup.m: settings, profiles and game types kept in NSUserDefaults, since Caches can be emptied */
 void host_defaults_backup_restore(const char *data_root);
 void host_defaults_backup_start(void);
-void host_defaults_backup_leaving(void);
+void host_defaults_backup_leaving(double seconds);
 #endif
 /* The Mac Catalyst build is a test host (tools/mac_run.py, check-metal's GL records), never a
    player's app: the Mac app is the AppKit host (HALO_NATIVE_MAC). Only port/ios/CMakeLists.txt's HALO_MAC
@@ -168,16 +168,22 @@ void host_exit(int code) {
     }
 #endif
     host_logf(HOST_LOG_INFO,"game exit %d",code);
+    /* each wait below gets at most its own limit and what the ones before it left of HOST_LEAVING_SECONDS */
+    uint64_t began = clock_gettime_nsec_np(CLOCK_MONOTONIC);
+    double (^left)(double) = ^(double most) {
+        double rest = HOST_LEAVING_SECONDS - (double)(clock_gettime_nsec_np(CLOCK_MONOTONIC) - began) / 1e9;
+        return rest < 0 ? 0 : rest < most ? rest : most;
+    };
     /* SMOOTH VIEW's presenter stops first, and says whether the run ended cleanly (its launch marker) */
     host_turn_warp_leaving();
     host_spatial_rumble_hold(1);
     /* a checkpoint being written to the saved game finishes first: the game has stopped, so this wait holds nothing up */
-    host_save_writer_wait(2);
+    host_save_writer_wait(left(HOST_SAVE_WRITER_LEAVING_SECONDS));
 #if TARGET_OS_TV
-    host_defaults_backup_leaving();
+    host_defaults_backup_leaving(left(HOST_LEAVING_SECONDS));
 #endif
     /* a save made just before the app is left still goes up (nothing without HALO_CLOUD_SAVES) */
-    host_cloud_saves_leaving(3);
+    host_cloud_saves_leaving(left(3));
     host_shader_upload_suspend();
     host_perf_reports_finish(code != 0);
     exit(code);
@@ -321,8 +327,8 @@ static BOOL close_extra_window_scenes(void) {
                 ![NSStringFromClass([(NSObject *)scene.delegate class]) isEqualToString:@"SDLUIKitSceneDelegate"])continue;
             host_logf(HOST_LOG_INFO,"closing an extra window scene (%s)",scene.session.role.UTF8String);
             [UIApplication.sharedApplication requestSceneSessionDestruction:scene.session options:nil
-                errorHandler:^(NSError *error){host_logf(HOST_LOG_WARN,"the extra window scene didn't close: %s",
-                    error.description.UTF8String);}];
+                errorHandler:^(NSError *error){host_logf(HOST_LOG_WARN,"the extra window scene didn't close: " HOST_LOG_FAILURE,
+                    HOST_LOG_FAILURE_OF(error));}];
         }
 #endif
         closed=YES;
@@ -411,7 +417,8 @@ void host_extra_scene_test(void) {
 #if !TARGET_OS_TV
     host_logf(HOST_LOG_INFO,"debug.test_extra_scene: asking for a second window scene");
     [UIApplication.sharedApplication requestSceneSessionActivation:nil userActivity:nil options:nil
-        errorHandler:^(NSError *error){host_logf(HOST_LOG_WARN,"debug.test_extra_scene: %s",error.description.UTF8String);}];
+        errorHandler:^(NSError *error){host_logf(HOST_LOG_WARN,"debug.test_extra_scene: " HOST_LOG_FAILURE,
+            HOST_LOG_FAILURE_OF(error));}];
 #endif
 }
 

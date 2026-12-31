@@ -292,12 +292,14 @@ tracked: an orientation-only state keeps them */
 @implementation HostSpatialController
 @end
 
+/* for the log: ARKit's words can quote the controller's name */
 static NSString *error_text(ar_error_t error) API_AVAILABLE(visionos(27.0))
 {
 	if (!error)
 		return @"no error given";
 	NSError *cf = (__bridge_transfer NSError *)ar_error_copy_cf_error(error);
-	return [NSString stringWithFormat:@"%@ (code %ld)", cf.localizedDescription, (long)ar_error_get_error_code(error)];
+	return [NSString stringWithFormat:@HOST_LOG_PRIVATE_OPEN "%@" HOST_LOG_PRIVATE_CLOSE " (code %ld)",
+		cf.localizedDescription, (long)ar_error_get_error_code(error)];
 }
 
 static const char *controller_name(GCController *controller)
@@ -478,7 +480,7 @@ API_AVAILABLE(visionos(27.0))
 	[controllers addObject:entry];
 	/* the buttons are read at the aim's anchor timestamp from these */
 	controller.input.inputStateQueueDepth = INPUT_STATE_QUEUE_DEPTH;
-	host_logf(HOST_LOG_INFO, "spatial: %s connected; loading it", controller_name(controller));
+	host_logf(HOST_LOG_INFO, "spatial: " HOST_LOG_PRIVATE " connected; loading it", controller_name(controller));
 	wants_authorization = 1;
 	[self load:entry];
 }
@@ -518,7 +520,7 @@ queues the result) */
 	{
 		/* once more after a failure (the permission granted meanwhile, say);
 		the permission's result tries again too */
-		host_logf(HOST_LOG_WARN, "spatial: %s didn't load: %s%s", controller_name(entry.controller),
+		host_logf(HOST_LOG_WARN, "spatial: " HOST_LOG_PRIVATE " didn't load: %s%s", controller_name(entry.controller),
 			event.text.UTF8String, entry.attempts < 2 ? "; trying again" : "");
 		if (entry.attempts < 2)
 			[self load:entry];
@@ -539,7 +541,7 @@ queues the result) */
 	for (HostSpatialController *other in controllers)
 		if (other != entry && other.hand == hand)
 		{
-			host_logf(HOST_LOG_WARN, "spatial: %s is a second %s controller; it isn't tracked",
+			host_logf(HOST_LOG_WARN, "spatial: " HOST_LOG_PRIVATE " is a second %s controller; it isn't tracked",
 				controller_name(entry.controller), hand_name(hand));
 			return;
 		}
@@ -551,7 +553,7 @@ queues the result) */
 		[locations appendFormat:@"%s%s", locations.length ? " " : "", name];
 		return true;
 	});
-	host_logf(HOST_LOG_INFO, "spatial: %s %s loaded; locations %s", ar_accessory_get_name(event.accessory),
+	host_logf(HOST_LOG_INFO, "spatial: " HOST_LOG_PRIVATE " %s loaded; locations %s", ar_accessory_get_name(event.accessory),
 		hand_name(hand), locations.UTF8String);
 	host_spatial_controls_log_names(entry.controller, hand_name(hand));
 	if (!entry.haptics)
@@ -567,7 +569,7 @@ queues the result) */
 
 	if (!entry)
 		return;
-	host_logf(HOST_LOG_INFO, "spatial: %s%s%s disconnected", controller_name(controller), entry.hand >= 0 ? " " : "",
+	host_logf(HOST_LOG_INFO, "spatial: " HOST_LOG_PRIVATE "%s%s disconnected", controller_name(controller), entry.hand >= 0 ? " " : "",
 		entry.hand >= 0 ? hand_name(entry.hand) : "");
 	if (entry.accessory)
 	{
@@ -601,7 +603,7 @@ queues the result) */
 		for (HostSpatialController *entry in controllers)
 			if (!entry.accessory && !entry.loading)
 			{
-				host_logf(HOST_LOG_INFO, "spatial: loading %s again now that tracking is allowed",
+				host_logf(HOST_LOG_INFO, "spatial: loading " HOST_LOG_PRIVATE " again now that tracking is allowed",
 					controller_name(entry.controller));
 				entry.attempts = 0;
 				[self load:entry];

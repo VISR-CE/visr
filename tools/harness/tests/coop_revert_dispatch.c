@@ -41,6 +41,7 @@ static void network_objects_coop_reverted(void)
 	CHECK(fallbacks == refreshed + 1, "restored units sent before respawn fallback");
 	CHECK(reconciled == refreshed + 1, "restored units sent before departure handling"); refreshed++;
 }
+static struct { short cursor, left; boolean all; } host_broken_surfaces;
 #include "under_test.inc"
 int main(int argc, char **argv)
 {

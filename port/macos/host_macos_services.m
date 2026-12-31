@@ -248,7 +248,7 @@ void host_ios_touch_initialize(void) {}
 void host_ios_touch_attach(SDL_Window *window) { host_macos_window_ready(window); }
 void host_ios_touch_reset(void) { host_pad_latch_reset(); }
 void host_touch_replay_active(int active) { host_menu_pointer_block(active); }
-void host_ios_touch_pause(void) {}
+int host_ios_touch_pause(void) { return 0; }
 /* (no touch controls on the Mac; host_sdl.c forwards VISR_TOUCH_GAMEPLAY on every platform) */
 void host_ios_touch_gameplay_changed(int gameplay) { (void)gameplay; }
 /* (no virtual pad: every controller has a port of its own) */
@@ -258,6 +258,7 @@ int host_ios_gamepads(uint32_t *out, int capacity) {
     return host_gamepad_merge_enumerate(&merge, out, capacity, NULL, NULL, NULL);
 }
 SDL_Gamepad *host_ios_gamepad_physical(SDL_Gamepad *pad) { return pad; }
+uint32_t host_ios_gamepad_id(SDL_Gamepad *pad) { return SDL_GetGamepadID(pad); }
 int host_ios_gamepad_type(SDL_Gamepad *pad) { return SDL_GetGamepadType(pad); }
 int host_ios_gamepad_axis(SDL_Gamepad *pad, int axis) { return host_pad_axis(pad, axis); }
 int host_ios_gamepad_button(SDL_Gamepad *pad, int button) { return host_pad_button(pad, button); }
@@ -283,6 +284,7 @@ void host_external_poll(void) {
 }
 void host_external_commit(int allow_pause) { (void)allow_pause; }
 int host_external_active(void) { return 0; }
+int host_external_audio_interrupted(void) { return 0; }   /* (macOS does not interrupt an app's sound) */
 void host_duo_dual_viewports(uint32_t count, const float *rects) { (void)count; (void)rects; }
 void host_duo_dual_local_players(uint32_t count) { (void)count; }
 /* (debug.duo_dual_simulate shows the question here too, to check the campaign maps' share of the menus; the Mac has no

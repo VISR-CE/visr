@@ -2277,8 +2277,7 @@ and objects in its beam (rasterizer_light_map_setup, render_objects_light_map_ca
 ray-traced path's stop-short rule does. */
 enum
 {
-	LIGHT_MAP_SIZE = 512, /* texels per side */
-	LIGHT_MAP_CASTERS = 24 /* the most objects drawn into one map */
+	LIGHT_MAP_SIZE = 512 /* texels per side */
 };
 #define LIGHT_MAP_HALF_ANGLE_DEGREES 40.0
 

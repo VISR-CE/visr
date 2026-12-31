@@ -344,10 +344,9 @@ def test_builds_and_the_host_check_name_only_feeds_visr_gg(checked_in, tmp_path)
         with pytest.raises(ValueError):
             check.key_of(url)
     store.stage(tmp_path / "bucket", checked_in)
-    try:
-        profile, shaders, recording, compatibility = check.release_urls(tmp_path / "bucket")
-    except check.Stale:
-        pytest.skip("the pinned feeds tree predates this checkout's release policy")
+    # As the host check does itself: the pinned tree holds no feed of a catalog format that no release has published yet.
+    check.stand_in_catalog_two(tmp_path / "bucket")
+    profile, shaders, recording, compatibility = check.release_urls(tmp_path / "bucket")
     # "-" means the release policy names an older profile feed generation than this source reads: no shard check
     assert recording.startswith("https://feeds.visr.gg/tester/")
     assert profile == "-" or profile.startswith("https://feeds.visr.gg/tester/")

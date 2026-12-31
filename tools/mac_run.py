@@ -1156,13 +1156,16 @@ def default_time_limit(args):
 
 # A forced touch glyph family draws the touch legends, but the game counts the pointer as a finger only once one has
 # touched the window (`ui_pointer_is_finger`), and the BACK chevron, slider and dropdown paths wait for that. A run with
-# no finger (a simulator, the native app under a script) that forces the touch family therefore gets one tap at a spot no
-# screen kind uses, left of the lists and below the chevron, on menu frame EARLY_POINTER_FRAME: a sequence shot lands
-# on frame 30, so a later tap misses the shots before it. The menu capture sweep imports these constants for its own
-# pointer scripts. A run that sets its own HALO_MENU_POINTER_SCRIPT keeps it.
-MENU_EMPTY_SPOT = "0.060 0.700"
+# no finger (a simulator, the native app under a script) that forces the touch family therefore gets one on menu frame
+# EARLY_POINTER_FRAME: a sequence shot lands on frame 30, so a later one misses the shots before it. The finger drags
+# sideways off the picture from its left margin: a tap or click is the A button wherever no row is under it, and some
+# screens have a list there, while a level drag past the slop is no click, no list step, and (leftward) no BACK swipe.
+# A mouse only has to move to be the input in use. The menu capture sweep imports these constants for its own pointer
+# scripts. A run that sets its own HALO_MENU_POINTER_SCRIPT keeps it.
 EARLY_POINTER_FRAME = 8
-TOUCH_FAMILY_TAP = f"{EARLY_POINTER_FRAME} tap {MENU_EMPTY_SPOT}"
+FINGER_WITHOUT_ACTION = "drag 0.060 0.700 -0.060 0.700"
+MOUSE_WITHOUT_ACTION = "move 0.500 0.040"
+TOUCH_FAMILY_SCRIPT = f"{EARLY_POINTER_FRAME} {FINGER_WITHOUT_ACTION}"
 POINTER_SCRIPT_VARIABLE = "HALO_MENU_POINTER_SCRIPT"
 SIMULATOR_POINTER_SCRIPT_VARIABLE = "SIMCTL_CHILD_" + POINTER_SCRIPT_VARIABLE
 SIMULATOR_RUNNER_VARIABLE = "SIMCTL_CHILD_HALO_RUNNER"
@@ -1184,11 +1187,11 @@ def forces_touch_family(settings):
 
 
 def pointer_script_environment(settings, environment, variable):
-    """environment, plus the touch-family tap under variable when the run forces the touch family and sets no pointer
+    """environment, plus the touch-family finger under variable when the run forces the touch family and sets no pointer
     script of its own"""
     launch = dict(environment)
     if forces_touch_family(settings) and variable not in launch:
-        launch[variable] = TOUCH_FAMILY_TAP
+        launch[variable] = TOUCH_FAMILY_SCRIPT
     return launch
 
 

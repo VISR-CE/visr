@@ -629,7 +629,7 @@ static int start_suite_for_output(void)
     long base=scale>=0.25 && scale<1.0 ? lround(height*scale) : height;
     if(limit>0 && base>limit)base=limit;
     return host_benchmark_start(config_string("debug.benchmark_suite"),height,(int)base,
-        (int)config_integer("display.anisotropic_filtering"),(int)config_integer("display.shadow_map_size"),
+        (int)config_integer("display.anisotropic_filtering"),(int)config_scene_integer("display.shadow_map_size", CONFIG_SCENE_GAMEPLAY),
         strcmp(config_string("display.model_lod"),"auto")!=0);
 }
 
@@ -893,7 +893,7 @@ void benchmark_suite_frame(long width, long height)
 				height = limit;
 		}
 		if (!host_benchmark_start(mode, drawable_height, (int)height, (int)config_integer("display.anisotropic_filtering"),
-			(int)config_integer("display.shadow_map_size"), strcmp(config_string("display.model_lod"), "auto") != 0))
+			(int)config_scene_integer("display.shadow_map_size", CONFIG_SCENE_GAMEPLAY), strcmp(config_string("display.model_lod"), "auto") != 0))
 		{
 			platform_log("benchmark suite: the app refused to start it; quitting");
 			input_replay_suite_restore();
@@ -1226,3 +1226,12 @@ int benchmark_suite_running(void)
 }
 
 #endif
+
+/* xnet.c and network_server_message_handler.c: a benchmark's or a replay's game is this machine's own, so the network
+is not told of it. A network test beside one (debug.network_test) names a game another machine is meant to find, which
+only a suite overrides. The settings are asked, not the replay's state: the game is hosted before the replay starts */
+int benchmark_game_is_private(void)
+{
+	return benchmark_suite_running() || ((config_boolean("debug.benchmark") || *config_string("debug.input_replay")) &&
+		!*config_string("debug.network_test"));
+}

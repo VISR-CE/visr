@@ -25,7 +25,7 @@
    either can work the menus, and Back backs out (B). The remote's keys are
    consumed here: the game's keyboard mapping (xinput_sdl.c) would otherwise
    also read Back, which SDL reports as Escape, as Start. */
-void host_ios_touch_pause(void) {}
+int host_ios_touch_pause(void) { return 0; }
 /* (no touch controls to show or hide; host_sdl.c forwards VISR_TOUCH_GAMEPLAY on every platform) */
 void host_ios_touch_gameplay_changed(int gameplay) { (void)gameplay; }
 #if TARGET_OS_VISION
@@ -184,6 +184,7 @@ int host_ios_gamepads(uint32_t *out,int capacity) {
 SDL_Gamepad *host_ios_gamepad_physical(SDL_Gamepad *pad) {
     return host_gamepad_merge_is_virtual(&merge,pad) ? host_gamepad_merge_primary(&merge) : pad;
 }
+uint32_t host_ios_gamepad_id(SDL_Gamepad *pad) { return host_gamepad_merge_hardware_id(&merge,pad); }
 int host_ios_gamepad_type(SDL_Gamepad *pad) {
     if(!host_gamepad_merge_is_virtual(&merge,pad))return SDL_GetGamepadType(pad);
     SDL_Gamepad *physical=host_gamepad_merge_primary(&merge);

@@ -22,7 +22,7 @@ import settings_schema
 # (tools/test_set_check.py fails for a string setting that is neither closed nor listed here)
 FREE_FORM = frozenset("""
 display.resolution display.window_size debug.orientation debug.test_controller debug.controller_record
-debug.controller_replay debug.controller_aim_axes display.ui_redraw_pictures display.scoreboard_background_color
+debug.controller_replay debug.controller_aim_axes display.scoreboard_background_color
 network.address network.broadcast network.delta_url network.brokers_file network.stun_servers discord.application_id
 debug.external_mode debug.knob_at debug.knob_cycle_start debug.knob_cycle_values debug.benchmark_staging debug.input_record debug.language
 debug.benchmark_suite debug.input_replay debug.network_test debug.network_test_pickup_weapon debug.network_test_weapon

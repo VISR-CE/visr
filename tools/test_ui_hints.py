@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 
 from probekit import cc
+from probekit import source as probe_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,5 +39,63 @@ int main(void)
 def test_a_menu_that_hears_nobody_gets_no_pause_controls(tmp_path):
     source, binary = tmp_path / "probe.c", tmp_path / "probe"
     source.write_text(PROBE)
+    cc.build([source], output=binary, includes=[str(ROOT / "port/linux/include")])
+    subprocess.run([str(binary)], check=True)
+
+
+HINT_STUBS = r'''
+#include <assert.h>
+#include <string.h>
+#include "halo_ui_hints.h"
+enum { CONFIG_SCENE_MENU, CONFIG_SCENE_GAMEPLAY, CONFIG_SCENE_OTHER };
+static int scene, covered;
+static char play = '?', steady = '?', menu = '?';   /* the last value of each hint the host was sent */
+static int halo_scene_class(void) { return scene; }
+static int halo_ui_menus_hear_input(void) { return 1; }
+static int halo_touch_overlay_covered(void) { return covered; }
+static int pc_menu_split_players(void) { return 0; }
+static void host_sdl_set_hint(const char *name, const char *value)
+{
+    if (!strcmp(name, "VISR_TOUCH_GAMEPLAY")) play = *value;
+    if (!strcmp(name, "VISR_PRESENT_STEADY")) steady = *value;
+    if (!strcmp(name, "VISR_MENU_ACTIVE")) menu = *value;
+}
+static int touch_gameplay = -1, present_steady = -1, menu_up = -1;
+'''
+
+HINT_CASES = r'''
+int main(void)
+{
+    /* the main menu presents steadily: the host's present-stall watchdog is armed there too */
+    scene = CONFIG_SCENE_MENU; update(1);
+    assert(menu == '1' && play == '0' && steady == '1');
+    scene = CONFIG_SCENE_GAMEPLAY; update(0);
+    assert(menu == '0' && play == '1' && steady == '1');
+    /* the pause menu */
+    update(1);
+    assert(menu == '1' && play == '0' && steady == '1');
+    /* a movie or a loading bar */
+    covered = 1; update(0);
+    assert(play == '0' && steady == '0');
+    covered = 0; update(0);
+    assert(play == '1' && steady == '1');
+    /* a load blocks the updates: both end before it, and the next update sends them again */
+    halo_ui_pointer_load_begins();
+    assert(play == '0' && steady == '0');
+    update(0);
+    assert(play == '1' && steady == '1');
+    return 0;
+}
+'''
+
+
+def test_the_host_hears_steady_frames_in_menus_and_none_through_a_load(tmp_path):
+    device = (ROOT / "port/linux/src/d3d8_device.c").read_text()
+    begins = probe_source.function_in(device, "halo_ui_pointer_load_begins", which="VISR_PRESENT_STEADY")
+    update = probe_source.function_in(device, "halo_ui_pointer_update", which="static int pause_menu")
+    # the hints come first; the rest of the update reads the pointer
+    hints = update[update.index("{"):update.index("ui_mouse_hold_update(")].replace("struct host_ui_pointer host;", "")
+    source, binary = tmp_path / "hints.c", tmp_path / "hints"
+    source.write_text(HINT_STUBS + begins + "\nstatic void update(int menus_active)\n" + hints + "}\n" + HINT_CASES)
     cc.build([source], output=binary, includes=[str(ROOT / "port/linux/include")])
     subprocess.run([str(binary)], check=True)

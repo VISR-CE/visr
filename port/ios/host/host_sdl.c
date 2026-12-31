@@ -59,6 +59,7 @@ so the audio callback is handed to a thread that has one.
 #include "halo_pointer_gate.h"
 #include "host_menu_pointer.h"
 #include "host_menu_gaze.h"
+#include "host_development_env.h"
 
 #define HANDLE_COUNT 256
 
@@ -942,7 +943,7 @@ uint32_t host_sdl_open_gamepad(uint32_t id)
 	gamepad = SDL_OpenGamepad((SDL_JoystickID)id);
 	pad_read_end();
 	if (gamepad)
-		host_logf(HOST_LOG_INFO, "gamepad %u: %s (type %d, %04x:%04x)", (unsigned)id, SDL_GetGamepadName(gamepad),
+		host_logf(HOST_LOG_INFO, "gamepad %u: " HOST_LOG_PRIVATE " (type %d, %04x:%04x)", (unsigned)id, SDL_GetGamepadName(gamepad),
 			(int)SDL_GetGamepadType(gamepad), SDL_GetGamepadVendor(gamepad), SDL_GetGamepadProduct(gamepad));
 	return gamepad_handle(id, gamepad);
 }
@@ -990,6 +991,17 @@ int host_sdl_gamepad_button(uint32_t gamepad, int button)
 	pad_read_begin();
 	/* (none pressed while a share sheet is up) */
 	value = object && !host_window_up() && !host_audio_output_up() ? host_ios_gamepad_button(object, button) : 0;
+	pad_read_end();
+	return value;
+}
+
+uint32_t host_sdl_gamepad_id(uint32_t gamepad)
+{
+	SDL_Gamepad *object = handle_get(gamepad, _handle_gamepad);
+	uint32_t value;
+
+	pad_read_begin();
+	value = object ? host_ios_gamepad_id(object) : 0;
 	pad_read_end();
 	return value;
 }
@@ -1126,6 +1138,9 @@ struct audio_binding
 	int stop;
 	int exited;
 	_Atomic int audio_open;
+	/* how long one buffer of the device plays, which a route change can alter: the worker's realtime policy
+	follows it (audio_binding_measure, audio_thread) */
+	_Atomic Uint64 period_ns;
 };
 
 /* Every 30 seconds, how long the guest took to mix a callback's sound against how long that sound plays: a mix
@@ -1158,11 +1173,49 @@ static void audio_callback_timing(struct audio_binding *binding, int additional,
 
 static __thread struct audio_binding *audio_worker_binding;
 
+/* The stream's device buffer and rate as they are now. 512 frames at 48 kHz, what the guest asks for, when the
+device does not say. Not from the device's own callback: the query takes the device's lock. */
+static void audio_binding_measure(struct audio_binding *binding, SDL_AudioStream *stream)
+{
+	SDL_AudioSpec device;
+	int frames = 0;
+
+	if (!SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(stream), &device, &frames) || frames <= 0 || device.freq <= 0)
+	{
+		frames = 512;
+		device.freq = 48000;
+	}
+	atomic_store(&binding->period_ns, (Uint64)frames * SDL_NS_PER_SECOND / (Uint64)device.freq);
+}
+
+/* The calling thread wakes once a device buffer, computes for up to 3/16 of it and has its sound ready in 3/4 of
+it: 2 ms and 8 ms of the usual 10.667 ms. */
+static int audio_worker_set_realtime(Uint64 period_ns)
+{
+	mach_timebase_info_data_t timebase;
+	thread_time_constraint_policy_data_t policy;
+	uint32_t period;
+	mach_port_t self;
+	kern_return_t result;
+
+	mach_timebase_info(&timebase);
+	period = (uint32_t)SDL_min(period_ns * timebase.denom / timebase.numer, (Uint64)UINT32_MAX);
+	policy.period = period;
+	policy.computation = period / 16 * 3;
+	policy.constraint = period / 4 * 3;
+	policy.preemptible = 1;
+	self = mach_thread_self();
+	result = thread_policy_set(self, THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t)&policy,
+		THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+	mach_port_deallocate(mach_task_self(), self);
+	return result == KERN_SUCCESS;
+}
+
 /* audio.worker_priority: SDL's own audio thread is time-critical and waits on this worker for each callback's
 sound, so a worker at default priority (below the game thread, which is user-interactive) holds it up whenever
 the cores are busy. "interactive" (default) is the game thread's class, "realtime" a time-constraint policy of
 the device's period (what Core Audio's I/O threads use), "default" leaves the thread alone. */
-static const char *audio_worker_set_priority(void)
+static const char *audio_worker_set_priority(Uint64 period_ns)
 {
 	char mode[24];
 
@@ -1170,26 +1223,7 @@ static const char *audio_worker_set_priority(void)
 	if (!strcmp(mode, "default"))
 		return "default";
 	if (!strcmp(mode, "realtime"))
-	{
-		mach_timebase_info_data_t timebase;
-		thread_time_constraint_policy_data_t policy;
-		double to_absolute;
-
-		mach_timebase_info(&timebase);
-		to_absolute = 1.0e6 * (double)timebase.denom / (double)timebase.numer; /* absolute units a millisecond */
-		policy.period = (uint32_t)(10.667 * to_absolute);
-		policy.computation = (uint32_t)(2.0 * to_absolute);
-		policy.constraint = (uint32_t)(8.0 * to_absolute);
-		policy.preemptible = 1;
-		{
-			mach_port_t self = mach_thread_self();
-			kern_return_t result = thread_policy_set(self, THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t)&policy,
-				THREAD_TIME_CONSTRAINT_POLICY_COUNT);
-
-			mach_port_deallocate(mach_task_self(), self);
-			return result == KERN_SUCCESS ? "realtime" : "realtime refused";
-		}
-	}
+		return audio_worker_set_realtime(period_ns) ? "realtime" : "realtime refused";
 	if (strcmp(mode, "interactive"))
 		host_logf(HOST_LOG_WARN, "audio.worker_priority \"%s\" is not default, interactive or realtime; using interactive", mode);
 	return host_thread_interactive() == 0 ? "interactive" : "interactive refused";
@@ -1198,11 +1232,16 @@ static const char *audio_worker_set_priority(void)
 static void *audio_thread(void *context)
 {
 	struct audio_binding *binding = context;
+	Uint64 period_ns = atomic_load(&binding->period_ns);
+	const char *priority;
+	int realtime;
 
 	/* (named, so per-thread CPU lists show the game's sound mixing under its own name) */
 	pthread_setname_np("audio mix");
 	audio_worker_binding = binding;
-	host_logf(HOST_LOG_INFO, "audio mix worker priority: %s", audio_worker_set_priority());
+	priority = audio_worker_set_priority(period_ns);
+	realtime = !strcmp(priority, "realtime");
+	host_logf(HOST_LOG_INFO, "audio mix worker priority: %s", priority);
 	pthread_mutex_lock(&binding->lock);
 	for (;;)
 	{
@@ -1220,6 +1259,12 @@ static void *audio_thread(void *context)
 		additional = binding->additional;
 		total = binding->total;
 		pthread_mutex_unlock(&binding->lock);
+		if (realtime && atomic_load(&binding->period_ns) != period_ns)
+		{
+			/* a reopen moved the stream to a device with another buffer */
+			period_ns = atomic_load(&binding->period_ns);
+			audio_worker_set_realtime(period_ns);
+		}
 		host_call_guest(binding->callback, binding->userdata, binding->handle, (uint32_t)additional, (uint32_t)total);
 		pthread_mutex_lock(&binding->lock);
 		binding->pending = 0;
@@ -1283,7 +1328,9 @@ static struct audio_binding *audio_bindings[4];
    device and stream locks, then a binding's lock, then the guest mixer's; handle_lock is taken alone
    or inside audio_life_lock and holds nothing else. So nothing the audio callback or its worker runs
    may take audio_life_lock: whoever holds it may be waiting for that callback to finish. Nor may its
-   holder wait for the main thread. The callback itself never waits for it. */
+   holder wait for the main thread. The callback itself never waits for it. Nor does the main thread's poll, every
+   frame: a reopen holds it across the audio session's activation, and the game thread across an open. What the poll
+   asks (host_sdl_audio_any_open, _open_count, _stalled) answers -1 while someone else holds it. */
 static pthread_mutex_t audio_life_lock=PTHREAD_MUTEX_INITIALIZER;
 
 static void audio_route_changed_locked(void)
@@ -1326,6 +1373,7 @@ static void audio_route_changed_locked(void)
         audio_streams[i]=replacement;
         pthread_mutex_unlock(&handle_lock);
         atomic_store(&binding->last_callback_ns,SDL_GetTicksNS());
+        audio_binding_measure(binding,replacement);
         if(!paused[i])SDL_ResumeAudioStreamDevice(replacement);
         SDL_AudioSpec output;
         if(SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(replacement),&output,NULL))
@@ -1352,16 +1400,17 @@ static int audio_any_open_locked(void)
 }
 
 /* A reopen takes the system 100 ms and more, and the game waits for the main thread every frame, so it runs on a
-   queue of its own, one at a time. `activate` makes the audio session active: it runs under audio_life_lock, so the
-   guest cannot close its last stream between the check for one and the activation, and not at all while no stream is
-   open. `done`, which may be NULL, runs last whether or not anything was reopened. Neither may wait for the main
-   thread. `why` is kept until then: a string literal. */
+   queue of its own, one at a time. `activate` makes the audio session active, and returns 0 to leave the streams as
+   they are (an interruption still going on): it runs under audio_life_lock, so the guest cannot close its last stream
+   between the check for one and the activation, and not at all while no stream is open. `done`, which may be NULL,
+   runs last whether or not anything was reopened. Neither may wait for the main thread. `why` is kept until then: a
+   string literal. */
 struct audio_reopen_request {
     const char *why;
-    void (*activate)(const char *why);
+    int (*activate)(const char *why);
     void (*done)(void);
 };
-static atomic_int audio_reopenings;
+static atomic_int audio_reopenings; /* 0 or 1 */
 
 static void audio_reopen_job(void *context)
 {
@@ -1369,12 +1418,11 @@ static void audio_reopen_job(void *context)
     free(context);
     pthread_mutex_lock(&audio_life_lock);
     if(audio_any_open_locked()) {
-        request.activate(request.why);
-        audio_route_changed_locked();
+        if(request.activate(request.why))audio_route_changed_locked();
     } else host_logf(HOST_LOG_INFO,"audio route: no sound device open, nothing to reopen (%s)",request.why);
     pthread_mutex_unlock(&audio_life_lock);
     if(request.done)request.done();
-    atomic_fetch_sub(&audio_reopenings,1);
+    atomic_store(&audio_reopenings,0);
 }
 
 static dispatch_queue_t audio_reopen_queue;
@@ -1385,38 +1433,42 @@ static void audio_reopen_queue_make(void *context)
         dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL,QOS_CLASS_USER_INITIATED,0));
 }
 
-void host_sdl_audio_reopen(const char *why, void (*activate)(const char *why), void (*done)(void))
+/* 1 when queued; 0 with one under way, whose streams come back on the route of now anyway, or no memory for it */
+int host_sdl_audio_reopen(const char *why, int (*activate)(const char *why), void (*done)(void))
 {
+    int idle=0;
     static dispatch_once_t once;
     dispatch_once_f(&once,NULL,audio_reopen_queue_make);
+    if(!atomic_compare_exchange_strong(&audio_reopenings,&idle,1))return 0;
     struct audio_reopen_request *request=malloc(sizeof(*request));
-    if(!request)return;
+    if(!request){atomic_store(&audio_reopenings,0);return 0;}
     *request=(struct audio_reopen_request){why,activate,done};
-    atomic_fetch_add(&audio_reopenings,1);
     dispatch_async_f(audio_reopen_queue,request,audio_reopen_job);
+    return 1;
 }
 
 /* 1 from a reopen's request to its end. Takes no lock. */
 int host_sdl_audio_reopening(void)
 {
-    return atomic_load(&audio_reopenings)>0;
+    return atomic_load(&audio_reopenings);
 }
 
-/* 1 while the guest has any sound stream open. With sound off nothing is open and the audio session belongs to
+/* 1 while the guest has any sound stream open, -1 when it is not known now (audio_life_lock is held).
+   With sound off nothing is open and the audio session belongs to
    other apps, so nothing here may make it active (host_external.m's audio_hold_poll and the reopen above ask first). */
 int host_sdl_audio_any_open(void)
 {
-    pthread_mutex_lock(&audio_life_lock);
+    if(pthread_mutex_trylock(&audio_life_lock))return -1;
     int any=audio_any_open_locked();
     pthread_mutex_unlock(&audio_life_lock);
     return any;
 }
 
-/* how many sound streams are open (debug.audio_cycle's log) */
+/* how many sound streams are open (debug.audio_cycle's log), -1 when it is not known now */
 int host_sdl_audio_open_count(void)
 {
     int count=0;
-    pthread_mutex_lock(&audio_life_lock);
+    if(pthread_mutex_trylock(&audio_life_lock))return -1;
     for(size_t i=0;i<SDL_arraysize(audio_streams);i++)
         if(audio_streams[i])count++;
     pthread_mutex_unlock(&audio_life_lock);
@@ -1437,11 +1489,15 @@ int host_thread_count(void)
 
 /* A stream that should be playing whose callbacks stopped coming: the system stopped the device without a
    notification that reached SDL or the route check (an interruption whose end was never sent, a route change
-   while the app was in the background). now: SDL_GetTicksNS. 1 when a stream has been silent for over 1.5 s. */
+   while the app was in the background). now: SDL_GetTicksNS. 1 when a stream has been silent for over 1.5 s,
+   -1 when it is not known now. */
+static _Atomic Uint64 audio_touched_ns; /* host_sdl_audio_touch */
+
 int host_sdl_audio_stalled(Uint64 now)
 {
     int stalled=0;
-    pthread_mutex_lock(&audio_life_lock);
+    Uint64 touched=atomic_load(&audio_touched_ns);
+    if(pthread_mutex_trylock(&audio_life_lock))return -1;
     for(size_t i=0;i<SDL_arraysize(audio_streams);i++) {
         struct audio_binding *binding=audio_bindings[i];
         if(!binding)continue;
@@ -1450,28 +1506,71 @@ int host_sdl_audio_stalled(Uint64 now)
         if(!binding->callback || !atomic_load(&binding->audio_open))continue;
         if(SDL_AudioStreamDevicePaused(audio_streams[i]))continue;
         Uint64 last=atomic_load(&binding->last_callback_ns);
+        if(last && last<touched)last=touched;
         if(last && now>last && now-last>1500*SDL_NS_PER_MS)stalled=1;
     }
     pthread_mutex_unlock(&audio_life_lock);
     return stalled;
 }
 
-/* every stream's stall clock starts now (a system interruption has ended: host_sdl_audio_stalled) */
+/* every stream's stall clock starts now (a system interruption has ended: host_sdl_audio_stalled). Takes no lock. */
 void host_sdl_audio_touch(void)
 {
-	size_t index;
+	atomic_store(&audio_touched_ns, SDL_GetTicksNS());
+}
 
-	pthread_mutex_lock(&audio_life_lock);
-	for (index = 0; index < SDL_arraysize(audio_bindings); index++)
-		if (audio_bindings[index])
-			atomic_store(&audio_bindings[index]->last_callback_ns, SDL_GetTicksNS());
-	pthread_mutex_unlock(&audio_life_lock);
+/* A device that would not open is tried again when the count of chances moves (the guest polls it: guest_host.h). On
+iOS the main thread's poll says when that is (host_external.m, host_audio_open_due). */
+static atomic_int audio_open_refused, audio_open_chance_count, audio_return_count;
+static _Atomic Uint64 audio_refused_ns;
+
+int host_sdl_audio_open_refused(void)
+{
+	return atomic_load(&audio_open_refused);
+}
+
+void host_sdl_audio_open_chance(void)
+{
+	atomic_fetch_add(&audio_open_chance_count, 1);
+}
+
+int host_sdl_audio_returns(void)
+{
+	return atomic_load(&audio_return_count);
+}
+
+int host_sdl_audio_open_chances(void)
+{
+	int chances = atomic_load(&audio_open_chance_count);
+
+#if !TARGET_OS_IOS || TARGET_OS_MACCATALYST
+	/* no poll here: the return to the foreground (host_sdl_audio_pause), and once a minute */
+	chances += atomic_load(&audio_return_count);
+	if (atomic_load(&audio_open_refused))
+		chances += (int)((SDL_GetTicksNS() - atomic_load(&audio_refused_ns)) / (60 * SDL_NS_PER_SECOND));
+#endif
+	return chances;
+}
+
+static void audio_open_result(int opened)
+{
+	if (!opened)
+	{
+		if (!atomic_load(&audio_open_refused))
+			atomic_store(&audio_refused_ns, SDL_GetTicksNS());
+		atomic_store(&audio_open_refused, 1);
+	}
+	/* (another stream's open worked, a movie's for one: so may the refused one) */
+	else if (atomic_exchange(&audio_open_refused, 0))
+		host_sdl_audio_open_chance();
 }
 
 void host_sdl_audio_pause(int paused)
 {
 	size_t index;
 
+	if (!paused)
+		atomic_fetch_add(&audio_return_count, 1);
 	pthread_mutex_lock(&audio_life_lock);
 	for (index = 0; index < SDL_arraysize(audio_streams); index++)
 		if (audio_streams[index])
@@ -1493,9 +1592,17 @@ void host_sdl_audio_pause(int paused)
 
 uint32_t host_sdl_open_audio_stream(uint32_t device, const void *spec, uint32_t callback, uint32_t userdata)
 {
-	struct audio_binding *binding = SDL_calloc(1, sizeof(*binding));
+	struct audio_binding *binding;
 	SDL_AudioStream *stream;
 
+	/* (refused like an open the system refuses, so the same rule says when to try again: host_audio_open_due) */
+	if (host_external_audio_interrupted())
+	{
+		SDL_SetError("a system interruption holds the sound");
+		audio_open_result(0);
+		return 0;
+	}
+	binding = SDL_calloc(1, sizeof(*binding));
 	if (!binding)
 		return 0;
 	binding->callback = callback;
@@ -1509,6 +1616,7 @@ uint32_t host_sdl_open_audio_stream(uint32_t device, const void *spec, uint32_t 
 	pthread_cond_init(&binding->done, NULL);
 	stream = SDL_OpenAudioDeviceStream((SDL_AudioDeviceID)device, spec,
 		callback ? audio_callback : NULL, binding);
+	audio_open_result(stream != NULL);
 	if (stream)
 		host_audio_session_apply();
 	if (!stream)
@@ -1535,6 +1643,7 @@ uint32_t host_sdl_open_audio_stream(uint32_t device, const void *spec, uint32_t 
 			host_logf(HOST_LOG_INFO, "audio device timing: %s", granted);
 		}
 	}
+	audio_binding_measure(binding, stream);
 	/* the device starts paused, so no callback can run before this */
 	pthread_mutex_lock(&audio_life_lock);
 	binding->handle = handle_new(_handle_audio, stream);
@@ -2229,7 +2338,7 @@ static void menu_script_run(void)
 	if (!menu_script.loaded)
 	{
 		menu_script.loaded = 1;
-		menu_script.cursor = getenv("HALO_MENU_POINTER_SCRIPT");
+		menu_script.cursor = host_development_getenv("HALO_MENU_POINTER_SCRIPT");
 		menu_script_next();
 	}
 	menu_script.frame++;
@@ -2404,7 +2513,7 @@ static void event_script_run(void)
 	if (!event_script.loaded)
 	{
 		event_script.loaded = 1;
-		event_script.cursor = getenv("HALO_MENU_EVENT_SCRIPT");
+		event_script.cursor = host_development_getenv("HALO_MENU_EVENT_SCRIPT");
 		event_script_next();
 	}
 	event_script.frame++;

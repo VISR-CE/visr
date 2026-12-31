@@ -104,7 +104,7 @@ MUTANTS: dict[str, tuple[str, list[tuple[str, str]], list[str]]] = {
         "a deletion note that could not be written off is read again by the same engine, after the profile was made anew "
         "(an earlier build's note, which has no name: a named one is also known by it)",
         [("\t\tif (line[0] == '#')\n", "\t\tif (0)\n"),
-         ("\tif (engine->deletes_taken)\n\t{\n\t\t/* already read", "\tif (0)\n\t{\n\t\t/* already read")], SCENARIOS),
+         ("\twhile (engine->deletes_taken || deletes_read(engine, taken))", "\twhile (deletes_read(engine, taken))")], SCENARIOS),
     "older-delete-trusted": (
         "a saved game goes with its profile although an older build deleted it without looking",
         [("\treturn by[0] && (!strcmp(by, knew) || !strcmp(by, made));", "\treturn 1;")], SCENARIOS),

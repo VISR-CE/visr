@@ -96,6 +96,7 @@ NEUTRAL = {
     'host_config_real': 'return fallback;',
     'host_config_boolean': 'return fallback;',
     'host_config_integer': 'return fallback;',
+    'host_save_writer_wait': 'return 1;', # no writer, so nothing is left to wait for
 }
 
 # Non-void functions whose zero default is accepted. Any other non-void default prints its name and
@@ -103,7 +104,7 @@ NEUTRAL = {
 # the probe pass on a made-up zero. Add a name here only when zero is a sound answer for every probe.
 ZERO_OK = {
     'gpu_queue_eye_span_begin', 'gpu_queue_eye_span_end', 'host_stereo_replay_begin', 'host_stereo_replay_end',
-    'host_benchmark_running', 'host_device_profile_pending', 'host_external_active', 'host_perf_metal_dropped',
+    'host_benchmark_running', 'host_device_profile_pending', 'host_external_active', 'host_external_audio_interrupted', 'host_perf_metal_dropped',
     'host_stereo_entered', 'host_window_up', 'host_external_size', 'host_display_supports_portrait',
     'host_benchmark_presented', 'host_texture_upscale_first_run_phase', 'host_texture_upscale_enabled',
     'host_texture_upscale_busy', 'texture_refine_cancelled', 'host_config_profile_installed',

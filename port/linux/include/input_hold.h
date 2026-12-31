@@ -13,6 +13,11 @@ input_hold_apply is called once a poll with whether a screen holds the input:
   passes bytes already thresholded, so an analog trigger resting at 1-3 is up once the controls say it is).
 Inputs pressed while the screen is up are not touched here: the screen reads them (the keys drive the menus).
 
+input_hold_under is the same latch for a screen that lies under another one (the scores after a game under a dialog).
+Nothing under a screen goes back to it: every input down while it was covered, before the cover or since, stays out
+until it is let go of, because there one held button is a whole choice, not a movement to go on with. A cover that comes
+and goes between two polls is noted with input_hold_note_cover.
+
 Plain C with no game types, so a probe can run it. */
 #ifndef GAMEPAD_LATCH_H
 #define GAMEPAD_LATCH_H
@@ -25,6 +30,28 @@ struct input_hold
 	unsigned char entry[INPUT_HOLD_MAX];   /* down when the screen came up and not let go of since */
 	unsigned char latched[INPUT_HOLD_MAX]; /* pressed under the screen and not let go of since */
 };
+
+/* the inputs that are up are free again, and the held ones read as up */
+static inline void input_hold_filter(
+	struct input_hold *hold,
+	unsigned char *down,
+	int count)
+{
+	int index;
+
+	for (index = 0; index < count; index++)
+	{
+		if (!down[index])
+		{
+			hold->entry[index] = 0;
+			hold->latched[index] = 0;
+		}
+		else if (hold->entry[index] || hold->latched[index])
+		{
+			down[index] = 0;
+		}
+	}
+}
 
 static inline void input_hold_apply(
 	struct input_hold *hold,
@@ -52,18 +79,31 @@ static inline void input_hold_apply(
 		}
 		hold->screen_up = screen_up;
 	}
-	for (index = 0; index < count; index++)
+	input_hold_filter(hold, down, count);
+}
+
+static inline void input_hold_note_cover(
+	struct input_hold *hold)
+{
+	hold->screen_up = 1;
+}
+
+static inline void input_hold_under(
+	struct input_hold *hold,
+	unsigned char *down,
+	int count,
+	int covered)
+{
+	int index;
+
+	/* (covered at the last poll or since counts too: the press that took the cover away is down now) */
+	if (covered || hold->screen_up)
 	{
-		if (!down[index])
-		{
-			hold->entry[index] = 0;
-			hold->latched[index] = 0;
-		}
-		else if (hold->entry[index] || hold->latched[index])
-		{
-			down[index] = 0;
-		}
+		for (index = 0; index < count; index++)
+			hold->latched[index] = down[index] != 0;
 	}
+	hold->screen_up = covered != 0;
+	input_hold_filter(hold, down, count);
 }
 
 #endif

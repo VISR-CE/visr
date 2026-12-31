@@ -34,8 +34,8 @@ import xbox_menu_art
 from port_settings import apply_now_spinner_handlers
 # Shared geometry (rows, legend, value columns, dropdown) lives in menu_geometry.py, which also writes the
 # engine's menu_geometry.h.
-from menu_geometry import (TEXT_WHITE, COMFORTABLE_PITCH, DROPDOWN_PITCH, FIRST_ROW, LEGEND_Y,
-                           ROW_HEIGHT, RULE_Y)
+from menu_geometry import (CHEVRON_HEIGHT, CHEVRON_WIDTH, TEXT_WHITE, COMFORTABLE_PITCH, DROPDOWN_PITCH,
+                           FIRST_ROW, LEGEND_Y, ROW_HEIGHT, RULE_Y)
 
 ROOT = Path(__file__).resolve().parents[1]
 MENUS = ROOT / 'port/assets/menus'
@@ -1064,7 +1064,7 @@ def bitmap_document(assets, names):
     bitmap = ET.SubElement(root, 'bitmap', name=TITLE_ICON)
     ET.SubElement(bitmap, 'frame', png=f'{ART}/visr_title_icon.png', width=str(TITLE_ICON_SIZE),
                   height=str(TITLE_ICON_SIZE))
-    for name, width, height, count in [('dropdown_chevron', 12, 8, 1),
+    for name, width, height, count in [('dropdown_chevron', CHEVRON_WIDTH, CHEVRON_HEIGHT, 1),
                                         ('dropdown_check', 12, 12, 1),
                                         ('dropdown_panel', 165, 0, 7),
                                         ('slider_track', 1, 5, 1),

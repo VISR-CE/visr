@@ -142,15 +142,8 @@ def test_touch_legend_labels_have_minimum_tap_bounds(tmp_path):
         raise SkipTest("A C compiler is required for the legend tap probe")
     probe, binary = tmp_path / "legend.c", tmp_path / "legend"
     probe.write_text(program)
-    # Every UB check but shift-base: production ui_widget.c packs alpha as a signed 255 << 24; drop the exemption once
-    # that shift is unsigned.
-    cc.build([probe], output=binary, sanitize=True, options=["-fno-sanitize=shift-base"])
+    cc.build([probe], output=binary, sanitize=True)
     subprocess.run([str(binary)], check=True)
-
-
-def test_deleted_widget_keeps_no_caption_shift():
-    # the shift table is keyed by address, and the pool hands a freed address to the next screen
-    probe_source.assert_reaches(WIDGET, "ui_widget_delete", "ui_touch_legend_forget_caption_shift(", depth=0)
 
 
 SCROLL_ARROWS = ("scroll_up_arrow", "scroll_down_arrow")

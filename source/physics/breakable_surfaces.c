@@ -330,7 +330,18 @@ void breakable_surface_port_break(
 	scenario_location_from_point(&damage.location, epicenter);
 	breakable_surface_get(breakable_surface_index)->vitality = 0.0f;
 	BIT_VECTOR_SET_FLAG((long *)breakable_surface_flags_get(), breakable_surface_index, FALSE);
-	breakable_surface_effect(breakable_surface_index, &damage, breakable_surface->collision_surface_index);
+	if (csmemcmp(epicenter, &breakable_surface->centroid, sizeof(*epicenter)))
+		breakable_surface_effect(breakable_surface_index, &damage, breakable_surface->collision_surface_index);
+}
+
+void breakable_surfaces_port_restore(
+	void)
+{
+	boolean enabled = globals->enabled;
+
+	/* (a new map's, but for the scripts' switch) */
+	breakable_surfaces_initialize_for_new_map();
+	breakable_surfaces_enable(enabled);
 }
 
 /* ---------- private code */

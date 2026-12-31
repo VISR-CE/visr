@@ -516,10 +516,9 @@ def test_development_switches_are_read_only_inside_the_hooks_guard(path, switch)
     assert guarded and all(read for _, read in guarded)
 
 
-def hooks_guarded_reads(text, prefix):
-    """(line number, inside the guard) for each `getenv("<prefix>...")` of a C or Objective-C text: inside means
-    under an open "#ifdef HALO_DEVELOPMENT_HOOKS" (until its #else)."""
-    stack, reads = [], []
+def hooks_guarded_lines(text):
+    """The line numbers of a C or Objective-C text under an open "#ifdef HALO_DEVELOPMENT_HOOKS" (until its #else)"""
+    stack, guarded = [], set()
     for number, line in enumerate(text.splitlines(), 1):
         stripped = line.strip()
         if stripped.startswith('#if'):
@@ -528,9 +527,15 @@ def hooks_guarded_reads(text, prefix):
             stack[-1] = False
         elif stripped.startswith('#endif') and stack:
             stack.pop()
-        if f'getenv("{prefix}' in line:
-            reads.append((number, any(stack)))
-    return reads
+        if any(stack):
+            guarded.add(number)
+    return guarded
+
+
+def hooks_guarded_reads(text, prefix):
+    """(line number, inside the guard) for each `getenv("<prefix>...")` of a C or Objective-C text"""
+    guarded = hooks_guarded_lines(text)
+    return [(number, number in guarded) for number, line in enumerate(text.splitlines(), 1) if f'getenv("{prefix}' in line]
 
 
 def test_every_debug_switch_of_the_apple_hosts_is_read_only_inside_the_hooks_guard():

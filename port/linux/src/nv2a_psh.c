@@ -689,6 +689,14 @@ static const char *comparison_operator(unsigned long function)
 	}
 }
 
+int nv2a_pixel_shader_lighting(const struct nv2a_dialect *dialect, const struct nv2a_pixel_shader_key *key,
+	const DWORD **instructions, unsigned long *instruction_count, struct nv2a_lighting_slice *slice)
+{
+	uint64_t program_hash = ((uint64_t)key->lighting_program[1] << 32) | key->lighting_program[0];
+
+	return dialect->msl && program_hash && nv2a_lighting_find(program_hash, instructions, instruction_count, slice);
+}
+
 char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const struct nv2a_pixel_shader_key *key)
 {
 	const DWORD *state = key->combiner_state;
@@ -712,12 +720,8 @@ char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const stru
 		platform_log("pixel shader translated before the dialect was set");
 		return NULL;
 	}
-	if (dialect->msl && (key->lighting_program[0] || key->lighting_program[1]) &&
-		nv2a_lighting_find(((uint64_t)key->lighting_program[1] << 32) | key->lighting_program[0],
-			&lighting_instructions, &lighting_count, &slice))
-	{
+	if (nv2a_pixel_shader_lighting(dialect, key, &lighting_instructions, &lighting_count, &slice))
 		lighting = &slice;
-	}
 	if (dialect->msl)
 	{
 		nv2a_msl_prelude(&text, GPU_UNIFORM_PIXEL);

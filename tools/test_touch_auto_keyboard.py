@@ -521,7 +521,8 @@ def _text_field_probe(menu_text):
     grid = probe_source.region(MENU, "text_field_grid_state")
     names = ["text_field_grid_saved", "text_field_grid_canceled", "text_field_start", "text_field_begin",
              "text_field_begin_masked", "text_field_end", "text_field_insert",
-             "text_field_editing", "ui_widget_port_text_editing", "ui_widget_port_widget_deleted"]
+             "text_field_editing", "ui_widget_port_text_editing", "chip_binding_let_go", "text_field_let_go",
+             "ui_widget_port_widget_deleted"]
     return r'''
 #include <assert.h>
 #include <stddef.h>
@@ -537,6 +538,7 @@ typedef unsigned short word;
 #define TEXT_FIELD_LENGTH 256
 ''' + probe_source.macro_in(probe_source.read(HEADER), "VIRTUAL_KEYBOARD_FIELD_LENGTH", HEADER) + r'''
 struct widget_instance { const char *name; };
+''' + probe_source.read("port/linux/include/ui_widget_kept.h") + r'''
 struct key_stroke { int key; };
 static int touch, keyboard, tv;
 static const char *fake_env(const char *name) { (void)name; return tv ? "1" : NULL; }
@@ -856,20 +858,3 @@ def test_grid_capacity_check_finds_a_field_past_the_grid():
     _, _, over = _grid_capacity_findings(menu_text, probe_source.read(HEADER))
     assert ("multiplayer.game_password", "PASSWORD_LENGTH") in over, over
     assert ('""', "PASSWORD_LENGTH") in over, over
-
-
-def test_every_kept_widget_is_let_go_when_it_is_deleted():
-    """Bug class: a pointer kept to a deleted widget, whose memory the next screen's widgets reuse. Every widget the
-    menu code keeps in file-scope state is named, by its state and member, in the engine's deletion hook."""
-    text = probe_source.read(MENU)
-    kept = {(name, member) for name, _, _, body in probe_source.static_variables_in(text)
-            for member in probe_source.members_in(body, "struct widget_instance")}
-    kept |= {(name.split("=")[0].strip(), "")
-             for name in probe_source.members_in(text, "static struct widget_instance")}
-    kept.discard(("last_screen", ""))  # only compared with the current screen's address, never read through
-    assert {("text_field", "row"), ("map_list", "grid_list"), ("chip_bindings", "row")} <= kept
-    hook = probe_source.function(ROOT / MENU, "ui_widget_port_widget_deleted")
-    hook += probe_source.function(ROOT / MENU, "text_field_editing")
-    missed = [f"{name}.{member}" for name, member in sorted(kept)
-              if not re.search(rf"\b{name}(?:\[\w+\])?" + (rf"\.{member}\b" if member else r"\b"), hook)]
-    assert not missed, missed

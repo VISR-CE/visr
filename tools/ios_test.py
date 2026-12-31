@@ -305,7 +305,7 @@ probe('gamepad-seats-probe', ['port/ios/tests/gamepad_seats_probe.c'],
 # player one's merged pad (host_gamepad_merge.h) with real SDL virtual pads: its ports, and its shared
 # state read on other threads while enumerations change it, under the thread sanitizer too
 for sanitizer in ('thread', 'address,undefined'):
-    probe('gamepad-merge-probe', ['port/ios/tests/gamepad_merge_probe.c'],
+    probe('gamepad-merge-probe', ['port/ios/tests/gamepad_merge_probe.c', 'port/ios/host/host_pad_latch.c'],
         flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', f'-fsanitize={sanitizer}', '-Iport/ios/host',
         *sdl_flags])
 # the Apple TV's merged pad (host_tv.m): the Siri Remote's latches and the text dialog's gate, extracted from the
@@ -327,7 +327,10 @@ for sanitizer in ('thread', 'address,undefined'):
         f'-I{BUILD}', *sdl_headers])
 probe('audio-probe', ['port/ios/tests/audio_probe.c'],
     flags=['-O2', '-DHALO_IOS=1', '-Iport/ios/host', '-Iport/ios/host', '-Iport/runtime/include', '-Wl,-dead_strip',
-    *sdl_flags])
+    *sdl_flags], run=False)
+# once with each audio.worker_priority
+for priority in ('interactive', 'realtime', 'default'):
+    execute([BUILD / 'audio-probe'], env={**os.environ, 'HALO_AUDIO_WORKER_PRIORITY': priority})
 # the stream table shared by the game thread and main (host_sdl.c, audio_life_lock), under the thread sanitizer
 probe('audio-life-probe', ['port/ios/tests/audio_life_probe.c'], includes=['port/ios/host', 'port/runtime/include', *sdl['includes']],
     defines=['HALO_IOS=1'], libs=sdl['libs'], options=['-O1', '-g', '-fsanitize=thread', '-Wl,-dead_strip', *sdl['options']])
@@ -654,6 +657,9 @@ probe('socket-revival-probe', ['port/ios/tests/socket_revival_probe.c', 'port/io
 # a router's forwarding on Apple devices (host_natpmp_packets.c): NAT-PMP's and PCP's requests and answers
 probe('natpmp-probe', ['port/ios/tests/natpmp_probe.c', 'port/ios/host/host_natpmp_packets.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host'])
+# a forwarding asked of a stand-in router (host_natpmp.c): a private internet address is refused, its mapping removed
+probe('natpmp-router-probe', ['port/ios/tests/natpmp_router_probe.c', 'port/ios/host/host_natpmp_packets.c'],
+    includes=['port/ios/host'], sanitize=True, options=['-O2'])
 # internet play's away notice (p2p_away.h): the packet an app in the background sends its peers and when a wait is up
 probe('away-probe', ['port/ios/tests/away_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/src'])
@@ -1224,6 +1230,10 @@ probe('projectile-offset-probe', ['port/ios/tests/projectile_offset_probe.c'],
 # fallback and each frame's reset (the probe includes port/linux/game/hud_group.c)
 probe('hud-group-probe', ['port/ios/tests/hud_group_probe.c'],
     flags=['-O2', '-fsanitize=address,undefined', '-Iport/linux/src'])
+# the session tick rate rule (setting, device cap, frame rate, host offer, recording rate, the
+# original look), this build's limit of 30 and the fast-step length (the probe includes
+# port/linux/game/tick_rate.c)
+probe('tick-rate-probe', ['port/ios/tests/tick_rate_probe.c'], sanitize=True)
 # and the call sites the probe can't see: every crosshair draw goes through the reticle's
 # redirect, and each group's drawing function opens its span
 weapon_source = (ROOT / 'source/interface/hud_weapon.c').read_text()

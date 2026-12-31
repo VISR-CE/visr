@@ -18,6 +18,7 @@
 #include "host_audio_output.h"
 #include "host_config.h"
 #include "host_player_text.h"
+#include "host_development_env.h"
 
 static struct host_touch_replay_gate replay_gate;
 static void touch_replay_ui_update(void);
@@ -31,7 +32,7 @@ app launch on, the controls stay hidden and take no touches */
 static atomic_int gameplay_active;
 static BOOL touch_overlay_off(void) { return atomic_load(&menu_up)!=0||atomic_load(&gameplay_active)==0; }
 int host_ios_touch_blocked(void) { return host_touch_replay_blocked(&replay_gate); }
-/* a press of Start the host makes (host_ios_touch_pause) */
+/* a press of Start the host makes (host_ios_touch_pause; 1 if it pressed, 0 under a replay) */
 static struct host_touch_latch pause_latch;
 static struct host_touch_latch button_latches[SDL_GAMEPAD_BUTTON_COUNT];
 static struct host_touch_latch trigger_latches[2];
@@ -40,7 +41,11 @@ int host_ios_app_on_mac(void)
     if(@available(iOS 14.0,*)) return NSProcessInfo.processInfo.isiOSAppOnMac?1:0;
     return 0;
 }
-void host_ios_touch_pause(void) { if (!host_touch_replay_blocked(&replay_gate)) host_touch_latch_press(&pause_latch); }
+int host_ios_touch_pause(void) {
+    if (host_touch_replay_blocked(&replay_gate)) return 0;
+    host_touch_latch_press(&pause_latch);
+    return 1;
+}
 static SDL_Joystick *touch_joystick;
 /* the touch controls' pad and the hardware controller it merges (host_gamepad_merge.h) */
 static struct host_gamepad_merge merge;
@@ -89,6 +94,7 @@ static SDL_Gamepad *primary_pad(void) { return host_gamepad_merge_primary(&merge
 SDL_Gamepad *host_ios_gamepad_physical(SDL_Gamepad *pad) {
     return host_gamepad_merge_is_virtual(&merge,pad) ? (!atomic_load(&glyph_touch_active)?primary_pad():NULL) : pad;
 }
+uint32_t host_ios_gamepad_id(SDL_Gamepad *pad) { return host_gamepad_merge_hardware_id(&merge,pad); }
 int host_ios_gamepad_type(SDL_Gamepad *pad) {
     /* Keep the shared touch/hardware controller in the first recognized port. */
     return host_gamepad_merge_is_virtual(&merge,pad)?SDL_GAMEPAD_TYPE_XBOX360:SDL_GetGamepadType(pad);
@@ -160,18 +166,24 @@ void host_ios_touch_frame(void) {
         else host_touch_latch_frame(&trigger_latches[i]);
     }
 }
+/* Lets go of everything the player's fingers hold. The host's own press of Start is not a touch and stays: the app
+   resigning asks for both this and that press (host_lifecycle.m) in one turn of the run loop, in either order. */
 void host_ios_touch_reset(void) {
     for(int i=0;i<SDL_GAMEPAD_BUTTON_COUNT;i++)atomic_store(&button_latches[i].state,0);
     for(int i=0;i<2;i++)atomic_store(&trigger_latches[i].state,0);
-    atomic_store(&pause_latch.state,0);
     for(int i=0;i<SDL_GAMEPAD_BUTTON_COUNT;i++)button_state(i,NO);
     for(int i=0;i<SDL_GAMEPAD_AXIS_COUNT;i++)axis_state(i,i>=SDL_GAMEPAD_AXIS_LEFT_TRIGGER?-1:0);
     host_pad_latch_reset();
 }
+/* a replay owns the pad: nothing pressed before it, the host's Start included, reaches it */
+static void touch_replay_reset(void) {
+    host_ios_touch_reset();
+    atomic_store(&pause_latch.state,0);
+}
 
 void host_touch_replay_active(int active) {
     host_menu_pointer_block(active);
-    if(host_touch_replay_set(&replay_gate,active,host_ios_touch_reset))
+    if(host_touch_replay_set(&replay_gate,active,touch_replay_reset))
         dispatch_async(dispatch_get_main_queue(),^{ touch_replay_ui_update(); });
 }
 
@@ -181,7 +193,7 @@ void host_touch_replay_active(int active) {
 @end
 /* HALO_TOUCH_LATENCY=1: how long UIKit took to hand each press and lift to the controls (the touch's own timestamp against now),
    and the longest stall of the main run loop every 5 s, so touch lag can be told apart from slow frames. */
-static int touch_latency_enabled(void) {static int on=-1;if(on<0)on=getenv("HALO_TOUCH_LATENCY")!=NULL;return on;}
+static int touch_latency_enabled(void) {static int on=-1;if(on<0)on=host_development_getenv("HALO_TOUCH_LATENCY")!=NULL;return on;}
 static void touch_latency_log(const char *what,UITouch *touch) {
     if(!touch_latency_enabled())return;
     host_logf(HOST_LOG_INFO,"touch latency: %s delivered %.1f ms after the touch",what,(NSProcessInfo.processInfo.systemUptime-touch.timestamp)*1000);
@@ -367,7 +379,7 @@ static void touch_latency_watch(void) {
     self.controllerHidden=YES;[self applyVisibility];
 }
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    if(getenv("HALO_TOUCH_DEBUG")){CGPoint p=[touches.anyObject locationInView:self];fprintf(stderr,"halo-ios: host_touch began %.1f,%.1f menu_up=%d hidden=%d\n",p.x,p.y,(int)atomic_load(&menu_up),(int)self.controllerHidden);}
+    if(host_development_getenv("HALO_TOUCH_DEBUG")){CGPoint p=[touches.anyObject locationInView:self];fprintf(stderr,"halo-ios: host_touch began %.1f,%.1f menu_up=%d hidden=%d\n",p.x,p.y,(int)atomic_load(&menu_up),(int)self.controllerHidden);}
     if(self.laptop)return;
     /* a tap on a menu is the menu's (host_menu_pointer.m); it does not bring the controls back */
     if(touch_overlay_off())return;
@@ -396,7 +408,7 @@ static void touch_latency_watch(void) {
     self.posturePause.hidden=!host_touch_posture_pause_shown(self.laptop,pauses,
         self.posturePause.bounds.size.width,self.posturePause.bounds.size.height);
 }
-- (void)posturePausePressed { host_ios_touch_pause(); }
+- (void)posturePausePressed { (void)host_ios_touch_pause(); }
 - (void)updatePosture {
     struct host_posture_layout layout;
     host_posture_layout_snapshot(&layout);
@@ -457,7 +469,7 @@ static void touch_latency_watch(void) {
     self.fovButton.frame=CGRectMake(CGRectGetMidX(r)-30,bottom-30,60,30);
 }
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
-    if(getenv("HALO_TOUCH_DEBUG"))fprintf(stderr,"halo-ios: host_touch hittest %.1f,%.1f\n",point.x,point.y);
+    if(host_development_getenv("HALO_TOUCH_DEBUG"))fprintf(stderr,"halo-ios: host_touch hittest %.1f,%.1f\n",point.x,point.y);
     if(self.laptop)return YES; /* Swallow picture, fold and flat-half touches. */
     if(host_touch_replay_blocked(&replay_gate) || touch_overlay_off())return NO;
     if(self.controllerHidden)return YES;   /* a touch brings the overlay back (touchesBegan:) */

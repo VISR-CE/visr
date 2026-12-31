@@ -340,6 +340,8 @@ struct device
 	int end_after_write;               /* 1: the app ends as soon as the next local change is made (device_ends_there) */
 	struct snapshot_file before[64];
 	int before_count;
+	char removing[16][512]; /* the slots announced since device_write_begin (device_slot_removing) */
+	int removing_count;
 };
 
 static uint8_t *file_bytes(const char *path, size_t *size)
@@ -415,7 +417,33 @@ static int device_write_begin(void *context)
 	if (device->game_started)
 		return 0;
 	snapshot(device, device->before, &device->before_count);
+	device->removing_count = 0;
 	return 1;
+}
+
+/* a slot is announced while it still has every file it had */
+static void device_slot_removing(void *context, const char *folder)
+{
+	struct device *device = context;
+	static struct snapshot_file now[64];
+	int now_count;
+
+	assert(device->removing_count < 16 && strlen(folder) + 2 < sizeof(device->removing[0]));
+	snprintf(device->removing[device->removing_count++], sizeof(device->removing[0]), "%s/", folder);
+	snapshot(device, now, &now_count);
+	for (int i = 0; i < device->before_count; i++)
+	{
+		int there = strncmp(device->before[i].path, folder, strlen(folder)) != 0;
+
+		for (int j = 0; j < now_count && !there; j++)
+			there = !strcmp(now[j].path, device->before[i].path);
+		if (!there)
+		{
+			fprintf(stderr, "cloud_saves_probe: %s: [%s] %s went before its folder was announced\n", test_name,
+				device->label, device->before[i].path);
+			exit(1);
+		}
+	}
 }
 
 /* the first rule: what changed or went away was in the cloud, or held nothing */
@@ -423,7 +451,7 @@ static void device_write_end(void *context)
 {
 	struct device *device = context;
 	static struct snapshot_file after[64];
-	int after_count, i, j;
+	int after_count, i, j, k;
 
 	if (device->end_after_write)
 	{
@@ -443,7 +471,19 @@ static void device_write_end(void *context)
 	{
 		const struct snapshot_file *file = &device->before[i];
 		char key[CLOUD_NAME_SIZE + CLOUD_HASH_SIZE];
+		size_t slot = (size_t)(strrchr(file->path, '/') - file->path) + 1;
 
+		/* a slot with nothing left was announced first (local_slot_removing) */
+		for (j = 0; j < after_count && strncmp(after[j].path, file->path, slot); j++)
+			;
+		for (k = 0; k < device->removing_count && strncmp(device->removing[k], file->path, slot); k++)
+			;
+		if (j == after_count && k == device->removing_count)
+		{
+			fprintf(stderr, "cloud_saves_probe: %s: [%s] %s was removed and its folder was never announced\n", test_name,
+				device->label, file->path);
+			exit(1);
+		}
 		for (j = 0; j < after_count; j++)
 			if (!strcmp(after[j].path, file->path) && !strcmp(after[j].hash, file->hash))
 				break;
@@ -489,6 +529,7 @@ static struct cloud_config device_config(struct device *device)
 	config.log = device_log;
 	config.local_write_begin = device_write_begin;
 	config.local_write_end = device_write_end;
+	config.local_slot_removing = device_slot_removing;
 	config.random = device_random;
 	return config;
 }
@@ -1730,6 +1771,24 @@ static void test_delete_noted_before_a_crash(void)
 	device_end(&a); device_end(&b);
 }
 
+/* The profile is deleted in a run that does not sync: no engine, and only the note says so to the launch that does. */
+static void test_deleted_in_a_run_without_an_engine(void)
+{
+	struct device a, b;
+
+	two_in_step(&a, &b);
+	cloud_engine_destroy(a.engine);
+	a.engine = NULL;
+	game_deletes(&a, SLOT);
+	CHECK(!cloud_is_deleted("slot-" SLOT));
+	device_start(&a);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE);
+	CHECK(cloud_is_deleted("slot-" SLOT) && !has_file(&a, SLOT, "blam.sav"));
+	/* the other device takes it as the deletion it is */
+	CHECK(launch(&b) == CLOUD_STATE_IDLE && !has_file(&b, SLOT, "blam.sav"));
+	device_end(&a); device_end(&b);
+}
+
 /* the pass that runs while the game is in the middle of writing its note of a deletion */
 static struct device *pass_in_the_write;
 static pthread_t pass_thread;
@@ -1774,6 +1833,29 @@ static void test_deleted_while_a_pass_takes_the_notes(void)
 	/* the note is either in that pass or in the next one, and the save does not come back */
 	CHECK(launch(&a) == CLOUD_STATE_IDLE);
 	CHECK(cloud_is_deleted("slot-" SLOT) && !has_file(&a, SLOT, "blam.sav"));
+	device_end(&a); device_end(&b);
+}
+
+/* The app ended between taking a note and removing it, and by the next launch the player had deleted another profile: the
+   older note must not hide the newer one from the launch's pass. */
+static void test_deleted_behind_a_note_an_ended_app_had_taken(void)
+{
+	struct device a, b;
+	char path[600], taken[600];
+
+	two_in_step(&a, &b);
+	put_profile(&a, SLOT2, "Bravo", 1, 1, 100);
+	CHECK(running(&a) == CLOUD_STATE_IDLE && launch(&b) == CLOUD_STATE_IDLE && has_file(&b, SLOT2, "blam.sav"));
+	snprintf(path, sizeof(path), "%s.deleted", a.state_path);
+	snprintf(taken, sizeof(taken), "%s.deleted.taken", a.state_path);
+	game_deletes(&a, SLOT2);
+	/* the note, as the ended app leaves it */
+	CHECK(rename(path, taken) == 0);
+	game_deletes(&a, SLOT);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE);
+	CHECK(!has_file(&a, SLOT, "blam.sav") && !has_file(&a, SLOT2, "blam.sav"));
+	CHECK(cloud_is_deleted("slot-" SLOT) && cloud_is_deleted("slot-" SLOT2));
+	CHECK(access(path, F_OK) != 0 && access(taken, F_OK) != 0);
 	device_end(&a); device_end(&b);
 }
 
@@ -2880,6 +2962,8 @@ int main(int argc, char **argv)
 		{ "a newer format", test_newer_format },
 		{ "a delete reaches the others", test_delete_reaches_the_others },
 		{ "a delete noted before a crash", test_delete_noted_before_a_crash },
+		{ "deleted in a run without an engine", test_deleted_in_a_run_without_an_engine },
+		{ "deleted behind a note an ended app had taken", test_deleted_behind_a_note_an_ended_app_had_taken },
 		{ "a delete loses to newer progress", test_delete_loses_to_newer_progress },
 		{ "deleted but played elsewhere", test_deleted_but_played_elsewhere },
 		{ "made again after a delete", test_made_again_after_delete },

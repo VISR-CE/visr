@@ -45,9 +45,7 @@ def test_no_host_read_takes_a_variable_context_key_from_the_base_configuration()
 GUEST_READ = re.compile(r'\bconfig_(?:integer|string|boolean|real|text)\s*\(\s*"([^"]+)"')
 # (file, key): guest reads of the base value on purpose, or recorded in known-bugs.md
 GUEST_ALLOWED = {("port/linux/src/d3d8_device.c", "display.frame_rate"),    # gpu_initialize's flags, once at launch
-                 ("port/linux/src/d3d8_device.c", "display.render_scale"),  # the render-scale chord's starting value
-                 # benchmark labels: known-bugs.md, Nov 24 (they name the base shadow size)
-                 ("port/linux/src/benchmark_suite.c", "display.shadow_map_size")}
+                 ("port/linux/src/d3d8_device.c", "display.render_scale")}  # the render-scale chord's starting value
 
 
 def guest_sources():

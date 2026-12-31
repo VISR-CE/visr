@@ -1,5 +1,6 @@
 /* The device benchmark's plan (benchmark_plan.h): which run comes next. */
 #include "benchmark_plan.h"
+#include "../linux/src/config_number_text.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,13 +52,13 @@ int benchmark_scene_from_route(const char *text, const char *recording, struct b
     if (route_value(text, "players", number, sizeof(number)) && atol(number) != 1) return 0;
     if (!route_value(text, "scene", route->id, sizeof(route->id)) || !*route->id)
         snprintf(route->id, sizeof(route->id), "%s", recording);
-    route->scene.lead = route_value(text, "lead", number, sizeof(number)) ? atof(number) : 0.0;
-    route->scene.seconds = route_value(text, "window", number, sizeof(number)) ? atof(number) : 0.0;
+    route->scene.lead = route_value(text, "lead", number, sizeof(number)) ? config_number(number) : 0.0;
+    route->scene.seconds = route_value(text, "window", number, sizeof(number)) ? config_number(number) : 0.0;
     route->scene.kind = route_value(text, "kind", kind, sizeof(kind)) && !strcmp(kind, "cutscene") ? BENCHMARK_SCENE_CUTSCENE :
         BENCHMARK_SCENE_GAMEPLAY;
     route->scene.heavy = route->scene.kind == BENCHMARK_SCENE_GAMEPLAY &&
         !(route_value(text, "heavy", number, sizeof(number)) && !strcmp(number, "false"));
-    route->scene.enemy_multiplier = route_value(text, "enemy_multiplier", number, sizeof(number)) ? atof(number) : 0.0;
+    route->scene.enemy_multiplier = route_value(text, "enemy_multiplier", number, sizeof(number)) ? config_number(number) : 0.0;
     if (route->scene.enemy_multiplier != 0.0 && !(route->scene.enemy_multiplier >= 1.0 && route->scene.enemy_multiplier <= 8.0))
         return 0;
     if (!benchmark_staging_route(text, &route->scene.staging, &route->scene.staging_tick, &route->scene.staging_segment) ||
@@ -92,7 +93,7 @@ int benchmark_scene_from_route(const char *text, const char *recording, struct b
                     if (strlen(entry) == kind_length && !strncmp(entry, route->anchor, kind_length) &&
                         ((colon[1] >= '0' && colon[1] <= '9') ? !strcmp(number, colon + 1) :
                             (script && !strcmp(script, colon + 1)))) {
-                        route->scene.anchor_seconds = atof(tick) / 30.0;
+                        route->scene.anchor_seconds = config_number(tick) / 30.0;
                         route->scene.anchor = route->anchor;
                         break;
                     }

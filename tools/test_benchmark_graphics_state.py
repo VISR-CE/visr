@@ -110,10 +110,19 @@ def test_report_validator_accepts_exactly_what_the_suite_emits(tmp_path):
     # snapshot, so device reports carried no drawn state at all. The key list now lives once in graphics_capture.h;
     # this runs the validator on the real emitter output and fails when the two disagree again.
     header = (ROOT / "port/runtime/graphics_capture.h").read_text()
-    keys = set(re.findall(r'X\("(\w+)"', header[header.index("GRAPHICS_CAPTURE_RENDERER_STATE_KEYS(X)"):]))
+    def listed(*names):
+        # A list ends at its first line without a continuation.
+        return {key for name in names
+                for key in re.findall(r'X\("(\w+)"', re.search(rf"define {name}\(X\)((?:.*\\\n)+.*)", header)[1])}
+    keys = listed("GRAPHICS_CAPTURE_RENDERER_STATE_KEYS", "GRAPHICS_CAPTURE_DRAWN_FLAGS")
+    overrides = listed("GRAPHICS_CAPTURE_OVERRIDE_NUMBERS", "GRAPHICS_CAPTURE_OVERRIDE_DETAILS")
+    assert keys and overrides
     emitted = emitted_snapshots(tmp_path)
     for line in emitted:
-        assert set(json.loads(line)["renderer_state"]) == keys
+        snapshot = json.loads(line)
+        assert set(snapshot) == listed("GRAPHICS_CAPTURE_SNAPSHOT_KEYS")
+        assert set(snapshot["renderer_state"]) == keys
+        assert set(snapshot["applied_overrides"]) == overrides
     if sys.platform != "darwin" or not shutil.which("xcrun"):
         pytest.skip("The report validator requires Foundation")
     validator = source.region("port/ios/host/host_benchmark.m", "graphics-validator")
@@ -136,6 +145,23 @@ int main(int argc, char **argv) { @autoreleasepool {
         assert(!graphics_snapshot_valid(broken));
         [renderer removeObjectForKey:@"traced_shadows"]; renderer[@"ambient_occlusion"] = @NO;
         broken[@"renderer_state"] = renderer;
+        assert(!graphics_snapshot_valid(broken));
+        /* no key of any object may be missing, or hold a value of another type */
+        for (NSString *object in @[@"", @"applied_overrides", @"renderer_state"]) {
+            NSDictionary *whole = object.length ? snapshot[object] : snapshot;
+            for (NSString *key in whole) for (int missing = 0; missing < 2; missing++) {
+                NSMutableDictionary *part = [whole mutableCopy];
+                if (missing) [part removeObjectForKey:key]; else part[key] = @[];
+                broken = [snapshot mutableCopy];
+                if (object.length) broken[object] = part; else broken = part;
+                assert(!graphics_snapshot_valid(broken));
+            }
+        }
+        /* schema 1 had neither object; nothing writes it */
+        broken = [snapshot mutableCopy];
+        broken[@"schema"] = @1;
+        assert(!graphics_snapshot_valid(broken));
+        [broken removeObjectForKey:@"applied_overrides"]; [broken removeObjectForKey:@"renderer_state"];
         assert(!graphics_snapshot_valid(broken));
     }
 } return 0; }

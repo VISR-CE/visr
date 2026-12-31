@@ -2367,9 +2367,13 @@ static boolean main_coop_host_revert(
 	network_objects_coop_reverting(); /* port: preserve pre-load unit lifetimes */
 	network_coop_reverting(); /* port: and who is playing */
 	game_state_revert();
-	network_coop_reverted(now);
 	ui_widgets_disable_pause_game(30);
-	return game_state_port_saved_game_valid();
+	/* a checkpoint that could not be read moved nothing: the clients must not
+	be told of a revert, or have a world they already hold sent again */
+	if (!game_state_port_saved_game_valid())
+		return FALSE;
+	network_coop_reverted(now);
+	return TRUE;
 }
 
 static boolean main_coop_host(
