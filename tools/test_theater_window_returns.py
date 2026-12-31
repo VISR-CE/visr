@@ -436,16 +436,26 @@ def test_the_probe_sees_the_old_behavior(tmp_path, edit, case):
 @needs_apple
 def test_the_game_is_asked_to_quit_and_not_cut_off(tmp_path):
     """Giving up on the window goes the way of a closed window: the game gets its quit event and saves. Without
-    the game thread there is nobody to ask, and the app exits."""
+    the game thread there is nobody to ask, and the app exits: once, also when the exit's own waits run the
+    main run loop and the window is given up on, or closes, during them."""
     path = tmp_path / 'quit.c'
-    path.write_text('''#include <stdlib.h>
+    path.write_text('''#include <stdatomic.h>
+#include <stdlib.h>
 #define HOST_LOG_INFO 4
 #define host_logf(...) ((void)0) /* fake: the log is not under test */
 static int thread, asked, exited;
+static atomic_int exit_begun;
+void host_game_quit(const char *why);
 static int host_game_thread_enabled(void) { return thread; } /* fake: the setting, chosen by the test */
 static void quit_request(void) { asked++; }                  /* fake: counts the quit events */
-static void host_exit(int code) { exited += !code; }         /* fake: the probe must outlive the exit */
-''' + source.function(HOST_MAIN, 'host_game_quit') + '''
+/* fake: the probe must outlive the exit; its waits bring another reason to leave */
+static void host_exit(int code)
+{
+	atomic_store(&exit_begun, 1);
+	if (++exited == 1 && !code)
+		host_game_quit("during the exit");
+}
+''' + source.function(HOST_MAIN, 'host_exit_once') + source.function(HOST_MAIN, 'host_game_quit') + '''
 int main(void)
 {
 	thread = 1;

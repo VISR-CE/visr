@@ -159,7 +159,7 @@ void host_fatal(const char *format,...) {
 /* the exit is under way: its waits can run the main run loop, and with it another block that means to leave */
 static atomic_int exit_begun;
 /* leaves from a block on the main queue or a notification, unless the app is leaving already */
-static void exit_once(int code) {
+void host_exit_once(int code) {
     if (!atomic_load(&exit_begun)) host_exit(code);
 }
 void host_exit(int code) {
@@ -168,7 +168,7 @@ void host_exit(int code) {
 #if TARGET_OS_VISION
         host_theater_frame_end_if_owner();  /* an open Compositor frame is ended before the game parks */
 #endif
-        host_main_async(^{ exit_once(code); });
+        host_main_async(^{ host_exit_once(code); });
         /* Leave guest state parked while main finishes shutdown callbacks. */
         for (;;) pause();
     }
@@ -438,14 +438,14 @@ void host_extra_scene_test(void) {
 static void quit_request(void) {
     SDL_Event event={.type=SDL_EVENT_QUIT};
     SDL_PushEvent(&event);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{exit_once(0);});
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{host_exit_once(0);});
 }
 /* with the game thread the app is not torn down here, under a Compositor frame that thread may hold open: the game is
    asked to quit, as on the Mac */
 void host_game_quit(const char *why) {
     host_logf(HOST_LOG_INFO,"quit: %s",why);
     if(host_game_thread_enabled())quit_request();
-    else exit_once(0);
+    else host_exit_once(0);
 }
 #endif
 #if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC
