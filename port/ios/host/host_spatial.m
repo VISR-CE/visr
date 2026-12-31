@@ -506,6 +506,19 @@ queues the result) */
 	});
 }
 
+/* a fresh try for each controller that has no accessory: what kept it from one has changed */
+- (void)loadAgain:(const char *)now
+{
+	for (HostSpatialController *entry in controllers)
+		if (!entry.accessory && !entry.loading)
+		{
+			host_logf(HOST_LOG_INFO, "spatial: loading " HOST_LOG_PRIVATE " again now that %s",
+				controller_name(entry.controller), now);
+			entry.attempts = 0;
+			[self load:entry];
+		}
+}
+
 - (void)loaded:(HostSpatialEvent *)event
 {
 	HostSpatialController *entry = [self entryFor:event.controller];
@@ -579,6 +592,9 @@ queues the result) */
 		host_spatial_rumble_attach(entry.hand, nil);
 	}
 	[controllers removeObject:entry];
+	/* a second controller for the hand was passed over while this one held it */
+	if (entry.accessory)
+		[self loadAgain:"a hand is free"];
 	[self publishOwnership];
 }
 
@@ -600,14 +616,7 @@ queues the result) */
 		host_logf(HOST_LOG_INFO, "spatial: accessory tracking allowed");
 		/* a load that failed before the permission (if loading needs it)
 		gets a fresh try */
-		for (HostSpatialController *entry in controllers)
-			if (!entry.accessory && !entry.loading)
-			{
-				host_logf(HOST_LOG_INFO, "spatial: loading " HOST_LOG_PRIVATE " again now that tracking is allowed",
-					controller_name(entry.controller));
-				entry.attempts = 0;
-				[self load:entry];
-			}
+		[self loadAgain:"tracking is allowed"];
 		return;
 	}
 	if (event.status == ar_authorization_status_not_determined)
