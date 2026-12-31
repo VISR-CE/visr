@@ -1,4 +1,5 @@
 #include "host_posture_layout.h"
+#include "host_development_env.h"
 #include <TargetConditionals.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -54,7 +55,7 @@ void host_posture_poll(void)
         /* Debug only: the simulator cannot fold, so VISR_POSTURE_OVERRIDE=laptop-l
            (passed as SIMCTL_CHILD_VISR_POSTURE_OVERRIDE) fakes a half-open laptop L
            with a 10 pt division across the middle. */
-        const char *forced = getenv("VISR_POSTURE_OVERRIDE");
+        const char *forced = host_development_getenv("VISR_POSTURE_OVERRIDE");
         if (forced && strcmp(forced, "laptop-l") == 0 && in.view_width > 0 && in.view_height > 0) {
             in.hinge.available = 1;
             in.hinge.status = HOST_HINGE_PARTIALLY_OPEN;

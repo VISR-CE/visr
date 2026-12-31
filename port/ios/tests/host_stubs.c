@@ -2102,6 +2102,8 @@ __attribute__((weak)) const struct metal_gate * metal_gate(void)
 { fprintf(stderr, "host_stubs: probe called metal_gate without defining it\n"); abort(); }
 __attribute__((weak)) void metal_gate_adopt_facts(const struct metal_gate_facts *facts)
 { }
+__attribute__((weak)) int natpmp_address_is_private(uint32_t address)
+{ fprintf(stderr, "host_stubs: probe called natpmp_address_is_private without defining it\n"); abort(); }
 __attribute__((weak)) int natpmp_address_request(unsigned char *packet)
 { fprintf(stderr, "host_stubs: probe called natpmp_address_request without defining it\n"); abort(); }
 __attribute__((weak)) int natpmp_address_response(const unsigned char *packet, int size, int *result, uint32_t *external_address)

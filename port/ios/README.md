@@ -307,6 +307,12 @@ runs at the size the scene is rendered at, before the HUD and menus are
 drawn, so they are never blurred. It is off by default; the Apple TV HD's
 device profile turns FXAA on.
 
+A value the GPU cannot run falls back to the nearest one it can, and the log
+names both. Multisampling (`"msaa2x"`, `"msaa4x"`, `"msaa8x"`) needs an A12 or
+newer chip or a Mac. On an older chip it becomes the device profile's own
+filter, or FXAA when the profile does not name one. `config.toml` keeps the
+value you wrote, so it works again on a device that can run it.
+
 The renderer preserves the selected aspect ratio and caps the render size to
 the drawable and GPU texture limit. Existing configuration files without
 `render_height` automatically use native resolution. Anti-aliasing and an
@@ -737,7 +743,7 @@ default size), follows the window when it's resized, and is letterboxed at 16:9;
   (needs a paid developer team), which signs with that entitlement. The build
   always signs with `increased-memory-limit`. `HALO_ARENA_SHORT=1` in the app's
   environment (`mac_run.py run --app-env HALO_ARENA_SHORT=1`) skips the 4 GB
-  attempts, to test the shorter reservation on a device that would grant 4 GB, and
+  attempts in a development build, to test the shorter reservation on a device that would grant 4 GB, and
   `HALO_ARENA_UNALIGNED=1` places the arena 0x7FFFC000 past a multiple of 4 GB, to test an unaligned arena
   on a device that would grant an aligned one.
 

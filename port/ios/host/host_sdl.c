@@ -60,6 +60,7 @@ so the audio callback is handed to a thread that has one.
 #include "halo_pointer_gate.h"
 #include "host_menu_pointer.h"
 #include "host_menu_gaze.h"
+#include "host_development_env.h"
 
 #define HANDLE_COUNT 256
 
@@ -2339,7 +2340,7 @@ static void menu_script_run(void)
 	if (!menu_script.loaded)
 	{
 		menu_script.loaded = 1;
-		menu_script.cursor = getenv("HALO_MENU_POINTER_SCRIPT");
+		menu_script.cursor = host_development_getenv("HALO_MENU_POINTER_SCRIPT");
 		menu_script_next();
 	}
 	menu_script.frame++;
@@ -2514,7 +2515,7 @@ static void event_script_run(void)
 	if (!event_script.loaded)
 	{
 		event_script.loaded = 1;
-		event_script.cursor = getenv("HALO_MENU_EVENT_SCRIPT");
+		event_script.cursor = host_development_getenv("HALO_MENU_EVENT_SCRIPT");
 		event_script_next();
 	}
 	event_script.frame++;
