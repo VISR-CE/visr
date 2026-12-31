@@ -55,12 +55,11 @@ def test_light_map_shaders_are_flagged_by_their_key_not_their_text():
     light_visibility rides into gpu_shader_create as a stage flag; every layer that checks or stores the stage masks
     the flag off, and capture keeps it so a replay creates the same shader."""
     metal = ROOT / "port/ios/host/gpu_metal.m"
-    assert "#define LIGHT_MAP 1" not in _read("port/ios/host/gpu_metal.m")
-    for name in ("GPU_SHADER_READS_LIGHT_MAP", "GPU_SHADER_STAGE_MASK"):
+    for name in ("GPU_SHADER_READS_LIGHT_MAP", "GPU_SHADER_TRACES_SHADOW", "GPU_SHADER_TRACES_LIGHT",
+                 "GPU_SHADER_READS_CONSTANTS", "GPU_SHADER_STAGE_MASK"):
         assert probe_source.reach_contains(metal, "gpu_metal_shader_create", name, depth=1)
+    assert not probe_source.reach_contains(metal, "gpu_metal_shader_create", "strstr(", depth=0)
     device = ROOT / "port/linux/src/d3d8_device.c"
-    for name in ("LIGHT_VISIBILITY_MAP", "GPU_SHADER_READS_LIGHT_MAP"):
-        assert probe_source.reach_contains(device, "pixel_shader_stage", name, depth=1)
     for creator in ("fragment_entry_get", "shader_replay"):
         assert probe_source.reach_contains(device, creator, "pixel_shader_stage(", depth=1)
     assert not re.search(r"gpu_shader_create\(\s*GPU_SHADER_PIXEL\b", device.read_text())
@@ -72,6 +71,73 @@ def test_light_map_shaders_are_flagged_by_their_key_not_their_text():
     capture = probe_source.body(ROOT / "port/ios/host/gpu_capture.c", "capture_shader_create")
     assert re.search(r"entry->stage\s*=\s*stage\s*;", capture)
     assert not re.search(r"\(\s*uint8_t\s*\)\s*stage\b", capture)
+
+
+STAGE_PROBE = r'''
+#include "gpu.h"
+#include "../game/light_visibility.h"
+#include <string.h>
+
+/* (the fields the stage is told by; xgpu.h's whole key needs the guest's headers) */
+struct nv2a_pixel_shader_key { uint32_t light_visibility, traced_shadow, lighting_program[2]; };
+
+FUNCTION
+
+static uint32_t flags(void (*fill)(struct nv2a_pixel_shader_key *))
+{
+	struct nv2a_pixel_shader_key key;
+	uint32_t stage;
+
+	memset(&key, 0, sizeof(key));
+	fill(&key);
+	stage = pixel_shader_stage(&key);
+	return (stage & GPU_SHADER_STAGE_MASK) == GPU_SHADER_PIXEL ? stage & ~(uint32_t)GPU_SHADER_STAGE_MASK : ~0u;
+}
+
+static void plain(struct nv2a_pixel_shader_key *key) { (void)key; }
+static void map(struct nv2a_pixel_shader_key *key) { key->light_visibility = LIGHT_VISIBILITY_MAP; }
+static void light(struct nv2a_pixel_shader_key *key) { key->light_visibility = LIGHT_VISIBILITY_TRACED; }
+static void shadow(struct nv2a_pixel_shader_key *key) { key->traced_shadow = 1; }
+static void lit(struct nv2a_pixel_shader_key *key) { key->lighting_program[0] = 1; }
+static void lit_second(struct nv2a_pixel_shader_key *key) { key->lighting_program[1] = 1; }
+static void lit_and_traced(struct nv2a_pixel_shader_key *key) { lit(key); light(key); shadow(key); }
+
+int main(void)
+{
+	if (flags(plain) != 0) return 1;
+	if (flags(map) != GPU_SHADER_READS_LIGHT_MAP) return 2;
+	if (flags(light) != GPU_SHADER_TRACES_LIGHT) return 3;
+	if (flags(shadow) != GPU_SHADER_TRACES_SHADOW) return 4;
+	if (flags(lit) != GPU_SHADER_READS_CONSTANTS) return 5;
+	if (flags(lit_second) != GPU_SHADER_READS_CONSTANTS) return 6;
+	if (flags(lit_and_traced) != (GPU_SHADER_READS_CONSTANTS | GPU_SHADER_TRACES_LIGHT | GPU_SHADER_TRACES_SHADOW))
+		return 7;
+	return 0;
+}
+'''
+
+
+def _run_stage_probe(tmp_path):
+    if not cc.available():
+        import pytest
+        pytest.skip("A C compiler is required")
+    device = ROOT / "port/linux/src/d3d8_device.c"
+    probe = tmp_path / "pixel-stage.c"
+    probe.write_text(STAGE_PROBE.replace("FUNCTION", probe_source.function(device, "pixel_shader_stage")))
+    executable = tmp_path / "pixel-stage"
+    cc.build([probe], output=executable, std="c11", includes=[ROOT / "port/linux/src"])
+    return subprocess.run([str(executable)]).returncode
+
+
+def test_each_pixel_key_names_everything_its_shader_binds(tmp_path):
+    """The class: a shader whose extra buffers are never bound because nothing told the backend about them. Each key
+    field that adds a binding sets its own flag, alone and together, and a plain key sets none."""
+    assert _run_stage_probe(tmp_path) == 0
+
+
+def test_a_key_that_loses_its_flag_is_caught(tmp_path):
+    with probe_source.mutating(ROOT / "port/linux/src/d3d8_device.c", "stage |= GPU_SHADER_TRACES_LIGHT;", ";"):
+        assert _run_stage_probe(tmp_path) == 3
 
 
 LIGHTS = ROOT / "source/objects/object_lights.c"

@@ -342,15 +342,16 @@ void nv2a_msl_fragment_main(struct xgpu_text *text, const struct nv2a_dialect *d
 		xgpu_text_append_code(text, "struct FragmentOut { float4 color [[color(0)]]; uint sample_mask [[sample_mask]]; };\n");
 	/* an object shadow's apply draw that traces its caster (nv2a_pixel_shader_key traced_shadow): the caster's
 	acceleration structure (buffer 6), the level's (7), the shadow's basis (8, traced_shadows_format.h) and the
-	window's darkened bounds (9), which gpu_metal.m binds to such a draw (traced_draw_bind). The mark
-	(TRACED_SHADOWS_SHADER_MARK) is how the backend knows the shader */
+	window's darkened bounds (9), which gpu_metal.m binds to such a draw (traced_draw_bind). d3d8_device.c
+	creates the shader with GPU_SHADER_TRACES_SHADOW (pixel_shader_stage), from the same key field */
 	if (key->traced_shadow)
-		xgpu_text_append_code(text, "#include <metal_raytracing>\n" TRACED_SHADOWS_SHADER_MARK);
+		xgpu_text_append_code(text, "#include <metal_raytracing>\n#define TRACED_SHADOW 1\n");
 	/* a dynamic light's draw that traces its light (nv2a_pixel_shader_key light_visibility traced): the frame's casters as one
 	instance structure (buffer 6, with the level's structure as an instance of its own), the level's (7) and the
-	light (8, traced_shadows_format.h), which gpu_metal.m binds (traced_light_bind) */
+	light (8, traced_shadows_format.h), which gpu_metal.m binds (traced_light_bind) to the
+	shaders created with GPU_SHADER_TRACES_LIGHT */
 	if (key->light_visibility == LIGHT_VISIBILITY_TRACED)
-		xgpu_text_append_code(text, "#include <metal_raytracing>\n" TRACED_LIGHT_SHADER_MARK TRACED_SHADOWS_LIGHT_MSL);
+		xgpu_text_append_code(text, "#include <metal_raytracing>\n#define TRACED_LIGHT 1\n" TRACED_SHADOWS_LIGHT_MSL);
 	/* a dynamic light's draw that reads a flashlight shadow map (nv2a_pixel_shader_key light_visibility map;
 	prototype): gpu_metal.m binds the map and its values (gpu_metal_light_map_bind) to the shaders d3d8_device.c
 	created with GPU_SHADER_READS_LIGHT_MAP (pixel_shader_stage), from the same key field */
@@ -394,7 +395,7 @@ void nv2a_msl_fragment_main(struct xgpu_text *text, const struct nv2a_dialect *d
 		xgpu_text_append_code(text, ",\n\tdepth2d<float> light_map [[texture(" LIGHT_VISIBILITY_MAP_SLOT_TEXT ")]],"
 			"\n\tconstant float4 *light_map_values [[buffer(" LIGHT_VISIBILITY_MAP_SLOT_TEXT ")]]");
 	/* per-pixel lighting reads the vertex constants (gpu_metal.m binds them
-	to every pixel shader at buffer 4) */
+	at buffer 4 to the shaders created with GPU_SHADER_READS_CONSTANTS) */
 	if (lighting)
 		xgpu_text_append_code(text, ",\n\tconstant float4 *c [[buffer(4)]]");
 	xgpu_text_append_code(text, "\n#if EXACT_BORDERS\n\t, constant Borders &borders [[buffer(3)]]\n#endif\n");

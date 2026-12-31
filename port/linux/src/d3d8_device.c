@@ -4565,7 +4565,17 @@ without playing to the scenes that first produced them. */
 need not read them back out of the translated source */
 static uint32_t pixel_shader_stage(const struct nv2a_pixel_shader_key *key)
 {
-	return GPU_SHADER_PIXEL | (key->light_visibility == LIGHT_VISIBILITY_MAP ? GPU_SHADER_READS_LIGHT_MAP : 0);
+	uint32_t stage = GPU_SHADER_PIXEL;
+
+	if (key->light_visibility == LIGHT_VISIBILITY_MAP)
+		stage |= GPU_SHADER_READS_LIGHT_MAP;
+	if (key->light_visibility == LIGHT_VISIBILITY_TRACED)
+		stage |= GPU_SHADER_TRACES_LIGHT;
+	if (key->traced_shadow)
+		stage |= GPU_SHADER_TRACES_SHADOW;
+	if (key->lighting_program[0] || key->lighting_program[1])
+		stage |= GPU_SHADER_READS_CONSTANTS;
+	return stage;
 }
 
 static char *read_whole_file(const char *path, unsigned long *size)
