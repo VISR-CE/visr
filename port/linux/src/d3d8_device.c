@@ -1001,19 +1001,45 @@ static float menu_view_place(float const body[2], float const content[2], float 
 	return fmaxf(view[0] - body[0] * zoom, fminf(place, view[1] - body[1] * zoom));
 }
 
+/* where the menu design starts on the surface, in its units, and the frame units one of its units covers: centered
+across a wide surface, fitted to a portrait one's width and moved down it */
+static float menu_design_frame(float start[2])
+{
+	int width = halo_ui_surface_width(), portrait = width < 640;
+
+	start[0] = portrait ? 0.0f : (float)halo_ui_layout_margin(width);
+	start[1] = portrait ? (float)halo_ui_layout_y_offset(width) : 0.0f;
+	return portrait ? halo_ui_layout_scale(width) : 1.0f;
+}
+
+/* what a rectangle of the surface (left, right, top, bottom) shows of the design, and how much of that the insets leave
+clear: they are the whole surface's, so a side short of its edge has none */
+static void menu_window_area(struct menu_window *window, float const area[4], float const start[2], float fit,
+	float const insets[4], float side)
+{
+	int edge;
+
+	window->safe[0] = fmaxf(area[0], side);
+	window->safe[1] = fminf(area[1], (float)halo_ui_surface_width() - side);
+	window->safe[2] = fmaxf(area[2], insets[2] * 480.0f);
+	window->safe[3] = fminf(area[3], (1.0f - insets[3]) * 480.0f);
+	for (edge = 0; edge < 4; edge++)
+	{
+		window->view[edge] = (area[edge] - start[edge / 2]) / fit;
+		window->safe[edge] = (window->safe[edge] - start[edge / 2]) / fit;
+	}
+}
+
 /* A split-screen view's window: the view's whole form (halo_screen_menu_design) inside the view, with what the menu
 draws past the form's top and bottom, scaled down with everything in it when the view cannot hold it; its content clear of
 the insets on the sides where the view reaches the screen's edge. The insets, like the frame, are the whole screen's;
 the sides between views have none. */
 static void menu_view_geometry(struct menu_window *window, float const insets[4], float side)
 {
-	int width = halo_ui_surface_width(), portrait = width < 640;
-	float fit = portrait ? halo_ui_layout_scale(width) : 1.0f;
-	float start[2] = {portrait ? 0.0f : (float)halo_ui_layout_margin(width),
-		portrait ? (float)halo_ui_layout_y_offset(width) : 0.0f};
+	float start[2], fit = menu_design_frame(start);
+	float area[4] = {(float)menu_view.x0, (float)menu_view.x1, (float)menu_view.y0, (float)menu_view.y1};
 	float across[2] = {0.0f, 640.0f}, down[2] = {0.0f, 480.0f}, content[2], tall[2], margin;
 	long columns, rows;
-	int edge;
 
 	halo_screen_menu_design(&columns, &rows);
 	across[1] = (float)columns;
@@ -1027,19 +1053,7 @@ static void menu_view_geometry(struct menu_window *window, float const insets[4]
 	content[1] = menu_content_active ? menu_content_bottom : down[1];
 	window->origin[0] = (float)menu_view.x0;
 	window->origin[1] = (float)menu_view.y0;
-	window->view[0] = (float)menu_view.x0;
-	window->view[1] = (float)menu_view.x1;
-	window->view[2] = (float)menu_view.y0;
-	window->view[3] = (float)menu_view.y1;
-	window->safe[0] = fmaxf(window->view[0], side);
-	window->safe[1] = fminf(window->view[1], (float)width - side);
-	window->safe[2] = fmaxf(window->view[2], insets[2] * 480.0f);
-	window->safe[3] = fminf(window->view[3], (1.0f - insets[3]) * 480.0f);
-	for (edge = 0; edge < 4; edge++)
-	{
-		window->view[edge] = (window->view[edge] - start[edge / 2]) / fit;
-		window->safe[edge] = (window->safe[edge] - start[edge / 2]) / fit;
-	}
+	menu_window_area(window, area, start, fit, insets, side);
 	tall[0] = window->view[2];
 	tall[1] = window->view[3];
 	margin = fminf(MENU_VIEW_MARGIN, fmaxf(0.0f, (down[1] - down[0]) - (tall[1] - tall[0])) * 0.5f);
@@ -1050,13 +1064,14 @@ static void menu_view_geometry(struct menu_window *window, float const insets[4]
 	window->from[0] = window->from[1] = 0.0f;
 	window->to[0] = menu_view_place(across, across, &window->view[0], &window->safe[0], window->zoom);
 	window->to[1] = menu_view_place(down, content, tall, &window->safe[2], window->zoom);
-	menu_height_points = portrait ? 0.0f : ui_surface_points();
+	menu_height_points = halo_ui_surface_width() < 640 ? 0.0f : ui_surface_points();
 }
 
 static void menu_window_geometry(struct menu_window *window)
 {
 	float width = (float)halo_ui_surface_width(), margin = width < 640.0f ? 0.0f : (float)halo_ui_layout_margin((int)width);
 	float center = halo_ui_layout_center((int)width), insets[4] = {0.0f, 0.0f, 0.0f, 0.0f}, side, top, zoom;
+	float area[4] = {0.0f, width, 0.0f, 480.0f}, start[2] = {margin, 0.0f};
 
 	ui_surface_insets(insets);
 	/* (the cutout can be on either side) */
@@ -1071,14 +1086,8 @@ static void menu_window_geometry(struct menu_window *window)
 	window->from[0] = window->to[0] = center;
 	window->from[1] = top;
 	window->to[1] = 0.0f;
-	window->safe[0] = side - margin;
-	window->safe[1] = width - side - margin;
-	window->safe[2] = insets[2] * 480.0f;
-	window->safe[3] = (1.0f - insets[3]) * 480.0f;
-	window->view[0] = -margin;
-	window->view[1] = width - margin;
-	window->view[2] = 0.0f;
-	window->view[3] = 480.0f;
+	/* (in portrait the fit is halo_screen_menu_screen_rect's) */
+	menu_window_area(window, area, start, 1.0f, insets, side);
 	window->origin[0] = window->origin[1] = 0.0f;
 }
 
@@ -1120,11 +1129,8 @@ static void menu_window_draw(float from[2], float to[2], float *zoom)
 	if (menu_view.index >= 0)
 	{
 		/* (in portrait these units are the fitted design's, moved down the screen) */
-		int width = halo_ui_surface_width();
-		float fit = width < 640 ? halo_ui_layout_scale(width) : 1.0f;
+		float fit = menu_design_frame(origin);
 
-		origin[0] = margin;
-		origin[1] = width < 640 ? (float)halo_ui_layout_y_offset(width) : 0.0f;
 		from[0] = origin[0] + (menu_drawn.origin[0] + menu_drawn.from[0]) * fit;
 		from[1] = origin[1] + (menu_drawn.origin[1] + menu_drawn.from[1]) * fit;
 		to[0] = origin[0] + menu_drawn.to[0] * fit;
@@ -1182,7 +1188,7 @@ void halo_screen_menu_screen_rect(int zoomed, struct halo_menu_screen *screen)
 	if (width < 640.0f && menu_view.index < 0)
 	{
 		/* portrait: the design fits the width, centered down the screen; the screen is that tall in menu rows */
-		float fit = halo_ui_layout_scale((int)width), offset = halo_ui_layout_y_offset((int)width);
+		float start[2], fit = menu_design_frame(start), offset = start[1];
 
 		x[0] = 0.0f;
 		x[1] = 640.0f;
