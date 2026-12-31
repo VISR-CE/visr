@@ -25,7 +25,10 @@ def test_every_family_antialiases_when_asked_to(tmp_path):
     binary = tmp_path / "probe"
     cc.build([ROOT / "port/ios/tests/anti_aliasing_choice_probe.c"], output=binary, std="c11", extra_warnings=True,
              includes=[tmp_path, ROOT / "port/ios/host", ROOT / "port/linux/src"], options=["-O1"])
-    result = subprocess.run([str(binary)], capture_output=True, text=True)
+    stereo = [tomllib.loads(path.read_text())["display"]["anti_aliasing"]
+              for path in sorted((ROOT / "profiles").glob("vision-pro*.toml"))]
+    assert "smaa" in stereo
+    result = subprocess.run([str(binary), *stereo], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
 

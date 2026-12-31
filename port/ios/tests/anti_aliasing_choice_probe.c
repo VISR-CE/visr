@@ -187,7 +187,8 @@ static void gpu(int family, int mac, uint8_t most)
 	expect(name, "smaa");
 }
 
-int main(void)
+/* arguments: values the device profiles that draw in stereo ship. FXAA draws each eye, so it stands in for SMAA there */
+int main(int argc, char **argv)
 {
 	int family;
 
@@ -207,6 +208,14 @@ int main(void)
 	}
 	gpu(7, 1, 8);
 	gpu(0, 1, 8);
+	for (family = 1; family < argc; family++)
+	{
+		device_capabilities.max_samples = 4;
+		broken = 1u << _anti_aliasing_smaa;
+		choose(argv[family], argv[family]);
+		expect("stereo, SMAA not made", !strcmp(argv[family], "smaa") ? "fxaa" : argv[family]);
+		broken = 0;
+	}
 	if (failures)
 		return 1;
 	puts("antialiasing: every family runs what was asked for or the nearest it has");

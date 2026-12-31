@@ -73,7 +73,8 @@ Anything but off runs as asked or as the nearest thing the device should run:
 - multisampling with too many samples takes the most the GPU has;
 - multisampling on a GPU without it, and SMAA that cannot be made, take the profile's choice, whose cost was measured
   there: its pass, or off, because a profile that turns antialiasing off found that the device cannot afford one;
-- where the profile says nothing, or its choice cannot run either, they take FXAA, the cheapest pass;
+- where the profile says nothing, or its choice cannot run either, they take FXAA, the cheapest pass. That holds in stereo
+  too: on Vision Pro FXAA runs once for each eye, and on the device it drew both eyes for about SMAA's cost;
 - FXAA that cannot be made is off. */
 static inline struct anti_aliasing_choice anti_aliasing_choose(const char *asked, const char *device_choice,
 	uint32_t most_samples, unsigned int failed)
