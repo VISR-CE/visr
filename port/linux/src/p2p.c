@@ -384,6 +384,9 @@ static struct
 	/* from the first time a game is hosted or joined */
 	int stun_started;
 	int reported_symmetric;
+	/* how many packets may still go to each address a player gave that has
+	not answered (p2p_reach.h) */
+	struct p2p_probe_budget probes;
 
 	/* hosting: while the game listens on hosting_socket, and its game may be
 	joined from the internet (p2p_set_hosting_allowed) */
@@ -1162,9 +1165,7 @@ multicast, reserved or broadcast (224.0.0.0 up), nor port 0. Loopback and
 LAN addresses stay: two copies on one machine or network use them */
 static int candidate_usable(const struct p2p_candidate *candidate)
 {
-	unsigned long first = network_long(candidate->address) >> 24;
-
-	return first != 0 && first < 224 && candidate->port != 0;
+	return p2p_reach_candidate(network_long(candidate->address), candidate->port);
 }
 
 static void add_candidates(struct peer *peer, const struct p2p_candidate *candidates, int count)
@@ -1360,6 +1361,7 @@ static void peer_heard(struct peer *peer, unsigned long address, unsigned short 
 		char text[32];
 
 		peer->connected = 1;
+		p2p_probe_answered(&p2p.probes, address, now);
 		peer->endpoint.address = address;
 		peer->endpoint.port = port;
 		peer->endpoint_heard_time = now;
@@ -1428,11 +1430,16 @@ static void update_peers(void)
 			/* (every address it gave, until a packet sealed by it arrives
 			from one: then only that one, above. The addresses are anyone's
 			who has the invite to give, so they are sent to no longer than
-			this. A browser's go over its WebRTC connection, once it is open) */
+			this, and all players together send an address that has not
+			answered only so many. A browser's go over its WebRTC
+			connection, once it is open) */
 			if (peer->connection >= 0)
 				peer_ping(peer, &peer->endpoint);
 			for (candidate = 0; candidate < peer->candidate_count && peer->connection < 0; candidate++)
-				peer_ping(peer, &peer->candidates[candidate]);
+			{
+				if (p2p_probe_allowed(&p2p.probes, peer->candidates[candidate].address, p2p_now()))
+					peer_ping(peer, &peer->candidates[candidate]);
+			}
 			peer->sent_time = p2p_now();
 		}
 	}
