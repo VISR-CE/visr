@@ -43,6 +43,7 @@ NEGATIVE_CONTROLS = {
     "hashes_past_file": (("count > file->piece_count - file->hashes_received)", "0)"), "frame_hashes"),
     "frames_without_limit": (FRAME_LIMIT, "connection_read"),
     "refused_address_let_in": ((" ||\n\t\t\tdownload_address_refused(address.address.long_words[0]))", ")"), "connection_accept"),
+    "repeated_file_matched": (("if (earlier < index)", "if (FALSE)"), "connection_match_files"),
 }
 
 

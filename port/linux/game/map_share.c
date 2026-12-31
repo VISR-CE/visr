@@ -1055,7 +1055,20 @@ static void connection_match_files(
 	for (index = 0; index < connection->file_count; index++)
 	{
 		short catalog_file = current_file_with_hash(connection->file_hashes[index]);
+		short earlier;
 
+		/* (a file the hello lists again is the first of them alone: one file
+		is not told, asked for or sent as two) */
+		for (earlier = 0; earlier < index; earlier++)
+		{
+			if (!csmemcmp(connection->file_hashes[earlier], connection->file_hashes[index], MAP_SHARE_HASH_BYTES))
+				break;
+		}
+		if (earlier < index)
+		{
+			connection->download_file[index] = connection->catalog_file[index] = NONE;
+			continue;
+		}
 		connection->download_file[index] = download_file_with_hash(connection->file_hashes[index]);
 		if (catalog_file != connection->catalog_file[index] && map_share_sending())
 		{

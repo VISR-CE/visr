@@ -826,6 +826,32 @@ static void fake_wrong_piece_then_accept(boolean *refused_admitted, boolean *oth
 	fake_download_end();
 }
 
+/* a hello that lists one file twice: whether the second of them is matched to
+the download's file as well */
+static boolean fake_repeated_hello(void)
+{
+	struct download *download = &map_share_globals.download;
+	struct connection *connection = fake_plain_download_begin();
+	boolean matched;
+	short file;
+
+	connection->outgoing = FALSE;
+	connection->source = NONE;
+	connection->file_count = 0;
+	fake_whole_reads = TRUE;
+	put_long(fake_body, FRAME_MAGIC);
+	fake_body[4] = FRAME_VERSION;
+	fake_body[5] = FAKE_FILES;
+	for (file = 0; file < FAKE_FILES; file++)
+		memcpy(fake_body + 6 + file * MAP_SHARE_HASH_BYTES, download->files[0].hash, MAP_SHARE_HASH_BYTES);
+	fake_frame(_frame_hello, fake_body, 6 + FAKE_FILES * MAP_SHARE_HASH_BYTES);
+	connection_read(connection);
+	matched = !connection->used || connection->download_file[0] != 0 || connection->download_file[1] != NONE;
+	fake_whole_reads = FALSE;
+	fake_download_end();
+	return matched;
+}
+
 int main(int argc, char **argv)
 {
 	unsigned long seed = argc > 1 ? strtoul(argv[1], NULL, 10) : 1;
@@ -862,6 +888,11 @@ int main(int argc, char **argv)
 	{
 		printf("after a piece that was not the map's: its address let in again %d, another address let in %d\n",
 			(int)refused_admitted, (int)other_admitted);
+		return CHECK_FAILED;
+	}
+	if (fake_repeated_hello())
+	{
+		printf("a file listed twice in a hello was matched twice, or the first of them not at all\n");
 		return CHECK_FAILED;
 	}
 	for (download_number = 0; download_number < downloads; download_number++)
