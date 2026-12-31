@@ -3438,6 +3438,15 @@ static void refresh_sounds(
 						sound_index);
 					SET_FLAG(sound->flags, _sound_inaudible_bit, TRUE);
 				}
+				/* port: the listener it last played to is gone (a player left a
+				split screen), so the fade has no place to be heard from, and
+				update_channels halts on such a listener */
+				if (sound->source.spatialization_mode ==
+						_sound_spatialization_mode_absolute &&
+					!listener_get(sound->listener_index)->valid)
+				{
+					stop_sound = TRUE;
+				}
 			}
 			else
 			{
