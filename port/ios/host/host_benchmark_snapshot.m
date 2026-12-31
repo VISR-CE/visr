@@ -201,6 +201,8 @@ NSDictionary *host_benchmark_shader_snapshot(NSString *folder, NSString *map) {
     NSMutableDictionary *result = [@{ @"format": @1, @"map": map ?: @"", @"status": @"unavailable" } mutableCopy];
     NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789_"];
     if (!map.length || map.length > 48 || [map rangeOfCharacterFromSet:allowed.invertedSet].location != NSNotFound) {
+        /* the report carries this block: text that is not a map name stays out of it */
+        if (map.length) result[@"map"] = @"other";
         result[@"status"] = @"invalid_map"; return result;
     }
     if (!folder.length) { result[@"status"] = @"disabled"; return result; }
