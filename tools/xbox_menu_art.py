@@ -83,22 +83,18 @@ def toggle_art(output):
                         str(output / f'toggle_switch__{on}.png'), str(svg)], check=True)
 
 
-# Option row pitch in menu units; matches HALO_DROPDOWN_PITCH in halo_menu_dropdown.h.
-DROPDOWN_PITCH = 52
-
-
 def dropdown_art(output):
     """Menu-blue pointer controls; panel frames keep the 1.5-unit border at every height."""
     from PIL import Image
 
     shapes = [
-        ('dropdown_chevron', 12, 8,
+        ('dropdown_chevron', menu_geometry.CHEVRON_WIDTH, menu_geometry.CHEVRON_HEIGHT,
          '<path d="M2 2 L6 6 L10 2" fill="none" stroke="#4ea0ff" stroke-width="2"/>'),
         ('dropdown_check', 12, 12,
          '<path d="M2 6 L5 9 L10 3" fill="none" stroke="#fff" stroke-width="2"/>'),
     ]
     for rows in range(1, 8):
-        height = rows * DROPDOWN_PITCH + 3
+        height = rows * menu_geometry.DROPDOWN_PITCH + 3
         shapes.append((f'dropdown_panel__{rows - 1}', 165, height,
                        f'<rect x=".75" y=".75" width="163.5" height="{height - 1.5}" '
                        'fill="#001125" stroke="#4ea0ff" stroke-width="1.5"/>'))
@@ -202,8 +198,6 @@ def generate(menus=MENUS):
     redraw_art(output)
     title_icon(output)
     # the titles the game has no picture for at the standard size (xbox/art/header_*.png) are drawn with the others
-    import sys
-    sys.path.insert(0, str(ROOT / 'tools'))
     import title_plate
     title_plate.draw_headers(menus)
 

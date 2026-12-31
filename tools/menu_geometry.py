@@ -44,6 +44,7 @@ RULE_Y = 409
 # edge and CHEVRON_WIDTH wide.
 CHEVRON_INSET = 8
 CHEVRON_WIDTH = 12
+CHEVRON_HEIGHT = 8
 VALUE_MARGIN = CHEVRON_INSET + CHEVRON_WIDTH + 4
 VALUE_MINIMUM_WIDTH = 80
 # The touch switch: its art, and the gap between a row's value text and the switch.
