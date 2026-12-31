@@ -22,7 +22,8 @@ DEFINITION = re.compile(r'\w+\s*\(\s*(?:const\s+)?(?:char|enum|int|void)\b')
 CONVERSION = re.compile(r'%[-+ #0]*[\d*]*(?:\.[\d*]+)?(?:[hlqjzt]*[a-zA-Z@]|$)')
 # identifiers that hold free text about somebody; patterns in host_log_redact.c cover addresses, links, and paths
 PRIVATE = re.compile(r'\b(?:self_name|peer_name|portName|hostName|host_name|displayName|localizedName|player_name|gamertag|'
-                     r'invite|invite_code|join_code|password|UIDevice)\b|\bUIDevice\.currentDevice\.name\b|\bport_name\(\)')
+                     r'invite|invite_code|join_code|password|UIDevice|vendorName|controller_name|SDL_GetGamepadName|'
+                     r'SDL_GetGamepadNameForID|ar_accessory_get_name)\b|\bUIDevice\.currentDevice\.name\b|\bport_name\(\)')
 # a custom map's file name is the player's own text, and so are the game's messages and the paths that quote it
 MAP_NAME = re.compile(r'\b(?:map_name|level_name|loading_name|messages|lastPathComponent)\b')
 MAP_FILES = {'host_crash.c', 'host_texture_upscale.m', 'host_texture_repair.m', 'host_astc_store.m', 'host_tv_import.m'}

@@ -942,7 +942,7 @@ uint32_t host_sdl_open_gamepad(uint32_t id)
 	gamepad = SDL_OpenGamepad((SDL_JoystickID)id);
 	pad_read_end();
 	if (gamepad)
-		host_logf(HOST_LOG_INFO, "gamepad %u: %s (type %d, %04x:%04x)", (unsigned)id, SDL_GetGamepadName(gamepad),
+		host_logf(HOST_LOG_INFO, "gamepad %u: " HOST_LOG_PRIVATE " (type %d, %04x:%04x)", (unsigned)id, SDL_GetGamepadName(gamepad),
 			(int)SDL_GetGamepadType(gamepad), SDL_GetGamepadVendor(gamepad), SDL_GetGamepadProduct(gamepad));
 	return gamepad_handle(id, gamepad);
 }

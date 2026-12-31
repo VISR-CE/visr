@@ -139,7 +139,7 @@ static const struct { const char *logged, *sent; } log_lines[] = {
     {"audio device timing: io_buffer=5.33 ms rate=48000 Hz channels=2 ports=[Speaker]", NULL},
     {"external display: scene accessory not available (2 screens, route Speaker:Speaker:Speaker)", NULL},
     {"CRASH: frame 9: 0x0000000104a3c1f8 VISR + 1229304 (0x104910000)", NULL},
-    {"gamepad 1: Halo Touch Controls (type 9, 0:3)", NULL},
+    {"gamepad 1: " M("Sam's Controller") " (type 9, 0:3)", "gamepad 1: [private] (type 9, 0:3)"},
     {"config.toml line 12: [display] is defined again", NULL},
     {"network: version 44 host, 16 players, 30 ticks, tick 0x1f3a", NULL},
     {"cloud saves: savegame.bin pushed, 3 records, CKErrorDomain 11", NULL},
