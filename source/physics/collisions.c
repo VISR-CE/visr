@@ -1321,6 +1321,35 @@ static void clip_velocity_to_line(
 	return;
 }
 
+/* port: the plane of a collision comes from the map, and the original stopped
+the game below on one whose normal is not a unit vector. A custom map's plane
+may be scaled; the map's own planes are left as they are at load, so that every
+build walks the same bsp, and the copy this test works on is scaled here: the
+normal to unit length and the distance by as much, which is the same plane. A
+plane the original accepted is not touched, and one that is not a number or has
+no direction still stops at the check below. */
+static void collision_plane_make_unit(
+	real_plane3d *plane)
+{
+	if (!valid_real_plane3d(plane))
+	{
+		double length_squared = (double)plane->n.i * plane->n.i + (double)plane->n.j * plane->n.j +
+			(double)plane->n.k * plane->n.k;
+
+		if (length_squared > 0.0 && length_squared < 1e300 && plane->d == plane->d)
+		{
+			double scale = 1.0 / sqrt(length_squared);
+
+			plane->n.i = (real)(plane->n.i * scale);
+			plane->n.j = (real)(plane->n.j * scale);
+			plane->n.k = (real)(plane->n.k * scale);
+			plane->d = (real)(plane->d * scale);
+		}
+	}
+
+	return;
+}
+
 short collision_move_point(
 	real_point3d const *old_position,
 	real_vector3d const *old_velocity,
@@ -1369,6 +1398,7 @@ short collision_move_point(
 
 			match_assert_valid_real_point3d("c:\\halo\\SOURCE\\physics\\collisions.c", 0x3CC, &position);
 			match_assert_valid_real_vector3d("c:\\halo\\SOURCE\\physics\\collisions.c", 0x3CD, &velocity);
+			collision_plane_make_unit(&collision->plane); /* port */
 			match_vassert(
 				"c:\\halo\\SOURCE\\physics\\collisions.c",
 				0x3CE,

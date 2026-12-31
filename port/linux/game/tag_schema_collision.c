@@ -1242,9 +1242,13 @@ static boolean collision_surfaces_check(
 /* A plane of a collision bsp reaches the collision test as it is in the map
 (collision_features.c copies it into the prism it builds), and the test halts
 on a plane whose normal is not a unit vector or whose distance is not a number
-(collisions.c). Only a plane the game's own check refuses is changed: one whose
-normal has a direction is scaled to unit length, its distance by as much, which
-leaves every point on the side it was on; one with no direction faces up. */
+(collisions.c). Only a plane nothing can be made of is changed here: a normal
+that is not a number or has no direction faces up, a distance that is not a
+number is zero. A plane with a direction stays bit for bit as the map has it
+however far its normal is from unit length, because the bsp tests in every
+build read the same numbers and a change would split a co-op game between
+builds; collision_plane_make_unit in collisions.c scales the copy the collision
+test works on instead. */
 static void collision_planes_check(
 	struct tag_validation *validation,
 	struct collision_bsp *bsp)
@@ -1257,37 +1261,24 @@ static void collision_planes_check(
 	for (plane_index = 0; plane_index < bsp->bsp3d.planes.count; plane_index++)
 	{
 		real_plane3d *plane = &planes[plane_index];
-		double length_squared;
+		boolean directed = isfinite(plane->n.i) && isfinite(plane->n.j) && isfinite(plane->n.k) &&
+			(plane->n.i != 0.0f || plane->n.j != 0.0f || plane->n.k != 0.0f);
 
-		if (valid_real_plane3d(plane))
+		if (directed && isfinite(plane->d))
 			continue;
-		length_squared = (double)plane->n.i * plane->n.i + (double)plane->n.j * plane->n.j +
-			(double)plane->n.k * plane->n.k;
-		if (isfinite(length_squared) && length_squared > 0.0)
+		if (!directed)
 		{
-			double scale = 1.0 / sqrt(length_squared);
-
-			plane->n.i = (real)(plane->n.i * scale);
-			plane->n.j = (real)(plane->n.j * scale);
-			plane->n.k = (real)(plane->n.k * scale);
-			plane->d = (real)(plane->d * scale);
+			plane->n.i = 0.0f;
+			plane->n.j = 0.0f;
+			plane->n.k = 1.0f;
 		}
-		if (!valid_real_plane3d(plane))
-		{
-			if (!valid_real_normal3d(&plane->n))
-			{
-				plane->n.i = 0.0f;
-				plane->n.j = 0.0f;
-				plane->n.k = 1.0f;
-			}
-			if (!valid_real(plane->d))
-				plane->d = 0.0f;
-		}
+		if (!isfinite(plane->d))
+			plane->d = 0.0f;
 		if (!corrected_count++)
 			first_corrected_index = plane_index;
 	}
 	if (corrected_count)
-		tag_validate_correct(validation, "%ld planes are not a unit normal and a distance (the first is #%ld): made so",
+		tag_validate_correct(validation, "%ld planes have no direction or are not numbers (the first is #%ld): made level planes",
 			corrected_count, first_corrected_index);
 }
 
