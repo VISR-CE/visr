@@ -35,6 +35,8 @@ frame_rate = "30"), which it holds frames for and names in its frame log
 #include "cutscene/cinematics.h"
 #include "game/game.h"
 #include "game/game_engine.h"
+#include "game/players.h"
+#include "input/input.h"
 #include "interface/ui_widget.h"
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
@@ -321,15 +323,34 @@ int halo_scene_class(void)
 	return scene_class;
 }
 
+/* port: whose Start the host presses: the first controller port with a local player on it, the test the game
+makes of every port before it takes Start as PAUSE (ui_check_for_pause_game), so the press is one the pause menu
+answers to. NONE when no port passes (nobody could open the pause menu, or close it). */
+short halo_external_pause_port(void)
+{
+    short port;
+
+    if (!game_in_progress())
+        return NONE;
+    for (port = 0; port < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; port++)
+    {
+        if (input_has_gamepad(port) && local_player_exists(port))
+            return port;
+    }
+    return NONE;
+}
+
 /* port: the host presses Start only while the player is playing (an unplugged display, the app losing its place).
 What that press would do, in host_auto_pause.h's terms: 0 nothing the host wants (a menu, loading, a cutscene, a game
-already paused, a multiplayer game that is over, whose scores take Start as PICK GAME: game_engine_allow_pause is
-the game's own test before it opens the pause menu), 1 open the pause menu over a game that goes on (a network session, where no player can stop the
+already paused, the ticks in which the game ignores Start, no player whose Start it could be, a multiplayer game that is over,
+whose scores take Start as PICK GAME: game_engine_allow_pause is the game's own test before it opens the pause
+menu), 1 open the pause menu over a game that goes on (a network session, where no player can stop the
 game), 2 open it and stop the game. */
 int halo_external_pause_allowed(void)
 {
     if (!game_in_progress() || game_time_get_paused() || ui_widgets_active() ||
-        halo_scene_class() != CONFIG_SCENE_GAMEPLAY || !game_engine_allow_pause())
+        ui_widget_port_pause_disabled() || halo_scene_class() != CONFIG_SCENE_GAMEPLAY ||
+        !game_engine_allow_pause() || halo_external_pause_port() == NONE)
         return 0;
     return game_connection() == _game_connection_local ? 2 : 1;
 }

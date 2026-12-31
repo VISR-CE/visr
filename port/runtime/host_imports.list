@@ -189,6 +189,9 @@ host_display_supports_portrait
 host_external_active
 host_external_safe_insets
 host_external_commit
+# the host's Start for a player taken away from the game (host_auto_pause.c)
+host_auto_pause_start
+# (external display, continued)
 host_external_cycle
 host_external_force
 host_external_mode_label

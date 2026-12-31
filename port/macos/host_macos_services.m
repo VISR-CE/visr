@@ -10,6 +10,8 @@
 #include "host_macos.h"
 #include "../linux/src/photo_overlay.h"
 #include "ios_host.h"
+#include "host_auto_pause.h"
+#include "host_macos_pause.h"
 #include "host_external.h"
 #include "host_duo_dual.h"
 #include "host_config.h"
@@ -131,11 +133,23 @@ void host_macos_metal_view_ready(void *sdl_window, void *view) {
     if (!watching) watching = SDL_AddEventWatch(metal_view_resized, NULL);
     if (!watching) host_logf(HOST_LOG_ERROR, "The Metal layer will not follow the window's size: %s", SDL_GetError());
 }
+/* What host_macos_pause.m asks at each event (main thread): the game window and what could keep a player in it. */
+static void pause_state_read(struct host_macos_pause_state *state) {
+    NSWindow *window = game_window();
+    state->window = (__bridge void *)window;
+    state->active = NSApp.active;
+    state->hidden = NSApp.hidden;
+    state->miniaturized = window.miniaturized;
+    state->occlusion = window.occlusionState;
+    SDL_free(SDL_GetGamepads(&state->pads));
+    state->background_input = SDL_GetHintBoolean(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, false);
+}
 void host_macos_window_ready(void *sdl_window) {
     host_main_sync(^{
         require_main();
         (void)sdl_window;
         host_macos_refresh_rate();
+        host_macos_pause_watch(pause_state_read);
         static id screen_observer, rate_observer;
         if (!screen_observer) {
             NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
@@ -247,8 +261,9 @@ int posix_share_link(const char *link) {
 void host_ios_touch_initialize(void) {}
 void host_ios_touch_attach(SDL_Window *window) { host_macos_window_ready(window); }
 void host_ios_touch_reset(void) { host_pad_latch_reset(); }
-void host_touch_replay_active(int active) { host_menu_pointer_block(active); }
-int host_ios_touch_pause(void) { return 0; }
+void host_touch_replay_active(int active) { host_auto_pause_replay(active); host_menu_pointer_block(active); }
+/* the host's own Start for player one: the shared press (host_auto_pause.h), read by XInputGetState */
+int host_ios_touch_pause(void) { return host_auto_pause_press(); }
 /* (no touch controls on the Mac; host_sdl.c forwards VISR_TOUCH_GAMEPLAY on every platform) */
 void host_ios_touch_gameplay_changed(int gameplay) { (void)gameplay; }
 /* (no virtual pad: every controller has a port of its own) */
@@ -282,7 +297,8 @@ void host_external_poll(void) {
     /* SDL pumps AppKit on this thread; refresh the worker cache even without a mode notification. */
     host_macos_refresh_rate();
 }
-void host_external_commit(int allow_pause) { (void)allow_pause; }
+/* (no second display; the frame still tells the pause gate what Start would do) */
+void host_external_commit(int allow_pause) { host_lifecycle_pause_frame(allow_pause); }
 int host_external_active(void) { return 0; }
 int host_external_audio_interrupted(void) { return 0; }   /* (macOS does not interrupt an app's sound) */
 void host_duo_dual_viewports(uint32_t count, const float *rects) { (void)count; (void)rects; }

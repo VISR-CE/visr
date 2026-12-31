@@ -25,6 +25,7 @@ to read the eyes' poses and presents it full view. */
 #include "host_stereo_entry.h"
 #include "host.h"
 #include "ios_host.h"
+#include "host_auto_pause.h"
 #include "host_main_thread.h"
 #include "host_game_thread.h"
 #include "host_renderer_latch.h"
@@ -522,6 +523,9 @@ void host_theater_network_game(int in_one)
 	atomic_store(&in_network_game, in_one != 0);
 }
 
+/* (the game's thread) the layer's pause was told to the gate and not yet taken back */
+static int layer_away;
+
 /* the game's thread, each frame the open layer doesn't run */
 static void layer_pause_tell(void)
 {
@@ -533,7 +537,20 @@ static void layer_pause_tell(void)
 		return;
 	told = now;
 	atomic_store(&layer_pause_holds, !atomic_load(&in_network_game));
+	/* the headset came off, or the system took the room: a local game is paused when it is back,
+	   and one that cannot pause yet is paused by its first frame that can while the layer is still paused */
+	layer_away = 1;
+	host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_LAYER);
 	host_lifecycle_layer_paused();
+}
+
+/* the game's thread, a frame the layer runs: one branch, nothing else, while the player is there */
+static inline void layer_pause_over(void)
+{
+	if (!layer_away)
+		return;
+	layer_away = 0;
+	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_LAYER);
 }
 
 static void window_adopt(UIWindowScene *scene)
@@ -595,6 +612,8 @@ static void window_park(void)
 		if (parked_window || !window || !scene)
 			return;
 		parked_window = window;
+		/* its scene closes next and is never active again: that is not the player leaving (host_auto_pause.h) */
+		host_lifecycle_scene_inactive(1);
 		parked_size = scene.coordinateSpace.bounds.size;
 		host_logf(HOST_LOG_INFO, "theater: putting the game's window away while VR is open (%.0fx%.0f)",
 			parked_size.width, parked_size.height);
@@ -1028,6 +1047,8 @@ int host_theater_active(void)
 		}
 		host_logf(HOST_LOG_INFO, "theater: the immersive space closed; back to the window");
 		frame_finish();
+		/* a layer that paused and then went away never runs the frame that says the player is back */
+		layer_pause_over();
 		/* Ordering the presenters depend on: with no layer here, no present is in flight when the space opens
 		again, and host_theater_attach starts a worker that rewrites the pipelines' globals. presenter_prepare_ready
 		and presenter_prepare_warm read `built` after loading the building mark without a lock
@@ -1258,6 +1279,7 @@ int host_theater_frame_begin(int fresh)
 			layer_pause_tell();
 			return 0;
 		}
+		layer_pause_over();
 		/* waits for the Compositor's next frame, which paces the game to it */
 		frame_repeat_apply();
 		CFTimeInterval wait_began = CACurrentMediaTime();

@@ -45,6 +45,7 @@ so the audio callback is handed to a thread that has one.
 #include <stdatomic.h>
 #include <string.h>
 #include "ios_host.h"
+#include "host_auto_pause.h"
 #include "host_alert_wait.h"
 #if HALO_NATIVE_MAC
 #include "host_macos_event.h"
@@ -727,6 +728,7 @@ int host_sdl_poll_event(void *event)
 	host_ios_touch_frame();
 #endif
 	host_pad_latch_frame(host_window_up() || host_audio_output_up());
+	host_auto_pause_input_frame();
 	SDL_Event host_event;
 	static int test_extra_scene = -1;
 	static unsigned long polls;
