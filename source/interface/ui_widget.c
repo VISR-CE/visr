@@ -5322,10 +5322,10 @@ static void widget_instance_render_text_box(
 			csmemcpy(widget->parameters.text_box.text, string, 2 * length);
 			widget->parameters.text_box.text[length] = 0;
 		}
-		else
-		{
-			widget->parameters.text_box.text = L"<out of memory>";
-		}
+		/* port: out of memory leaves no text. The text is the widget pool's
+		block, resized by search and replace and freed with the widget: the
+		literal "<out of memory>" put here was handed to the pool as one of
+		its blocks, which halted */
 	}
 	text = &widget->parameters.text_box.text;
 	if (!*text || !**text)
