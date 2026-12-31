@@ -334,6 +334,22 @@ static void closed_menus(const char *shape, int players) {
     }
 }
 
+/* A press on a menu drawn small reaches more menu units, up to the widest press there is; a mouse has no reach. */
+static void press_reach(const char *shape, int players) {
+    static const short read[][2] = {{0, 0}, {1, 1}, {20, 20}, {64, 64}};
+    int index;
+    menu_pointer_window_held = 0;
+    view_frame(players, 0, &menus[0]);
+    menu_pointer_window.zoom = 0.4f;
+    for (index = 0; index < 4; index++) {
+        struct halo_ui_pointer pointer = {.x = 200, .y = 100, .radius = read[index][0]};
+        menu_window_pointer(&pointer);
+        EXPECT(pointer.radius >= read[index][1] && pointer.radius <= 64 && (read[index][0] || !pointer.radius),
+            "%s, %d players: a press %d wide reaches %d", shape, players, read[index][0], pointer.radius);
+    }
+    menu_pointer_window_held = 0;
+}
+
 /* A menu drawn a little taller, or in a view a little shorter, is a little smaller and a little moved: no jump where it
 stops fitting. */
 static void sizes_without_a_jump(const char *shape) {
@@ -388,8 +404,10 @@ int main(int argc, char **argv) {
     one_view_of(2, width, after);
     EXPECT(!memcmp(before, after, sizeof(before)), "%s: a view with its own display is fitted as a split", argv[1]);
     sizes_without_a_jump(argv[1]);
-    for (players = 2; players <= 4; players++)
+    for (players = 2; players <= 4; players++) {
         closed_menus(argv[1], players);
+        press_reach(argv[1], players);
+    }
     return failures != 0;
 }
 '''

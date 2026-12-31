@@ -1242,6 +1242,13 @@ void halo_screen_menu_visible_bounds(float *top, float *bottom)
 	*bottom = *top + (window.view[3] - window.view[2]) / window.zoom;
 }
 
+/* how far around a press the menus look for a row, in menu units: a mouse has none (0), and a wide touch, or one on a menu
+drawn small, stays within a row or so of where it is */
+static short menu_pointer_radius(float radius)
+{
+	return (short)(radius < 1.0f ? 1.0f : radius > 64.0f ? 64.0f : radius);
+}
+
 /* Undo precisely the widget-only viewport zoom after the display blit and
 widescreen centering have been undone by halo_ui_pointer_map. */
 static void menu_window_pointer(struct halo_ui_pointer *pointer)
@@ -1256,7 +1263,8 @@ static void menu_window_pointer(struct halo_ui_pointer *pointer)
 	pointer->y = (short)floorf(window.from[1] + (pointer->y - window.to[1]) / window.zoom);
 	pointer->click_x = (short)floorf(window.from[0] + (pointer->click_x - window.to[0]) / window.zoom);
 	pointer->click_y = (short)floorf(window.from[1] + (pointer->click_y - window.to[1]) / window.zoom);
-	pointer->radius = (short)ceilf(pointer->radius / window.zoom);
+	if (pointer->radius > 0)
+		pointer->radius = menu_pointer_radius(ceilf(pointer->radius / window.zoom));
 }
 
 /* probe-region-end: menu-window */
@@ -5285,7 +5293,7 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 			{
 				float radius = host.radius * 480.0f / host.surface_height / halo_ui_layout_scale(screen_width);
 
-				pointer->radius = (short)(radius < 1.0f ? 1 : radius > 64.0f ? 64 : radius);
+				pointer->radius = menu_pointer_radius(radius);
 			}
 		}
 		else
@@ -5296,7 +5304,7 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 			{
 				float radius = halo_ui_pointer_length(&g, host.radius * UI_POINTER_SCALE);
 
-				pointer->radius = (short)(radius < 1.0f ? 1 : radius > 64.0f ? 64 : radius);
+				pointer->radius = menu_pointer_radius(radius);
 			}
 		}
 	}
