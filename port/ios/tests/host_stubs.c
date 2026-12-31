@@ -128,6 +128,8 @@ __attribute__((weak)) void host_tv_upload_stop(void)
 { }
 __attribute__((weak)) NSString * host_tv_upload_url(void)
 { fprintf(stderr, "host_stubs: probe called host_tv_upload_url without defining it\n"); abort(); }
+__attribute__((weak)) NSArray<NSString *> * host_typed_outbox_damaged(NSString *folder, NSString *prefix)
+{ fprintf(stderr, "host_stubs: probe called host_typed_outbox_damaged without defining it\n"); abort(); }
 __attribute__((weak)) NSArray<NSString *> * host_typed_outbox_pending(NSString *folder, NSString *prefix)
 { fprintf(stderr, "host_stubs: probe called host_typed_outbox_pending without defining it\n"); abort(); }
 __attribute__((weak)) NSString * host_typed_outbox_store(NSString *folder, NSData *payload, NSString *prefix, HostOutboxValidator validate, NSError **error)
