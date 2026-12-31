@@ -73,7 +73,7 @@ struct distributed_player_input { byte player_index; byte rest[63]; };
 static struct network_game_server the_server;
 static struct network_connection connections[MAXIMUM_NETWORK_MACHINE_COUNT];
 static unsigned long network_game_server_client_machine_addresses[MAXIMUM_NETWORK_MACHINE_COUNT];
-static struct { word port; boolean shared_address; unsigned long named_time; } network_game_server_client_machine_ports[MAXIMUM_NETWORK_MACHINE_COUNT];
+static struct { word port; boolean shared_address; boolean namesake_joined; unsigned long namesake_time; unsigned long named_time; } network_game_server_client_machine_ports[MAXIMUM_NETWORK_MACHINE_COUNT];
 static unsigned long network_game_server_client_machine_join_times[MAXIMUM_NETWORK_MACHINE_COUNT];
 static byte network_game_server_kick_pending[MAXIMUM_NETWORK_MACHINE_COUNT];
 static char network_game_server_hardware_ids[MAXIMUM_NETWORK_MACHINE_COUNT][P2P_HARDWARE_ID_SIZE];
@@ -461,6 +461,47 @@ static void one_name(void)
 	CHECK(join(ROUTER, L"Ann", "aa") != NONE && !joined(a));
 }
 
+/* back within the two seconds in which the host still counts it as heard from
+(its connection was lost, not its app): in at once, and the old one goes two
+seconds later, but not when it is another player's and still heard from */
+static void back_at_once(void)
+{
+	long old = join(ROUTER, L"Ann", ""), again;
+
+	the_server.client_machines[old].last_heard_time = now_milliseconds - 300;
+	again = join(ROUTER, L"Ann", "");
+	CHECK(again != NONE && joined(again) && joined(old));
+	/* (its last datagram came late) */
+	the_server.client_machines[old].last_heard_time = now_milliseconds + 200;
+	now_milliseconds += 1900;
+	CHECK(!network_game_server_machine_was_replaced(&the_server, old));
+	now_milliseconds += 100;
+	CHECK(network_game_server_machine_was_replaced(&the_server, old));
+	CHECK(!network_game_server_machine_was_replaced(&the_server, again));
+	/* another player of the name */
+	reset();
+	old = join(ROUTER, L"Ann", "");
+	the_server.client_machines[old].last_heard_time = now_milliseconds;
+	again = join(ROUTER, L"Ann", "");
+	now_milliseconds += 2000;
+	the_server.client_machines[old].last_heard_time = now_milliseconds - 100;
+	CHECK(!network_game_server_machine_was_replaced(&the_server, old));
+	/* (asked once: silent later, it has the timeout every machine has) */
+	now_milliseconds += 5000;
+	CHECK(!network_game_server_machine_was_replaced(&the_server, old));
+	/* nor is one that tells a hardware id that of one that tells none */
+	reset();
+	old = join(ROUTER, L"Ann", "aa");
+	the_server.client_machines[old].last_heard_time = now_milliseconds;
+	CHECK(join(ROUTER, L"Ann", "") != NONE && joined(old));
+	now_milliseconds += 2000;
+	CHECK(!network_game_server_machine_was_replaced(&the_server, old));
+	/* another name's joining asks nothing */
+	CHECK(join(ROUTER, L"Bob", "") != NONE);
+	now_milliseconds += 5000;
+	CHECK(!network_game_server_machine_was_replaced(&the_server, old));
+}
+
 /* a machine that shares its address and whose port no input has told: its game
 updates keep it heard from, and so its place when another of its name joins */
 static void unknown_port(void)
@@ -613,7 +654,8 @@ int main(int argc, char **argv)
 {
 	static struct { char const *name; void (*run)(void); } const cases[] = {
 		{ "two-behind-a-router", two_behind_a_router }, { "one-each", one_each }, { "joins-again", joins_again },
-		{ "one-sided-hardware-id", one_sided_hardware_id }, { "one-name", one_name }, { "unknown-port", unknown_port }, { "port-changes", port_changes },
+		{ "one-sided-hardware-id", one_sided_hardware_id }, { "one-name", one_name }, { "unknown-port", unknown_port },
+		{ "back-at-once", back_at_once }, { "port-changes", port_changes },
 		{ "inputs-not-taken", inputs_not_taken }, { "foreign-first-claim", foreign_first_claim },
 		{ "limit", limit }, { "kept-out", kept_out }, { "input-player", input_player },
 	};
