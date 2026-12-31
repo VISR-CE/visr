@@ -9,7 +9,7 @@
    byte read past a message. The entry sizes of the kinds whose handlers are not compiled here are stand-ins
    (STAND_IN_ENTRY_SIZE): this checks the front end's arithmetic for them, not those handlers.
 
-   Usage: distributed_wire_probe [--faults NAME,...] fuzz SEED MESSAGES | ticks | tick-range-host | tick-range-client
+   Usage: distributed_wire_probe [--faults NAME,...] fuzz SEED MESSAGES | ticks | tick-recovers | tick-range-host | tick-range-client
    (the faults: tools/test_distributed_wire.py's negative controls, in the build that has them behind switches) */
 
 #include <math.h>
@@ -466,15 +466,17 @@ static int tick_range(boolean host)
 }
 
 /* what distributed_add_new_ticks is to do, in arithmetic that cannot wrap: the first tick's own buttons, then those
-of the ticks since the last, no more than came */
+of the ticks since the last, no more than came; one half a minute or more behind the last starts again as the first */
 static boolean reference_add_new_ticks(boolean *valid, long *last, long tick, unsigned short const *control_flags,
 	short count, unsigned long *pending)
 {
 	int64_t since = (int64_t)tick - (int64_t)*last;
 	short index;
 
-	if (*valid && tick <= *last)
+	if (*valid && since <= 0 && since > -30 * 30)
 		return FALSE;
+	if (*valid && since <= 0)
+		*valid = FALSE;
 	if (!*valid)
 		count = 1;
 	else if (since < count)
@@ -531,6 +533,39 @@ static int ticks(void)
 		}
 	}
 	printf("%u sequences as the reference\n", sequences);
+	return 0;
+}
+
+/* a first tick near the largest a long holds: the player's real ticks after it are taken all the same, and one that
+is late or comes twice still is not */
+static int tick_recovers(void)
+{
+	static struct { long tick; boolean taken; } const steps[] =
+	{
+		{ 0x7FFFFFFF, TRUE }, { 0x7FFFFFFF, FALSE }, { 100, TRUE }, { 100, FALSE }, { 101, TRUE }, { 99, FALSE },
+		{ 2000, TRUE }, { 2000 - 899, FALSE }, { 2001, TRUE },
+	};
+	unsigned short const control_flags[DISTRIBUTED_INPUT_HISTORY] = { 1, 2, 4, 8 };
+	boolean valid = FALSE;
+	long last = 0;
+	int step;
+
+	for (step = 0; step < (int)NUMBEROF(steps); step++)
+	{
+		unsigned long pending = 0;
+		boolean taken = distributed_add_new_ticks(&valid, &last, steps[step].tick, control_flags,
+			DISTRIBUTED_INPUT_HISTORY, &pending);
+
+		CHECK(taken == steps[step].taken && (pending != 0) == taken);
+	}
+	/* (started again: the first tick's own buttons, none from before it) */
+	{
+		unsigned long pending = 0;
+
+		last = 0x7FFFFFF0;
+		CHECK(distributed_add_new_ticks(&valid, &last, 5, control_flags, DISTRIBUTED_INPUT_HISTORY, &pending));
+		CHECK(pending == 1 && last == 5 && valid);
+	}
 	return 0;
 }
 
@@ -647,10 +682,12 @@ int main(int argc, char **argv)
 		return fuzz(strtoul(argv[2], NULL, 0), strtoul(argv[3], NULL, 0));
 	if (argc == 2 && !strcmp(argv[1], "ticks"))
 		return ticks();
+	if (argc == 2 && !strcmp(argv[1], "tick-recovers"))
+		return tick_recovers();
 	if (argc == 2 && !strcmp(argv[1], "tick-range-host"))
 		return tick_range(TRUE);
 	if (argc == 2 && !strcmp(argv[1], "tick-range-client"))
 		return tick_range(FALSE);
-	fprintf(stderr, "usage: distributed_wire_probe [--faults NAME,...] fuzz SEED MESSAGES | ticks | tick-range-host | tick-range-client\n");
+	fprintf(stderr, "usage: distributed_wire_probe [--faults NAME,...] fuzz SEED MESSAGES | ticks | tick-recovers | tick-range-host | tick-range-client\n");
 	return 2;
 }
