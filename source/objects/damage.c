@@ -1606,10 +1606,10 @@ void object_cause_damage(
 			{
 				struct object_datum *child_object = object_get(child_object_index);
 
-				match_assert(
-					"c:\\halo\\SOURCE\\objects\\damage.c",
-					0x3AB,
-					damaged_object_count<sizeof(damaged_object_indices)/sizeof(long));
+				/* port: (no assertion that the list of damaged objects has room:
+				nothing is added to it here, and a vehicle attached as deep as
+				the list is long, which fills it above, halted when hit with a
+				rider in it) */
 				if (child_object->object.type == _object_type_biped)
 				{
 					long player_index = unit_get(child_object_index)->unit.player_index;

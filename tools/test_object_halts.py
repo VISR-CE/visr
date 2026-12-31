@@ -5,7 +5,8 @@ halted:
 
 - a light an effect made, drawn in the tick it was made in, when the light has no duration (0 divided by 0);
 - a device that got no memory for its nodes, given up before its type's new procs ran (its groups are still 0);
-- a unit whose tag gives a motion sensor blip size that is none of the three, run over by a vehicle.
+- a unit whose tag gives a motion sensor blip size that is none of the three, run over by a vehicle;
+- a vehicle with a rider, attached as deep as the list of damaged objects is long, hit by a shot.
 """
 from __future__ import annotations
 
@@ -209,3 +210,19 @@ def test_a_vehicle_may_run_over_a_unit_with_an_unknown_blip_size():
     collision = probe_source.mask(probe_source.function(PHYSICS, "physics_compute_biped_collision"))
     assert "physics_vehicle_killed_unit_damage_scale(unit_definition->unit.blip_type)" in collision
     assert "[unit_definition->unit.blip_type]" not in probe_source.mask(probe_source.read(PHYSICS))
+
+
+DAMAGE = "source/objects/damage.c"
+ROOM = "damaged_object_count<sizeof(damaged_object_indices)/sizeof(long));"
+
+
+def test_the_damaged_object_list_is_checked_for_room_only_where_it_grows():
+    """`object_cause_damage` fills the list with the object and its parents, up to its length. A full list is a
+    state the game can be in, so an assertion that it has room belongs only in front of a write to it: the one in
+    the loop over a vehicle's riders, which adds nothing, halted on a full list."""
+    body = probe_source.mask(probe_source.function(DAMAGE, "object_cause_damage"), strings=True)
+    sites = body.split(ROOM)
+    assert len(sites) > 1, "the list's room is no longer asserted this way: rewrite this test"
+    for after in sites[1:]:
+        statement = after.split(";", 1)[0]
+        assert "damaged_object_indices[damaged_object_count]" in statement and "=" in statement, statement.strip()
