@@ -199,5 +199,9 @@ float host_theater_minimum_near(void);
 void host_theater_log_c(const char *message);
 /* for Theater.swift: host_join_link_open, for a join link the space was opened with */
 #include "host_join_link.h"
+/* for Theater.swift: the button that enters the headset view, in the menus' language */
+#include "../../linux/include/halo_player_text.h"
+static inline const char *host_theater_enter_text(void) { return player_text(_text_headset_enter); }
+static inline const char *host_theater_enter_hint(void) { return player_text(_text_headset_enter_hint); }
 
 float host_theater_runtime_quality(float quality);

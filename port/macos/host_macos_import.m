@@ -410,7 +410,7 @@ static BOOL import_disc(NSURL *url, NSString *root, BOOL save_bookmark, NSString
                 imported = xiso_extract_maps(url.fileSystemRepresentation, staging.fileSystemRepresentation,
                     progress, (__bridge void *)operation, message, sizeof(message));
                 if (!imported) message_text = host_text(message);
-                if (atomic_load(&operation->canceled)) { imported = NO; message_text = host_player_text(_text_import_mac_canceled); }
+                if (atomic_load(&operation->canceled)) { imported = NO; message_text = host_player_text(_text_import_canceled); }
                 atomic_store(&operation->completed, 1);
                 if (completed) dispatch_semaphore_signal(completed);
                 if (completed) {

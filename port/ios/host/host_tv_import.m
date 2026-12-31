@@ -211,7 +211,7 @@ static void import_image(void) {
     NSString *url=host_tv_upload_url(),*code=host_tv_upload_code();
     /* (too many wrong codes change it: the label and the QR code follow) */
     BOOL changed=![code isEqualToString:self.shownCode];
-    if(changed) {self.shownCode=code;self.codeLabel.text=[@"Code " stringByAppendingString:code];}
+    if(changed) {self.shownCode=code;self.codeLabel.text=host_player_text_filled(_text_tv_upload_code,PLAYER_TEXT_STRING("code",code.UTF8String));}
     if(url && (changed || ![url isEqualToString:self.shownURL])) {
         self.shownURL=url;
         self.addressLabel.text=host_player_text_filled(_text_import_tv_address, PLAYER_TEXT_STRING("address", url.UTF8String));

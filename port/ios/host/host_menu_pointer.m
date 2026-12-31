@@ -8,6 +8,7 @@
 #include "ios_host.h"
 #include "host_main_thread.h"
 #include "host_menu_pointer.h"
+#import "host_player_text.h"
 
 #define pointer_state (*host_menu_pointer_shared())
 /* HALO_TOUCH_DEBUG=1 logs every touch the recognizer sees (debug only) */
@@ -152,7 +153,7 @@ static int menu_text_prompt_main(int on, const char *title, const char *text, in
     UIViewController *presenter = ui.rootViewController;
     if (!presenter || presenter.presentedViewController) return 0;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:
-        [NSString stringWithUTF8String:title && *title ? title : "Name"] message:nil
+        [NSString stringWithUTF8String:title && *title ? title : player_text(_text_text_prompt_name)] message:nil
         preferredStyle:UIAlertControllerStyleAlert];
     menu_text.alert = alert;
     menu_text.result = 0;
@@ -168,9 +169,9 @@ static int menu_text_prompt_main(int on, const char *title, const char *text, in
         field.returnKeyType = UIReturnKeyGo;
         field.delegate = menu_text;
     }];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel
+    [alert addAction:[UIAlertAction actionWithTitle:host_player_text(_text_common_cancel) style:UIAlertActionStyleCancel
         handler:^(UIAlertAction *action) { [menu_text finish:2]; }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Done" style:UIAlertActionStyleDefault
+    [alert addAction:[UIAlertAction actionWithTitle:host_player_text(_text_common_done) style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *action) { [menu_text finish:3]; }]];
     [presenter presentViewController:alert animated:YES completion:^{
         [alert.textFields.firstObject becomeFirstResponder];

@@ -130,7 +130,8 @@ int main(void) { @autoreleasepool {
 def test_the_poll_follows_the_text_prompt_without_waiting_for_main(tmp_path):
     production = probe_source.region("port/ios/host/host_menu_pointer.m", "menu-text-prompt")
     path = tmp_path / "menu_text.m"
-    path.write_text(HARNESS.replace("__PRODUCTION__", production))
+    header = probe_source.ROOT / "port/ios/host/host_player_text.h"
+    path.write_text(f'#include "{header}"\n' + HARNESS.replace("__PRODUCTION__", production))
     binary = tmp_path / "menu_text"
     cc.build([path], output=binary, apple=True, options=["-fobjc-arc", "-fblocks", "-framework", "Foundation"],
              host_stubs=True)

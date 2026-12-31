@@ -33,7 +33,8 @@ def probe(tmp_path_factory):
     if sys.platform != "darwin" or not cc.available(apple=True):
         pytest.skip("needs Foundation and Network (macOS)")
     output = tmp_path_factory.mktemp("tv-upload") / "probe"
-    cc.build(["port/ios/tests/tv_upload_probe.m", "port/ios/host/host_tv_upload.m", "port/runtime/xiso.c"], output=output,
+    cc.build(["port/ios/tests/tv_upload_probe.m", "port/ios/host/host_tv_upload.m", "port/runtime/xiso.c",
+              "port/linux/src/player_text.c"], output=output,
              apple=True, includes=["port/ios/host", "port/runtime", "port/runtime/include"],
              defines=[f"HOST_TV_UPLOAD_WAIT_SECONDS={WAIT}", f"HOST_TV_UPLOAD_STALL_SECONDS={STALL}"],
              options=["-g", "-fobjc-arc", "-fblocks", "-fsanitize=address,undefined", "-framework", "Foundation",

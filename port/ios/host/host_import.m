@@ -90,7 +90,7 @@ static int import_progress(void *context, const char *file, uint64_t done, uint6
         controller.progress.hidden=NO;
         [controller.spinner stopAnimating];
         controller.progress.progress=host_import_bar_fraction(HOST_IMPORT_BAR_EXTRACT,fraction,1);
-        controller.statusLabel.text=[NSString stringWithFormat:@"Importing %@",name];
+        controller.statusLabel.text=host_player_text_filled(_text_import_importing_file,PLAYER_TEXT_STRING("file",name.UTF8String));
     });
     return 1;
 }
@@ -399,7 +399,7 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
             NSFileManager *files=NSFileManager.defaultManager;
             NSString *staging=[self.documents stringByAppendingPathComponent:[@".halo-import-" stringByAppendingString:NSUUID.UUID.UUIDString]];
             NSError *folderError=nil;__block NSString *failure=nil;__block BOOL imported=NO;
-            if (![files createDirectoryAtPath:staging withIntermediateDirectories:NO attributes:nil error:&folderError]) failure=@"Could not create the import folder. Check available storage.";
+            if (![files createDirectoryAtPath:staging withIntermediateDirectories:NO attributes:nil error:&folderError]) failure=host_player_text(_text_disc_image_import_folder_failed);
             if (!failure) {
                 [@"Halo XISO import v1" writeToFile:[staging stringByAppendingPathComponent:@"owner.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
                 [[NSURL fileURLWithPath:staging] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];

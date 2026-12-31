@@ -30,13 +30,13 @@ tv_address = "Scan the code, or open {address}"
 tv_send = "To play, send your own Halo: Combat Evolved Xbox disc image (.iso or .xiso)\nfrom a phone or computer on the same network. No game files are included."
 mac_failed_title = "Import did not complete"
 mac_choose_title = "Choose your Halo disc image"
-mac_canceled = "Import canceled."
 mac_progress = "Import progress"
 mac_importing = "Importing Halo"
 mac_pictures = "Preparing map pictures"
 mac_choose = "Select an original Xbox PAL or NTSC-US ISO or XISO. No game files are included."
 mac_failed = "The import did not complete."
 mac_unchanged = "Your original disc image stays unchanged."
+importing_file = "Importing {file}"
 
 [code.common]
 ok = "OK"
@@ -45,6 +45,7 @@ normal = "Normal"
 heroic = "Heroic"
 legendary = "Legendary"
 cancel = "Cancel"
+done = "Done"
 quit = "Quit"
 
 [code.cloud_saves]
@@ -142,7 +143,6 @@ not_here = "Not here."
 finished = "Benchmark finished · report {code}"
 download_back = "With a phone or computer on this network, scan the code or open the address, then download the report.\nPress Back when you are done."
 download_keep_open = "With a phone or computer on this network, scan the code or open the address, then download the report.\nKeep this screen open until the download finishes."
-done = "Done"
 connect = "Connect this device to your network to get the report."
 graph = "Render intervals in milliseconds"
 graph_value = "{renders} most recent renders. Peak {peak} milliseconds. {clipped} above the graph range."
@@ -178,6 +178,8 @@ not_kept = "Could not queue this report. Keep this screen open; the original rep
 saved_one = "{count} report saved on this device. Upload will retry automatically."
 saved_many = "{count} reports saved on this device. Upload will retry automatically."
 uploaded = "Benchmark data uploaded."
+stop_tv = "Choose Finish or press Back to save available data and return to the menu."
+stop = "Leave the device alone until the benchmark says it has finished."
 
 [code.touch]
 move = "MOVE"
@@ -214,6 +216,7 @@ connect_controller = "Connect a game controller to play Halo."
 qr_code = "Invite QR code"
 code_unavailable = "Join code unavailable"
 not_an_invite = "That link isn't a Halo invite, or it's from an older version of the game."
+title = "Invite"
 
 [code.tv_upload]
 importing = "Importing {file}"
@@ -243,6 +246,7 @@ page_drop = "Drop the disc image here, or choose it"
 page_sending = "Sending {file} · {percent}%"
 page_lost = "Lost contact with the Apple TV."
 page_refused = "The Apple TV refused the upload."
+code = "Code {code}"
 
 [code.upscale]
 no_storage = "Not enough free storage to upscale textures"
@@ -257,6 +261,7 @@ skip_controller = "Press A to Skip"
 skip = "Skip"
 not_used = "Not used on this device"
 ready = "{ready} of {textures} ready"
+ready_to_start = "ready to start"
 
 [code.mac]
 exit_full_screen = "Exit Full Screen"
@@ -326,3 +331,44 @@ failed_play = "Unable to save. Check available storage."
 
 [code.map_share]
 no_space = "There is not enough free space for it: it needs {needed} MB and {free} MB are free."
+
+# Why a disc image could not be imported (port/runtime/xiso.c, port/linux/src/xiso.c). {name} is a file in the
+# image, {reason} is the system's own words.
+[code.disc_image]
+damaged = "The disc image has a damaged directory tree."
+truncated = "The disc image is truncated. Download it again, then choose it."
+unreadable = "Could not read the disc image."
+memory_reading = "Not enough memory to read the disc image."
+memory_importing = "Not enough memory to import the disc image."
+unsafe_name = "The disc image has an unsafe filename."
+duplicate_names = "The disc image has duplicate filenames."
+too_many_files = "The disc image has too many files."
+not_xiso = "This is not an Xbox XISO. Choose an uncompressed Halo: Combat Evolved .iso or .xiso file."
+no_maps_folder = "This disc image has no maps folder."
+no_maps = "This disc image has no maps."
+listing_stopped = "Listing stopped."
+write_failed = "Could not write {name}. Check available storage."
+create_failed = "Could not create {name}. Check available storage."
+create_failed_reason = "Could not create {name} ({reason}). Check available storage."
+open_failed = "Could not open the disc image."
+open_failed_reason = "Could not open the disc image ({reason})."
+folder_has_maps = "The folder already contains maps."
+import_folder_has_maps = "The import folder already contains maps."
+maps_folder_failed = "Could not create the maps folder. Check available storage."
+maps_folder_failed_reason = "Could not create the maps folder ({reason}). Check available storage."
+import_folder_failed = "Could not create the import folder. Check available storage."
+copy_failed_reason = "Could not finish the copy ({reason})."
+finish_failed = "Could not finish the import. Check available storage."
+map_missing = "{name} is missing."
+map_unreadable = "{name} could not be read."
+map_not_xbox = "{name} is not an original Xbox Halo map."
+map_build = "Unsupported Xbox map build {build} in {name}."
+mixed_builds = "The maps are from mixed map releases."
+
+[code.text_prompt]
+name = "Name"
+text = "Text"
+
+[code.headset]
+enter = "Enter VR"
+enter_hint = "Plays the game around you in the headset"

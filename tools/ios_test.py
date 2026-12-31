@@ -1355,7 +1355,7 @@ run('python3', 'tools/run_tests.py', 'tools/test_menu_builder_loads.py')
 run('python3', 'tools/run_tests.py', 'tools/test_menu_art_decode.py')
 
 # Imported images are removed only from private Documents after final map verification.
-probe('import-source-probe', ['port/ios/tests/import_source_probe.m', 'port/runtime/xiso.c'],
+probe('import-source-probe', ['port/ios/tests/import_source_probe.m', 'port/runtime/xiso.c', 'port/linux/src/player_text.c'],
     flags=['-O2', '-fobjc-arc', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host',
     '-Iport/runtime', '-framework', 'Foundation'])
 
