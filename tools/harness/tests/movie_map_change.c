@@ -51,8 +51,14 @@ static void cache_files_precache_map_end(void) { map_precached = TRUE; stolen_me
 static void cache_files_precache_map_queue_end(void) {}
 /* what the real cache_files_precache_map_begin reads */
 struct cache_file_header { long file_length; short scenario_type; char name[32]; };
-static struct { boolean copy_in_progress; short copying_to_map_file_index; char copying_to_map_file_name[32]; } cache_file_globals;
-static struct cached_map_file { struct cache_file_header header; } map_files[1];
+static struct { boolean copy_in_progress; short copying_to_map_file_index; char copying_to_map_file_name[32]; boolean storage_full; } cache_file_globals;
+typedef void *HANDLE;
+#define INVALID_HANDLE_VALUE ((HANDLE)(long)-1)
+static struct cached_map_file { struct cache_file_header header; HANDLE file; } map_files[1];
+/* the storage is never full here (tools/test_map_storage_full.py has that) and the cache file is open */
+static boolean cached_map_file_open(short index, boolean *deleted) { (void)index; (void)deleted; return TRUE; }
+static boolean cache_files_precache_storage_full(void) { return cache_file_globals.storage_full; }
+static void game_precache_refused_storage_full(char const *name) { (void)name; CHECK(FALSE, "the storage is not full"); }
 static const char *tag_name_strip_path(const char *name) { const char *slash = strrchr(name, '\\'); return slash ? slash + 1 : name; }
 static boolean custom_edition_level_name(const char *name) { (void)name; return FALSE; }
 static boolean custom_edition_cache_playable(const char *name) { (void)name; return TRUE; }

@@ -2,6 +2,7 @@
 #include "harness.h"
 #include <float.h>
 #include "types.inc"
+#define NUMBEROF(array) (sizeof(array) / sizeof((array)[0]))
 #define SET_FLAG(v,b,s) ((v)=(s)?((v)|FLAG(b)):((v)&~FLAG(b)))
 #define TAG_BLOCK_GET_ELEMENT(b,i,t) (&((t *)(b)->address)[i])
 static struct sound_datum sounds[2];
