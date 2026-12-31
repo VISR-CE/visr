@@ -5,7 +5,8 @@ checked build. Each probe compiles the game's own functions with assertions that
 data, and runs them again with the fix taken out (the negative control), where they must halt.
 
 - a game type on a map without its flags: King with no hill 0 or no hill, Oddball with no ball spawn, a Rally race
-  with fewer than two track flags.
+  with fewer than two track flags;
+- a loose item (a weapon on the ground) whose scale is outside 0.5 to 3.
 """
 from __future__ import annotations
 
@@ -355,3 +356,58 @@ def test_a_rally_halted_on_those_maps_before():
             run_probe(race_probe(), flags)
         for flags in ("1", "0"):
             run_probe(race_probe(), flags, halts=True)
+
+
+# ---------- a loose item's scale
+
+ITEM_PROBE = r"""
+enum { _object_mask_item = 1, _item_attached_to_unit_bit = 0 };
+struct object_iterator { long index; };
+struct item_datum { long definition_index; struct { real scale; } object; struct { unsigned long flags; } item; };
+struct item_definition { struct { real scale; } item; };
+struct weapon_datum { long unused; };
+struct game_engine { void (*objective_weapon_update)(long, struct weapon_datum *); };
+static struct game_engine the_engine, *game_engine = &the_engine;
+static struct item_datum the_items[2];
+static struct item_definition the_definition;
+static void object_iterator_new(struct object_iterator *iterator, long mask, long flags)
+{ (void)mask; (void)flags; iterator->index = NONE; }
+static boolean object_iterator_next(struct object_iterator *iterator) { return ++iterator->index < 2; }
+static struct item_datum *item_get(long index) { return &the_items[index]; }
+static struct item_definition *item_definition_get(long index) { (void)index; return &the_definition; }
+static struct weapon_datum *weapon_try_and_get(long index) { (void)index; return NULL; }
+static boolean weapon_is_flag(long index) { (void)index; return FALSE; }
+static void update_weapon_inventory(long index) { (void)index; }
+PRODUCTION
+int main(int argc, char **argv)
+{
+	real scale = (real)atof(argc > 1 ? argv[1] : "0");
+	the_definition.item.scale = scale;
+	the_items[1].item.flags = FLAG(_item_attached_to_unit_bit);
+	game_engine_update_weapons();
+	/* on the ground the item has its own scale (1 when it has none); in a hand, 1 */
+	EXPECT(the_items[0].object.scale == (scale != 0.f ? scale : 1.f) && the_items[1].object.scale == 1.f);
+	puts("ok");
+	return 0;
+}
+"""
+
+ITEM_FIX = "\t\t\t\t\t: 1.f;\n"
+ITEM_BEFORE = ITEM_FIX + '\t\t\tmatch_assert("", 0x83E, (item->object.scale >= 0.5f) && (item->object.scale <= 3.f));\n'
+
+
+def item_probe() -> str:
+    return ITEM_PROBE.replace("PRODUCTION", functions(ENGINE, "game_engine_update_weapons"))
+
+
+def test_a_loose_item_may_have_any_scale():
+    for scale in ("0", "1", "0.5", "3", "0.25", "4"):
+        run_probe(item_probe(), scale)
+
+
+def test_a_loose_item_outside_the_old_range_halted_before():
+    with probe_source.mutating(ENGINE, ITEM_FIX, ITEM_BEFORE):
+        for scale in ("0", "1", "0.5", "3"):
+            run_probe(item_probe(), scale)
+        for scale in ("0.25", "4"):
+            run_probe(item_probe(), scale, halts=True)
