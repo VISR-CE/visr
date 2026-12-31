@@ -345,13 +345,13 @@ void nv2a_msl_fragment_main(struct xgpu_text *text, const struct nv2a_dialect *d
 	window's darkened bounds (9), which gpu_metal.m binds to such a draw (traced_draw_bind). d3d8_device.c
 	creates the shader with GPU_SHADER_TRACES_SHADOW (pixel_shader_stage), from the same key field */
 	if (key->traced_shadow)
-		xgpu_text_append_code(text, "#include <metal_raytracing>\n#define TRACED_SHADOW 1\n");
+		xgpu_text_append_code(text, "#include <metal_raytracing>\n");
 	/* a dynamic light's draw that traces its light (nv2a_pixel_shader_key light_visibility traced): the frame's casters as one
 	instance structure (buffer 6, with the level's structure as an instance of its own), the level's (7) and the
 	light (8, traced_shadows_format.h), which gpu_metal.m binds (traced_light_bind) to the
 	shaders created with GPU_SHADER_TRACES_LIGHT */
 	if (key->light_visibility == LIGHT_VISIBILITY_TRACED)
-		xgpu_text_append_code(text, "#include <metal_raytracing>\n#define TRACED_LIGHT 1\n" TRACED_SHADOWS_LIGHT_MSL);
+		xgpu_text_append_code(text, "#include <metal_raytracing>\n" TRACED_SHADOWS_LIGHT_MSL);
 	/* a dynamic light's draw that reads a flashlight shadow map (nv2a_pixel_shader_key light_visibility map;
 	prototype): gpu_metal.m binds the map and its values (gpu_metal_light_map_bind) to the shaders d3d8_device.c
 	created with GPU_SHADER_READS_LIGHT_MAP (pixel_shader_stage), from the same key field */
