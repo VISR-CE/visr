@@ -4563,9 +4563,23 @@ without playing to the scenes that first produced them. */
 
 /* the stage gpu_shader_create gets for a pixel key's shader: the key's own flags ride with it, so the backend
 need not read them back out of the translated source */
-static uint32_t pixel_shader_stage(const struct nv2a_pixel_shader_key *key)
+static uint32_t pixel_shader_stage(const struct nv2a_dialect *dialect, const struct nv2a_pixel_shader_key *key)
 {
-	return GPU_SHADER_PIXEL | (key->light_visibility == LIGHT_VISIBILITY_MAP ? GPU_SHADER_READS_LIGHT_MAP : 0);
+	uint32_t stage = GPU_SHADER_PIXEL;
+	const DWORD *instructions;
+	unsigned long instruction_count;
+	struct nv2a_lighting_slice slice;
+
+	if (key->light_visibility == LIGHT_VISIBILITY_MAP)
+		stage |= GPU_SHADER_READS_LIGHT_MAP;
+	if (key->light_visibility == LIGHT_VISIBILITY_TRACED)
+		stage |= GPU_SHADER_TRACES_LIGHT;
+	if (key->traced_shadow)
+		stage |= GPU_SHADER_TRACES_SHADOW;
+	/* (not told by the key alone: a program it names may be unknown here, and then the shader is translated unlit) */
+	if (nv2a_pixel_shader_lighting(dialect, key, &instructions, &instruction_count, &slice))
+		stage |= GPU_SHADER_READS_CONSTANTS;
+	return stage;
 }
 
 static char *read_whole_file(const char *path, unsigned long *size)
@@ -4651,7 +4665,7 @@ static void shader_replay(const char *directory)
 			memset(&key, 0, sizeof(key));
 			memcpy(&key, data, size);
 			source = nv2a_pixel_shader_translate(&dialect, &key);
-			stage = pixel_shader_stage(&key);
+			stage = pixel_shader_stage(&dialect, &key);
 		}
 		free(data);
 		if (!source)
@@ -6349,7 +6363,7 @@ static struct fragment_entry *fragment_entry_get(const struct nv2a_pixel_shader_
 	entry->key = *key;
 	source = nv2a_pixel_shader_translate(&shader_dialect, key);
 	marked = source && shader_library_wanted(key) ? shader_library_mark(source, key) : 0;
-	entry->shader = source ? gpu_shader_create(pixel_shader_stage(key), marked ? marked : source) : 0;
+	entry->shader = source ? gpu_shader_create(pixel_shader_stage(&shader_dialect, key), marked ? marked : source) : 0;
 	free(marked);
 	/* once per key (the entry keeps the failure): its draws are skipped from now on, so say which key */
 	if (!entry->shader)
@@ -7697,7 +7711,8 @@ static long anisotropy_in_force(void)
 /* hires: a high-res HUD texture (hud_hires.h), drawn smaller than it is, so
 filtered and from its mip levels whatever the game asks: the HUD's meters are
 point sampled for one player, to keep the Xbox bitmaps' texels sharp */
-static void sampler_state_fill(int stage, BOOL mipmapped, BOOL hires, struct gpu_sampler_state *sampler)
+/* flat: a 2D texture, the only kind that lies on a surface */
+static void sampler_state_fill(int stage, BOOL mipmapped, BOOL hires, BOOL flat, struct gpu_sampler_state *sampler)
 {
 	DWORD *state = D3D__TextureState[stage];
 
@@ -7713,13 +7728,14 @@ static void sampler_state_fill(int stage, BOOL mipmapped, BOOL hires, struct gpu
 	sampler->lod_bias = hires ? 0.0f : dword_to_float(state[D3DTSS_MIPMAPLODBIAS]);
 	sampler->border_color = (uint32_t)state[D3DTSS_BORDERCOLOR];
 	/* display.anisotropic_filtering: the game never asks for anisotropic
-	filtering (the Xbox ran 1x), so every linear, mipmapped stage gets it.
+	filtering (the Xbox ran 1x), so every linear, mipmapped 2D stage gets it.
 	Point-sampled and unmipmapped stages (the HUD, text, render targets)
-	stay as they are. */
+	stay as they are, and so do cube and volume textures: reflections and
+	normalization cubes are looked up by direction, not seen at a slant. */
 	{
 		long used = anisotropy_in_force();
 
-		if (used > 1 && sampler->min_filter == GPU_FILTER_LINEAR && sampler->mip_filter != GPU_FILTER_NONE)
+		if (used > 1 && flat && sampler->min_filter == GPU_FILTER_LINEAR && sampler->mip_filter != GPU_FILTER_NONE)
 		{
 			sampler->min_filter = GPU_FILTER_ANISOTROPIC;
 			sampler->max_anisotropy = (uint32_t)used;
@@ -7892,7 +7908,8 @@ static void stages_fill(struct nv2a_pixel_shader_key *key, float texture_scale[4
 			}
 			packet_stage->texture = handle;
 			packet_stage->type = (uint8_t)type;
-			sampler_state_fill(stage, description.levels > 1, description.hires, &packet_stage->sampler);
+			sampler_state_fill(stage, description.levels > 1, description.hires, type == GPU_TEXTURE_2D,
+				&packet_stage->sampler);
 			if (stage == 0)
 				key->coverage_alpha = (description.hires_coverage ? XGPU_COVERAGE_ALPHA : 0) |
 					(description.hires_point_threshold ? XGPU_COVERAGE_POINT_THRESHOLD : 0);

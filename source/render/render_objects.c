@@ -113,6 +113,8 @@ symbols in this file:
 #include "camera/director.h"
 #include "cutscene/cinematics.h"
 #include "tag_files/tag_files.h"
+#include "scenario/scenario.h"
+#include "structures/structures.h"
 #include "saved games/game_state.h"
 #include "rasterizer/rasterizer_console_vars.h"
 #include "rasterizer/rasterizer_model_types.h"
@@ -277,6 +279,8 @@ double halo_benchmark_clutter_distance(void);
 int halo_benchmark_clutter_lowest_lod(void);
 const struct render_camera *render_clutter_camera(void);
 static boolean object_is_clutter(long object_index);
+static double clutter_distance_limit(void);
+static boolean object_is_distant_clutter(long object_index, struct render_camera const *camera, double limit);
 /* port: debug.clutter_lowest_lod, read once per draw list */
 static boolean clutter_lowest_lod = FALSE;
 
@@ -664,12 +668,94 @@ static void render_far_scenery_eye_matrices(
 real_matrix4x3 const *first_person_legs_shadow_node_matrices(long object_index, real_matrix4x3 const *nodes);
 #include "traced_shadow_casters.h"
 
+struct light_map_cone
+{
+	real_point3d const *position;
+	real_vector3d const *forward;
+	real tangent_half_angle;
+	real cosine_half_angle;
+	real radius;
+	long owner_root;
+};
+
+static boolean light_map_cone_holds_caster(
+	struct light_map_cone const *cone,
+	long object_index)
+{
+	struct object_datum *object = object_get(object_index);
+	real_point3d center;
+	real radius, along, distance_squared, across;
+	real_vector3d offset;
+
+	if (object_index == cone->owner_root || object->object.parent_object_index != NONE ||
+		TEST_FLAG(FLAG(_object_type_projectile) | FLAG(_object_type_garbage), object->object.type) ||
+		TEST_FLAG(object->object.flags, _object_invisible_bit))
+		return FALSE;
+	if (TEST_FLAG(_object_mask_unit, object->object.type) && unit_get(object_index)->unit.active_camouflage > 0.5f)
+		return FALSE;
+	object_get_bounding_sphere(object_index, &center, &radius);
+	vector_from_points3d(cone->position, &center, &offset);
+	along = dot_product3d(&offset, cone->forward);
+	distance_squared = dot_product3d(&offset, &offset);
+	/* (outside the light's sphere, behind it, or outside its cone by more than its radius) */
+	if (distance_squared > (cone->radius + radius) * (cone->radius + radius) || along < -radius)
+		return FALSE;
+	across = (real)sqrt(MAX(distance_squared - along * along, 0.0f));
+	return across * cone->cosine_half_angle - along * cone->tangent_half_angle * cone->cosine_half_angle <= radius;
+}
+
+/* The casters of a cone that the window does not draw, each once, for up to maximum_count: every object in the clusters
+the light's sphere reaches, less the window's rendered objects. The filters run while collecting, so a crowd that casts
+nothing cannot push a caster out. The object marker is taken and given back here, as find_rendered_objects does; it
+writes only the objects' visit marks. */
+static short light_map_cone_find_unseen_casters(
+	struct light_map_cone const *cone,
+	long *object_indices,
+	short maximum_count)
+{
+	struct render_camera const *camera = render_clutter_camera();
+	double clutter_limit = clutter_distance_limit();
+	struct location location;
+	short clusters[MAXIMUM_CLUSTERS_PER_STRUCTURE];
+	short cluster_count, index, count = 0;
+	boolean collideable;
+
+	scenario_location_from_point(&location, cone->position);
+	if (maximum_count <= 0 || location.cluster_index == NONE)
+		return 0;
+	cluster_count = structure_clusters_in_sphere(location.cluster_index, cone->position, cone->radius,
+		NUMBEROF(clusters), clusters);
+	object_marker_begin();
+	for (index = 0; index < render_object_globals.rendered_object_count; index++)
+		object_mark_function(render_object_globals.rendered_object_indices[index]);
+	for (index = 0; index < cluster_count && count < maximum_count; index++)
+	{
+		for (collideable = 0; collideable <= 1 && count < maximum_count; collideable++)
+		{
+			long reference_index;
+			long object_index = collideable ? cluster_get_first_collideable_object(&reference_index, clusters[index]) :
+				cluster_get_first_noncollideable_object(&reference_index, clusters[index]);
+
+			while (object_index != NONE && count < maximum_count)
+			{
+				if (object_mark_function(object_index) && light_map_cone_holds_caster(cone, object_index) &&
+					!object_is_distant_clutter(object_index, camera, clutter_limit))
+					object_indices[count++] = object_index;
+				object_index = collideable ? cluster_get_next_collideable_object(&reference_index) :
+					cluster_get_next_noncollideable_object(&reference_index);
+			}
+		}
+	}
+	object_marker_end();
+	return count;
+}
+
 /* port: flashlight shadow maps (display.flashlight_shadows; object_lights.c's lights_render_light_maps).
-Between rasterizer_light_map_begin and _end, the window's rendered objects inside the light's cone draw their shadow
+Between rasterizer_light_map_begin and _end, the objects inside the light's cone draw their shadow
 parts into its map: units, vehicles, weapons, equipment, devices and scenery, never the light's owner family (the
 owner's root object and everything attached to it: the weapon it holds, the vehicle it rides and that vehicle's
-other riders), projectiles, garbage, or a unit whose camouflage is above half. Answers the casters drawn. The
-shipping design takes casters from a sphere query around the light, not the rendered list. */
+other riders), projectiles, garbage, or a unit whose camouflage is above half. The window's rendered objects
+come first, then the ones outside its view, whose shadows still reach into it. Answers the casters drawn. */
 short render_objects_light_map_casters(
 	long owner_object_index,
 	real_point3d const *light_position,
@@ -678,42 +764,44 @@ short render_objects_light_map_casters(
 	real light_radius,
 	short maximum_casters)
 {
+	/* (a shadow draw reads no lighting; an object outside the view does not take a cached lighting slot for it) */
+	static struct render_lighting no_lighting;
 	struct object_render_data data;
-	long owner_root = owner_object_index;
-	short index, casters = 0;
-	real cosine_half_angle = 1.0f / (real)sqrt(1.0f + tangent_half_angle * tangent_half_angle);
+	struct light_map_cone cone;
+	long unseen[LIGHT_MAP_CASTERS];
+	short index, unseen_count, casters = 0;
 
-	while (owner_root != NONE && object_get(owner_root)->object.parent_object_index != NONE)
-		owner_root = object_get(owner_root)->object.parent_object_index;
+	match_assert(
+		"c:\\halo\\SOURCE\\render\\render_objects.c",
+		__LINE__,
+		maximum_casters<=LIGHT_MAP_CASTERS);
+	cone.position = light_position;
+	cone.forward = forward;
+	cone.tangent_half_angle = tangent_half_angle;
+	cone.cosine_half_angle = 1.0f / (real)sqrt(1.0f + tangent_half_angle * tangent_half_angle);
+	cone.radius = light_radius;
+	cone.owner_root = owner_object_index;
+	while (cone.owner_root != NONE && object_get(cone.owner_root)->object.parent_object_index != NONE)
+		cone.owner_root = object_get(cone.owner_root)->object.parent_object_index;
 	csmemset(&data, 0, sizeof(data));
 	data.shadow = TRUE;
 	for (index = 0; index < render_object_globals.rendered_object_count && casters < maximum_casters; index++)
 	{
 		long object_index = render_object_globals.rendered_object_indices[index];
-		struct object_datum *object = object_get(object_index);
-		real_point3d center;
-		real radius, along, distance_squared, across;
-		real_vector3d offset;
 
-		if (object_index == owner_root || object->object.parent_object_index != NONE ||
-			TEST_FLAG(FLAG(_object_type_projectile) | FLAG(_object_type_garbage), object->object.type) ||
-			TEST_FLAG(object->object.flags, _object_invisible_bit))
-			continue;
-		if (TEST_FLAG(_object_mask_unit, object->object.type) && unit_get(object_index)->unit.active_camouflage > 0.5f)
-			continue;
-		object_get_bounding_sphere(object_index, &center, &radius);
-		vector_from_points3d(light_position, &center, &offset);
-		along = dot_product3d(&offset, forward);
-		distance_squared = dot_product3d(&offset, &offset);
-		/* (outside the light's sphere, behind it, or outside its cone by more than its radius) */
-		if (distance_squared > (light_radius + radius) * (light_radius + radius) || along < -radius)
-			continue;
-		across = (real)sqrt(MAX(distance_squared - along * along, 0.0f));
-		if (across * cosine_half_angle - along * tangent_half_angle * cosine_half_angle > radius)
+		if (!light_map_cone_holds_caster(&cone, object_index))
 			continue;
 		data.object_index = object_index;
 		data.lighting = object_get_cached_render_lighting(object_index, object_get_level_of_detail_pixels(object_index));
 		render_object_list(&data, NULL, object_index);
+		casters++;
+	}
+	unseen_count = light_map_cone_find_unseen_casters(&cone, unseen, maximum_casters - casters);
+	data.lighting = &no_lighting;
+	for (index = 0; index < unseen_count; index++)
+	{
+		data.object_index = unseen[index];
+		render_object_list(&data, NULL, unseen[index]);
 		casters++;
 	}
 	return casters;
@@ -839,6 +927,34 @@ static boolean object_is_clutter(
 	return FALSE;
 }
 
+/* port: the distance display.clutter_distance and its overrides ask for; 0 leaves everything in */
+static double clutter_distance_limit(
+	void)
+{
+	double distance = halo_benchmark_clutter_distance() >= 0.0 ? halo_benchmark_clutter_distance() :
+		config_real("debug.clutter_distance");
+
+	return distance < 0.0 ? config_real("display.clutter_distance") : distance;
+}
+
+static boolean object_is_distant_clutter(
+	long object_index,
+	struct render_camera const *camera,
+	double limit)
+{
+	real limit_squared = (real)(limit * limit);
+	struct object_datum *object;
+	real dx, dy, dz;
+
+	if (limit <= 0.0 || !camera || !object_is_clutter(object_index))
+		return FALSE;
+	object = object_get(object_index);
+	dx = object->object.bounding_sphere_center.x - camera->position.x;
+	dy = object->object.bounding_sphere_center.y - camera->position.y;
+	dz = object->object.bounding_sphere_center.z - camera->position.z;
+	return !(dx * dx + dy * dy + dz * dz <= limit_squared);
+}
+
 static void find_rendered_objects(
 	void)
 {
@@ -873,32 +989,18 @@ static void find_rendered_objects(
 	ground and garbage are left out of the frame's draw list. Render-only: it
 	reads the object and changes nothing of it */
 	{
-		double distance = halo_benchmark_clutter_distance() >= 0.0 ? halo_benchmark_clutter_distance() :
-			config_real("debug.clutter_distance");
+		double distance = clutter_distance_limit();
 
-		if (distance < 0.0)
-			distance = config_real("display.clutter_distance");
 		if (distance > 0.0)
 		{
 			struct render_camera const *camera = render_clutter_camera();
-			real limit_squared = (real)(distance * distance);
 			long source_index, kept = 0;
 
 			for (source_index = 0; source_index < render_object_globals.rendered_object_count; source_index++)
 			{
 				long object_index = render_object_globals.rendered_object_indices[source_index];
-				boolean keep = TRUE;
 
-				if (camera && object_is_clutter(object_index))
-				{
-					struct object_datum *object = object_get(object_index);
-					real dx = object->object.bounding_sphere_center.x - camera->position.x;
-					real dy = object->object.bounding_sphere_center.y - camera->position.y;
-					real dz = object->object.bounding_sphere_center.z - camera->position.z;
-
-					keep = dx * dx + dy * dy + dz * dz <= limit_squared;
-				}
-				if (keep)
+				if (!object_is_distant_clutter(object_index, camera, distance))
 					render_object_globals.rendered_object_indices[kept++] = object_index;
 			}
 			render_object_globals.rendered_object_count = (short)kept;
