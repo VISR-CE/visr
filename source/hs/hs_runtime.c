@@ -279,6 +279,7 @@ symbols in this file:
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "saved games/game_state.h"
+#include "tag_files/tag_groups.h"
 #include "text/draw_string.h"
 #include "cseries/errors.h"
 #include "main/console.h"
@@ -2116,7 +2117,9 @@ void hs_return(
 }
 
 /* port: whether a script value of this type names an element its scenario
-has. Types that do not index a scenario block are always valid here. */
+has, or a tag of its kind. Every other type is always valid here: a team, a
+state, an actor type or a HUD corner past its enumeration has a meaning to its
+function (a corner is pinned, a team is stored and only compared). */
 static boolean hs_scenario_index_argument_valid(
 	short type,
 	long value)
@@ -2126,11 +2129,18 @@ static boolean hs_scenario_index_argument_valid(
 	size_t block_offset;
 	short index = (short)value;
 
+	/* a sound, an effect or another tag: tag_get halts on one the map does not
+	have, or has as another kind of tag. The functions that start an animation
+	check its graph themselves: over an empty object list the answer is TRUE,
+	whatever the graph */
+	if (HS_TYPE_IS_TAG_REFERENCE(type) && type!=_hs_type_animation_graph)
+		return tag_index_is_group(value, hs_tag_reference_type_group_tags[type-_hs_type_sound]);
+
 	switch (type)
 	{
 	/* only the types whose functions halt on an index they do not have. A
 	trigger volume, a camera point, a recorded animation, a device group, a
-	command list and a conversation are not here: their functions answer an
+	command list, a conversation and an AI are not here: their functions answer an
 	index outside the block themselves, some of them with another value than
 	the type's default (the line of no conversation is 999), and no camera
 	point is how a script gives the visible area back to the camera. */

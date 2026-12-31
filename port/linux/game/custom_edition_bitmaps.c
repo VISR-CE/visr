@@ -171,7 +171,17 @@ struct custom_edition_bitmaps_globals
 	struct reordered_bitmap *reordered_bitmaps;
 	long reordered_bitmap_count;
 	long reordered_bitmap_capacity;
+	/* entries of the list looked at so far while the list was made */
+	unsigned long listing_work;
 };
+
+/* ---------- constants */
+
+/* the most entries of the list the load looks at while it makes the list:
+any number of shaders and HUD elements may name the same large bitmap tag,
+and each looks its bitmaps up in the list. 5,000 model shaders with four
+bitmaps each of their own take a fifth of this. */
+#define MAXIMUM_LISTING_WORK 0x20000000UL
 
 /* ---------- globals */
 
@@ -260,16 +270,28 @@ static long reordered_bitmap_index(
 
 /* Lists bitmap `bitmap_index` of the tag `handle` names as drawn in the
 channel order `channel_order`, or as it is (NONE); FALSE after logging why
-when there is no memory for it. */
+when there is no memory for it or the list has taken too much work. */
 static boolean reordered_bitmap_mark(
 	long handle,
 	long bitmap_index,
 	short channel_order)
 {
 	struct custom_edition_bitmaps_globals *globals = &custom_edition_bitmaps_globals;
-	long index = reordered_bitmap_index(handle, bitmap_index);
 	struct reordered_bitmap *bitmap;
+	long index;
 
+	if (globals->listing_work > MAXIMUM_LISTING_WORK)
+	{
+		return FALSE;
+	}
+	globals->listing_work += (unsigned long)globals->reordered_bitmap_count + 1;
+	if (globals->listing_work > MAXIMUM_LISTING_WORK)
+	{
+		error(_error_silent, "custom edition: the shaders and HUDs name too many bitmaps to tell which have their channels reordered");
+		return FALSE;
+	}
+
+	index = reordered_bitmap_index(handle, bitmap_index);
 	if (index != NONE)
 	{
 		if (globals->reordered_bitmaps[index].channel_order != channel_order)
@@ -307,7 +329,7 @@ static boolean reordered_bitmap_mark(
 /* Lists the bitmaps that sequence `sequence_index` of the bitmap tag `handle`
 names draws (its bitmaps, or its sprites'; all the tag's for NONE or a
 sequence it has not got) as drawn in `channel_order`, or as they are
-(NONE). FALSE when there is no memory for them. */
+(NONE). FALSE when they cannot be listed (reordered_bitmap_mark). */
 static boolean reordered_bitmaps_mark(
 	byte *tag_cache,
 	unsigned long loaded_bytes,
@@ -612,6 +634,12 @@ boolean custom_edition_reordered_bitmaps_find(
 		weapon_hud_statics_note(tag_cache, loaded_bytes, weapon_hud);
 	}
 
+	/* the ones drawn as they are say nothing when the work runs out */
+	if (globals->listing_work > MAXIMUM_LISTING_WORK)
+	{
+		return FALSE;
+	}
+
 	/* which keep their channels as they are */
 	bitmap_index = 0;
 	while (bitmap_index < globals->reordered_bitmap_count)
@@ -666,6 +694,7 @@ void custom_edition_bitmaps_dispose(
 	globals->reordered_bitmaps = NULL;
 	globals->reordered_bitmap_count = 0;
 	globals->reordered_bitmap_capacity = 0;
+	globals->listing_work = 0;
 	/* the pixels it was told of are the texture cache's to reuse */
 	halo_custom_edition_texels_forget();
 

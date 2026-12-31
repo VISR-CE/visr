@@ -2633,33 +2633,6 @@ if (!valid_real_matrix4x3(matrix)) \
 	ocnm_parent_matrix_internal(file, line, matrix, string); \
 }
 
-/* port: a map's model or animation can hold a root node pose that is not a number (NaN or infinity). The root matrix
-   built from it fails the checks below, which end the game. Replace only the parts that are not finite with the rest
-   pose (no rotation, no offset, scale 1); a finite pose is left exactly as it is. */
-static void object_root_orientation_make_finite(
-	real_orientation *orientation)
-{
-	if (!valid_real(orientation->rotation.v.i) || !valid_real(orientation->rotation.v.j) ||
-		!valid_real(orientation->rotation.v.k) || !valid_real(orientation->rotation.w))
-	{
-		orientation->rotation.v.i = 0.f;
-		orientation->rotation.v.j = 0.f;
-		orientation->rotation.v.k = 0.f;
-		orientation->rotation.w = 1.f;
-	}
-	if (!valid_real(orientation->translation.x) || !valid_real(orientation->translation.y) ||
-		!valid_real(orientation->translation.z))
-	{
-		orientation->translation.x = 0.f;
-		orientation->translation.y = 0.f;
-		orientation->translation.z = 0.f;
-	}
-	if (!valid_real(orientation->scale))
-	{
-		orientation->scale = 1.f;
-	}
-}
-
 void object_compute_node_matrices(
 	long object_index)
 {
@@ -2891,7 +2864,6 @@ void object_compute_node_matrices(
 			
 			if (node_stack_index==0)
 			{
-				object_root_orientation_make_finite(node_orientations);
 				matrix4x3_from_orientation(&node_matrix, node_orientations);
 				
 				if (!world_relative)
@@ -4257,22 +4229,24 @@ long object_new_by_name(
 {
 	long placement_tag_block_element_size;
 	struct scenario *scenario = global_scenario_get();
-
-
-	struct scenario_object_name* name = TAG_BLOCK_GET_ELEMENT(
-		&scenario->object_names,
-		name_index,
-		struct scenario_object_name);
-
+	struct scenario_object_name *name;
 	struct tag_block* datum;
 	struct tag_block *palette;
 	struct scenario_object_datum *object;
 
 	/* port: a name that names no placement (one past the names, or whose
 	type has no placements or whose placement is not there: a map's) makes
-	no object, rather than one of whatever its fields read as */
-	if (!VALID_INDEX(name_index, scenario->object_names.count) ||
-		!VALID_INDEX(name->runtime_object_type, NUMBER_OF_OBJECT_TYPES) ||
+	no object, rather than one of whatever its fields read as. The index is
+	tested before the name is read: reading one past the names halts */
+	if (!VALID_INDEX(name_index, scenario->object_names.count))
+		return NONE;
+
+	name = TAG_BLOCK_GET_ELEMENT(
+		&scenario->object_names,
+		name_index,
+		struct scenario_object_name);
+
+	if (!VALID_INDEX(name->runtime_object_type, NUMBER_OF_OBJECT_TYPES) ||
 		object_type_definition_get(name->runtime_object_type)->placement_tag_block_offset == NONE ||
 		object_type_definition_get(name->runtime_object_type)->palette_tag_block_offset == NONE)
 	{

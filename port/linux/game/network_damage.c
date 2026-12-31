@@ -56,6 +56,7 @@ being hit looks and feels like on the clients).
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
 #include "scenario/scenario.h"
+#include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "network_distributed.h"
 #include "halo_network_version.h"
@@ -75,8 +76,6 @@ void distributed_set_death(short dead_player_index, byte killing_player_index, b
 	boolean killed_by_vehicle);
 boolean distributed_get_death(short dead_player_index, byte *killing_player_index, boolean *friendly_fire,
 	boolean *killed_by_vehicle);
-/* cache_files.c's */
-boolean tag_index_is_group(long tag_index, long group_tag);
 /* game_engine.c's */
 long game_engine_network_player_score(long player_index);
 /* physics.c's (world units a tick, each tick) */
