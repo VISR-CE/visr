@@ -21,8 +21,9 @@ com.apple.developer.networking.multicast */
 #endif
 
 /* network.lan_broadcast, read once: whether real broadcasts are sent ("auto":
-on a Mac, including AppKit, Catalyst and the iPad app, and on an iOS or
-visionOS device only with the multicast entitlement) */
+on a Mac, including AppKit, Catalyst and the iPad app, on Apple TV, and on an
+iOS or visionOS device only with the multicast entitlement, which tvOS does not
+have) */
 static int broadcast_allowed(void)
 {
 	static int allowed = -1;
@@ -37,7 +38,7 @@ static int broadcast_allowed(void)
 		else if (!strcmp(setting, "off"))
 			allowed = 0;
 		else
-#if HALO_NATIVE_MAC
+#if HALO_NATIVE_MAC || TARGET_OS_TV
 			allowed = 1;
 #else
 			allowed = (NSProcessInfo.processInfo.isiOSAppOnMac || NSProcessInfo.processInfo.isMacCatalystApp) ? 1 :

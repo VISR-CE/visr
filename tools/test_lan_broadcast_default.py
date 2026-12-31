@@ -9,11 +9,11 @@ from test_menu_cancel import block
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("native,catalyst,ipad,entitled,expected", [
-    (1, 0, 0, 0, 1), (0, 1, 0, 0, 1), (0, 0, 1, 0, 1),
-    (0, 0, 0, 1, 1), (0, 0, 0, 0, 0),
+@pytest.mark.parametrize("native,tv,catalyst,ipad,entitled,expected", [
+    (1, 0, 0, 0, 0, 1), (0, 1, 0, 0, 0, 1), (0, 0, 1, 0, 0, 1), (0, 0, 0, 1, 0, 1),
+    (0, 0, 0, 0, 1, 1), (0, 0, 0, 0, 0, 0),
 ])
-def test_broadcast_policy(tmp_path, native, catalyst, ipad, entitled, expected):
+def test_broadcast_policy(tmp_path, native, tv, catalyst, ipad, entitled, expected):
     policy = block((ROOT / "port/ios/host/host_bonjour.m").read_text(),
                    "static int broadcast_allowed(void)")
     policy = policy.replace("NSProcessInfo.processInfo.isiOSAppOnMac", str(ipad))
@@ -25,6 +25,8 @@ def test_broadcast_policy(tmp_path, native, catalyst, ipad, entitled, expected):
 #include <stdlib.h>
 #include <string.h>
 #define HALO_NATIVE_MAC {native}
+#undef TARGET_OS_TV
+#define TARGET_OS_TV {tv}
 #define HALO_MULTICAST_ENTITLED {entitled}
 #define HOST_LOG_INFO 0
 #define host_logf(...) ((void)0)
