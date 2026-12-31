@@ -340,6 +340,8 @@ struct device
 	int end_after_write;               /* 1: the app ends as soon as the next local change is made (device_ends_there) */
 	struct snapshot_file before[64];
 	int before_count;
+	char removing[16][512]; /* the slots announced since device_write_begin (device_slot_removing) */
+	int removing_count;
 };
 
 static uint8_t *file_bytes(const char *path, size_t *size)
@@ -415,7 +417,33 @@ static int device_write_begin(void *context)
 	if (device->game_started)
 		return 0;
 	snapshot(device, device->before, &device->before_count);
+	device->removing_count = 0;
 	return 1;
+}
+
+/* a slot is announced while it still has every file it had */
+static void device_slot_removing(void *context, const char *folder)
+{
+	struct device *device = context;
+	static struct snapshot_file now[64];
+	int now_count;
+
+	assert(device->removing_count < 16 && strlen(folder) + 2 < sizeof(device->removing[0]));
+	snprintf(device->removing[device->removing_count++], sizeof(device->removing[0]), "%s/", folder);
+	snapshot(device, now, &now_count);
+	for (int i = 0; i < device->before_count; i++)
+	{
+		int there = strncmp(device->before[i].path, folder, strlen(folder)) != 0;
+
+		for (int j = 0; j < now_count && !there; j++)
+			there = !strcmp(now[j].path, device->before[i].path);
+		if (!there)
+		{
+			fprintf(stderr, "cloud_saves_probe: %s: [%s] %s went before its folder was announced\n", test_name,
+				device->label, device->before[i].path);
+			exit(1);
+		}
+	}
 }
 
 /* the first rule: what changed or went away was in the cloud, or held nothing */
@@ -423,7 +451,7 @@ static void device_write_end(void *context)
 {
 	struct device *device = context;
 	static struct snapshot_file after[64];
-	int after_count, i, j;
+	int after_count, i, j, k;
 
 	if (device->end_after_write)
 	{
@@ -443,7 +471,19 @@ static void device_write_end(void *context)
 	{
 		const struct snapshot_file *file = &device->before[i];
 		char key[CLOUD_NAME_SIZE + CLOUD_HASH_SIZE];
+		size_t slot = (size_t)(strrchr(file->path, '/') - file->path) + 1;
 
+		/* a slot with nothing left was announced first (local_slot_removing) */
+		for (j = 0; j < after_count && strncmp(after[j].path, file->path, slot); j++)
+			;
+		for (k = 0; k < device->removing_count && strncmp(device->removing[k], file->path, slot); k++)
+			;
+		if (j == after_count && k == device->removing_count)
+		{
+			fprintf(stderr, "cloud_saves_probe: %s: [%s] %s was removed and its folder was never announced\n", test_name,
+				device->label, file->path);
+			exit(1);
+		}
 		for (j = 0; j < after_count; j++)
 			if (!strcmp(after[j].path, file->path) && !strcmp(after[j].hash, file->hash))
 				break;
@@ -489,6 +529,7 @@ static struct cloud_config device_config(struct device *device)
 	config.log = device_log;
 	config.local_write_begin = device_write_begin;
 	config.local_write_end = device_write_end;
+	config.local_slot_removing = device_slot_removing;
 	config.random = device_random;
 	return config;
 }

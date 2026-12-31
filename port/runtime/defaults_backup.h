@@ -63,7 +63,14 @@ size_t defaults_backup_room(size_t others, size_t stored);
 int defaults_backup_save(const char *data_root, const defaults_backup_store *store, size_t limit,
                          defaults_backup_summary *summary);
 
-/* Puts back every file in the stored archive that is missing under `data_root`, with its modification time.
+/* Called before the first file of a saved game's folder goes (a delete, a rename's last step, a removal that came from
+   another device): notes the folder, given by its full path, so that a launch does not put its files back from the
+   archive when the app ends before the next pass. The pass drops the note once the archive does not hold the folder.
+   Any other folder is ignored. Returns 0, or -1 when the note could not be written; the removal goes on without it. */
+int defaults_backup_removing(const char *data_root, const char *folder);
+
+/* Puts back every file in the stored archive that is missing under `data_root`, with its modification time, except in
+   the folders that were being removed. Called at a launch, before anything can remove a folder.
    Returns 0 (also when nothing is stored), or -1 when the archive is damaged or a file could not be written. */
 int defaults_backup_restore(const char *data_root, const defaults_backup_store *store,
                             defaults_backup_summary *summary);

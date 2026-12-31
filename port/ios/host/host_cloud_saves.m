@@ -67,6 +67,11 @@ static void cloud_write_end(void *context) {
     host_save_folder_removed();
 }
 
+static void cloud_slot_removing(void *context, const char *folder) {
+    (void)context;
+    host_save_folder_removing(folder);
+}
+
 /* the Settings page's status line */
 static void cloud_publish(NSString *status) {
     [NSUserDefaults.standardUserDefaults setObject:host_cloud_saves_enabled() ? status : host_player_text(_text_cloud_saves_off)
@@ -378,7 +383,8 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
         .app = app.UTF8String, .image = HALO_GUEST_SHA256, .state_size = HALO_PORT_GAME_STATE_SIZE,
         .saved_game_version = HALO_PORT_SAVED_GAME_VERSION,
         .network_version = HALO_PORT_NETWORK_VERSION, .now = cloud_now, .log = cloud_log,
-        .local_write_begin = cloud_write_begin, .local_write_end = cloud_write_end, .random = cloud_random,
+        .local_write_begin = cloud_write_begin, .local_write_end = cloud_write_end,
+        .local_slot_removing = cloud_slot_removing, .random = cloud_random,
     };
     cloud_engine = cloud_engine_create(&config, &store);
     if (!cloud_engine) return;

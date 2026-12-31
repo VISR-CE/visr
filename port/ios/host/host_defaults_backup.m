@@ -88,6 +88,12 @@ void host_defaults_backup_restore(const char *data_root) {
     atomic_store(&backup_enabled, 1);
 }
 
+/* On the caller's thread: the note is on the disk before the first file of the folder goes. */
+void host_defaults_backup_removing(const char *folder) {
+    if (backup_root[0] && defaults_backup_removing(backup_root, folder) != 0)
+        host_logf(HOST_LOG_WARN, "backup: a removed folder could not be noted");
+}
+
 static void backup_pass(void) {
     if (!atomic_load(&backup_enabled)) return;
     defaults_backup_summary summary = {0};
@@ -133,8 +139,8 @@ void host_defaults_backup_start(void) {
         }];
 }
 
-/* A profile or a game type was deleted or renamed, here or by iCloud (host_save_folder_removed): the restore at the next launch puts back
-   whatever the archive has and the folder lacks, so the archive drops the old folder now rather than at the timer. */
+/* A profile or a game type was deleted or renamed, here or by iCloud (host_save_folder_removed): the archive drops the old folder
+   now rather than at the timer. Until it has, the note made before the deletion keeps a launch from restoring the folder. */
 void host_defaults_backup_soon(void) {
     if (!atomic_load(&backup_enabled) || !backup_queue) return;
     dispatch_async(backup_queue, ^{ backup_pass(); });

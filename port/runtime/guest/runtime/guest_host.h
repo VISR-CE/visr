@@ -437,6 +437,10 @@ int host_save_write_now(const char *session_path, const char *target_path, const
 /* A profile is about to be deleted (XDeleteSaveGame), before its folder's files are listed: a checkpoint
    still being written to its saved game is withdrawn and waited for, so the folder can be emptied and go. */
 void host_save_withdraw_folder(const char *folder_path);
+/* The folder's files are about to go, one by one: the Apple TV's backup of the small files notes it, so the next
+   launch does not put them back if the app ends before the backup is brought up to date. Nothing on the other
+   platforms. */
+void host_save_folder_removing(const char *folder_path);
 /* That folder is gone (a delete, or a rename's old name): the Apple TV's backup of the small files is brought up to
    date at once, on a host thread, so the next launch does not put the folder back. Nothing on the other platforms. */
 void host_save_folder_removed(void);

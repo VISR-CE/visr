@@ -18,6 +18,7 @@
 #define ENTRY_FIXED_SIZE (2 + 8 + 4 + 4)
 #define RESTORING_SUFFIX ".restoring"
 #define MARK_FILE "save/.defaults-backup"
+#define REMOVED_FOLDER "save/.defaults-backup-removed"
 #define PATH_SIZE 1024
 #define UNIT_FILES 2
 #define UDATA "save/u/UDATA"
@@ -219,13 +220,10 @@ static int append_unit(buffer *out, const unit *u, const char *root, size_t limi
 	return ok;
 }
 
-/* The number of files in a stored archive and whether config.toml is one of them; 0 files for anything else. A tvOS
-   purge of Caches removes config.toml and every unit with it, while a player deleting a profile leaves config.toml.
-   A config.toml that is in the folder and not in the archive (over the budget, or unreadable) is no purge: the
-   archive goes on without it, so the profiles stay up to date. */
-static int archive_inventory(const unsigned char *data, size_t size, int *has_settings) {
+/* how many of an archive's files have a path that starts with `start`; 0 for a damaged archive, or anything else */
+static int archive_names(const unsigned char *data, size_t size, const char *start, size_t start_length) {
 	size_t at = ARCHIVE_MAGIC_SIZE + 4;
-	*has_settings = 0;
+	int found = 0;
 	if (size < at || memcmp(data, ARCHIVE_MAGIC, ARCHIVE_MAGIC_SIZE))
 		return 0;
 	uint32_t count = (uint32_t)get_number(data + ARCHIVE_MAGIC_SIZE, 4);
@@ -235,14 +233,22 @@ static int archive_inventory(const unsigned char *data, size_t size, int *has_se
 		size_t length = (size_t)get_number(data + at, 2);
 		if (size - at < ENTRY_FIXED_SIZE + length)
 			return 0;
-		if (length == strlen(SETTINGS_FILES[0]) && !memcmp(data + at + 2, SETTINGS_FILES[0], length))
-			*has_settings = 1;
+		found += length >= start_length && !memcmp(data + at + 2, start, start_length);
 		at += ENTRY_FIXED_SIZE + length;
 		if (size - at < (size_t)get_number(data + at - 4, 4))
 			return 0;
 		at += (size_t)get_number(data + at - 4, 4);
 	}
-	return (int)count;
+	return found;
+}
+
+/* The number of files in a stored archive and whether config.toml is one of them; 0 files for anything else. A tvOS
+   purge of Caches removes config.toml and every unit with it, while a player deleting a profile leaves config.toml.
+   A config.toml that is in the folder and not in the archive (over the budget, or unreadable) is no purge: the
+   archive goes on without it, so the profiles stay up to date. */
+static int archive_inventory(const unsigned char *data, size_t size, int *has_settings) {
+	*has_settings = archive_names(data, size, SETTINGS_FILES[0], strlen(SETTINGS_FILES[0])) > 0;
+	return archive_names(data, size, "", 0);
 }
 
 size_t defaults_backup_room(size_t others, size_t stored) {
@@ -268,6 +274,99 @@ static int mark(const char *data_root) {
 	return file >= 0 && close(file) == 0;
 }
 
+/* ---- the folders being removed: an empty file in REMOVED_FOLDER for each, there from before its first file goes until
+   no stored archive holds it, so that an app that ends in between does not find the folder put back. A purge takes the
+   notes with everything else, and then every file comes back. */
+
+static int removed_note(char *out, size_t size, const char *root, const char *slot) {
+	int written = snprintf(out, size, "%s/" REMOVED_FOLDER "/%s", root, slot);
+	return written > 0 && (size_t)written < size;
+}
+
+static int sync_folder(const char *path) {
+	int folder = open(path, O_RDONLY);
+	if (folder < 0)
+		return -1;
+	int status = fsync(folder);
+	close(folder);
+	return status;
+}
+
+int defaults_backup_removing(const char *data_root, const char *folder) {
+	static const char parent[] = "/" UDATA "/";
+	char path[PATH_SIZE], slot[PATH_SIZE];
+	const char *at = NULL;
+	for (const char *next = strstr(folder, parent); next; next = strstr(next + 1, parent))
+		at = next + sizeof(parent) - 1;
+	if (!at)
+		return 0; /* not a folder the archive holds */
+	snprintf(slot, sizeof(slot), "%s", at);
+	slot[strcspn(slot, "/")] = 0;
+	if (!slot[0] || slot[0] == '.')
+		return 0;
+	if (!removed_note(path, sizeof(path), data_root, slot) || make_parents(path) != 0)
+		return -1;
+	int file = open(path, O_WRONLY | O_CREAT, 0644);
+	if (file < 0)
+		return -1;
+	int status = fsync(file);
+	close(file);
+	/* the note's name, and the notes folder's */
+	for (int i = 0; i < 2; i++) {
+		*strrchr(path, '/') = 0;
+		if (sync_folder(path) != 0)
+			status = -1;
+	}
+	return status;
+}
+
+/* whether the archive's file at `relative` is in a folder with a note */
+static int being_removed(const char *data_root, const char *relative) {
+	char path[PATH_SIZE], slot[PATH_SIZE];
+	struct stat st;
+	if (strncmp(relative, UDATA "/", sizeof(UDATA)) != 0)
+		return 0;
+	snprintf(slot, sizeof(slot), "%s", relative + sizeof(UDATA));
+	slot[strcspn(slot, "/")] = 0;
+	return removed_note(path, sizeof(path), data_root, slot) && lstat(path, &st) == 0;
+}
+
+/* a folder the game lists: the name file beside a profile or a game type */
+static int slot_complete(const char *data_root, const char *slot) {
+	static const char *const files[] = {META_FILE, PROFILE_FILE, VARIANT_FILE};
+	int there[3];
+	for (int i = 0; i < 3; i++) {
+		char path[PATH_SIZE];
+		struct stat st;
+		int written = snprintf(path, sizeof(path), "%s/" UDATA "/%s/%s", data_root, slot, files[i]);
+		there[i] = written > 0 && (size_t)written < sizeof(path) && stat(path, &st) == 0;
+	}
+	return there[0] && (there[1] || there[2]);
+}
+
+/* Drops the notes that are done with. After a pass (`archive`, what is stored now): those of folders the archive does
+   not hold. At a launch (no `archive`), when nothing is being removed: those of folders that are whole, because the app
+   ended before the first file went or the player made the folder anew. */
+static void drop_notes(const char *data_root, const unsigned char *archive, size_t size) {
+	char path[PATH_SIZE];
+	DIR *directory = full_path(path, sizeof(path), data_root, REMOVED_FOLDER) ? opendir(path) : NULL;
+	struct dirent *entry;
+	while (directory && (entry = readdir(directory))) {
+		char prefix[PATH_SIZE];
+		if (entry->d_name[0] == '.')
+			continue;
+		int length = snprintf(prefix, sizeof(prefix), UDATA "/%s/", entry->d_name);
+		if (archive ? archive_names(archive, size, prefix, (size_t)length) == 0
+		            : slot_complete(data_root, entry->d_name))
+			if (removed_note(path, sizeof(path), data_root, entry->d_name))
+				unlink(path);
+	}
+	if (directory)
+		closedir(directory);
+}
+
+static int restore_missing(const char *data_root, const defaults_backup_store *store, defaults_backup_summary *summary);
+
 int defaults_backup_save(const char *data_root, const defaults_backup_store *store, size_t limit,
                          defaults_backup_summary *summary) {
 	defaults_backup_summary result = {0};
@@ -277,7 +376,7 @@ int defaults_backup_save(const char *data_root, const defaults_backup_store *sto
 	   only copy, so its files go back before a new one is made of what is there. */
 	if (!marked(data_root)) {
 		defaults_backup_summary restored = {0};
-		if (defaults_backup_restore(data_root, store, &restored) != 0 && restored.failed) {
+		if (restore_missing(data_root, store, &restored) != 0 && restored.failed) {
 			result.kept_previous = 1;
 			logf_store(store, "backup: %d files could not be put back, keeping the stored archive", restored.failed);
 			if (summary)
@@ -342,6 +441,8 @@ int defaults_backup_save(const char *data_root, const defaults_backup_store *sto
 		if (status)
 			logf_store(store, "backup: the store refused %zu bytes", out.size);
 	}
+	if (status == 0 && !result.kept_previous)
+		drop_notes(data_root, out.data, out.size);
 	free(stored);
 	free(out.data);
 	if (summary)
@@ -409,6 +510,12 @@ static int restore_file(const char *path, const unsigned char *data, size_t size
 
 int defaults_backup_restore(const char *data_root, const defaults_backup_store *store,
                             defaults_backup_summary *summary) {
+	drop_notes(data_root, NULL, 0);
+	return restore_missing(data_root, store, summary);
+}
+
+static int restore_missing(const char *data_root, const defaults_backup_store *store,
+                           defaults_backup_summary *summary) {
 	defaults_backup_summary result = {0};
 	unsigned char *data = NULL;
 	size_t size = 0, at;
@@ -446,6 +553,11 @@ int defaults_backup_restore(const char *data_root, const defaults_backup_store *
 			break;
 		}
 		if (lstat(path, &st) != 0 && errno == ENOENT) {
+			if (being_removed(data_root, relative)) {
+				logf_store(store, "backup: %s was being removed, left out", relative);
+				at += file_size;
+				continue;
+			}
 			if (restore_file(path, data + at, file_size, seconds, nanoseconds) == 0) {
 				result.files++;
 				logf_store(store, "backup: put back %s (%zu bytes)", relative, file_size);

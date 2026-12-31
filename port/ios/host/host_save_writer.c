@@ -12,7 +12,8 @@
 #include <TargetConditionals.h>
 #endif
 #if TARGET_OS_TV
-void host_defaults_backup_soon(void); /* host_defaults_backup.m */
+void host_defaults_backup_removing(const char *folder); /* host_defaults_backup.m */
+void host_defaults_backup_soon(void);
 #endif
 
 static void writer_log(int warning, const char *line)
@@ -41,6 +42,16 @@ void host_save_withdraw_folder(const char *folder_path)
 {
 	if (folder_path)
 		save_writer_withdraw_folder(folder_path);
+}
+
+void host_save_folder_removing(const char *folder_path)
+{
+#if TARGET_OS_TV
+	if (folder_path)
+		host_defaults_backup_removing(folder_path);
+#else
+	(void)folder_path;
+#endif
 }
 
 void host_save_folder_removed(void)

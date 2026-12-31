@@ -24,6 +24,7 @@ void host_save_writer_wait_in_background(double seconds);
 int host_save_checkpoint_store(const void *image, unsigned int size, const char *session_path, const char *target_path);
 int host_save_checkpoint_load(void *image, unsigned int size);
 void host_save_withdraw_folder(const char *folder_path);
+void host_save_folder_removing(const char *folder_path);
 void host_save_folder_removed(void);
 int host_save_checkpoint_failed(void);
 int host_save_write_now(const char *session_path, const char *target_path, const void *image, unsigned int size);

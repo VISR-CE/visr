@@ -1391,6 +1391,8 @@ static int local_remove_slot(struct cloud_engine *engine, const char *id)
 	dir = opendir(directory);
 	if (!dir)
 		return errno == ENOENT;
+	if (engine->config.local_slot_removing)
+		engine->config.local_slot_removing(engine->config.context, directory);
 	/* SaveMeta.xbx first: without it the directory is no longer a save */
 	snprintf(path, sizeof(path), "%s/%s", directory, META_FILE);
 	unlink(path);
