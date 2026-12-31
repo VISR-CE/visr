@@ -184,7 +184,7 @@
   "ios_test.py": 27,
   "renderer_build_probe.py": 4,
   "test_audio_rows.py": 9,
-  "test_benchmark_graphics_state.py": 5,
+  "test_benchmark_graphics_state.py": 4,
   "test_benchmark_offscreen.py": 25,
   "test_benchmark_report_fields.py": 8,
   "test_benchmark_shot_pass.py": 5,

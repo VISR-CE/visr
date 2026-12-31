@@ -18,11 +18,13 @@ typedef int BOOL;
 
 static struct metal_gate probe_gate;
 
+/* fake: the gate of the family under test */
 const struct metal_gate *metal_gate(void)
 {
 	return &probe_gate;
 }
 
+/* fake: resolves the family under test with the real rule */
 void metal_gate_adopt_facts(const struct metal_gate_facts *facts)
 {
 	metal_gate_resolve(facts, &probe_gate);
@@ -48,6 +50,7 @@ static int halo_scene_class(void)
 	return 0;
 }
 
+/* fake: the stored setting under test */
 static void config_scene_string(const char *name, int scene, char *text, size_t size)
 {
 	(void)name;
@@ -55,6 +58,7 @@ static void config_scene_string(const char *name, int scene, char *text, size_t 
 	snprintf(text, size, "%s", stored);
 }
 
+/* fake: the profile value under test */
 static int config_default(const char *name, char *text, size_t size)
 {
 	(void)name;
@@ -62,6 +66,7 @@ static int config_default(const char *name, char *text, size_t size)
 	return 1;
 }
 
+/* fake: captures log lines the probe reads back */
 static void platform_log(const char *format, ...)
 {
 	unsigned long length = strlen(logged);
