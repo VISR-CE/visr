@@ -2116,6 +2116,8 @@ __attribute__((weak)) int natpmp_map_response(const unsigned char *packet, int s
 { fprintf(stderr, "host_stubs: probe called natpmp_map_response without defining it\n"); abort(); }
 __attribute__((weak)) int natpmp_map_udp(uint16_t port, uint16_t external_port, uint32_t *external_address, uint16_t *mapped_port, uint32_t *lifetime, int *method, char *error, int error_size)
 { fprintf(stderr, "host_stubs: probe called natpmp_map_udp without defining it\n"); abort(); }
+__attribute__((weak)) int natpmp_renew_seconds(uint32_t lifetime)
+{ fprintf(stderr, "host_stubs: probe called natpmp_renew_seconds without defining it\n"); abort(); }
 __attribute__((weak)) const char * natpmp_result_text(int result)
 { fprintf(stderr, "host_stubs: probe called natpmp_result_text without defining it\n"); abort(); }
 __attribute__((weak)) void natpmp_unmap_udp(uint16_t port, uint16_t external_port)
