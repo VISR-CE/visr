@@ -572,7 +572,9 @@ void object_pvs_set_camera_point(
 	{
 		object_globals->pvs_activation_type = _pvs_activation_normal;
 	}
-	else
+	/* port: a damaged map's script can name a camera point the scenario does
+	not have, and the read below halts on it. Nothing changes then. */
+	else if (VALID_INDEX(camera_point_index, global_scenario_get()->cutscene_camera_points.count))
 	{
 		struct location location;
 		struct scenario_cutscene_camera_point *point = (struct scenario_cutscene_camera_point *)TAG_BLOCK_GET_ELEMENT(

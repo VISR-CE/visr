@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A script call whose argument names a scenario element the scenario does not have is skipped.
+"""A script call whose function would halt on a scenario element the scenario does not have is skipped.
 
 The class: a map's compiled scripts are data the map supplies. An argument of a type that names a scenario element (a
 cutscene flag, a trigger volume, a chapter title, a recorded animation, a device group, a command list, a starting
@@ -7,6 +7,9 @@ profile, a conversation, a camera point) is an index into a scenario block, and 
 The compiler only writes the index of a name it found, so only a damaged map holds one outside its block. A value of an
 enumeration (a team, an AI state, an actor type, a HUD corner) comes from the map the same way, and so does a tag (a
 sound, an effect, an animation graph).
+
+A function that answers such a value itself keeps its answer: those types pass through here, and
+`test_script_answers_for_no_element.py` covers the functions.
 
 The probe runs the real `hs_macro_function_evaluate` of `source/hs/hs_runtime.c`, which every script function gets its
 arguments from, over a scenario with two elements in each block.
@@ -24,8 +27,10 @@ RUNTIME = "source/hs/hs_runtime.c"
 HS_HEADER = "source/hs/hs.h"
 AI = "source/ai/ai_script.c"
 
-INDEX_TYPES = ("trigger_volume", "cutscene_flag", "cutscene_camera_point", "cutscene_title", "cutscene_recording",
-               "device_group", "ai_command_list", "starting_profile", "conversation")
+INDEX_TYPES = ("cutscene_flag", "cutscene_title", "starting_profile")
+# the functions of these answer an index outside the block themselves, so every value reaches them
+ANSWERED_TYPES = ("trigger_volume", "cutscene_camera_point", "cutscene_recording", "device_group", "ai_command_list",
+                  "conversation")
 
 PRELUDE = r'''
 #include <stddef.h>
@@ -141,6 +146,7 @@ static long ai(int kind, int member, int encounter)
 int main(int argc, char **argv)
 {
     static short const types[] = { INDEX_TYPES };
+    static short const answered[] = { ANSWERED_TYPES };
     struct tag_block *blocks = (struct tag_block *)&scenario;
     /* the first encounter has one platoon and three squads, the second none */
     static struct encounter_definition encounters[2] = { { { 1, NULL }, { 3, NULL } } };
@@ -183,6 +189,11 @@ int main(int argc, char **argv)
     }
     else
     {
+        for (index = 0; index < sizeof(answered) / sizeof(answered[0]); index++)
+        {
+            expect("an index the function answers", call(answered[index], 2), 1);
+            expect("no element the function answers", call(answered[index], NONE), 1);
+        }
         for (index = 0; index < sizeof(types) / sizeof(types[0]); index++)
         {
             expect("one past the block", call(types[index], 2), 0);
@@ -225,6 +236,7 @@ def probe() -> str:
     checked = [name for name in ("hs_scenario_index_argument_valid",) if probe_source.defined_in(runtime, name)]
     ai_checked = [name for name in ("ai_index_valid",) if probe_source.defined_in(probe_source.read(AI), name)]
     types = ", ".join(f"_hs_type_{name}" for name in INDEX_TYPES)
+    answered = ", ".join(f"_hs_type_{name}" for name in ANSWERED_TYPES)
     return "\n".join((
         PRELUDE,
         probe_source.enumeration(HS_HEADER, "_hs_type_trigger_volume"),
@@ -239,6 +251,7 @@ def probe() -> str:
         *(probe_source.function(AI, name) for name in ai_checked),
         *(probe_source.function(RUNTIME, name) for name in (*checked, "hs_macro_function_evaluate")),
         f"#define INDEX_TYPES {types}",
+        f"#define ANSWERED_TYPES {answered}",
         TESTS,
     ))
 
