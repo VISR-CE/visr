@@ -584,18 +584,37 @@ behind instead, and the mix fades that out over a few milliseconds. */
 
 static float cut_level[OUTPUT_CHANNELS]; /* under mixer_lock */
 
+/* the frames a voice takes for one of the output's, its low pass (narrowed for
+a voice taking them faster than the output rate), and the frames that reaches
+on each side */
+static long voice_filter(const struct sdl_stream *stream, double *step, float *scale)
+{
+	*step = (double)(stream->frequency ? stream->frequency : stream->sample_rate) / OUTPUT_RATE;
+	*scale = *step > 1.0 ? (float)(1.0 / (*step < RESAMPLER_MAXIMUM_STRETCH ? *step : RESAMPLER_MAXIMUM_STRETCH)) : 1.0f;
+	return (long)ceilf(RESAMPLER_ZERO_CROSSINGS / *scale);
+}
+
 /* a voice about to stop, before its resampler starts over; under its lock */
 static void voice_cut(struct sdl_stream *stream)
 {
-	const float *here = stream->voice.history[stream->voice.center % RESAMPLER_HISTORY];
-	const float *next = stream->voice.history[(stream->voice.center + 1) % RESAMPLER_HISTORY];
-	float phase = (float)stream->voice.phase, sample[2], cut[2] = {0.0f, 0.0f};
+	float sample[2] = {0.0f, 0.0f}, cut[2] = {0.0f, 0.0f}, scale;
+	double step;
+	long width, tap;
 
 	if (!stream->sounding)
 		return;
 	stream->sounding = FALSE;
-	sample[0] = here[0] + (next[0] - here[0]) * phase;
-	sample[1] = here[1] + (next[1] - here[1]) * phase;
+	width = voice_filter(stream, &step, &scale);
+	/* what mix_voice would have played, of the frames it has taken: a voice
+	that has played out on a rate bus stands past them */
+	for (tap = 1 - width; tap <= width && tap < (long)(stream->voice.history_count - stream->voice.center); tap++)
+	{
+		const float *source = stream->voice.history[(stream->voice.center + (unsigned long)tap) % RESAMPLER_HISTORY];
+		float weight = scale * resampler_weight(fabsf((float)tap - (float)stream->voice.phase) * scale * RESAMPLER_TABLE_STEPS);
+
+		sample[0] += source[0] * weight;
+		sample[1] += source[1] * weight;
+	}
 	voice_speakers(stream->channels == 1, stream->stereo_positioned, sample, stream->current_left,
 		stream->current_right, cut);
 	stream->cut_left += cut[0];
@@ -654,11 +673,7 @@ static void mix_voice(struct sdl_stream *stream, float *output, unsigned long fr
 	if (stream->paused || !stream->sample_rate
 		|| (!stream->packet_count && stream->voice.history_count == AUDIO_VOICE_LEAD))
 		return;
-	step = (double)(stream->frequency ? stream->frequency : stream->sample_rate) / OUTPUT_RATE;
-	/* the low pass narrowed for a voice taking frames faster than the output
-	rate, and the frames it reaches on each side */
-	scale = step > 1.0 ? (float)(1.0 / (step < RESAMPLER_MAXIMUM_STRETCH ? step : RESAMPLER_MAXIMUM_STRETCH)) : 1.0f;
-	width = (long)ceilf(RESAMPLER_ZERO_CROSSINGS / scale);
+	width = voice_filter(stream, &step, &scale);
 	/* a voice that ran dry and stopped (below) starts over once it has
 	frames again: stream_process starts over only a stream with no packets,
 	and the next can come before the finished ones are completed */
@@ -1331,8 +1346,9 @@ static HRESULT STDMETHODCALLTYPE stream_process(IDirectSoundStream *object, LPCX
 		*input->pdwCompletedSize = 0;
 	if (!stream->packet_count)
 	{
-		/* a stream that ran dry starts over, cutting what mix_voice still had
-		to play: this may be another sound, at another gain */
+		/* a stream that ran dry starts over, fading out what mix_voice still
+		had to play: this may be another sound, at another gain */
+		voice_cut(stream);
 		stream->cursor = 0;
 		resampler_reset(stream);
 		stream->gains_valid = FALSE;

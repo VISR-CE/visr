@@ -135,9 +135,20 @@ static void queue(IDirectSoundStream *stream, const struct voice_format *format,
 	stream->lpVtbl->Process(stream, &packet, NULL);
 }
 
+static void queue_silence(IDirectSoundStream *stream, const struct voice_format *format, unsigned long frames)
+{
+	static short data[MAXIMUM_SOURCE_FRAMES * 2];
+	XMEDIAPACKET packet = { 0 };
+
+	packet.pvBuffer = data;
+	packet.dwMaxSize = frames * format->channels * 2;
+	stream->lpVtbl->Process(stream, &packet, NULL);
+}
+
 /* the limiter and the bus as at launch */
 static void start_over(void)
 {
+	audio_clock_stop(); /* the probe mixes in its place */
 	memset(&limiter, 0, sizeof(limiter));
 	memset(buses, 0, sizeof(buses));
 	memset(cut_level, 0, sizeof(cut_level));
@@ -264,6 +275,9 @@ static void case_reuse(void)
 		IDirectSoundStream_SetVolume(stream, 0);
 		for (step = 0; step < 2000; step += 600)
 			queue(stream, &formats[format], step, 2000 - step < 600 ? 2000 - step : 600);
+		/* (the fade of the sound before, which case_dry checks, is not part of this one) */
+		stream_from_interface(stream)->cut_left = stream_from_interface(stream)->cut_right = 0.0f;
+		memset(cut_level, 0, sizeof(cut_level));
 		for (step = 0; step < output_frames; step += callback)
 		{
 			mix(rendered + step * 2, callback);
@@ -751,9 +765,6 @@ static void case_forget(void)
 		LPDIRECTSOUNDBUFFER buffer;
 
 		audio_set_device(FALSE);
-		pthread_mutex_lock(&clock_lock);
-		clock_run = 0; /* the probe mixes in its place */
-		pthread_mutex_unlock(&clock_lock);
 		rate_bus = (int)bus;
 		start_over();
 		stream = open_stream(&formats[0]);
@@ -777,11 +788,51 @@ static void case_forget(void)
 	audio_set_device(FALSE);
 }
 
+/* a channel whose sound has run out starts its next one while the last frames of the first are still to be played: they
+fade, too, and do not step the output */
+static void case_dry(void)
+{
+	const unsigned long callback = 960, frames = callback * 6;
+	unsigned long format, bus, before, step;
+
+	for (bus = 0; bus < 2; bus++)
+	for (format = 0; format < COUNT(formats); format++)
+	for (before = 0; before < 8; before++)
+	{
+		IDirectSoundStream *stream;
+		unsigned long first = before * 7;
+		float own, whole;
+
+		rate_bus = (int)bus;
+		start_over();
+		stream = open_stream(&formats[format]);
+		/* the second callback takes its last frame but does not reach it: the filter looks further ahead than 4 frames */
+		queue(stream, &formats[format], first, (unsigned long)(2 * callback * (formats[format].frequency
+			? formats[format].frequency : formats[format].rate) / OUTPUT_RATE) + 4);
+		for (step = 0; step < 6; step++)
+		{
+			if (step == 2)
+			{
+				streams_complete_finished();
+				CHECK(!stream_from_interface(stream)->packet_count, "the sound has not run out");
+				queue_silence(stream, &formats[format], 600);
+			}
+			mix(rendered + step * callback * 2, callback);
+		}
+		own = largest_step(rendered, callback * 2 - LIMITER_LOOKAHEAD);
+		whole = largest_step(rendered, frames);
+		CHECK(own > 0.0f && whole < own * 1.5f, "%lu Hz x%lu played at %lu, bus %lu, %lu: a step of %.4f, its own are %.4f",
+			formats[format].rate, formats[format].channels, formats[format].frequency, bus, before, whole, own);
+		stream->lpVtbl->Release(stream);
+	}
+}
+
 static const struct { const char *name; void (*run)(void); } cases[] =
 {
 	{ "tail", case_tail }, { "reuse", case_reuse }, { "stop", case_stop }, { "bus", case_bus },
 	{ "clock", case_clock }, { "open", case_open }, { "hold", case_hold }, { "cut", case_cut },
 	{ "refused", case_refused }, { "forget", case_forget },
+	{ "dry", case_dry },
 };
 
 int main(int count, char **arguments)
