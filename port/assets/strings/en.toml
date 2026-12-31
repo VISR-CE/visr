@@ -291,7 +291,7 @@ map_not_loaded = "Couldn't load this map. It may be missing or different from th
 no_late_joiners = "The host is not accepting late joiners."
 
 [code.saves]
-failed_menu = "Unable to save. Check the saved game file and available storage."
+failed_menu = "Unable to save. Check the\r\nsaved game file and\r\navailable storage."
 failed_play = "Unable to save. Check available storage."
 
 [code.text_prompt]

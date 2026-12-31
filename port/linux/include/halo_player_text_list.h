@@ -294,7 +294,7 @@
 	X(_text_away_someone_waiting, "code.away.someone_waiting", "A player is away: waiting up to {seconds} s") \
 	X(_text_away_someone_back, "code.away.someone_back", "A player is back") \
 	X(_text_away_someone_gone, "code.away.someone_gone", "A player did not come back in time") \
-	X(_text_saves_failed_menu, "code.saves.failed_menu", "Unable to save. Check the saved game file and available storage.") \
+	X(_text_saves_failed_menu, "code.saves.failed_menu", "Unable to save. Check the\r\nsaved game file and\r\navailable storage.") \
 	X(_text_saves_failed_play, "code.saves.failed_play", "Unable to save. Check available storage.") \
 	X(_text_map_share_no_space, "code.map_share.no_space", "There is not enough free space for it: it needs {needed} MB and {free} MB are free.") \
 	X(_text_disc_image_damaged, "code.disc_image.damaged", "The disc image has a damaged directory tree.") \
