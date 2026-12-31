@@ -616,12 +616,14 @@ __attribute__((weak)) void host_auto_pause_input_frame(void)
 { }
 __attribute__((weak)) int host_auto_pause_press(void)
 { fprintf(stderr, "host_stubs: probe called host_auto_pause_press without defining it\n"); abort(); }
-__attribute__((weak)) int host_auto_pause_read(struct host_touch_latch *latch, int allow_pause)
+__attribute__((weak)) int host_auto_pause_read(struct host_touch_latch *latch)
 { fprintf(stderr, "host_stubs: probe called host_auto_pause_read without defining it\n"); abort(); }
 __attribute__((weak)) void host_auto_pause_replay(int active)
 { }
-__attribute__((weak)) int host_auto_pause_start(int allow_pause)
+__attribute__((weak)) int host_auto_pause_start(void)
 { int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
+__attribute__((weak)) void host_auto_pause_start_does(int allow_pause)
+{ }
 __attribute__((weak)) void host_benchmark_compile(double seconds)
 { }
 __attribute__((weak)) void host_benchmark_compositor_frame(int view, int width, int height)
@@ -2114,6 +2116,8 @@ __attribute__((weak)) int natpmp_map_response(const unsigned char *packet, int s
 { fprintf(stderr, "host_stubs: probe called natpmp_map_response without defining it\n"); abort(); }
 __attribute__((weak)) int natpmp_map_udp(uint16_t port, uint16_t external_port, uint32_t *external_address, uint16_t *mapped_port, uint32_t *lifetime, int *method, char *error, int error_size)
 { fprintf(stderr, "host_stubs: probe called natpmp_map_udp without defining it\n"); abort(); }
+__attribute__((weak)) int natpmp_renew_seconds(uint32_t lifetime)
+{ fprintf(stderr, "host_stubs: probe called natpmp_renew_seconds without defining it\n"); abort(); }
 __attribute__((weak)) const char * natpmp_result_text(int result)
 { fprintf(stderr, "host_stubs: probe called natpmp_result_text without defining it\n"); abort(); }
 __attribute__((weak)) void natpmp_unmap_udp(uint16_t port, uint16_t external_port)

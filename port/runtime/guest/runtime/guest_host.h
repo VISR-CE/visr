@@ -96,7 +96,8 @@ void host_exit(int code) __attribute__((noreturn));
 void host_data_updates_frame_ready(int ready);
 /* display.turn_warp, the turn-warp presenter (port/ios/host/host_turn_warp.h) */
 int host_turn_warp_active(void);
-int host_auto_pause_start(int allow_pause);
+int host_auto_pause_start(void);
+void host_auto_pause_start_does(int allow_pause);
 int host_turn_warp_presenting(void);
 void host_turn_warp_guard(float free_ticks, int cut, int carried);
 void host_turn_warp_bars(float fraction);

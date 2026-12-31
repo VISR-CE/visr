@@ -2333,13 +2333,22 @@ glyphs. It goes to the first port with a local player on it, since the game take
 port; with no such port the first one reads it, and the gate's 0 drops it */
 static void host_pause_start(int port, XINPUT_GAMEPAD *pad)
 {
-	int halo_external_pause_allowed(void);
 	short halo_external_pause_port(void);
-	int host_auto_pause_start(int allow_pause);
+	int host_auto_pause_start(void);
 	short pause_port = halo_external_pause_port();
 
-	if (port == (pause_port < 0 ? 0 : pause_port) && host_auto_pause_start(halo_external_pause_allowed()))
+	if (port == (pause_port < 0 ? 0 : pause_port) && host_auto_pause_start())
 		pad->wButtons |= XINPUT_GAMEPAD_START;
+}
+
+/* what Start would do now, told to the host before any pad is read: a host's pad drops a pause the host pressed
+itself once the game has gone online or into a menu (host_auto_pause.h) */
+static void host_pause_start_does(void)
+{
+	int halo_external_pause_allowed(void);
+	void host_auto_pause_start_does(int allow_pause);
+
+	host_auto_pause_start_does(halo_external_pause_allowed());
 }
 #endif
 
@@ -2357,6 +2366,9 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		return ERROR_DEVICE_NOT_CONNECTED;
 	platform_pump_events();
 	controllers_update();
+#ifdef HALO_IOS
+	host_pause_start_does();
+#endif
 	count = sdl_gamepads(gamepads);
 	{
 		SDL_Gamepad *pad = port_is_scripted(port) ? NULL : port_gamepad(gamepads, count, port);
