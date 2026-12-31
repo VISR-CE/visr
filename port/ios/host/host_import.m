@@ -165,7 +165,8 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
         /* (rounded down: 100% only when every texture is made) */
         else controller.statusLabel.text=host_player_text_filled(_text_import_upscaling_percent, PLAYER_TEXT_NUMBER("percent", (int)floor(fraction*100)));
         /* (the button keeps its place while it waits, so nothing on the screen moves when it appears) */
-        if(!controller.cancelButton.configuration||![controller.cancelButton.configuration.title isEqual:host_player_text(_text_import_start_playing)])start_playing_style(controller.cancelButton);
+        /* (only `start_playing_style` gives this button a configuration) */
+        if(!controller.cancelButton.configuration)start_playing_style(controller.cancelButton);
         controller.cancelButton.hidden=NO;controller.cancelButton.alpha=menu_phase?0:1;
         controller.cancelButton.enabled=!menu_phase&&!controller.cancelled;controller.cancelButton.accessibilityElementsHidden=menu_phase;
         controller.retryButton.hidden=message==nil;
