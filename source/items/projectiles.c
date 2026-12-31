@@ -825,7 +825,9 @@ boolean projectile_update(
 
 		if (projectile->projectile.deceleration_timer >= 1.0f)
 		{
-			if (speed > definition->projectile.final_velocity &&
+			/* port: a stopped projectile has no speed to divide by (a tag's final velocity can be below 0) */
+			if (speed > 0.0f &&
+				speed > definition->projectile.final_velocity &&
 				projectile->projectile.deceleration != 0.0f)
 			{
 				final_speed = speed - projectile->projectile.deceleration * time_remaining;
