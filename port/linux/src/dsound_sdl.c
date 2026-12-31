@@ -612,6 +612,10 @@ static void voice_cut_collect(struct sdl_stream *stream)
 	stream->cut_left = stream->cut_right = 0.0f;
 }
 
+/* a device about to play leaves out what was only mixed on the clock: nobody
+heard those sounds, so their ends must not be heard either */
+static void cuts_forget(void);
+
 static void mix_cuts(float *output, unsigned long frames)
 {
 	unsigned long channel, frame;
@@ -1092,6 +1096,7 @@ static void audio_set_device(BOOL wanted)
 			audio_stream = stream;
 			audio_music_open = config_boolean("audio.music_enabled");
 			audio_clock_stop();
+			cuts_forget();
 			audio_driver = AUDIO_DRIVER_SDL;
 			device_refused = FALSE;
 			__atomic_store_n(&silence_gate, 0, __ATOMIC_RELEASE);
@@ -1781,6 +1786,32 @@ static void buffer_cut(struct sound_buffer *buffer)
 		cut_level[channel] += buffer_sample(buffer) * buffer->current_volume;
 	/* (from its new place it comes in from silence, or not at all if it was stopped) */
 	buffer->current_volume = 0.0f;
+}
+
+static void cuts_forget(void)
+{
+	struct sdl_stream *stream;
+	struct sound_buffer *buffer;
+
+	pthread_mutex_lock(&mixer_lock);
+	for (stream = streams; stream; stream = stream->next)
+	{
+		pthread_mutex_lock(&stream->lock);
+		stream->sounding = FALSE;
+		stream->cut_left = stream->cut_right = 0.0f;
+		/* (one in the middle of a sound comes in from silence, over a callback) */
+		stream->current_left = stream->current_right = 0.0f;
+		pthread_mutex_unlock(&stream->lock);
+	}
+	for (buffer = buffers; buffer; buffer = buffer->next)
+	{
+		buffer->sounding = FALSE;
+		buffer->current_volume = 0.0f;
+	}
+	memset(cut_level, 0, sizeof(cut_level));
+	/* (its delay line still holds the last frames of the clock's mix) */
+	memset(&limiter, 0, sizeof(limiter));
+	pthread_mutex_unlock(&mixer_lock);
 }
 
 /* mixes the playing buffers into output (frames of stereo float); the

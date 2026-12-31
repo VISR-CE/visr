@@ -731,11 +731,57 @@ static void case_cut(void)
 	}
 }
 
+/* sounds that ended while no device was open, or before the device's first callback, are not heard when it opens: their
+fades began at a level that only the clock's mix reached */
+static void case_forget(void)
+{
+	static const struct audio_backend devices = { probe_device_open, probe_device_close };
+	enum { CUT_CLOSED, CUT_OPENED, NUMBER_OF_TIMES };
+	const unsigned long callback = 960;
+	unsigned long bus, time;
+
+	audio_backend = devices;
+	config_enabled = config_music = TRUE;
+	config_changed++;
+	device_refuses = FALSE;
+	for (bus = 0; bus < 2; bus++)
+	for (time = 0; time < NUMBER_OF_TIMES; time++)
+	{
+		IDirectSoundStream *stream;
+		LPDIRECTSOUNDBUFFER buffer;
+
+		audio_set_device(FALSE);
+		pthread_mutex_lock(&clock_lock);
+		clock_run = 0; /* the probe mixes in its place */
+		pthread_mutex_unlock(&clock_lock);
+		rate_bus = (int)bus;
+		start_over();
+		stream = open_stream(&formats[0]);
+		queue(stream, &formats[0], 0, 40000);
+		buffer = open_buffer();
+		mix(rendered, callback);
+		mix(rendered, callback);
+		CHECK(loudest(rendered, callback) > 0.0f, "the clock mixed nothing");
+		if (time == CUT_OPENED)
+			audio_set_device(TRUE);
+		stream->lpVtbl->Flush(stream);
+		IDirectSoundBuffer_Release(buffer);
+		if (time == CUT_CLOSED)
+			audio_set_device(TRUE);
+		CHECK(audio_driver == AUDIO_DRIVER_SDL, "the device did not open");
+		mix(rendered, callback);
+		CHECK(loudest(rendered, callback) == 0.0f, "bus %lu: sounds stopped %s the device opened are heard at %.4f", bus,
+			time == CUT_CLOSED ? "before" : "after", loudest(rendered, callback));
+		stream->lpVtbl->Release(stream);
+	}
+	audio_set_device(FALSE);
+}
+
 static const struct { const char *name; void (*run)(void); } cases[] =
 {
 	{ "tail", case_tail }, { "reuse", case_reuse }, { "stop", case_stop }, { "bus", case_bus },
 	{ "clock", case_clock }, { "open", case_open }, { "hold", case_hold }, { "cut", case_cut },
-	{ "refused", case_refused },
+	{ "refused", case_refused }, { "forget", case_forget },
 };
 
 int main(int count, char **arguments)

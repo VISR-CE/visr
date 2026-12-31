@@ -30,6 +30,8 @@ BROKEN = {
     "hold": ("int hold = capture_mute;", "int hold = 0;"),
     # a device refused at launch leaves the run silent
     "refused": ("if (device_refused && monotonic_seconds()", "if (0 && monotonic_seconds()"),
+    # a device that opens plays the end of a sound that only the clock had mixed
+    "forget": ("\t\t\tcuts_forget();\n", ""),
 }
 
 
