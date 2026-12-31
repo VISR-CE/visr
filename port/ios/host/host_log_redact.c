@@ -117,8 +117,7 @@ static size_t marked(cursor c) {
 }
 
 static size_t ipv4(cursor c) {
-    static const char *const versions[] = {"version", "ver", "build", "release", "revision", "driver",
-        "iOS", "iPadOS", "tvOS", "visionOS", "macOS", "OS"};
+    static const char *const versions[] = {"version", "ver", "release", "revision"};
     const char *at = c.at;
     int part[4], home, joined;
     if (!is_digit(*at) || is_digit(before(c)) || (before(c) == '.' && c.at - c.start > 1 && is_digit(c.at[-2]))) return 0;
@@ -151,7 +150,7 @@ static int after_label(cursor c) {
 /* an IPv6 address (with an IPv4 tail or a zone), or a hardware address such as an audio device's */
 static size_t colon_address(cursor c) {
     const char *at = c.at;
-    int colons = 0, doubled = 0, digits = 0, pairs = 1, run = 0;
+    int colons = 0, doubled = 0, digits = 0, decimal = 0, dots = 0, pairs = 1, run = 0;
     if ((!is_hex(*at) && *at != ':') || is_alnum(before(c)) || (before(c) == ':' && !after_label(c))) return 0;
     for (; at < c.end && (is_hex(*at) || *at == ':' || (*at == '.' && colons)); at++) {
         if (*at == ':') {
@@ -160,13 +159,20 @@ static size_t colon_address(cursor c) {
             if (run != 2) pairs = 0;
             run = 0;
         } else {
+            if (*at == '.') dots++;
+            else if (is_digit(*at)) decimal = 1;
             digits++;
             run++;
         }
     }
-    if (at < c.end && is_alnum(*at)) return 0;
+    /* a word that runs into it is part of it, unless this can be code ("std::add") or a time */
+    if (at < c.end && is_alnum(*at)) {
+        if (colons < 7 && !(doubled && colons >= 3 && decimal)) return 0;
+        while (at < c.end && is_alnum(*at)) at++;
+    }
     while (at > c.at && (at[-1] == '.' || (at[-1] == ':' && !(at - c.at > 1 && at[-2] == ':')))) at--;
-    if (!digits || !(doubled || colons >= 7 || (colons == 5 && pairs && run == 2))) return 0;
+    if (!digits || !(doubled || colons >= 7 || (colons == 6 && dots >= 3)
+            || (colons == 5 && pairs && run == 2))) return 0;
     if (at < c.end && *at == '%')
         for (at++; at < c.end && is_word(*at); at++) {}
     return (size_t)(at - c.at);
@@ -189,6 +195,24 @@ static int is_public_server(span name) {
     return in_domain(name, servers, COUNT(servers));
 }
 
+/* a dotted name in a place where only a host's stands: before a port, or after a word that says so */
+static int in_host_place(cursor c, span name) {
+    static const char *const labels[] = {"resolved", "host", "hostname", "server"};
+    static const char *const files[] = {"c", "h", "m", "mm", "cc", "cpp", "hpp", "inc", "swift", "metal", "py", "js",
+        "xml", "json", "toml", "txt", "log", "md", "map", "bin", "dat", "sav", "iso", "zip", "png", "jpg", "wav", "bik",
+        "dylib", "framework"};
+    const char *at = name.at + name.length, *port = at + 1, *last = at;
+    int joined;
+    while (last > name.at && isalpha((unsigned char)last[-1]) && !(last[-1] & 0x80)) last--;
+    if (last == name.at || last[-1] != '.' || at - last < 2 || memchr(name.at, '_', name.length)) return 0;
+    if (is_one_of((span){last, (size_t)(at - last)}, files, COUNT(files))) return 0;
+    if (at < c.end && *at == ':') {
+        while (port < c.end && is_digit(*port)) port++;
+        if (port - at > 2 && port - at < 7 && (port == c.end || !is_word(*port))) return 1;
+    }
+    return is_one_of(label(c, &joined), labels, COUNT(labels));
+}
+
 static size_t host_name(cursor c) {
     static const char *const at_home[] = {"local", "lan", "home", "internal", "localdomain", "intranet", "corp",
         "fritz.box", "ts.net", "arpa"};
@@ -202,7 +226,9 @@ static size_t host_name(cursor c) {
     name = (span){c.at, (size_t)(at - c.at)};
     if (!memchr(name.at, '.', name.length) || *name.at == '_') return 0;   /* _halo._udp.local is a kind of service */
     if (in_domain(name, at_home, COUNT(at_home))) return name.length;
-    if (!in_domain(name, outside, COUNT(outside)) || is_public_server(name)) return 0;
+    if (is_public_server(name)) return 0;
+    if (in_host_place(c, name)) return name.length;
+    if (!in_domain(name, outside, COUNT(outside))) return 0;
     /* an identifier, written the other way around */
     return begins(c, "com.") || begins(c, "org.") || begins(c, "net.") ? 0 : name.length;
 }
