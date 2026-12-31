@@ -91,14 +91,21 @@ void host_fatal(const char *format,...) {
     exit(1);
 }
 /* host_abort, the guest runtime's own fatal errors, is host_crash.c's */
+/* the exit is under way: its waits can run the main run loop, and with it another block that means to leave */
+static atomic_int exit_begun;
+/* leaves from a block on the main queue or a notification, unless the app is leaving already */
+static void exit_once(int code) {
+    if (!atomic_load(&exit_begun)) host_exit(code);
+}
 void host_exit(int code) {
 #if HALO_NATIVE_MAC || TARGET_OS_TV || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST && !TARGET_OS_VISION)
     if (!host_on_main_thread() && host_game_thread_enabled()) {
-        host_main_async(^{ host_exit(code); });
+        host_main_async(^{ exit_once(code); });
         /* Leave guest state parked while main finishes shutdown callbacks. */
         for (;;) pause();
     }
 #endif
+    atomic_store(&exit_begun,1);
     host_logf(HOST_LOG_INFO,"game exit %d",code);
     host_spatial_rumble_hold(1);
     /* a checkpoint being written to the saved game finishes first: the game has stopped, so this wait holds nothing up */
@@ -315,7 +322,7 @@ static void quit_signal(int number) {
     host_logf(HOST_LOG_INFO,"quit: signal %d",number);
     SDL_Event event={.type=SDL_EVENT_QUIT};
     SDL_PushEvent(&event);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{host_exit(0);});
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{exit_once(0);});
 }
 #endif
 
@@ -495,7 +502,7 @@ int main(int argc,char **argv) {
                     host_logf(HOST_LOG_INFO,"a scene that isn't the game's window disconnected");
                     return;
                 }
-                host_exit(0);}];
+                exit_once(0);}];
 #endif
 #if !HALO_NATIVE_MAC
         host_main_sync(^{ UIApplication.sharedApplication.idleTimerDisabled=YES; });

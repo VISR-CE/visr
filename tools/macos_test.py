@@ -54,6 +54,8 @@ def main():
     run(BUILD / 'extra-scene-probe')
     (BUILD / 'game_thread_start.inc').write_text('\n'.join([
         definition(crash, 'int host_crash_thread_install(void)'),
+        declaration('exit_begun'),
+        definition(source, 'static void exit_once(int code)'),
         definition(source, 'void host_exit(int code)'),
         definition(source, 'static void quit_signal(int number)'),
         source[source.index('struct game_thread_start {'):source.index('#endif /* supported game thread startup */')],
