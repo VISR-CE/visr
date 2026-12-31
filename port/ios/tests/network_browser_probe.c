@@ -50,6 +50,28 @@ int main(void)
 	assert(red == 0.1f && green == 0.3f && blue == 0.8f);
 	multiplayer.mode = _multiplayer_mode_server_browser;
 	browser_list.count = 2;
+	{
+		/* a row tells which game it shows, not where the game is in the list: the same after the games are sorted
+		again, another when another game takes the row, and nothing below the last game or off the rows */
+		struct p2p_listing *games = lobby_browser.games;
+		unsigned long first, second;
+
+		memset(games, 0, 2 * sizeof(*games));
+		memcpy(games[0].identifier, "\1\2\3\4\5\6", 6); strcpy(games[0].name, "Same name");
+		memcpy(games[1].identifier, "\1\2\3\4\5\7", 6); strcpy(games[1].name, "Same name");
+		browser_list.first = 0; first = ui_widget_port_selection_entry(&row);
+		browser_list.first = 1; second = ui_widget_port_selection_entry(&row);
+		assert(first && second && first != second);
+		games[0] = games[1];
+		browser_list.first = 0; assert(ui_widget_port_selection_entry(&row) == second);
+		/* (a game no host answered for yet is told by its name) */
+		memset(games[0].identifier, 0, 6); first = ui_widget_port_selection_entry(&row);
+		strcpy(games[0].name, "Other name"); assert(ui_widget_port_selection_entry(&row) != first);
+		games[0].open = 1; games[0].kind = 3; second = ui_widget_port_selection_entry(&row);
+		games[0].kind = 0; assert(ui_widget_port_selection_entry(&row) == second);
+		browser_list.first = 2; assert(!ui_widget_port_selection_entry(&row));
+		assert(!ui_widget_port_selection_entry(&cell) && !ui_widget_port_selection_entry(&outside));
+	}
 	browser_list.first = 1;
 	{
 		/* the internet row's gray comes from the real browser_listing_blocked: a version this build cannot join, or a
