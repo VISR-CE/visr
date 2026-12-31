@@ -912,7 +912,14 @@ void game_sound_update(
 				if (location_potentially_audible(&location))
 				{
 					update_potentially_audible_looping_sound(looping_sound_index, &location);
+					continue;
 				}
+			}
+			/* port: out of hearing and stopped: nothing is left to fade, and no
+			later update was sure to come and let the record go */
+			if (TEST_FLAG(sound->flags, _game_looping_sound_unattached_stop_bit))
+			{
+				game_looping_sound_delete(looping_sound_index);
 			}
 		}
 	}
@@ -1321,6 +1328,14 @@ static void update_potentially_audible_looping_sound(
 		{
 			sound->state = _game_looping_sound_deactivating;
 		}
+	}
+	else if (TEST_FLAG(sound->flags, _game_looping_sound_unattached_bit))
+	{
+		/* port: stopped before its first update, or while it could not be
+		heard: the record was kept until the map ended, and enough of them
+		left no room for a new looping sound */
+		game_looping_sound_delete(looping_sound_index);
+		return;
 	}
 	else if (sound->state != _game_looping_sound_inactive)
 	{
