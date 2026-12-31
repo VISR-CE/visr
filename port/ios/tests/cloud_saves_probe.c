@@ -256,6 +256,12 @@ static enum cloud_status fake_delete_zone(void *context)
 static const struct cloud_store fake_store = { NULL, fake_account, fake_list, fake_create_zone, fake_fetch, fake_save,
 	fake_remove, fake_delete_zone };
 
+/* the records that hold saves; this line's zone holds nothing else */
+static int cloud_saves_held(void)
+{
+	return cloud.count;
+}
+
 static const char *cloud_hash(const char *name)
 {
 	struct fake_record *found = cloud_find(name);
