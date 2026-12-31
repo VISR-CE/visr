@@ -1136,7 +1136,7 @@ static boolean distributed_add_new_ticks(
 	unsigned long *pending)
 {
 	/* (half a minute: no message is this late) */
-	enum { DISTRIBUTED_LATE_TICKS = 30 * 30 };
+	enum { DISTRIBUTED_LATE_TICKS = 30 * TICKS_PER_SECOND };
 	/* (how many words control_flags has) */
 	short available = count;
 	short index;

@@ -10,6 +10,7 @@
 # they do". The test checks that each one exists in the file.
 # Velocities stay per world tick at every rate (a fast step moves 1/N of one), so code that only turns such a
 # velocity into units per second is not fast.
+port/ios/tests/distributed_wire_probe.c	tooling	1	test probe
 port/ios/tests/look_hold_probe.c	tooling	2	test probe
 port/ios/tests/pad_port_hold_probe.c	tooling	1	test probe
 port/ios/tests/replay_control_probe.c	tooling	1	test probe
@@ -64,6 +65,7 @@ source/game/game_engine_oddball.c	world	11	game rules and player timers
 source/game/game_engine_race.c	world	2	game rules and player timers
 source/game/game_time.c	clock	6	elapsed time to ticks; the check that the port header agrees
 source/game/player_control.c	fast	9	handle_one_player_input, get_local_player_input_blob: the own player's turn rates and control timers
+source/game/player_queues_new.c	net	1	how late a player's input message can come
 source/game/players.c	world	9	game rules and player timers
 source/input/input_abstraction.c	input	2	input sampling; held milliseconds become a count of world ticks, compared with world-tick counts
 source/input/input_xbox.c	input	2	input sampling and hold times
