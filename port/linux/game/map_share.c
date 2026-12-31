@@ -118,6 +118,10 @@ enum
 	another machine may ask of this one at once */
 	REQUESTS_PER_CONNECTION = 2,
 	MAXIMUM_PIECES_IN_FLIGHT = 16,
+	/* (of those, the pieces asked at once of the machines that connected
+	to this one, which the host did not name: the rest are kept for the
+	machines it did name) */
+	MAXIMUM_PIECES_IN_FLIGHT_INCOMING = MAXIMUM_PIECES_IN_FLIGHT / 2,
 	SERVING_PER_CONNECTION = 8,
 	/* the pieces' hashes sent at once */
 	HASHES_PER_FRAME = 256,
@@ -2332,13 +2336,23 @@ static void connection_ask(
 {
 	struct download *download = &map_share_globals.download;
 	long in_flight = 0;
+	long in_flight_incoming = 0;
 	short index;
 
 	if (download->state != _download_transferring || !connection->hello_heard)
 		return;
 	for (index = 0; index < MAXIMUM_CONNECTIONS; index++)
-		in_flight += map_share_globals.connections[index].used ? map_share_globals.connections[index].request_count : 0;
+	{
+		struct connection const *other = &map_share_globals.connections[index];
+
+		if (!other->used)
+			continue;
+		in_flight += other->request_count;
+		if (!other->outgoing)
+			in_flight_incoming += other->request_count;
+	}
 	while (connection->request_count < REQUESTS_PER_CONNECTION && in_flight < MAXIMUM_PIECES_IN_FLIGHT &&
+		(connection->outgoing || in_flight_incoming < MAXIMUM_PIECES_IN_FLIGHT_INCOMING) &&
 		frame_room(connection, 5))
 	{
 		struct request *request;
@@ -2376,6 +2390,8 @@ static void connection_ask(
 		download->files[request->file].asked[piece]++;
 		connection->request_count++;
 		in_flight++;
+		if (!connection->outgoing)
+			in_flight_incoming++;
 		frame_piece(connection, _frame_request, connection_file, piece);
 	}
 }
