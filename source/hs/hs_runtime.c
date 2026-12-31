@@ -850,11 +850,26 @@ void hs_runtime_initialize_for_new_map(
 			if (TEST_FLAG(internal_thread->flags, _hs_thread_in_function_call_bit))
 			{
 				hs_thread_main(internal_thread_index);
-				if (global->type==_hs_type_object_list)
+				/* port: an initializer that sleeps never gives its value
+				(the original halted here: "a global initialization
+				attempted to sleep."). Its frames are let go, so the next
+				global starts on an empty stack, and the global starts at
+				its type's default, as one whose initializer isn't
+				evaluated does */
+				if (internal_thread->sleep_until!=0)
+				{
+					error(_error_silent, "the initializer of script global #%d attempted to sleep. (the global was given its default value)",
+						(int)global_index);
+					internal_thread->stack = (struct hs_stack_frame *)internal_thread->stack_data;
+					internal_thread->stack->size = 0;
+					internal_thread->flags = 0;
+					internal_thread->sleep_until = 0;
+					global_datum->value = hs_type_default_value(global->type);
+				}
+				else if (global->type==_hs_type_object_list)
+				{
 					object_list_add_reference(hs_global_evaluate(global_index));
-				match_hs_assert("c:\\halo\\SOURCE\\hs\\hs_runtime.c", 0xe7, internal_thread_index,
-					internal_thread->sleep_until==0,
-					"a global initialization attempted to sleep.");
+				}
 			}
 			hs_global_reconcile_write(global_index);
 		}
@@ -1523,12 +1538,10 @@ static boolean hs_stack_push(
 	struct hs_stack_frame *new_frame = (struct hs_stack_frame *)
 		((byte *)thread->stack+thread->stack->size+sizeof(struct hs_stack_frame));
 
-	match_hs_assert("c:\\halo\\SOURCE\\hs\\hs_runtime.c", 0x35e, thread_index,
-		(byte *) (new_frame+1)<thread->stack_data+HS_THREAD_STACK_SIZE,
-		"stack overflow.");
-
 	/* port: a frame past the thread's stack isn't pushed (it would be
-	written over the next thread's datum): the thread is ended instead */
+	written over the next thread's datum): the thread is ended instead.
+	The original halted here ("stack overflow."), which a map's scripts
+	reach by nesting or by a script that calls itself */
 	if ((byte *)(new_frame+1)>=thread->stack_data+HS_THREAD_STACK_SIZE ||
 		TEST_FLAG(thread->flags, _hs_thread_stack_overflow_bit))
 	{
@@ -2102,18 +2115,72 @@ void hs_return(
 	return;
 }
 
+/* port: whether a script value of this type names an element its scenario
+has. Types that do not index a scenario block are always valid here. */
+static boolean hs_scenario_index_argument_valid(
+	short type,
+	long value)
+{
+	struct scenario const *scenario;
+	struct tag_block const *block;
+	size_t block_offset;
+	short index = (short)value;
+
+	switch (type)
+	{
+	case _hs_type_trigger_volume: block_offset = offsetof(struct scenario, trigger_volumes); break;
+	case _hs_type_cutscene_flag: block_offset = offsetof(struct scenario, cutscene_flags); break;
+	case _hs_type_cutscene_camera_point: block_offset = offsetof(struct scenario, cutscene_camera_points); break;
+	case _hs_type_cutscene_title: block_offset = offsetof(struct scenario, cutscene_chapter_titles); break;
+	case _hs_type_cutscene_recording: block_offset = offsetof(struct scenario, recorded_animations); break;
+	case _hs_type_device_group: block_offset = offsetof(struct scenario, device_groups); break;
+	case _hs_type_ai_command_list: block_offset = offsetof(struct scenario, ai_command_lists); break;
+	case _hs_type_starting_profile: block_offset = offsetof(struct scenario, starting_profiles); break;
+	case _hs_type_conversation: block_offset = offsetof(struct scenario, ai_conversations); break;
+	default: return TRUE;
+	}
+
+	/* only a type that indexes a scenario block asks for the scenario */
+	scenario = global_scenario_try_and_get();
+	if (!scenario) return FALSE;
+	block = (struct tag_block const *)((byte const *)scenario + block_offset);
+
+	return index>=0 && index<block->count;
+}
+
 long *hs_macro_function_evaluate(
 	short function_index,
 	long thread_index,
 	boolean initialize)
 {
 	struct hs_function_definition *function = hs_function_get(function_index);
-
-	return hs_arguments_evaluate(
+	long *arguments = hs_arguments_evaluate(
 		thread_index,
 		function->parameter_count,
 		function->parameter_types,
 		initialize);
+
+	/* port: a map's compiled scripts are data it supplies, and an argument
+	that names a scenario element is an index nothing has checked. The
+	compiler only writes the index of a name it found, so a call whose index
+	is outside its block comes from a damaged map: it is skipped, and gives
+	its type's default, instead of every function reading past the block. */
+	if (arguments)
+	{
+		short parameter_index;
+
+		for (parameter_index = 0; parameter_index<function->parameter_count; parameter_index++)
+		{
+			if (!hs_scenario_index_argument_valid(
+				function->parameter_types[parameter_index], arguments[parameter_index]))
+			{
+				hs_return(thread_index, hs_type_default_value(function->return_type));
+				return NULL;
+			}
+		}
+	}
+
+	return arguments;
 }
 
 void hs_evaluate_begin(
@@ -3064,12 +3131,8 @@ static void *hs_stack_allocate(
 		valid_thread(thread), "corrupted stack.");
 	match_hs_assert("c:\\halo\\SOURCE\\hs\\hs_runtime.c", 0x37e, thread_index,
 		size, "attempt to allocate zero space from the stack.");
-	match_hs_assert("c:\\halo\\SOURCE\\hs\\hs_runtime.c", 0x37f, thread_index,
-		frame->data+frame->size+size<=thread->stack_data+HS_THREAD_STACK_SIZE,
-		"stack overflow.");
-
 	/* port: none past the thread's stack (hs_stack_overflow); the caller
-	returns on NULL */
+	returns on NULL. The original halted here ("stack overflow.") */
 	if (size<0 ||
 		size>thread->stack_data+HS_THREAD_STACK_SIZE-(frame->data+frame->size) ||
 		TEST_FLAG(thread->flags, _hs_thread_stack_overflow_bit))

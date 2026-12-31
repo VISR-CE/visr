@@ -2,6 +2,7 @@
 
    probe DATA_ROOT save STORE LIMIT [OTHERS]   the app's other defaults take OTHERS bytes (0); prints files= left_out= bytes= stored= status=
    probe DATA_ROOT restore STORE      prints files= status=
+   probe DATA_ROOT removing FOLDER    the folder is about to be removed; prints status=
    The module's log lines go to stderr, one per line. */
 #include "defaults_backup.h"
 
@@ -65,6 +66,10 @@ int main(int argc, char **argv) {
 	}
 	if (argc < 4)
 		return 2;
+	if (!strcmp(argv[2], "removing")) {
+		printf("status=%d\n", defaults_backup_removing(argv[1], argv[3]));
+		return 0;
+	}
 	defaults_backup_store store = {argv[3], store_get, store_set, store_log, store_room};
 	if (!strcmp(argv[2], "save") && (argc == 5 || argc == 6)) {
 		others = argc == 6 ? strtoul(argv[5], NULL, 10) : 0;

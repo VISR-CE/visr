@@ -346,6 +346,11 @@ static inline void nv2a_pixel_shader_key_canonicalize(struct nv2a_pixel_shader_k
 }
 
 char *nv2a_pixel_shader_translate(const struct nv2a_dialect *dialect, const struct nv2a_pixel_shader_key *key);
+/* whether that shader runs its lighting per pixel, so declares the vertex constants (buffer 4), and the program and
+slice it runs: the one condition for the declaration and for GPU_SHADER_READS_CONSTANTS. 0 for GLSL, for a key that
+names no program and for one whose program is not registered */
+int nv2a_pixel_shader_lighting(const struct nv2a_dialect *dialect, const struct nv2a_pixel_shader_key *key,
+	const DWORD **instructions, unsigned long *instruction_count, struct nv2a_lighting_slice *slice);
 
 /* the Metal Shading Language frame around the shader bodies (nv2a_msl.c),
 in the order the translators emit it: the prelude (stage GPU_UNIFORM_VERTEX

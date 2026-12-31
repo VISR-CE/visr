@@ -474,11 +474,30 @@ static boolean model_geometry_part_check(
 
 /* the model's nodes are a tree (a marker instance's permutation is only
 compared: one past its region's is never matched) */
+/* (a model with no nodes has nothing to hang its geometry on: placement already
+treats it as no model (objects.c, model_get_node_orientations), but drawing
+it would read node matrices that do not exist and stops at the centroid node
+checks of render_model_parts. Its regions are emptied, so nothing of it is
+drawn. Every model the tools build has at least one node.) */
+static void model_without_nodes_check(
+	struct tag_validation *validation,
+	struct model *model)
+{
+	if (model->nodes.count <= 0 && model->regions.count > 0)
+	{
+		tag_validate_correct(validation, "the model has no nodes, so its %d regions are not drawn",
+			(int)model->regions.count);
+		model->regions.count = 0;
+	}
+}
+
 static boolean model_check(
 	struct tag_validation *validation,
 	void *base)
 {
 	struct model *model = base;
+
+	model_without_nodes_check(validation, model);
 
 	if (!node_tree_check(validation, model->nodes.address, model->nodes.count, sizeof(struct model_node),
 		offsetof(struct model_node, next_sibling_node_index), offsetof(struct model_node, first_child_node_index),

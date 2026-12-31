@@ -59,6 +59,36 @@ static void *enumerator(void *context) {
 
 /* The ports are the players'. While two or more share the device, a controller that goes away leaves its port empty and
    gets it back, whoever is first; with one player the ports close up. */
+/* Two controllers, the second pressed for less than a frame: it is the primary from the next enumeration on. */
+static void press_picks_primary(void) {
+    uint32_t out[8];
+    SDL_JoystickID primary;
+
+    atomic_store(&hidden, -1);
+    host_pad_latch_frame(0);
+    assert(host_gamepad_merge_enumerate(&merge, out, 8, NULL, &primary, NULL) == 2);
+    SDL_JoystickID idle = primary, held = out[1];
+    SDL_Gamepad *pad = SDL_OpenGamepad(held);
+    assert(pad);
+    for (int down = 1; down >= 0; down--) {
+        assert(SDL_SetJoystickVirtualButton(SDL_GetGamepadJoystick(pad), SDL_GAMEPAD_BUTTON_SOUTH, down));
+        SDL_UpdateGamepads();
+    }
+    for (int again = 0; again < 2; again++) {
+        assert(host_gamepad_merge_enumerate(&merge, out, 8, NULL, &primary, NULL) == 2);
+        assert(primary == held && out[0] == merge.virtual_id && out[1] == idle);
+    }
+    /* the other one's stick pushed over: no change of player one */
+    SDL_Gamepad *other = SDL_OpenGamepad(idle);
+    assert(other && SDL_SetJoystickVirtualAxis(SDL_GetGamepadJoystick(other), SDL_GAMEPAD_AXIS_LEFTX, 32000));
+    SDL_UpdateGamepads();
+    assert(host_gamepad_merge_enumerate(&merge, out, 8, NULL, &primary, NULL) == 2 && primary == held);
+    assert(SDL_SetJoystickVirtualAxis(SDL_GetGamepadJoystick(other), SDL_GAMEPAD_AXIS_LEFTX, 0));
+    SDL_UpdateGamepads();
+    SDL_CloseGamepad(other);
+    SDL_CloseGamepad(pad);
+}
+
 static void drop_and_return(void) {
     uint32_t out[8];
     SDL_JoystickID primary;
@@ -135,6 +165,7 @@ int main(void) {
     assert(host_gamepad_merge_enumerate(&merge, out, 8, skip, &primary, &previous) == 1);
     assert(primary == hardware[1] && previous == hardware[0]);
 
+    press_picks_primary();
     drop_and_return();
 
     /* enumerations change the primary while two readers use it: main waits for each thread's first pass, then

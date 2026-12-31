@@ -154,6 +154,10 @@ void render_objects(
 void render_object_shadows(
 	void);
 /* port: flashlight shadow maps (prototype; object_lights.c's lights_render_light_maps) */
+enum
+{
+	LIGHT_MAP_CASTERS = 24 /* the most objects drawn into one map */
+};
 short render_objects_light_map_casters(
 	long owner_object_index,
 	union real_point3d const *light_position,

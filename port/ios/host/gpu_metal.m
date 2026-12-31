@@ -184,14 +184,14 @@ Handles index tables of these; 0 is none. */
 	NSString *source;
 	id<MTLFunction> exact[16];
 	uint16_t exact_tried;
-	/* a pixel shader lit per pixel (nv2a_lighting_pixel_block): it reads the
-	vertex constants at fragment buffer 4 (bind_constants) */
+	/* a pixel shader lit per pixel (created with GPU_SHADER_READS_CONSTANTS):
+	it reads the vertex constants at fragment buffer 4 (bind_constants) */
 	BOOL reads_constants;
-	/* a pixel shader that traces an object shadow (nv2a_psh.c's traced block): its draws bind the shadow's
+	/* a pixel shader that traces an object shadow (created with GPU_SHADER_TRACES_SHADOW): its draws bind the shadow's
 	acceleration structure and basis (traced_draw_bind), and its pipelines keep the smallest penumbra radius in
 	alpha (pipeline_descriptor) */
 	BOOL traced_shadow;
-	/* a pixel shader that traces a dynamic light (nv2a_psh.c's traced light block): its draws bind the blockers
+	/* a pixel shader that traces a dynamic light (created with GPU_SHADER_TRACES_LIGHT): its draws bind the blockers
 	and the light (traced_light_bind) */
 	BOOL traced_light;
 	/* a pixel shader that reads a flashlight shadow map (created with GPU_SHADER_READS_LIGHT_MAP) */
@@ -3024,9 +3024,9 @@ static gpu_shader gpu_metal_shader_create(uint32_t stage, const char *source)
 		id<MTLLibrary> library;
 
 		record->compiled = dispatch_group_create();
-		record->reads_constants = stage != GPU_SHADER_VERTEX && strstr(source, "constant float4 *c [[buffer(4)]]") != NULL;
-		record->traced_shadow = stage == GPU_SHADER_PIXEL && strstr(source, TRACED_SHADOWS_SHADER_MARK) != NULL;
-		record->traced_light = stage == GPU_SHADER_PIXEL && strstr(source, TRACED_LIGHT_SHADER_MARK) != NULL;
+		record->reads_constants = stage == GPU_SHADER_PIXEL && (flags & GPU_SHADER_READS_CONSTANTS) != 0;
+		record->traced_shadow = stage == GPU_SHADER_PIXEL && (flags & GPU_SHADER_TRACES_SHADOW) != 0;
+		record->traced_light = stage == GPU_SHADER_PIXEL && (flags & GPU_SHADER_TRACES_LIGHT) != 0;
 		record->reads_light_map = stage == GPU_SHADER_PIXEL && (flags & GPU_SHADER_READS_LIGHT_MAP) != 0;
 		record->generic = stage == GPU_SHADER_PIXEL && generic_key_parse(source, record->generic_key);
 		/* (each on a worker thread, compiled synchronously there: not with

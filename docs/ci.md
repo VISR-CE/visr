@@ -29,8 +29,9 @@ settings; adding these files does not configure them.
 | `ci_build.py linux release` | Ubuntu 24.04, Arch container with clang/lld, 32-bit glibc and SDL3 | PR and `main` push gate for changes to shared source, port, build tools or its workflow. Compiles and links the complete native Linux game, verifies an ELF32 x86 executable, and runs the recorded network format, signed lobby, Unicode line-break, orphaned-sound, co-op queue-reset and Monitor-scaling probes. No game data or game launch. |
 | `settings_schema.py --check`, `profile_check.py`, `profile_catalog_check.py` | Ubuntu, Python 3.11+ | PR gate for generated schema/reference drift and shipped profile/catalog policy. `test_profile_check.py` and `test_route_check.py` also execute their assertions during pytest collection. |
 | `tools/ios_test.py` | ARM64 macOS, Xcode, Homebrew LLVM/lld, SDL3, pkgconf | Existing PR gate in `iOS / apple`, run once. Guest ABI, layout, memory, audio handoff, config/profile/data pack, network, timing, stereo math, capture/replay validators, sanitizers, XISO parser and Metal compilation probes. Uses synthetic inputs, not game maps. |
-| The files in `APPLE_PROBES` of `ci_test.py` | macOS, `xcrun`, SDL3 where needed | Run by `ios_test.py`; excluded from the Ubuntu target because they invoke Apple's compiler driver. `ios_test.py` runs a file with test functions through `run_tests.py`, which does not need pytest and runs every test in it. |
+| The files in `APPLE_PROBES` of `ci_test.py` | macOS, `xcrun`, SDL3 where needed | Run by `ios_test.py`; excluded from the Ubuntu target because they invoke Apple's compiler driver. `ios_test.py` runs a file with test functions through `run_tests.py`, which does not need pytest and runs every test in it. `ci_test.py` ends by naming the files it did not run and the command that runs them. |
 | `ci_test.py --apple` | ARM64 macOS, Xcode, uv | PR gate in the `iOS` steps of `iOS / apple`. Runs `APPLE_FILES` of `ci_test.py`: the test files with a Mac-only skip that no other step of the job runs. Then runs the standalone programs that are not in `LINUX_ONLY`. A skip fails the step, and `test_every_test_runs.py` fails when a file with a Mac-only skip is missing from the list. |
+| `ci_test.py --guest-build` | ARM64 macOS, Homebrew LLVM, a guest build in `build/ios/guest` | PR gate in the `iOS` steps of `iOS / apple`, right after the device build. Runs `GUEST_BUILD_TESTS` of `ci_test.py`: the tests that compile or read the guest's objects and skip without a build. A skip fails the step. |
 | `bink_test.py --if-present` | macOS, Xcode | Existing native gate compiles the decoder. Movie decoding is unavailable without a legally supplied movie/disc image; successful compilation does not establish decoding coverage. |
 | `ios_build.py --unsigned` and `--simulator`, with iOS/tvOS/visionOS selectors | ARM64 macOS, Xcode device and simulator SDKs, Homebrew build dependencies | Existing automatic builds and artifacts for all three platforms. iOS and tvOS fail the workflow on error. The visionOS steps keep their pre-existing advisory `continue-on-error` until a successful hosted run is reviewed and the policy is changed. |
 | `ios_build.py --mac` | ARM64 macOS, Xcode Mac Catalyst SDK | The Mac Catalyst test host (the Mac runner and OpenGL ES reference runs; never shipped). Part of the `iOS` steps; reuses its guest build and tools. Build only, no game launch. |
@@ -73,6 +74,8 @@ uv run --no-project --with-requirements tools/requirements-ci.txt python tools/c
 uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py --linux --shard 1/4
 # On a Mac, the files that skip themselves on Linux:
 uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py --apple
+# On a Mac with a guest build, the tests that read its objects:
+uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py --guest-build
 python3 tools/ios_test.py
 ```
 
@@ -82,6 +85,12 @@ pins their transitive versions. Refresh deliberately with:
 ```sh
 uv pip compile --python-version 3.11 --no-header --output-file tools/requirements-ci.txt tools/requirements-ci.in
 ```
+
+A test that skips itself on Linux fails the portable jobs. Three kinds of skip pass: a file that a step of `iOS /
+apple` runs (`APPLE_FILES` and `OTHER_APPLE_RUNS` in `ci_test.py`), a test in `GUEST_BUILD_TESTS`, and a test in
+`ALLOWED_SKIPS`, which gives the reason no job can run it. The portable jobs fetch the `visr-v*` tags first, because
+the tests that compare a commit with released versions skip without them. A `ci_test.py` run without `--linux` does
+not fail on a skip, so a computer that lacks a tool can still run the suite.
 
 The workflow validator runs pinned `actionlint` over every workflow. The
 portable jobs upload one JUnit report for each part, including its skip

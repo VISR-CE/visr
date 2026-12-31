@@ -299,6 +299,7 @@ int host_ios_gamepads(uint32_t *out, int capacity) {
     return host_gamepad_merge_enumerate(&merge, out, capacity, NULL, NULL, NULL);
 }
 SDL_Gamepad *host_ios_gamepad_physical(SDL_Gamepad *pad) { return pad; }
+uint32_t host_ios_gamepad_id(SDL_Gamepad *pad) { return SDL_GetGamepadID(pad); }
 int host_ios_gamepad_type(SDL_Gamepad *pad) { return SDL_GetGamepadType(pad); }
 int host_ios_gamepad_axis(SDL_Gamepad *pad, int axis) { return host_pad_axis(pad, axis); }
 int host_ios_gamepad_button(SDL_Gamepad *pad, int button) { return host_pad_button(pad, button); }
@@ -325,6 +326,7 @@ void host_external_poll(void) {
 /* (no second display; the frame still tells the pause gate what Start would do) */
 void host_external_commit(int allow_pause) { host_lifecycle_pause_frame(allow_pause); }
 int host_external_active(void) { return 0; }
+int host_external_audio_interrupted(void) { return 0; }   /* (macOS does not interrupt an app's sound) */
 void host_duo_dual_viewports(uint32_t count, const float *rects) { (void)count; (void)rects; }
 void host_duo_dual_local_players(uint32_t count) { (void)count; }
 /* (debug.duo_dual_simulate shows the question here too, to check the campaign maps' share of the menus; the Mac has no

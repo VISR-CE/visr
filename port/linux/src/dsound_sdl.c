@@ -122,6 +122,8 @@ struct sdl_stream
 	/* gains the mixer is ramping from, to avoid clicks */
 	float current_left, current_right;
 	BOOL gains_valid;
+	BOOL sounding;               /* the last mix played it: stopping it cuts a sound (voice_cut) */
+	float cut_left, cut_right;   /* what a cut left, for the next mix to fade out */
 	/* how many times in a row streams_complete_finished found the mixer
 	holding the lock and left this voice for its next pass (only the game's
 	thread reads or writes it) */
@@ -154,7 +156,8 @@ static float master_volume = 1.0f;
 
 /* a map picture render (launch refresh, disc import, debug.map_pictures_render) holds all output silent while it loads
 maps: mix() applies it to the finished output, so no voice, buffer or future source can bypass it. master_volume itself is
-reread from config, so the hold is a separate switch */
+reread from config, so the hold is a separate switch. DirectSoundDoWork also closes the device while the hold lasts: an open
+one keeps the platform's audio session active, which stops another app's music for a render nobody hears */
 static volatile int capture_mute = 0;
 static float capture_gain = 1.0f;
 
@@ -541,6 +544,115 @@ static int bus_take_frame(void *source, float *frame)
 	return take_frame((struct sdl_stream *)source, frame) ? 1 : 0;
 }
 
+/* one frame of a voice, across the speakers */
+static void voice_speakers(BOOL mono, BOOL positioned, const float *sample, float left, float right, float *output)
+{
+	if (mono)
+	{
+		/* a mono voice's mix bins or pan split it across the speakers */
+		output[0] += sample[0] * left;
+		output[1] += sample[0] * right;
+	}
+	else if (positioned)
+	{
+		/* the channels' middle panned, and their difference kept as
+		wide as the far ear's gain: the sound comes from where it is,
+		still stereo */
+		float middle = 0.5f * (sample[0] + sample[1]);
+		float side = 0.5f * (sample[0] - sample[1]);
+		float far_gain = left < right ? left : right;
+
+		output[0] += middle * left + side * far_gain;
+		output[1] += middle * right - side * far_gain;
+	}
+	else
+	{
+		output[0] += sample[0] * left;
+		output[1] += sample[1] * right;
+	}
+}
+
+/* ---------- cuts
+
+A sound that ends between one frame and the next (a stopped or paused voice, a
+buffer released or rewound) would step the output from wherever it was to
+nothing, which is heard as a click. What it would have played next is left
+behind instead, and the mix fades that out over a few milliseconds. */
+
+#define CUT_FADE_SECONDS 0.006f /* to a hundredth of where it was */
+#define CUT_SILENCE (1.0f / 65536.0f)
+
+static float cut_level[OUTPUT_CHANNELS]; /* under mixer_lock */
+
+/* the frames a voice takes for one of the output's, its low pass (narrowed for
+a voice taking them faster than the output rate), and the frames that reaches
+on each side */
+static long voice_filter(const struct sdl_stream *stream, double *step, float *scale)
+{
+	*step = (double)(stream->frequency ? stream->frequency : stream->sample_rate) / OUTPUT_RATE;
+	*scale = *step > 1.0 ? (float)(1.0 / (*step < RESAMPLER_MAXIMUM_STRETCH ? *step : RESAMPLER_MAXIMUM_STRETCH)) : 1.0f;
+	return (long)ceilf(RESAMPLER_ZERO_CROSSINGS / *scale);
+}
+
+/* a voice about to stop, before its resampler starts over; under its lock */
+static void voice_cut(struct sdl_stream *stream)
+{
+	float sample[2] = {0.0f, 0.0f}, cut[2] = {0.0f, 0.0f}, scale;
+	double step;
+	long width, tap;
+
+	if (!stream->sounding)
+		return;
+	stream->sounding = FALSE;
+	width = voice_filter(stream, &step, &scale);
+	/* what mix_voice would have played, of the frames it has taken: a voice
+	that has played out on a rate bus stands past them */
+	for (tap = 1 - width; tap <= width && tap < (long)(stream->voice.history_count - stream->voice.center); tap++)
+	{
+		const float *source = stream->voice.history[(stream->voice.center + (unsigned long)tap) % RESAMPLER_HISTORY];
+		float weight = scale * resampler_weight(fabsf((float)tap - (float)stream->voice.phase) * scale * RESAMPLER_TABLE_STEPS);
+
+		sample[0] += source[0] * weight;
+		sample[1] += source[1] * weight;
+	}
+	voice_speakers(stream->channels == 1, stream->stereo_positioned, sample, stream->current_left,
+		stream->current_right, cut);
+	stream->cut_left += cut[0];
+	stream->cut_right += cut[1];
+	/* (a paused one comes back from silence, over a callback) */
+	stream->current_left = stream->current_right = 0.0f;
+}
+
+/* a voice's cut handed to the mix; under mixer_lock and the voice's lock */
+static void voice_cut_collect(struct sdl_stream *stream)
+{
+	cut_level[0] += stream->cut_left;
+	cut_level[1] += stream->cut_right;
+	stream->cut_left = stream->cut_right = 0.0f;
+}
+
+/* a device about to play leaves out what was only mixed on the clock: nobody
+heard those sounds, so their ends must not be heard either */
+static void cuts_forget(void);
+
+static void mix_cuts(float *output, unsigned long frames)
+{
+	float decay = powf(0.01f, 1.0f / (CUT_FADE_SECONDS * OUTPUT_RATE));
+	unsigned long channel, frame;
+
+	for (channel = 0; channel < OUTPUT_CHANNELS; channel++)
+	{
+		float level = cut_level[channel];
+
+		for (frame = 0; frame < frames && fabsf(level) > CUT_SILENCE; frame++)
+		{
+			output[frame * OUTPUT_CHANNELS + channel] += level;
+			level *= decay;
+		}
+		cut_level[channel] = fabsf(level) > CUT_SILENCE ? level : 0.0f;
+	}
+}
+
 /* mixes one voice into output (frames of stereo float) */
 static void mix_voice(struct sdl_stream *stream, float *output, unsigned long frames)
 {
@@ -557,14 +669,12 @@ static void mix_voice(struct sdl_stream *stream, float *output, unsigned long fr
 	low pass reads ahead, so the last frame is taken before it is heard, and
 	the game's thread can complete the packet in between. A voice that never
 	took a frame has nothing */
+	if (stream->paused)
+		voice_cut(stream);
 	if (stream->paused || !stream->sample_rate
 		|| (!stream->packet_count && stream->voice.history_count == AUDIO_VOICE_LEAD))
 		return;
-	step = (double)(stream->frequency ? stream->frequency : stream->sample_rate) / OUTPUT_RATE;
-	/* the low pass narrowed for a voice taking frames faster than the output
-	rate, and the frames it reaches on each side */
-	scale = step > 1.0 ? (float)(1.0 / (step < RESAMPLER_MAXIMUM_STRETCH ? step : RESAMPLER_MAXIMUM_STRETCH)) : 1.0f;
-	width = (long)ceilf(RESAMPLER_ZERO_CROSSINGS / scale);
+	width = voice_filter(stream, &step, &scale);
 	/* a voice that ran dry and stopped (below) starts over once it has
 	frames again: stream_process starts over only a stream with no packets,
 	and the next can come before the finished ones are completed */
@@ -582,6 +692,7 @@ static void mix_voice(struct sdl_stream *stream, float *output, unsigned long fr
 		stream->current_right = target_right;
 		stream->gains_valid = TRUE;
 	}
+	stream->sounding = TRUE;
 	left = stream->current_left;
 	right = stream->current_right;
 	ramp_left = (target_left - left) / (float)frames;
@@ -649,28 +760,10 @@ static void mix_voice(struct sdl_stream *stream, float *output, unsigned long fr
 				sample_right += source[1] * weight;
 			}
 		}
-		if (stream->channels == 1)
 		{
-			/* a mono voice's mix bins or pan split it across the speakers */
-			output[frame * 2] += sample_left * left;
-			output[frame * 2 + 1] += sample_left * right;
-		}
-		else if (positioned)
-		{
-			/* the channels' middle panned, and their difference kept as
-			wide as the far ear's gain: the sound comes from where it is,
-			still stereo */
-			float middle = 0.5f * (sample_left + sample_right);
-			float side = 0.5f * (sample_left - sample_right);
-			float far_gain = left < right ? left : right;
+			const float sample[2] = {sample_left, sample_right};
 
-			output[frame * 2] += middle * left + side * far_gain;
-			output[frame * 2 + 1] += middle * right - side * far_gain;
-		}
-		else
-		{
-			output[frame * 2] += sample_left * left;
-			output[frame * 2 + 1] += sample_right * right;
+			voice_speakers(stream->channels == 1, positioned, sample, left, right, output + frame * 2);
 		}
 		left += ramp_left;
 		right += ramp_right;
@@ -788,12 +881,14 @@ static void mix(float *output, unsigned long frames)
 	{
 		pthread_mutex_lock(&stream->lock);
 		mix_voice(stream, output, frames);
+		voice_cut_collect(stream);
 		pthread_mutex_unlock(&stream->lock);
 	}
 	audio_bus_finish(&buses[0], bus_clock, frames, resampler_phases, RESAMPLER_TABLE_STEPS, output);
 	audio_bus_finish(&buses[1], bus_clock, frames, resampler_phases, RESAMPLER_TABLE_STEPS, output);
 	bus_clock += frames;
 	mix_buffers(output, frames);
+	mix_cuts(output, frames);
 	pthread_mutex_unlock(&mixer_lock);
 	/* the render hold, last: a ramp, not a step, so it does not click */
 	{
@@ -844,6 +939,8 @@ struct audio_backend
 {
 	SDL_AudioStream *(*open)(void);
 	void (*close)(SDL_AudioStream *stream);
+	/* moves each time a refused device is worth another try */
+	int (*chances)(void);
 };
 
 static void SDLCALL audio_callback(void *userdata, SDL_AudioStream *stream, int additional_amount, int total_amount)
@@ -978,16 +1075,50 @@ static void audio_close_device(SDL_AudioStream *stream)
 	SDL_DestroyAudioStream(stream);
 }
 
-static struct audio_backend audio_backend = { audio_open_device, audio_close_device };
+/* probe-region: refused-device */
+static BOOL device_refused = FALSE;
+static int device_chance; /* the count at the last refusal */
+
+#ifdef HALO_IOS
+/* port/runtime/guest/runtime/guest_host.h: a route change, the end of an interruption, the player's return to the
+game, or a minute without any of them, but never while another app should keep the output */
+int host_sdl_audio_open_chances(void);
+
+static int audio_open_chances(void)
+{
+	return host_sdl_audio_open_chances();
+}
+#else
+#define DEVICE_RETRY_SECONDS 60
+
+/* nothing here hears of a new output, so time alone gives another chance */
+static int audio_open_chances(void)
+{
+	static time_t refused_at;
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	if (!device_refused)
+		refused_at = now.tv_sec;
+	return (int)((now.tv_sec - refused_at) / DEVICE_RETRY_SECONDS);
+}
+#endif
+/* probe-region-end: refused-device */
+
+static struct audio_backend audio_backend = { audio_open_device, audio_close_device, audio_open_chances };
 
 /* turns the device on or off with no gap: the clock covers the mixer from
 before the old driver goes until after the new one runs. Game thread only. */
 static void audio_set_device(BOOL wanted)
 {
 	pthread_mutex_lock(&driver_lock);
+	if (!wanted)
+		device_refused = FALSE;
 	if (wanted && audio_driver != AUDIO_DRIVER_SDL)
 	{
 		SDL_AudioStream *stream;
+		/* read before the try, so a chance that comes during it still counts */
+		int chance = audio_backend.chances();
 
 		/* opened gated, so a first callback cannot overlap the clock */
 		__atomic_store_n(&silence_gate, 1, __ATOMIC_RELEASE);
@@ -998,14 +1129,19 @@ static void audio_set_device(BOOL wanted)
 			audio_stream = stream;
 			audio_music_open = config_boolean("audio.music_enabled");
 			audio_clock_stop();
+			cuts_forget();
 			audio_driver = AUDIO_DRIVER_SDL;
+			device_refused = FALSE;
 			__atomic_store_n(&silence_gate, 0, __ATOMIC_RELEASE);
 		}
 		else
 		{
 			__atomic_store_n(&silence_gate, 0, __ATOMIC_RELEASE);
-			/* stay on the clock; the next toggle tries again */
-			platform_log("cannot open an audio device (%s); sound is silent", SDL_GetError());
+			/* stay on the clock until a later try, and log only the first refusal */
+			if (!device_refused)
+				platform_log("cannot open an audio device (%s); sound is silent until one opens", SDL_GetError());
+			device_chance = chance;
+			device_refused = TRUE;
 			if (audio_driver != AUDIO_DRIVER_CLOCK)
 			{
 				audio_clock_start();
@@ -1039,7 +1175,7 @@ static void audio_start(void)
 	resampler_initialize();
 	resampler_phases_initialize();
 
-	if (config_boolean("audio.enabled") && platform_sdl_initialize())
+	if (!capture_mute && config_boolean("audio.enabled") && platform_sdl_initialize())
 		audio_set_device(TRUE);
 	else
 		audio_set_device(FALSE);
@@ -1155,6 +1291,7 @@ static ULONG STDMETHODCALLTYPE stream_release(IDirectSoundStream *object)
 
 	stream_flush(object);
 	pthread_mutex_lock(&mixer_lock);
+	voice_cut_collect(stream);
 	for (link = &streams; *link; link = &(*link)->next)
 	{
 		if (*link == stream)
@@ -1222,8 +1359,9 @@ static HRESULT STDMETHODCALLTYPE stream_process(IDirectSoundStream *object, LPCX
 		*input->pdwCompletedSize = 0;
 	if (!stream->packet_count)
 	{
-		/* a stream that ran dry starts over, cutting what mix_voice still had
-		to play: this may be another sound, at another gain */
+		/* a stream that ran dry starts over, fading out what mix_voice still
+		had to play: this may be another sound, at another gain */
+		voice_cut(stream);
 		stream->cursor = 0;
 		resampler_reset(stream);
 		stream->gains_valid = FALSE;
@@ -1254,6 +1392,7 @@ static HRESULT STDMETHODCALLTYPE stream_flush(IDirectSoundStream *object)
 			head->finished ? head->packet.dwMaxSize : 0);
 	}
 	stream->cursor = 0;
+	voice_cut(stream);
 	resampler_reset(stream);
 	/* (the next sound on the channel says where it is) */
 	stream->stereo_positioned = FALSE;
@@ -1314,25 +1453,33 @@ ULONG WINAPI IDirectSound_Release(LPDIRECTSOUND sound)
 VOID WINAPI DirectSoundDoWork(void)
 {
 	static unsigned long volume_read_at = (unsigned long)-1;
+	static int held = 0;
+	int hold = capture_mute;
 
 	/* (audio.volume read again when Settings changes it: on the game's
 	thread, not the mixer's, whose lock the config's file I/O would hold) */
-	if (volume_read_at != config_changes())
+	if (volume_read_at != config_changes() || held != hold)
 	{
 		volume_read_at = config_changes();
+		held = hold;
 		master_volume = (float)config_real("audio.volume");
 		fast_filter = config_boolean("audio.fast_filter");
 		rate_bus = config_boolean("audio.rate_bus");
 		/* audio.enabled applies live: off closes the device (other apps get
-		the output back), on opens it again, with the clock covering the swap */
+		the output back), on opens it again, with the clock covering the swap. A
+		silent render (capture_mute) counts as off until it ends */
 		if (audio_started)
 		{
 			/* a music change reopens the device so the category applies */
 			if (audio_driver == AUDIO_DRIVER_SDL && config_boolean("audio.music_enabled") != audio_music_open)
 				audio_set_device(FALSE);
-			audio_set_device(config_boolean("audio.enabled") && platform_sdl_initialize());
+			audio_set_device(!hold && config_boolean("audio.enabled") && platform_sdl_initialize());
 		}
 	}
+	/* The device can refuse to open while nothing here changes: a phone call holds the output, or there is no output
+	yet. A try can cost a frame and can take the output from another app, so each waits for a reason. */
+	if (device_refused && audio_backend.chances() != device_chance)
+		audio_set_device(TRUE);
 	streams_complete_finished();
 }
 
@@ -1631,6 +1778,7 @@ struct sound_buffer
 	double step;                  /* source frames an output frame */
 	float volume, current_volume; /* the gain set and the gain the mixer is at */
 	BOOL playing;
+	BOOL sounding;                /* the last mix played it: moving or freeing it cuts a sound (buffer_cut) */
 };
 
 static struct sound_buffer *buffers;
@@ -1644,6 +1792,57 @@ static long mixer_buffer_count(void)
 	for (buffer = buffers; buffer; buffer = buffer->next) count++;
 	pthread_mutex_unlock(&mixer_lock);
 	return count;
+}
+
+/* the buffer's sound at its position, before its gain */
+static float buffer_sample(const struct sound_buffer *buffer)
+{
+	unsigned long index = (unsigned long)buffer->position;
+	float fraction = (float)(buffer->position - (double)index);
+	float first = buffer->samples[index] * (1.0f / 32768.0f);
+	float second = buffer->samples[index + 1 < buffer->frames ? index + 1 : 0] * (1.0f / 32768.0f);
+
+	return first + (second - first) * fraction;
+}
+
+/* a buffer about to be freed, refilled or rewound (voice_cut); under mixer_lock */
+static void buffer_cut(struct sound_buffer *buffer)
+{
+	unsigned long channel;
+
+	if (!buffer->sounding)
+		return;
+	buffer->sounding = FALSE;
+	for (channel = 0; channel < OUTPUT_CHANNELS; channel++)
+		cut_level[channel] += buffer_sample(buffer) * buffer->current_volume;
+	/* (from its new place it comes in from silence, or not at all if it was stopped) */
+	buffer->current_volume = 0.0f;
+}
+
+static void cuts_forget(void)
+{
+	struct sdl_stream *stream;
+	struct sound_buffer *buffer;
+
+	pthread_mutex_lock(&mixer_lock);
+	for (stream = streams; stream; stream = stream->next)
+	{
+		pthread_mutex_lock(&stream->lock);
+		stream->sounding = FALSE;
+		stream->cut_left = stream->cut_right = 0.0f;
+		/* (one in the middle of a sound comes in from silence, over a callback) */
+		stream->current_left = stream->current_right = 0.0f;
+		pthread_mutex_unlock(&stream->lock);
+	}
+	for (buffer = buffers; buffer; buffer = buffer->next)
+	{
+		buffer->sounding = FALSE;
+		buffer->current_volume = 0.0f;
+	}
+	memset(cut_level, 0, sizeof(cut_level));
+	/* (its delay line still holds the last frames of the clock's mix) */
+	memset(&limiter, 0, sizeof(limiter));
+	pthread_mutex_unlock(&mixer_lock);
 }
 
 /* mixes the playing buffers into output (frames of stereo float); the
@@ -1664,13 +1863,10 @@ static void mix_buffers(float *output, unsigned long frames)
 			buffer->current_volume = target;
 			continue;
 		}
+		buffer->sounding = TRUE;
 		for (frame = 0; frame < frames; frame++)
 		{
-			unsigned long index = (unsigned long)buffer->position;
-			float fraction = (float)(buffer->position - (double)index);
-			float first = buffer->samples[index] * (1.0f / 32768.0f);
-			float second = buffer->samples[index + 1 < buffer->frames ? index + 1 : 0] * (1.0f / 32768.0f);
-			float sample = (first + (second - first) * fraction) * gain;
+			float sample = buffer_sample(buffer) * gain;
 
 			output[frame * OUTPUT_CHANNELS] += sample;
 			output[frame * OUTPUT_CHANNELS + 1] += sample;
@@ -1722,6 +1918,7 @@ ULONG WINAPI IDirectSoundBuffer_Release(LPDIRECTSOUNDBUFFER buffer)
 		struct sound_buffer **link;
 
 		pthread_mutex_lock(&mixer_lock);
+		buffer_cut(record);
 		for (link = &buffers; *link; link = &(*link)->next)
 		{
 			if (*link == record)
@@ -1740,18 +1937,20 @@ ULONG WINAPI IDirectSoundBuffer_Release(LPDIRECTSOUNDBUFFER buffer)
 HRESULT WINAPI IDirectSoundBuffer_SetBufferData(LPDIRECTSOUNDBUFFER buffer, LPVOID data, DWORD size)
 {
 	struct sound_buffer *record = (struct sound_buffer *)buffer;
-	short *samples = NULL;
+	short *samples = NULL, *previous;
 	unsigned long frames = 0;
 
 	/* (only the mono ADPCM the loading tone is; anything else stays silent) */
 	if (record->adpcm && record->channels == 1 && data && size)
 		samples = decode_adpcm(data, size, 1, &frames);
 	pthread_mutex_lock(&mixer_lock);
-	free(record->samples);
+	buffer_cut(record);
+	previous = record->samples;
 	record->samples = samples;
 	record->frames = samples ? frames : 0;
 	record->position = 0.0;
 	pthread_mutex_unlock(&mixer_lock);
+	free(previous);
 	return DS_OK;
 }
 
@@ -1788,6 +1987,7 @@ HRESULT WINAPI IDirectSoundBuffer_SetCurrentPosition(LPDIRECTSOUNDBUFFER buffer,
 {
 	(void)play_cursor;
 	pthread_mutex_lock(&mixer_lock);
+	buffer_cut((struct sound_buffer *)buffer);
 	((struct sound_buffer *)buffer)->position = 0.0;
 	pthread_mutex_unlock(&mixer_lock);
 	return DS_OK;

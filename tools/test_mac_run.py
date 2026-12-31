@@ -1619,7 +1619,7 @@ def test_touch_family_runs_get_a_finger_unless_they_script_one():
     gated on `ui_pointer_is_finger` (BACK chevron, sliders, dropdowns) is missing from its shots"""
     touch = ['debug.controller_glyph_family="touch"']
     launch = mac_run.simulator_launch_environment(touch, {"PATH": "/bin"})
-    assert launch[mac_run.SIMULATOR_POINTER_SCRIPT_VARIABLE] == mac_run.TOUCH_FAMILY_TAP
+    assert launch[mac_run.SIMULATOR_POINTER_SCRIPT_VARIABLE] == mac_run.TOUCH_FAMILY_SCRIPT
     assert launch["PATH"] == "/bin"
     own = {mac_run.SIMULATOR_POINTER_SCRIPT_VARIABLE: "90 drag 0.5 0.7 0.5 0.3"}
     assert mac_run.simulator_launch_environment(touch, own) == {**own, mac_run.SIMULATOR_RUNNER_VARIABLE: "1"}
@@ -1639,11 +1639,11 @@ def test_runner_launches_mark_the_game_as_a_scripted_run(tmp_path):
     assert "HALO_RUNNER=1" in command
 
 
-def test_touch_family_tap_lands_before_the_first_sequence_shot():
-    """a sequence shot lands on menu frame 30: the tap must come earlier, at the spot the capture sweep uses"""
-    frame, kind, spot = mac_run.TOUCH_FAMILY_TAP.split(" ", 2)
-    assert (int(frame), kind, spot) == (mac_run.EARLY_POINTER_FRAME, "tap", mac_run.MENU_EMPTY_SPOT)
-    assert int(frame) < 30
+def test_touch_family_finger_lands_before_the_first_sequence_shot():
+    """a sequence shot lands on menu frame 30: the finger must have come and gone earlier (a drag takes 8 frames)"""
+    frame, gesture = mac_run.TOUCH_FAMILY_SCRIPT.split(" ", 1)
+    assert (int(frame), gesture) == (mac_run.EARLY_POINTER_FRAME, mac_run.FINGER_WITHOUT_ACTION)
+    assert int(frame) + 10 < 30
 
 
 def test_set_value_takes_the_last_assignment_and_strips_quotes():
@@ -1677,7 +1677,7 @@ def test_simulator_run_launches_a_touch_family_game_with_the_tap(tmp_path, monke
                               set=['debug.controller_glyph_family="touch"'], exit_after=40.0, time_limit=60.0)
     mac_run.run_simulator(args)
     assert len(launches) == 1
-    assert launches[0][mac_run.SIMULATOR_POINTER_SCRIPT_VARIABLE] == mac_run.TOUCH_FAMILY_TAP
+    assert launches[0][mac_run.SIMULATOR_POINTER_SCRIPT_VARIABLE] == mac_run.TOUCH_FAMILY_SCRIPT
 
 
 def test_native_run_launches_a_touch_family_game_with_the_tap(tmp_path, monkeypatch, native):
@@ -1688,9 +1688,9 @@ def test_native_run_launches_a_touch_family_game_with_the_tap(tmp_path, monkeypa
     touch = ['debug.controller_glyph_family="touch"']
     mac_run.run_native(native_args(tmp_path, native, set=touch))
     environment = launches[-1]["environment"]
-    assert environment[mac_run.POINTER_SCRIPT_VARIABLE] == mac_run.TOUCH_FAMILY_TAP
+    assert environment[mac_run.POINTER_SCRIPT_VARIABLE] == mac_run.TOUCH_FAMILY_SCRIPT
     command = mac_run.native_command(native, tmp_path / "data", tmp_path / "out", environment)
-    assert f"{mac_run.POINTER_SCRIPT_VARIABLE}={mac_run.TOUCH_FAMILY_TAP}" in command
+    assert f"{mac_run.POINTER_SCRIPT_VARIABLE}={mac_run.TOUCH_FAMILY_SCRIPT}" in command
     monkeypatch.setenv(mac_run.POINTER_SCRIPT_VARIABLE, "8 click 0.5 0.5")
     mac_run.run_native(native_args(tmp_path, native, set=touch))
     assert launches[-1]["environment"][mac_run.POINTER_SCRIPT_VARIABLE] == "8 click 0.5 0.5"

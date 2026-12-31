@@ -40,6 +40,7 @@ static int restores, damage_resets, state_resets;
 static int game_connection(void) { return connection; }
 static boolean network_connection_last_read_was_unreliable(void) { return unreliable; }
 static void distributed_restore_checkpoint(void) { restores++; }
+static void network_coop_client_checkpoint(void) { }
 static void network_damage_new_game(void) { damage_resets++; }
 static void distributed_reset_checkpoint_state(boolean all) { (void)all; state_resets++; }
 ''' + valid + r'''

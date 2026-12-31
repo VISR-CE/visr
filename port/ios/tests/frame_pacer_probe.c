@@ -50,6 +50,25 @@ int main(void)
 	CHECK(frame_pacer_in_flight_for(30.0, 3, 2) == 2);
 	CHECK(frame_pacer_in_flight_for(30.0, 2, 0) == 2);
 	CHECK(frame_pacer_in_flight_for(30.0, 0, 1) == 0);
+	/* over every limit a player or a profile can set: never above the base, the base itself above 30 or without a
+	target, and never a change between a limit and no limit (frame_pacer_flight_holds counts on that) */
+	{
+		static const double targets[] = { 0.0, 24.0, 29.97, 30.0, 30.5, 31.0, 60.0, 120.0 };
+		size_t target;
+		int base, at_30;
+
+		for (target = 0; target < sizeof targets / sizeof *targets; ++target)
+			for (base = 0; base <= FRAME_PACER_IN_FLIGHT_MAXIMUM; ++base)
+				for (at_30 = 0; at_30 <= FRAME_PACER_IN_FLIGHT_MAXIMUM; ++at_30)
+				{
+					int limit = frame_pacer_in_flight_for(targets[target], base, at_30);
+
+					CHECK(limit >= 0 && limit <= base);
+					CHECK(!limit == !base);
+					if (targets[target] <= 0.0 || targets[target] > 30.5)
+						CHECK(limit == base);
+				}
+	}
 
 	/* the limit lowered while two frames hold slots (a 30 frame rate begins): no new frame until both are shown, and the
 	count stays balanced */

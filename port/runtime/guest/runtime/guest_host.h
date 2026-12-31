@@ -271,6 +271,7 @@ unsigned int host_sdl_gamepad_from_id(unsigned int id);
 int host_sdl_gamepad_axis(unsigned int gamepad, int axis);
 int host_sdl_gamepad_button(unsigned int gamepad, int button);
 int host_sdl_gamepad_type(unsigned int gamepad);
+unsigned int host_sdl_gamepad_id(unsigned int gamepad);
 int host_sdl_gamepad_glyph(unsigned int gamepad, int physical, const char *family, char *label, unsigned int size, int player, int menus);
 int host_controller_glyph_raster(int kind, const char *label, int width, int height, unsigned char *pixels);
 int host_sdl_rumble_gamepad(unsigned int gamepad, unsigned int low, unsigned int high, unsigned int milliseconds);
@@ -280,6 +281,8 @@ unsigned int host_sdl_open_audio_stream(unsigned int device, const void *spec, u
 int host_sdl_put_audio_stream_data(unsigned int stream, const void *data, int length);
 int host_sdl_resume_audio_stream_device(unsigned int stream);
 void host_sdl_destroy_audio_stream(unsigned int stream);
+/* a count that moves each time a sound device that would not open is worth another try */
+int host_sdl_audio_open_chances(void);
 
 /* ---------- the GPU backend (gpu.h), which runs in the host from step 4: each
 gpu_* function is the host_gpu_* import of the same signature (guest_gpu.c;
@@ -440,6 +443,10 @@ int host_save_write_now(const char *session_path, const char *target_path, const
 /* A profile is about to be deleted (XDeleteSaveGame), before its folder's files are listed: a checkpoint
    still being written to its saved game is withdrawn and waited for, so the folder can be emptied and go. */
 void host_save_withdraw_folder(const char *folder_path);
+/* The folder's files are about to go, one by one: the Apple TV's backup of the small files notes it, so the next
+   launch does not put them back if the app ends before the backup is brought up to date. Nothing on the other
+   platforms. */
+void host_save_folder_removing(const char *folder_path);
 /* That folder is gone (a delete, or a rename's old name): the Apple TV's backup of the small files is brought up to
    date at once, on a host thread, so the next launch does not put the folder back. Nothing on the other platforms. */
 void host_save_folder_removed(void);

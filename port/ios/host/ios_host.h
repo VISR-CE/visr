@@ -232,6 +232,8 @@ int host_sdl_controller_aim_owns(uint32_t id);
 int host_ios_gamepad_type(struct SDL_Gamepad *pad);
 /* The physical pad merged behind touch/remote, or NULL for touch alone. */
 struct SDL_Gamepad *host_ios_gamepad_physical(struct SDL_Gamepad *pad);
+/* The same pad's SDL id whether or not touch glyphs are up, or 0 for touch/remote alone. */
+uint32_t host_ios_gamepad_id(struct SDL_Gamepad *pad);
 int host_ios_gamepad_axis(struct SDL_Gamepad *pad, int axis);
 int host_ios_gamepad_button(struct SDL_Gamepad *pad, int button);
 void host_ios_touch_frame(void);

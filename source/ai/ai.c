@@ -2311,7 +2311,11 @@ short ai_test_line_of_sight(
 		_collision_user_ai_lineofsight;
 	ai_profile.meters[_ai_meter_line_of_sight].accumulator++;
 
-	if (p0_cluster_index != NONE && p1_cluster_index != NONE && !scenario_test_pvs(p0_cluster_index, p1_cluster_index))
+	/* port: a firing position's cluster comes from the map; one the structure
+	   does not have is treated like no cluster, so the line itself is tested. */
+	if (scenario_cluster_index_valid(p0_cluster_index) &&
+		scenario_cluster_index_valid(p1_cluster_index) &&
+		!scenario_test_pvs(p0_cluster_index, p1_cluster_index))
 		goto obstructed;
 
 	collision_flags =

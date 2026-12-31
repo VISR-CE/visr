@@ -46,18 +46,22 @@ int main(void) {
     struct gpu_sampler_state sampler;
     D3D__TextureState[0][D3DTSS_MINFILTER]=GPU_FILTER_POINT;
     D3D__TextureState[0][D3DTSS_MIPFILTER]=GPU_FILTER_LINEAR;
-    sampler_state_fill(0,1,0,&sampler);
+    sampler_state_fill(0,1,0,1,&sampler);
     assert(benchmark_sampler_max_observed==0);
     D3D__TextureState[0][D3DTSS_MINFILTER]=GPU_FILTER_LINEAR;
-    sampler_state_fill(0,0,0,&sampler);
+    sampler_state_fill(0,0,0,1,&sampler);
     assert(benchmark_sampler_max_observed==0);
-    sampler_state_fill(0,1,0,&sampler);
+    sampler_state_fill(0,1,0,1,&sampler);
     assert(benchmark_sampler_max_observed==1);
     benchmark_anisotropy=8;
-    sampler_state_fill(0,1,0,&sampler);
+    sampler_state_fill(0,1,0,1,&sampler);
     assert(benchmark_sampler_max_observed==8 && sampler.min_filter==GPU_FILTER_ANISOTROPIC);
+    /* a cube or volume texture keeps the game's own filter whatever the setting */
+    sampler_state_fill(0,1,0,0,&sampler);
+    assert(sampler.min_filter==GPU_FILTER_LINEAR && sampler.mip_filter==GPU_FILTER_LINEAR);
+    assert(sampler.max_anisotropy==0);
     D3D__TextureState[0][D3DTSS_MINFILTER]=GPU_FILTER_POINT;
-    sampler_state_fill(0,1,0,&sampler);
+    sampler_state_fill(0,1,0,1,&sampler);
     assert(benchmark_sampler_max_observed==8);
 }
 ''')

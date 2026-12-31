@@ -209,6 +209,9 @@ jobs:
         run: uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py --apple --junit reports/tooling-apple.xml
       - name: iOS - Build unsigned device IPA
         run: python3 tools/ios_build.py --unsigned --jobs 3 --ipa dist/VISR-iOS-unsigned.ipa
+      # The tests that compile or read this build's guest objects. A skip here fails the step.
+      - name: iOS - Tooling tests that need a guest build
+        run: uv run --no-project --with-requirements tools/requirements-ci.txt python tools/ci_test.py --guest-build --junit reports/tooling-guest-build.xml
       # The game's sources each compile alone, so a prototype that is not the function's (which passes a float
       # where an integer is read) builds and links silently. This compares every declaration with its definition
       # and fails on a difference that is not in tools/guest_signatures_ledger.txt.
@@ -268,7 +271,7 @@ jobs:
       # Apple TV build below regenerates everything this step stubs.
       - name: tvOS - Compile every host source on every platform
         run: |
-          python3 tools/test_host_syntax_check.py
+          python3 tools/run_tests.py tools/test_host_syntax_check.py
           python3 tools/host_syntax_check.py --prepare
       # Like iOS, the app ships no game data: it imports the player's XISO
       # over the local network (port/ios/host/host_tv_import.m).

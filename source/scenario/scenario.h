@@ -115,6 +115,7 @@ boolean scenario_illumination_at_point(const real_point3d *point, real_vector3d 
 long scenario_leaf_index_from_point(const real_point3d *point);
 long scenario_get_sky_definition_index(short sky_index);
 struct sky *scenario_get_sky(short sky_index);
+boolean scenario_cluster_index_valid(short cluster_index);
 boolean scenario_test_pvs(short cluster_index0, short cluster_index1);
 boolean scenario_test_pas(short cluster_index0, short cluster_index1);
 boolean scenario_location_potentially_visible_local(const struct location *location);

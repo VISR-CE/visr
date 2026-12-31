@@ -347,6 +347,8 @@ static void platform_translate_path(const char *xbox_path, char *host_path, unsi
     snprintf(host_path, size, "host<%s>", xbox_path);
 }
 void host_save_withdraw_folder(const char *folder_path) { strcat(order, "w"); strcpy(withdrawn, folder_path); }
+/* fake: records the call, before anything of the folder goes */
+void host_save_folder_removing(const char *folder_path) { assert(present && !order[0] && !strcmp(folder_path, "host<u:\\UDATA\\C7201D882DAE\\>")); strcat(order, "n"); }
 /* fake: records the call, after the folder is gone */
 void host_save_folder_removed(void) { assert(!present || deletes_that_leave_the_folder); strcat(order, "r"); }
 static int delete_tree(const char *directory) {
@@ -362,18 +364,19 @@ def test_a_profile_being_deleted_withdraws_its_checkpoint_first(tmp_path):
     """XDeleteSaveGame tells the host's writer before it lists the profile's folder. The class of bug: the
     writer's thread putting a file into a folder the game is emptying, which then cannot be removed. The profile
     write thread deletes profiles while the game plays, so a checkpoint posted between the withdrawal and the
-    listing gets a second withdrawal and listing, and no more than that. Once the folder is gone the host is told
-    (r), so the Apple TV's backup drops it before the next launch could put it back."""
+    listing gets a second withdrawal and listing, and no more than that. The host is told (n) before the first file
+    goes, so an app that ends part of the way does not find the folder put back by the Apple TV's backup. Once the
+    folder is gone the host is told again (r), and that backup drops the folder at once."""
     source = (ROOT / "port/linux/src/xbox_xapi.c").read_text()
     binary = compile_probe(tmp_path, "#define HALO_IOS 1\n" + DELETE_SAVE_GAME_PROBE
                            + probe_source.function_in(source, "XDeleteSaveGame") + r"""
 int main(void) {
     assert(XDeleteSaveGame("u:\\", 0) == ERROR_SUCCESS);
-    assert(!strcmp(order, "wdr") && !strcmp(withdrawn, "host<u:\\UDATA\\C7201D882DAE\\>"));
+    assert(!strcmp(order, "nwdr") && !strcmp(withdrawn, "host<u:\\UDATA\\C7201D882DAE\\>"));
     again(1);
-    assert(XDeleteSaveGame("u:\\", 0) == ERROR_SUCCESS && !strcmp(order, "wdwdr"));
+    assert(XDeleteSaveGame("u:\\", 0) == ERROR_SUCCESS && !strcmp(order, "nwdwdr"));
     again(5); /* (a delete that did not work says so) */
-    assert(XDeleteSaveGame("u:\\", 0) == ERROR_ACCESS_DENIED && !strcmp(order, "wdwdr"));
+    assert(XDeleteSaveGame("u:\\", 0) == ERROR_ACCESS_DENIED && !strcmp(order, "nwdwdr"));
     order[0] = 0; present = 0;
     assert(XDeleteSaveGame("u:\\", 0) == ERROR_PATH_NOT_FOUND && !order[0]);
     return 0;

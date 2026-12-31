@@ -507,7 +507,9 @@ static void structure_render_pass(
 			}
 
 			chunk_start = surface_index_cursor;
-			shader = shader_definition_get(material->shader.index);
+			/* port: a material (from the map) with no shader is passed
+			over with its surfaces, undrawn */
+			shader = structure_material_shader_try_and_get(material);
 
 			do
 			{
@@ -518,7 +520,7 @@ static void structure_render_pass(
 
 			chunk_count = surface_index_cursor - chunk_start;
 
-			if (breakable_surface_extant(material->breakable_surface_index))
+			if (shader != NULL && breakable_surface_extant(material->breakable_surface_index))
 			{
 				if (!shader_type_is_transparent(shader->base.type))
 				{

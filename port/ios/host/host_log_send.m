@@ -66,7 +66,7 @@ static NSData *gzipped(NSData *data) {
 
 /* every log file the game keeps, in the order they were written, each under a line naming it, without the
    names, codes and addresses in it (host_log_redact.h). A file from a build before the marks (HOST_LOG_MARKER)
-   cannot be cleaned of them: a line says it was left out. */
+   cannot be cleaned of the players' names: a line says it was left out, and that a crash report may be missing. */
 static bool has_marker(NSData *log) {
     size_t length = strlen(HOST_LOG_MARKER);
     return log.length >= length && memcmp(log.bytes, HOST_LOG_MARKER, length) == 0;
@@ -80,12 +80,16 @@ static NSData *combined_logs(void) {
         [all appendData:[[NSString stringWithFormat:@"===== %@ (%lu bytes) =====\n", name,
             (unsigned long)data.length] dataUsingEncoding:NSUTF8StringEncoding]];
         if (!has_marker(data)) {
-            [all appendData:[@"(left out: written by an older version)\n" dataUsingEncoding:NSUTF8StringEncoding]];
+            [all appendData:[@"(left out: written by an earlier version of the app, "
+                "with private text this version cannot remove; if that version crashed, its crash report was in this file)\n" dataUsingEncoding:NSUTF8StringEncoding]];
             continue;
         }
         size_t length = 0;
         char *text = host_log_redact(data.bytes, data.length, &length);
-        if (!text) continue;
+        if (!text) {
+            [all appendData:[@"(left out: not enough memory to remove its private text)\n" dataUsingEncoding:NSUTF8StringEncoding]];
+            continue;
+        }
         [all appendBytes:text length:length];
         free(text);
         if (((const char *)data.bytes)[data.length - 1] != '\n') [all appendBytes:"\n" length:1];

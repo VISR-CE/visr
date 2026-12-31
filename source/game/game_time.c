@@ -78,6 +78,11 @@ symbols in this file:
 #include "saved games/game_state.h"
 #include "main/main.h"
 #include "cseries/profile_sections.h"
+#include "halo_tick_rate.h" /* port: the session's tick rate, held outside the saved game state */
+
+/* port: the fast-step arithmetic divides the session rate by the world tick rate, so the
+   two definitions of the world rate must agree. */
+typedef char halo_tick_rate_world_rate_matches[(HALO_WORLD_TICKS_PER_SECOND == TICKS_PER_SECOND) ? 1 : -1];
 
 /* port: whether the main menu scenario is loaded (main.c) */
 boolean main_port_main_menu_loaded(void);
@@ -157,6 +162,19 @@ void game_time_initialize_for_new_map(
 	match_assert("c:\\halo\\SOURCE\\game\\game_time.c", 131, game_time_globals && !game_time_globals->initialized);
 	memset(game_time_globals, 0, sizeof(*game_time_globals));
 	game_time_globals->initialized = TRUE;
+	/* port: the session's tick rate begins here and is held outside the saved game state.
+	   This is a session this device decides, and nothing bears on it yet (no setting or
+	   profile cap), and this build's limit is 30, so every session is 30 and has one fast
+	   step a tick. A local rate is never refused; a joined game or a replay asks
+	   halo_tick_rate_accept_session first and does not load its map on a refusal. */
+	{
+		struct halo_tick_rate_local tick_rate_local;
+		int tick_rate_began;
+
+		memset(&tick_rate_local, 0, sizeof(tick_rate_local));
+		tick_rate_began = halo_tick_rate_session_begin(halo_tick_rate_resolve_local(&tick_rate_local));
+		vassert(tick_rate_began, "the tick rate of a local session was refused");
+	}
 
 	return;
 }
@@ -169,6 +187,7 @@ void game_time_dispose_from_old_map(
 		game_time_globals->initialized = FALSE;
 		game_time_globals->active = FALSE;
 	}
+	halo_tick_rate_session_end(); /* port: no session, so the rate reads 30 again */
 
 	return;
 }

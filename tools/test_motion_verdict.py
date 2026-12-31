@@ -1129,6 +1129,8 @@ static void record_cases(void)
 	check(host_follower(0.8f, 0.0f, 0) == 0, "follows host", "a copy moved on every other tick's update is not blended", 0);
 	check(host_follower(0.8f, 0.0f, 1) != 0, "follows host", "the scene shows nothing: the same steps unnoted are blended", 0);
 	check(host_follower(0.8f, 30.0f, 0) == 1, "follows host", "a copy put 30 units away is drawn between", 0);
+	check(host_follower(0.8f, 6.0f, 0) == 1, "follows host", "a copy the host put 6 units away is drawn between", 0);
+	check(host_follower(3.0f, 0.0f, 0) == 0, "follows host", "a fast copy is not blended once it is going", 0);
 	check(host_follower(0.8f, 0.0f, 2) == 1, "follows host", "a relocation noted beside the host's update is drawn between", 0);
 
 	/* a rider whose nodes no tick writes (a holstered weapon nothing draws) made no step of its own, whatever its
@@ -1577,6 +1579,12 @@ MUTATIONS = {
         "header", "\t\t\tspeed_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT &&\n",
         "\t\t\t(speed_squared <= MOTION_CAMERA_FLIGHT_LIMIT * MOTION_CAMERA_FLIGHT_LIMIT || 1) &&\n",
         "camera flight: a steady flight is cut, or one past the flight limit is not"),
+    "a followed step past the longest it took lately is a jump": (
+        "header", "\t\tif (!(step <= MOTION_FOLLOWED_STEP_FLOOR ||", "\t\tif (0 && !(step <= MOTION_FOLLOWED_STEP_FLOOR ||",
+        "follows host: a copy the host put 6 units away is drawn between"),
+    "a followed step is judged against the longest it took lately": (
+        "header", "MOTION_FOLLOWED_STEP_TIMES * root->followed_step", "0.0f * root->followed_step",
+        "follows host: a fast copy is not blended once it is going"),
     "a ship in flight is a jump past the distance": (
         "header", "\telse if (far_root && !(flies && root->event != _motion_verdict_event_follows_host))\n",
         "\telse if (far_root)\n", "flight: a ship flying on at speed is not blended"),

@@ -39,7 +39,7 @@
 #define CLOUD_ANSWER_SECONDS 20        /* for what a notice's button asks for */
 #define CLOUD_REQUEST_SECONDS (24 * 60 * 60)   /* a Settings request that cannot run: outlasts a short sign-out, and the player still remembers asking */
 
-static struct cloud_engine *cloud_engine;      /* cloud_queue only */
+static struct cloud_engine *cloud_engine;      /* set once at launch and used on cloud_queue; host_cloud_saves_directory_removed asks only whether it is there */
 static dispatch_queue_t cloud_queue;
 static dispatch_source_t cloud_timer;
 static pthread_mutex_t cloud_gate = PTHREAD_MUTEX_INITIALIZER;
@@ -65,6 +65,11 @@ static void cloud_write_end(void *context) {
     (void)context;
     pthread_mutex_unlock(&cloud_gate);
     host_save_folder_removed();
+}
+
+static void cloud_slot_removing(void *context, const char *folder) {
+    (void)context;
+    host_save_folder_removing(folder);
 }
 
 /* the Settings page's status line */
@@ -329,6 +334,10 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
         host_logf(HOST_LOG_INFO, "cloud saves: off for this run");
         return;
     }
+    /* known to every other run, for host_cloud_saves_directory_removed; naming them starts nothing */
+    NSString *folder = [@(data_root) stringByAppendingPathComponent:@"cloud-saves"];
+    snprintf(cloud_save_root, sizeof(cloud_save_root), "%s", save_root);
+    snprintf(cloud_state_path, sizeof(cloud_state_path), "%s/state", folder.fileSystemRepresentation);
     int syncs = host_cloud_saves_enabled();
     if (!syncs) {
         cloud_request_dropped(@"cloud_saves_restore");
@@ -357,11 +366,8 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
     cloud_delete_only = !syncs;
     /* the bookkeeping, in a folder of its own that device backups leave out: a device restored
        from another's backup must not take over what that one knew of the cloud */
-    NSString *folder = [@(data_root) stringByAppendingPathComponent:@"cloud-saves"];
     [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
     [[NSURL fileURLWithPath:folder] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
-    snprintf(cloud_save_root, sizeof(cloud_save_root), "%s", save_root);
-    snprintf(cloud_state_path, sizeof(cloud_state_path), "%s/state", folder.fileSystemRepresentation);
 #if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC
     NSString *device = @"Mac";
     const char *platform = "macOS";
@@ -378,7 +384,8 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
         .app = app.UTF8String, .image = HALO_GUEST_SHA256, .state_size = HALO_PORT_GAME_STATE_SIZE,
         .saved_game_version = HALO_PORT_SAVED_GAME_VERSION,
         .network_version = HALO_PORT_NETWORK_VERSION, .now = cloud_now, .log = cloud_log,
-        .local_write_begin = cloud_write_begin, .local_write_end = cloud_write_end, .random = cloud_random,
+        .local_write_begin = cloud_write_begin, .local_write_end = cloud_write_end,
+        .local_slot_removing = cloud_slot_removing, .random = cloud_random,
     };
     cloud_engine = cloud_engine_create(&config, &store);
     if (!cloud_engine) return;
@@ -536,11 +543,17 @@ static void cloud_show_notices(void) {
     }
 }
 
+static uint64_t cloud_write_wait_gave_up; /* when, by CLOCK_MONOTONIC; cloud_queue only */
+
 static void cloud_scan(void (^then)(void)) {
+    uint64_t asked = clock_gettime_nsec_np(CLOCK_MONOTONIC);
     dispatch_async(cloud_queue, ^{
         /* the app is leaving the screen or was asked to look now: a checkpoint being written to the saved
-           game is waited for here, on this queue, never on the main thread (the game may still run) */
-        host_save_writer_wait(2);
+           game is waited for here, on this queue, never on the main thread (the game may still run). An app that
+           leaves asks twice, as it goes inactive and in the background: when the first wait ran out with the second
+           scan in line, that one has the same write to wait for and what is left of the background time to use. */
+        if (asked >= cloud_write_wait_gave_up && !host_save_writer_wait(HOST_SAVE_WRITER_LEAVING_SECONDS))
+            cloud_write_wait_gave_up = clock_gettime_nsec_np(CLOCK_MONOTONIC);
         cloud_pass_paced(CLOUD_PASS_RUNNING, 1);
         if (then) then();
     });
@@ -610,7 +623,12 @@ void host_cloud_saves_before_game(void) {
 
 void host_cloud_saves_directory_removed(const char *path) {
     char slot[CLOUD_SLOT_ID_SIZE];
-    if (cloud_delete_only || !cloud_state_path[0] || !cloud_slot_of_path(cloud_save_root, path, slot)) return;
+    if (!cloud_state_path[0] || !cloud_slot_of_path(cloud_save_root, path, slot)) return;
+    /* A run that does not sync (saves off, no iCloud here, only deleting) notes it too once this device has synced: the
+       state file still lists the profile, and the next run that syncs would restore it. Without a state file no profile
+       here is known to the cloud. */
+    int syncs = cloud_engine && !cloud_delete_only;
+    if (!syncs && access(cloud_state_path, F_OK) != 0) return;
     /* written before the game goes on, so that a crash right after cannot turn the deletion into a
        missing save that is restored */
     cloud_note_local_delete(cloud_state_path, slot);
@@ -629,5 +647,5 @@ void host_cloud_saves_leaving(double seconds) {
         dispatch_semaphore_signal(finished);
     });
     if (dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC))) != 0)
-        host_logf(HOST_LOG_INFO, "cloud saves: the last upload did not finish in %.0f s; it is made at the next launch", seconds);
+        host_logf(HOST_LOG_INFO, "cloud saves: the last upload did not finish in %.1f s; it is made at the next launch", seconds);
 }

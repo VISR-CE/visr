@@ -121,6 +121,8 @@ struct cloud_config
 	   change (the game has started), and the change is then left for the next launch */
 	int (*local_write_begin)(void *context);
 	void (*local_write_end)(void *context);
+	/* a local slot's folder is about to be removed, between the two above; may be NULL */
+	void (*local_slot_removing)(void *context, const char *folder);
 	/* 16 random bytes, for the device's identifier */
 	void (*random)(void *context, uint8_t *bytes, size_t size);
 };

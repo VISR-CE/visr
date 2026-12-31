@@ -1428,9 +1428,11 @@ void light_particle(
 			&lightmap->materials,
 			material_index,
 			struct structure_material);
-		struct shader *shader = shader_definition_get(material->shader.index);
+		/* port: a material (from the map) with no shader has no lightmap
+		sample */
+		struct shader *shader = structure_material_shader_try_and_get(material);
 
-		if (shader->base.type == _shader_type_environment)
+		if (shader != NULL && shader->base.type == _shader_type_environment)
 		{
 			struct shader_environment_definition *shader_environment =
 				shader_environment_definition_get(shader);
@@ -2275,8 +2277,7 @@ and objects in its beam (rasterizer_light_map_setup, render_objects_light_map_ca
 ray-traced path's stop-short rule does. */
 enum
 {
-	LIGHT_MAP_SIZE = 512, /* texels per side */
-	LIGHT_MAP_CASTERS = 24 /* the most objects drawn into one map */
+	LIGHT_MAP_SIZE = 512 /* texels per side */
 };
 #define LIGHT_MAP_HALF_ANGLE_DEGREES 40.0
 
@@ -3217,8 +3218,10 @@ boolean lights_distant_lighting_at_point(
 				&lightmap->materials,
 				material_index,
 				struct structure_material);
-			shader = shader_definition_get(material->shader.index);
-			if (shader->base.type == _shader_type_environment)
+			/* port: a material (from the map) with no shader has no
+			lightmap sample */
+			shader = structure_material_shader_try_and_get(material);
+			if (shader != NULL && shader->base.type == _shader_type_environment)
 			{
 				struct shader_environment_definition *shader_environment =
 					shader_environment_definition_get(shader);

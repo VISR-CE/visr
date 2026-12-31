@@ -97,6 +97,10 @@ FAULTS = {
                    "(FAULT ? tick - *last < count : (unsigned long)tick - (unsigned long)*last < (unsigned long)count)"),
     "tick-words": ("distributed_add_new_ticks", "index < count && index < available",
                    "index < count && (FAULT || index < available)"),
+    # a tick far behind the last refused like a late one: the ticks after a first one near the largest are all lost
+    "tick-stuck": ("distributed_add_new_ticks",
+                   "if ((unsigned long)*last - (unsigned long)tick < DISTRIBUTED_LATE_TICKS)",
+                   "if (FAULT || (unsigned long)*last - (unsigned long)tick < DISTRIBUTED_LATE_TICKS)"),
 }
 FUZZ_CONTROLS = [name for name in FAULTS if not name.startswith("tick-")]
 
@@ -205,6 +209,13 @@ def test_negative_control(tmp_path_factory, control):
 def test_tick_cases_fail_without_either_bound(tmp_path_factory, case):
     status, output = run(build(tmp_path_factory, True), case, faults=("tick-count", "tick-words"))
     assert status != 0, f"with the count of ticks unbounded '{case}' passed: the test cannot see it"
+
+
+def test_a_wrong_first_tick_does_not_stop_the_player(tmp_path_factory):
+    status, output = run(build(tmp_path_factory), "tick-recovers")
+    assert status == 0, output
+    status, output = run(build(tmp_path_factory, True), "tick-recovers", faults=("tick-stuck",))
+    assert status != 0, "with every lower tick refused 'tick-recovers' passed: the test cannot see it"
 
 
 @pytest.mark.parametrize("case", CASES)
