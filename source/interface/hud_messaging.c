@@ -715,12 +715,18 @@ void scripted_hud_set_objective(
 			&hud_messages->messages,
 			message_index,
 			struct hud_state_message_definition);
-		struct hud_state_message_element *element = TAG_BLOCK_GET_ELEMENT(
-			&hud_messages->elements,
-			message->element_start_index,
-			struct hud_state_message_element);
+		/* port: a message's elements are checked against the tag's when it
+		loads, so only a message that has one has a first one to read. The
+		original read it before asking, and a message with no elements can
+		name any. */
+		struct hud_state_message_element *element = message->element_count == 1 ?
+			TAG_BLOCK_GET_ELEMENT(
+				&hud_messages->elements,
+				message->element_start_index,
+				struct hud_state_message_element) :
+			NULL;
 
-		if (message->element_count == 1 && element->type == _hud_message_type_text)
+		if (element && element->type == _hud_message_type_text)
 		{
 			struct hud_color_definition *objective_color = &hud_globals->messaging.objective_color;
 

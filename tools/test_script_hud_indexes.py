@@ -121,6 +121,14 @@ int main(int argc, char **argv)
         scripted_hud_set_objective(0);
         expect("objective shown", messaging_storage.objective.message == &messages[0], 1);
         expect("both sent to other players", noted, 2);
+        /* a message with no elements has no first one, whichever it names: it is no objective, and nothing is read */
+        messages[1].element_start_index = 9;
+        messages[1].element_count = 0;
+        scripted_hud_set_objective(1);
+        expect("objective kept", messaging_storage.objective.message == &messages[0], 1);
+        messages[1].element_start_index = 1;
+        messages[1].element_count = 1;
+        noted = 2;
         expect("a flag's nav point", activate(1, _hud_nav_point_type_flag, 1), 1);
         expect("an object's nav point", activate(0, _hud_nav_point_type_object, 0x12340005), 1);
     }
