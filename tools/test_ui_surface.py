@@ -39,7 +39,7 @@ static short main_get_window_count(void) { return (short)windows; }
 /* fake: the latched displays each case sets, a view's own only in a frame of two views
 (tools/test_duo_views_separate.py runs the real latch) */
 static boolean halo_view_display(int view, struct halo_view_display *out)
-{ if (!separate || windows != 2) return 0; *out = displays[view]; return 1; }
+{ if (!separate || windows != 2 || view < 0 || view > 1) return 0; *out = displays[view]; return 1; }
 #define HALO_VIEW_HOLES 4
 /* fake: no hole the system names (test_hud_clear.py has them) */
 static int halo_view_display_holes(int view, float (*out)[4]) { (void)view; (void)out; return 0; }
