@@ -12,7 +12,7 @@ static NSNotificationName const UISceneDidEnterBackgroundNotification = @"scene 
 static NSNotificationName const UISceneWillEnterForegroundNotification = @"scene foreground";
 static NSNotificationName const UISceneDidActivateNotification = @"scene active";
 static NSNotificationName const UISceneWillDeactivateNotification = @"scene inactive";
-static NSNotificationName const UISceneDidDisconnectNotification = @"scene disconnected";
+static NSNotificationName const UISceneDidDisconnectNotification = @"scene gone";
 static NSNotificationName const UIApplicationDidBecomeActiveNotification = @"app active";
 static NSNotificationName const UIApplicationDidEnterBackgroundNotification = @"app background";
 

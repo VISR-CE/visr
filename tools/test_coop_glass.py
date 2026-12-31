@@ -73,11 +73,16 @@ static byte *breakable_surface_flags_get(void);
 
 enum { _coop_event_reverted = 1, _coop_event_surface_broken };
 struct distributed_coop_event { byte kind; short value; short frame; real reals[3]; };
-static struct distributed_coop_event events[256];
+static struct distributed_coop_event events[512];
 static int event_count, applied;
+enum { MAXIMUM_QUEUED_EVENTS = 128, MAXIMUM_TRACKED_PLAYERS = 16 };
+static struct { short count; } coop_events;
+static short host_player_structure_bsps[MAXIMUM_TRACKED_PLAYERS];
 static struct distributed_coop_event *event_new(byte kind)
 {
-	if (event_count == 256) exit(4);
+	if (coop_events.count == MAXIMUM_QUEUED_EVENTS) return NULL;
+	if (event_count == 512) exit(4);
+	coop_events.count++;
 	events[event_count].kind = kind;
 	return &events[event_count++];
 }
@@ -115,6 +120,7 @@ static void tick(boolean refresh)
 	host_send_broken_surfaces();
 	host_resend.joined = FALSE;
 	host_resend.refresh = FALSE;
+	coop_events.count = 0;	/* sent */
 }
 static void host_breaks(short index)
 {
@@ -205,6 +211,44 @@ int main(void)
 	/* the host's own panes are its checkpoint's */
 	network_coop_client_checkpoint();
 	EXPECT(broken(0) == 1);
+
+	/* a player whose machine was still in another structure bsp when they went out: all again once it is here */
+	globals = &machines[1]; breakable_surfaces_initialize_for_new_map();
+	be_host(); breakable_surfaces_initialize_for_new_map();
+	network_coop_note_player_structure_bsp(1, 0);
+	host_breaks(6);
+	for (index = 0; index < 5; index++) tick(FALSE);
+	applied = event_count;	/* ignored there */
+	network_coop_note_player_structure_bsp(1, 1);
+	for (index = 0; index < 5; index++) tick(FALSE);
+	deliver();
+	EXPECT(same());
+	/* once, not on every input it sends from there, nor for one that is somewhere else or not a player */
+	before = event_count;
+	network_coop_note_player_structure_bsp(1, 1);
+	network_coop_note_player_structure_bsp(2, 0);
+	network_coop_note_player_structure_bsp(MAXIMUM_TRACKED_PLAYERS, 1);
+	tick(FALSE);
+	EXPECT(event_count == before);
+
+	/* a queue with room for three takes three, and the rest follow; none is passed over */
+	globals = &machines[1]; breakable_surfaces_initialize_for_new_map();
+	be_host(); breakable_surfaces_initialize_for_new_map();
+	for (index = 0; index < PANES; index++)
+		if (breakable_surface_extant((short)index)) { real_point3d hit = panes[index].centroid; breakable_surface_port_break((short)index, &hit); }
+	applied = before = event_count;
+	host_resend.joined = TRUE;
+	coop_events.count = MAXIMUM_QUEUED_EVENTS - 3;
+	tick(FALSE);
+	EXPECT(event_count - before == 3);
+	coop_events.count = MAXIMUM_QUEUED_EVENTS;
+	tick(FALSE);
+	EXPECT(event_count - before == 3);
+	for (index = 0; index < 5; index++) tick(FALSE);
+	EXPECT(event_count - before >= PANES);
+	deliver();
+	EXPECT(same() && broken(1) == PANES);
+
 	puts("ok");
 	return 0;
 }
@@ -227,7 +271,8 @@ def program(change=lambda text: text) -> str:
     sent = {name: body for name, _, _, body in probe_source.static_variables_in(coop)}
     production += f"static struct {sent['host_broken_surfaces']} host_broken_surfaces;\n"
     production += "".join(probe_source.function(COOP, name) + "\n" for name in (
-        "network_coop_note_surface_broken", "host_send_broken_surfaces", "network_coop_client_checkpoint"))
+        "network_coop_note_surface_broken", "host_send_broken_surfaces", "network_coop_client_checkpoint",
+        "network_coop_note_player_structure_bsp"))
     production = production.replace("if (!coop_host())\n\t\treturn;", "")
     reverted = probe_source.function(COOP, "network_coop_reverted")
     reverted = reverted[reverted.index("event_new(_coop_event_reverted);"):reverted.rindex("}")]
@@ -256,12 +301,16 @@ def test_a_clients_glass_follows_the_hosts():
 
 def test_each_part_of_the_fix_is_needed():
     for line in ("breakable_surfaces_port_restore();\n\t\tbreak;",
-                 "host_broken_surfaces.all = TRUE;",
+                 "host_broken_surfaces.all = TRUE;\n\t\t}",
+                 "/* (a client makes its glass whole on that event) */\n\thost_broken_surfaces.all = TRUE;",
+                 "host_player_structure_bsps[player_index] != structure_bsp_index &&",
+                 " && coop_events.count < MAXIMUM_QUEUED_EVENTS",
+                 "event_new(_coop_event_reverted);\n",
                  "host_resend.joined || ",
                  " ||\n\t\thost_broken_surfaces.structure_bsp_index != global_structure_bsp_index",
                  "if (csmemcmp(epicenter, &breakable_surface->centroid, sizeof(*epicenter)))",
                  "breakable_surfaces_enable(enabled);"):
-        left = "break;" if line.endswith("break;") else ""
+        left = next((end for end in ("break;", "}") if line.endswith(end)), "")
         result = run(program(lambda text: probe_source.mutated(text, line, left)))
         assert result.returncode == 1, (line, result.stdout, result.stderr)
 

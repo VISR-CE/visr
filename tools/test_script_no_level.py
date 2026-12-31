@@ -84,7 +84,7 @@ static boolean hs_type_valid(short type) { return type >= 0; }
 static long hs_cast(long thread_index, short actual, short desired, long value)
 { (void)thread_index; (void)actual; (void)desired; return value; }
 static short hs_global_get_type(short designator) { (void)designator; return 0; }
-static long hs_global_evaluate(short designator) { (void)designator; return 0; }
+static long hs_global_evaluate(short designator);
 static boolean hs_scenario_script_disabled(short script_index) { (void)script_index; return FALSE; }
 static void hs_script_evaluate(short index, long thread_index, boolean initialize)
 { (void)index; (void)thread_index; (void)initialize; abort(); }
@@ -98,15 +98,16 @@ void hs_return(long thread_index, long value);
 
 /* what hs_runtime_initialize_for_new_map needs: a scenario's globals, their values, and the thread that initializes them */
 typedef unsigned short word;
-enum { _error_immediate = 1, _hs_type_object_list = 9, GLOBAL_COUNT = 2, DEFAULT_VALUE = 77,
+enum { _error_immediate = 1, _hs_type_object_list = 9, GLOBAL_COUNT = 2, GLOBAL_CAPACITY = 3, DEFAULT_VALUE = 77,
     MAXIMUM_TRIGGER_VOLUMES_PER_SCENARIO = 256 };
 #define BIT_VECTOR_SIZE_IN_BYTES(bits) (((bits)+7)/8)
 #define DATUM_INDEX_NEW(index, salt) (index)
 #define csmemset memset
 static const long global_scenario_index = 0;
 static const short hs_external_global_count = 0;
-static struct hs_global_datum global_values[GLOBAL_COUNT];
-static struct data_array global_array = { GLOBAL_COUNT, sizeof(struct hs_global_datum), global_values };
+static struct hs_global_datum global_values[GLOBAL_CAPACITY];
+static long hs_global_evaluate(short designator) { return global_values[designator & 0x7fff].value; }
+static struct data_array global_array = { GLOBAL_CAPACITY, sizeof(struct hs_global_datum), global_values };
 static struct data_array *hs_global_data = &global_array;
 static unsigned char hs_debug_data[BIT_VECTOR_SIZE_IN_BYTES(MAXIMUM_TRIGGER_VOLUMES_PER_SCENARIO)];
 static long object_list_references;
@@ -126,7 +127,12 @@ static long hs_thread_new(short type, long script_index)
 }
 static boolean hs_scenario_global_initializer_disabled(short global_index) { (void)global_index; return FALSE; }
 static long hs_type_default_value(short type) { (void)type; return DEFAULT_VALUE; }
-static void object_list_add_reference(long list_index) { (void)list_index; object_list_references++; }
+/* as the game's: no list (NONE) is passed over, and the handle 0 is no list (the game halts on it) */
+static void object_list_add_reference(long list_index)
+{
+    assert(list_index != 0);
+    if (list_index != NONE) object_list_references++;
+}
 static void hs_global_reconcile_write(word designator) { (void)designator; }
 '''
 
@@ -197,6 +203,37 @@ static int global_initializers(void)
     return 0;
 }
 
+/* a level's globals: the first two are lists of objects whose initializers are stopped (one nests past the thread's
+stack, one is a node a damaged map has wrong), the third's reads the clock */
+static int stopped_global_initializers(void)
+{
+    static struct hs_global globals[GLOBAL_CAPACITY];
+    long depth;
+    long expression = call(CALL_TIME, NONE, NONE);
+    long damaged = constant(0);
+
+    for (depth = 0; depth < 200; depth++)
+        expression = call(CALL_SLEEP, expression, NONE);
+    nodes[damaged].type = -1;
+    globals[0].type = _hs_type_object_list;
+    globals[0].initialization_expression_index = expression;
+    globals[1].type = _hs_type_object_list;
+    globals[1].initialization_expression_index = damaged;
+    globals[2].initialization_expression_index = call(CALL_TIME, NONE, NONE);
+    scenario.hs_globals.count = GLOBAL_CAPACITY;
+    scenario.hs_globals.address = globals;
+    memset(global_values, 0, sizeof(global_values));
+    messages = 0;
+    hs_runtime_initialize_for_new_map();
+    /* each stopped one says so, is no list, and no reference was added through the handle 0 (the stand-in asserts) */
+    assert(messages == 2);
+    assert(global_values[0].value == DEFAULT_VALUE && global_values[1].value == DEFAULT_VALUE);
+    /* the next one was evaluated, on a thread that is no longer stopped */
+    assert(global_values[2].value == clock_time);
+    assert(thread_deleted);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     long expression;
@@ -209,6 +246,8 @@ int main(int argc, char **argv)
     functions[CALL_SLEEP].evaluate = hs_evaluate_sleep;
     functions[CALL_SLEEP_UNTIL].evaluate = hs_evaluate_sleep_until;
     functions[CALL_TIME].evaluate = game_time_get_evaluate;
+    if (!strcmp(argv[1], "globals-stopped"))
+        return stopped_global_initializers();
     if (!strcmp(argv[1], "globals"))
         return global_initializers();
     waits = !strncmp(argv[1], "sleep_until", 11);
@@ -340,5 +379,14 @@ def test_global_whose_initializer_sleeps_gets_its_default(binary):
     """A global's initializer that sleeps leaves the global at its type's default and the next global is evaluated; the
     original halted the game ("a global initialization attempted to sleep.")."""
     result = subprocess.run([str(binary), "globals", "level"], capture_output=True, text=True,
+                            timeout=PROBE_RUN_SECONDS)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_list_global_whose_initializer_is_stopped_is_no_list(binary):
+    """A list-of-objects global whose initializer is stopped (calls nested past the stack, or a damaged node) starts as
+    no list, and the next global is still evaluated. It was left as the handle 0, which is no list: the game halted
+    adding a reference to it."""
+    result = subprocess.run([str(binary), "globals-stopped", "level"], capture_output=True, text=True,
                             timeout=PROBE_RUN_SECONDS)
     assert result.returncode == 0, result.stdout + result.stderr

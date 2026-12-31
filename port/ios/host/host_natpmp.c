@@ -242,7 +242,7 @@ static int refuse_no_port(uint16_t external_port, char *error, int error_size)
 	return 1;
 }
 
-/* natpmp_map_udp over fd, a socket connected to the router, which stays the
+/* the mapping asked over fd, a socket connected to the router, which stays the
 caller's */
 static int map_udp_over(int fd, uint32_t client_address, uint16_t port, uint16_t external_port,
 	uint32_t *external_address, uint16_t *mapped_port, uint32_t *lifetime, int *method, char *error, int error_size)
@@ -318,34 +318,22 @@ static int map_udp_over(int fd, uint32_t client_address, uint16_t port, uint16_t
 	return 1;
 }
 
-int natpmp_map_udp(uint16_t port, uint16_t external_port, uint32_t *external_address, uint16_t *mapped_port,
-	uint32_t *lifetime, int *method, char *error, int error_size)
-{
-	uint32_t client_address;
-	int fd = router_socket(&client_address);
-	int mapped;
+/* ---------- the one forwarding held
 
-	*method = 1;
-	if (fd < 0)
-	{
-		snprintf(error, (size_t)error_size, "no router in the routing table");
-		return 0;
-	}
-	mapped = map_udp_over(fd, client_address, port, external_port, external_address, mapped_port, lifetime, method,
-		error, error_size);
-	close(fd);
-	return mapped;
-}
+Both protocols key a mapping by the internal port (RFC 6886 3.3, RFC 6887
+11.1): a renewal the router answers with another external port has replaced
+the mapping, the old external port is no longer forwarded, and it has no
+removal of its own. So a stop that names an external port other than the one
+held now is about a mapping the router already dropped, and removing the
+internal port's mapping for it would take away the one just made. */
 
-void natpmp_unmap_udp(uint16_t port, uint16_t external_port)
+/* (host byte order; 0 when no forwarding is held) */
+static uint16_t held_port, held_external_port;
+
+static void unmap_udp_over(int fd, uint32_t client_address, uint16_t port)
 {
 	struct natpmp_answer answer;
-	uint32_t client_address;
-	int fd = router_socket(&client_address);
 
-	(void)external_port;
-	if (fd < 0)
-		return;
 	if (router_speaks == 1)
 	{
 		unsigned char request[NATPMP_MAP_REQUEST_SIZE];
@@ -361,5 +349,72 @@ void natpmp_unmap_udp(uint16_t port, uint16_t external_port)
 	{
 		pcp_map(fd, client_address, port, 0, 0, &answer, 2);
 	}
+}
+
+static int forward_udp_over(int fd, uint32_t client_address, uint16_t port, uint16_t external_port,
+	uint32_t *external_address, uint16_t *mapped_port, uint32_t *lifetime, int *method, char *error, int error_size)
+{
+	/* (the tunnel's socket on another port since: its old forwarding goes) */
+	if (held_port && held_port != port)
+	{
+		unmap_udp_over(fd, client_address, held_port);
+		held_port = held_external_port = 0;
+	}
+	if (!map_udp_over(fd, client_address, port, external_port, external_address, mapped_port, lifetime, method,
+		error, error_size))
+		return 0;
+	held_port = port;
+	held_external_port = *mapped_port;
+	return 1;
+}
+
+static int forwarding_held_at(uint16_t external_port)
+{
+	return held_port && held_external_port == external_port;
+}
+
+static void stop_forwarding_udp_over(int fd, uint32_t client_address, uint16_t external_port)
+{
+	if (!forwarding_held_at(external_port))
+		return;
+	unmap_udp_over(fd, client_address, held_port);
+	held_port = held_external_port = 0;
+}
+
+int natpmp_forward_udp(uint16_t port, uint16_t external_port, uint32_t *external_address, uint16_t *mapped_port,
+	uint32_t *lifetime, int *method, char *error, int error_size)
+{
+	uint32_t client_address;
+	int fd = router_socket(&client_address);
+	int mapped;
+
+	*method = 1;
+	if (fd < 0)
+	{
+		if (held_port != port)
+			held_port = held_external_port = 0;
+		snprintf(error, (size_t)error_size, "no router in the routing table");
+		return 0;
+	}
+	mapped = forward_udp_over(fd, client_address, port, external_port, external_address, mapped_port, lifetime,
+		method, error, error_size);
+	close(fd);
+	return mapped;
+}
+
+void natpmp_stop_forwarding_udp(uint16_t external_port)
+{
+	uint32_t client_address;
+	int fd;
+
+	if (!forwarding_held_at(external_port))
+		return;
+	fd = router_socket(&client_address);
+	if (fd < 0)
+	{
+		held_port = held_external_port = 0;
+		return;
+	}
+	stop_forwarding_udp_over(fd, client_address, external_port);
 	close(fd);
 }
