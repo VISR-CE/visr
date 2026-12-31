@@ -31,9 +31,12 @@ MAP_FILE_TEXT = re.compile(r'\b(?:name|path|reason|error|fileSystemRepresentatio
 TEXTURE_ERROR = re.compile(r'\bd->hash\b|the loading picture could not be made')
 # the system's own words for a failure can quote a file, a disk, or an account; Metal's name shaders and pipelines
 SYSTEM_TEXT = re.compile(r'\b(?:localizedDescription|localizedFailureReason|exception\.reason)\b')
+# a whole error quotes the same words, but Metal's own errors are about shaders and pipelines
+ERROR_TEXT = re.compile(r'\b\w*[eE]rror\.(?:debugDescription|description)\b')
 # these arguments belong to HOST_LOG_FAILURE, which marks the words
 FAILURE_ARGUMENTS = re.compile(r'\bHOST_LOG_FAILURE_OF\b')
 METAL_FILES = {'gpu_metal.m'}
+METAL_ERROR_FILES = METAL_FILES | {'host_stereo.m', 'host_theater.m', 'host_turn_warp.m'}
 # a file's or folder's path can hold an account's name
 FILE_PATH = re.compile(r'\bfileSystemRepresentation\b|\bpath\.UTF8String|getenv\("(?:HOME|TMPDIR)"\)|'
                        r'(?<!\w)(?:\w+_)?path\b(?!\s*[(\[])')
@@ -103,6 +106,7 @@ def unmarked(path, text, pattern=CALL):
             named = (folder or PRIVATE.search(argument) or MAP_NAME.search(argument)
                      or FAILURE_ARGUMENTS.search(argument)
                      or (path.name not in METAL_FILES and SYSTEM_TEXT.search(argument))
+                     or (path.name not in METAL_ERROR_FILES and ERROR_TEXT.search(argument))
                      or (path.name in MAP_FILES and not TEXTURE_ERROR.search(call) and MAP_FILE_TEXT.search(argument))
                      or (path.name == 'host_bonjour.m' and BONJOUR_NAME.search(argument)))
             if named:
@@ -141,6 +145,7 @@ def test_a_fatal_error_is_logged_too():
     'host_abort(player_name);',
     'host_log_file_line(map_name);',
     'host_logf(HOST_LOG_WARN, "raised %s", exception.reason.UTF8String);',
+    'host_logf(HOST_LOG_WARN, "scene: %s", error.description.UTF8String);',
     'host_logf(HOST_LOG_WARN, "not saved: %s %ld %s", HOST_LOG_FAILURE_OF(error));',
 ))
 def test_each_way_into_the_log_is_checked(call):

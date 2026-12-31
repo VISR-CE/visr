@@ -321,8 +321,8 @@ static BOOL close_extra_window_scenes(void) {
                 ![NSStringFromClass([(NSObject *)scene.delegate class]) isEqualToString:@"SDLUIKitSceneDelegate"])continue;
             host_logf(HOST_LOG_INFO,"closing an extra window scene (%s)",scene.session.role.UTF8String);
             [UIApplication.sharedApplication requestSceneSessionDestruction:scene.session options:nil
-                errorHandler:^(NSError *error){host_logf(HOST_LOG_WARN,"the extra window scene didn't close: %s",
-                    error.description.UTF8String);}];
+                errorHandler:^(NSError *error){host_logf(HOST_LOG_WARN,"the extra window scene didn't close: " HOST_LOG_FAILURE,
+                    HOST_LOG_FAILURE_OF(error));}];
         }
 #endif
         closed=YES;
@@ -411,7 +411,8 @@ void host_extra_scene_test(void) {
 #if !TARGET_OS_TV
     host_logf(HOST_LOG_INFO,"debug.test_extra_scene: asking for a second window scene");
     [UIApplication.sharedApplication requestSceneSessionActivation:nil userActivity:nil options:nil
-        errorHandler:^(NSError *error){host_logf(HOST_LOG_WARN,"debug.test_extra_scene: %s",error.description.UTF8String);}];
+        errorHandler:^(NSError *error){host_logf(HOST_LOG_WARN,"debug.test_extra_scene: " HOST_LOG_FAILURE,
+            HOST_LOG_FAILURE_OF(error));}];
 #endif
 }
 
