@@ -38,6 +38,10 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      # The checkout has no tags, and the tests that compare this commit with released versions skip without them.
+      - name: Fetch the release tags
+        timeout-minutes: 5
+        run: git fetch --quiet --depth 1 origin '+refs/tags/visr-v*:refs/tags/visr-v*'
       - name: Install C probe dependencies
         timeout-minutes: 9
         run: python3 tools/ci_install.py apt clang lld libc6-dev-i386 gcc-multilib ninja-build openssl
