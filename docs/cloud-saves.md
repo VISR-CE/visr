@@ -33,10 +33,12 @@ On iPhone, iPad and Apple Vision Pro, VISR's page in the Settings app exposes th
 | --- | --- |
 | iCloud saves | Off by default. Turning it on takes effect at the next launch; turning it off stops further sync operations. An operation already sent to iCloud may finish |
 | Status | For example "Up to date · 3 saves · 2:14 PM", "Waiting for iCloud", "Not signed in to iCloud", "iCloud storage is full" |
-| Restore the last set-aside save | Acts at the next launch: the most recent set-aside or deleted save becomes the current one, and the current one is set aside |
-| Delete saves from iCloud | Acts at the next launch: removes VISR's saves from iCloud, leaves the saves on this device, and turns iCloud saves off here. Your other devices then ask whether to upload theirs again |
+| Restore the last set-aside save | Acts at the next launch, with iCloud saves on: the most recent set-aside or deleted save becomes the current one, and the current one is set aside |
+| Delete saves from iCloud | Acts at the next launch, with iCloud saves on or off: removes VISR's saves from iCloud, leaves the saves on this device, and turns iCloud saves off here. Your other devices then ask whether to upload theirs again |
 
-Apple TV and the Mac use the in-game row. On the Mac, recovery actions can also be requested with `defaults write <bundle id> cloud_saves_restore -bool YES` or `defaults write <bundle id> cloud_saves_delete -bool YES`; they run at the next launch with iCloud Saves enabled. Turning the setting off leaves both the saves on this device and the copies already in iCloud in place. Turning it back on during the same run still waits for the next launch.
+A request runs at the first launch after it or not at all. A deletion that fails says so in the status line and is not tried again until you ask again, and turning iCloud saves on drops a request that has not run yet.
+
+Apple TV and the Mac use the in-game row. On the Mac, recovery actions can also be requested with `defaults write <bundle id> cloud_saves_restore -bool YES` or `defaults write <bundle id> cloud_saves_delete -bool YES`; they run at the next launch, the restore only with iCloud Saves on. Turning the setting off leaves both the saves on this device and the copies already in iCloud in place. Turning it back on during the same run still waits for the next launch.
 
 The first time you turn it on, existing saves on this device are compared with iCloud using the same conflict rules as later launches. If both have different progress, VISR keeps the winner and sets the other aside before replacing anything on this device. The launch notice offers **Use the other one**. Nothing local is deleted just because iCloud is empty or cannot be reached.
 

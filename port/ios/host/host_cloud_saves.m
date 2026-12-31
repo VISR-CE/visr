@@ -35,6 +35,10 @@ static dispatch_source_t cloud_timer;
 static pthread_mutex_t cloud_gate = PTHREAD_MUTEX_INITIALIZER;
 static int cloud_game_started;                 /* under cloud_gate */
 static _Atomic int cloud_active, cloud_launch_done;
+/* this run has the engine only to delete the saves from iCloud, asked for with iCloud saves off; no pass runs */
+static _Atomic int cloud_delete_only;
+/* the status line shows how that deletion goes, though the setting is off */
+static _Atomic int cloud_shows_status;
 static char cloud_save_root[1024], cloud_state_path[1100];
 
 static long long cloud_now(void *context) { (void)context; return (long long)time(NULL); }
@@ -58,8 +62,49 @@ static void cloud_write_end(void *context) {
 
 /* the Settings page's status line */
 static void cloud_publish(NSString *status) {
-    [NSUserDefaults.standardUserDefaults setObject:host_cloud_saves_enabled() ? status : @"Off"
-        forKey:@"cloud_saves_status"];
+    BOOL shown = host_cloud_saves_enabled() || atomic_load(&cloud_shows_status);
+    [NSUserDefaults.standardUserDefaults setObject:shown ? status : @"Off" forKey:@"cloud_saves_status"];
+}
+
+/* whether iCloud saves were on when last looked at: a request asked for before they were turned on is not run */
+static void cloud_seen_on(BOOL on) {
+    [NSUserDefaults.standardUserDefaults setBool:on forKey:@"cloud_saves_seen_on"];
+}
+
+static void cloud_clear_requests(void) {
+    [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"cloud_saves_restore"];
+    [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"cloud_saves_delete"];
+}
+
+/* The Settings page's requests, taken at a launch that may run them. Each runs at the first launch after it
+   was asked for or never: a deletion that fired later would take what other devices have uploaded since.
+   So they are cleared before anything is tried, and dropped when iCloud saves have been turned on since they
+   were last looked at, or when an older version (which kept no such note) left them, since nobody can tell
+   how old they are. The player can ask again. */
+static void cloud_take_requests(BOOL on, BOOL *restore, BOOL *delete) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    id seen = [defaults objectForKey:@"cloud_saves_seen_on"];
+    *restore = [defaults boolForKey:@"cloud_saves_restore"];
+    *delete = [defaults boolForKey:@"cloud_saves_delete"];
+    cloud_clear_requests();
+    cloud_seen_on(on);
+    if ((*restore || *delete) && (!seen || (on && ![seen boolValue]))) {
+        host_logf(HOST_LOG_INFO, "cloud saves: dropped an old request to %s", *delete ? "delete the saves from iCloud" :
+            "restore the set-aside save");
+        *restore = *delete = NO;
+    }
+    if (!on) *restore = NO;
+}
+
+/* A deletion that failed, in the status line's own words. It is not tried again until the player asks. */
+static void cloud_publish_delete_failure(enum cloud_status status) {
+    host_logf(HOST_LOG_WARN, "cloud saves: could not delete the saves from iCloud (%d)", (int)status);
+    switch (status) {
+    case CLOUD_NO_ACCOUNT: cloud_publish(@"Not signed in to iCloud"); break;
+    case CLOUD_QUOTA: cloud_publish(@"iCloud storage is full"); break;
+    case CLOUD_FAILED: cloud_publish(@"Not available in this build"); break;
+    default: cloud_publish(@"Waiting for iCloud"); break;
+    }
 }
 
 static void cloud_publish_state(enum cloud_state state) {
@@ -94,6 +139,7 @@ int host_cloud_saves_sync_allowed(void) {
     if (!host_cloud_saves_enabled()) {
         /* A Settings-app change must also latch this run off before a later reenable. */
         if (atomic_exchange(&cloud_active, 0)) {
+            cloud_seen_on(NO);
             cloud_publish(@"Off");
             if (cloud_queue) dispatch_async(cloud_queue, ^{ cloud_stop(); });
         }
@@ -103,6 +149,9 @@ int host_cloud_saves_sync_allowed(void) {
 }
 
 void host_cloud_saves_set_enabled(int enabled) {
+    if (enabled) cloud_clear_requests();
+    cloud_seen_on(enabled != 0);
+    atomic_store(&cloud_shows_status, 0);
     [NSUserDefaults.standardUserDefaults setBool:enabled != 0 forKey:@"cloud_saves"];
     if (!enabled) {
         /* Close the gate before returning to the guest; queued passes must see the change. */
@@ -116,7 +165,7 @@ void host_cloud_saves_set_enabled(int enabled) {
 
 const char *host_cloud_saves_status(void) {
     static _Thread_local char status[512];
-    NSString *value = host_cloud_saves_enabled() ?
+    NSString *value = host_cloud_saves_enabled() || atomic_load(&cloud_shows_status) ?
         [NSUserDefaults.standardUserDefaults stringForKey:@"cloud_saves_status"] : @"Off";
     if (host_cloud_saves_enabled() && !atomic_load(&cloud_active) &&
             (!value.length || [value isEqualToString:@"Off"])) value = @"Starts next launch";
@@ -188,11 +237,15 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
         host_logf(HOST_LOG_INFO, "cloud saves: off for this run");
         return;
     }
-    if (!host_cloud_saves_enabled()) {
+    BOOL on = host_cloud_saves_enabled(), restore, delete;
+    cloud_take_requests(on, &restore, &delete);
+    if (!on && !delete) {
         cloud_publish(@"Off");
         host_logf(HOST_LOG_INFO, "cloud saves: off in Settings");
         return;
     }
+    atomic_store(&cloud_delete_only, !on);
+    atomic_store(&cloud_shows_status, !on);
     int in_profile = cloud_profile_has_container(@HALO_CLOUD_CONTAINER);
 #if TARGET_OS_SIMULATOR
     /* a simulator build has no profile; it may use the Mac's account when asked to */
@@ -235,15 +288,37 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
         .local_write_begin = cloud_write_begin, .local_write_end = cloud_write_end, .random = cloud_random,
     };
     cloud_engine = cloud_engine_create(&config, &store);
-    if (!cloud_engine) return;
+    if (!cloud_engine) {
+        cloud_publish(@"Not available in this build");
+        return;
+    }
     cloud_queue = dispatch_queue_create("visr.cloud-saves",
         dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
-    atomic_store(&cloud_active, 1);
     cloud_publish(@"Checking iCloud");
+    if (!on) {
+        host_logf(HOST_LOG_INFO, "cloud saves: off in Settings; deleting the saves from iCloud, as asked");
+        dispatch_async(cloud_queue, ^{
+            /* turned on since: the saves in iCloud are wanted again */
+            if (host_cloud_saves_enabled()) {
+                cloud_publish(@"Starts next launch");
+                return;
+            }
+            enum cloud_status status = cloud_engine_delete_cloud(cloud_engine);
+            if (host_cloud_saves_enabled()) {
+                cloud_publish(@"Starts next launch");
+                return;
+            }
+            if (status != CLOUD_OK) {
+                cloud_publish_delete_failure(status);
+                return;
+            }
+            atomic_store(&cloud_shows_status, 0);
+            cloud_publish(@"Off");
+        });
+        return;
+    }
+    atomic_store(&cloud_active, 1);
     host_logf(HOST_LOG_INFO, "cloud saves: on, container %s", HALO_CLOUD_CONTAINER);
-    BOOL restore = [defaults boolForKey:@"cloud_saves_restore"], delete = [defaults boolForKey:@"cloud_saves_delete"];
-    [defaults setBool:NO forKey:@"cloud_saves_restore"];
-    [defaults setBool:NO forKey:@"cloud_saves_delete"];
     dispatch_async(cloud_queue, ^{
         if (!atomic_load(&cloud_active) || !host_cloud_saves_enabled()) {
             atomic_store(&cloud_launch_done, 1);
@@ -252,12 +327,18 @@ void host_cloud_saves_start(const char *data_root, const char *save_root) {
         if (delete) {
             /* the Settings page's "Delete saves from iCloud": the cloud's copy goes, this device's saves stay,
                and the setting goes off so that nothing is uploaded again unasked */
-            if (cloud_engine_delete_cloud(cloud_engine) == CLOUD_OK) {
+            enum cloud_status status = cloud_engine_delete_cloud(cloud_engine);
+            if (status == CLOUD_OK) {
+                cloud_seen_on(NO);
                 [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"cloud_saves"];
                 cloud_publish(@"Off");
                 cloud_stop();
-            } else
-                host_logf(HOST_LOG_WARN, "cloud saves: could not delete the saves from iCloud now");
+            } else {
+                /* no pass for the rest of this run: it would upload what the player asked to have deleted,
+                   and write over the status */
+                cloud_publish_delete_failure(status);
+                cloud_stop();
+            }
         } else {
             if (restore && cloud_engine_restore_copy(cloud_engine, NULL) != CLOUD_OK)
                 host_logf(HOST_LOG_WARN, "cloud saves: there was no set-aside save to restore, or it could not be reached");
@@ -451,6 +532,7 @@ void host_cloud_saves_before_game(void) {
             (void)note;
             if (atomic_load(&cloud_active) && ![NSUserDefaults.standardUserDefaults boolForKey:@"cloud_saves"]) {
                 host_logf(HOST_LOG_INFO, "cloud saves: turned off in Settings");
+                cloud_seen_on(NO);
                 cloud_publish(@"Off");
                 atomic_store(&cloud_active, 0);
                 dispatch_async(cloud_queue, ^{ cloud_stop(); });
@@ -460,6 +542,8 @@ void host_cloud_saves_before_game(void) {
 
 void host_cloud_saves_directory_removed(const char *path) {
     char slot[CLOUD_SLOT_ID_SIZE];
+    /* with iCloud saves off there is no pass for the note to guide, so none is left for a later one */
+    if (atomic_load(&cloud_delete_only)) return;
     if (!cloud_state_path[0] || !cloud_slot_of_path(cloud_save_root, path, slot)) return;
     /* written before the game goes on, so that a crash right after cannot turn the deletion into a
        missing save that is restored */
