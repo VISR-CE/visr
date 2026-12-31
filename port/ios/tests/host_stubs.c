@@ -905,12 +905,12 @@ __attribute__((weak)) void host_event_pump(void)
 { }
 __attribute__((weak)) void host_exit(int code)
 { abort(); }
-__attribute__((weak)) int host_sdl_audio_open_chances(void)
-{ return 0; }
 __attribute__((weak)) int host_external_active(void)
 { int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
 __attribute__((weak)) void host_external_attach(void *sdl_window, int metal)
 { }
+__attribute__((weak)) int host_external_audio_interrupted(void)
+{ int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
 __attribute__((weak)) void host_external_commit(int allow_pause)
 { }
 __attribute__((weak)) double host_external_companion_dim(void)
@@ -1489,18 +1489,22 @@ __attribute__((weak)) void host_save_writer_wait_in_background(double seconds)
 { }
 __attribute__((weak)) int host_save_writes_pending(void)
 { fprintf(stderr, "host_stubs: probe called host_save_writes_pending without defining it\n"); abort(); }
-__attribute__((weak)) int host_external_audio_interrupted(void)
-{ return 0; }
 __attribute__((weak)) int host_sdl_audio_any_open(void)
 { fprintf(stderr, "host_stubs: probe called host_sdl_audio_any_open without defining it\n"); abort(); }
+__attribute__((weak)) void host_sdl_audio_open_chance(void)
+{ }
 __attribute__((weak)) int host_sdl_audio_open_count(void)
 { fprintf(stderr, "host_stubs: probe called host_sdl_audio_open_count without defining it\n"); abort(); }
+__attribute__((weak)) int host_sdl_audio_open_refused(void)
+{ fprintf(stderr, "host_stubs: probe called host_sdl_audio_open_refused without defining it\n"); abort(); }
 __attribute__((weak)) void host_sdl_audio_pause(int paused)
 { }
 __attribute__((weak)) int host_sdl_audio_reopen(const char *why, int (*activate)(const char *why), void (*done)(void))
-{ return 1; }
+{ fprintf(stderr, "host_stubs: probe called host_sdl_audio_reopen without defining it\n"); abort(); }
 __attribute__((weak)) int host_sdl_audio_reopening(void)
 { fprintf(stderr, "host_stubs: probe called host_sdl_audio_reopening without defining it\n"); abort(); }
+__attribute__((weak)) int host_sdl_audio_returns(void)
+{ fprintf(stderr, "host_stubs: probe called host_sdl_audio_returns without defining it\n"); abort(); }
 __attribute__((weak)) void host_sdl_audio_route_changed(void)
 { }
 __attribute__((weak)) int host_sdl_audio_stalled(unsigned long long now)
