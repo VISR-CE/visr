@@ -156,17 +156,24 @@ void host_fatal(const char *format,...) {
     exit(1);
 }
 /* host_abort, the guest runtime's own fatal errors, is host_crash.c's */
+/* the exit is under way: its waits can run the main run loop, and with it another block that means to leave */
+static atomic_int exit_begun;
+/* leaves from a block on the main queue or a notification, unless the app is leaving already */
+static void exit_once(int code) {
+    if (!atomic_load(&exit_begun)) host_exit(code);
+}
 void host_exit(int code) {
 #if HALO_NATIVE_MAC || TARGET_OS_TV || TARGET_OS_VISION || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST)
     if (!host_on_main_thread() && host_game_thread_enabled()) {
 #if TARGET_OS_VISION
         host_theater_frame_end_if_owner();  /* an open Compositor frame is ended before the game parks */
 #endif
-        host_main_async(^{ host_exit(code); });
+        host_main_async(^{ exit_once(code); });
         /* Leave guest state parked while main finishes shutdown callbacks. */
         for (;;) pause();
     }
 #endif
+    atomic_store(&exit_begun,1);
     host_logf(HOST_LOG_INFO,"game exit %d",code);
     /* each wait below gets at most its own limit and what the ones before it left of HOST_LEAVING_SECONDS */
     uint64_t began = clock_gettime_nsec_np(CLOCK_MONOTONIC);
@@ -431,7 +438,7 @@ void host_extra_scene_test(void) {
 static void quit_request(void) {
     SDL_Event event={.type=SDL_EVENT_QUIT};
     SDL_PushEvent(&event);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{host_exit(0);});
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{exit_once(0);});
 }
 #endif
 #if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC
@@ -652,7 +659,7 @@ int main(int argc,char **argv) {
                     quit_request();
                     return;
                 }
-                host_exit(0);}];
+                exit_once(0);}];
 #endif
 #if !HALO_NATIVE_MAC
         host_main_sync(^{ UIApplication.sharedApplication.idleTimerDisabled=YES; });
