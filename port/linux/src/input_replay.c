@@ -273,13 +273,13 @@ static void actions_load(void)
 
 	if (!file)
 	{
-		platform_log("debug.input_replay: no %s; the controller alone drives the replay", replay.replay_actions_path);
+		platform_log("debug.input_replay: no " HOST_LOG_PRIVATE "; the controller alone drives the replay", replay.replay_actions_path);
 		return;
 	}
 	if (!fgets(line, sizeof(line), file) || !strchr(line, '\n') ||
 		!replay_environment_parse(line, &replay.environment))
 	{
-		platform_log("debug.input_replay: %s has an invalid action header", replay.replay_actions_path);
+		platform_log("debug.input_replay: " HOST_LOG_PRIVATE " has an invalid action header", replay.replay_actions_path);
 		replay.environment_invalid = TRUE;
 		replay_finish();
 		fclose(file);
@@ -308,7 +308,7 @@ static void actions_load(void)
 		/* a10's script flow differs only when one mode skips its look-inversion test (head, side_by_side) and the other doesn't */
 		if ((!strcmp(recorded, "head") || !strcmp(recorded, "side_by_side")) !=
 			(!strcmp(run, "head") || !strcmp(run, "side_by_side")))
-			platform_log("debug.input_replay: warning: %s was recorded with display.stereo \"%s\" and this run uses \"%s\"; a10's script flow differs (its look-inversion test runs only when the mode isn't head or side_by_side)",
+			platform_log("debug.input_replay: warning: " HOST_LOG_PRIVATE " was recorded with display.stereo \"%s\" and this run uses \"%s\"; a10's script flow differs (its look-inversion test runs only when the mode isn't head or side_by_side)",
 				replay.replay_actions_path, recorded, run);
 	}
 	while (fgets(line, sizeof(line), file))
@@ -344,7 +344,7 @@ static void actions_load(void)
 		replay.actions[replay.action_count++] = action;
 	}
 	fclose(file);
-	platform_log("debug.input_replay: %ld tick actions from %s", replay.action_count, replay.replay_actions_path);
+	platform_log("debug.input_replay: %ld tick actions from " HOST_LOG_PRIVATE, replay.action_count, replay.replay_actions_path);
 }
 
 static int compare_action_keys(const struct recorded_action *action, long segment, long tick);
@@ -382,7 +382,7 @@ static void seeds_load(void)
 		}
 	}
 	fclose(file);
-	platform_log("debug.input_replay: %ld of %ld ticks have the recording's random seeds (%s): set before each tick's action",
+	platform_log("debug.input_replay: %ld of %ld ticks have the recording's random seeds (" HOST_LOG_PRIVATE "): set before each tick's action",
 		matched, replay.action_count, path);
 }
 
@@ -411,7 +411,7 @@ static void route_load(void)
 	if (!(file = fopen(path, "r")))
 	{
 		if (configured > 1.0)
-			platform_log("debug.input_replay: %s has no .route, so the enemy multiplier it was recorded with is unknown; "
+			platform_log("debug.input_replay: " HOST_LOG_PRIVATE " has no .route, so the enemy multiplier it was recorded with is unknown; "
 				"using debug.enemy_multiplier %.3f", replay.replay_path, configured);
 		return;
 	}
@@ -489,7 +489,7 @@ static void route_load(void)
 		replay.preroll = replay.preroll_timeline = TRUE;
 		replay.segment = -1;
 	}
-	platform_log("debug.input_replay: %s: %d segment seed%s%s", path, replay.segment_seed_count,
+	platform_log("debug.input_replay: " HOST_LOG_PRIVATE ": %d segment seed%s%s", path, replay.segment_seed_count,
 		replay.segment_seed_count == 1 ? "" : "s", replay.preroll ? "; the take begins after the level's opening was "
 		"skipped (first_tick past 0), so the replay skips it first" : "");
 }
@@ -547,13 +547,13 @@ static void replay_load(void)
 
 	if (!file)
 	{
-		platform_log("debug.input_replay: cannot open %s", replay.replay_path);
+		platform_log("debug.input_replay: cannot open " HOST_LOG_PRIVATE, replay.replay_path);
 		replay_finish();
 		return;
 	}
 	if (!fgets(line, sizeof(line), file) || strncmp(line, RECORDING_HEADER, strlen(RECORDING_HEADER)))
 	{
-		platform_log("debug.input_replay: %s isn't an input recording", replay.replay_path);
+		platform_log("debug.input_replay: " HOST_LOG_PRIVATE " isn't an input recording", replay.replay_path);
 		fclose(file);
 		replay_finish();
 		return;
@@ -585,7 +585,7 @@ static void replay_load(void)
 		replay.states[replay.state_count++] = state;
 	}
 	fclose(file);
-	platform_log("debug.input_replay: %ld states from %s, %.1f s of game time", replay.state_count,
+	platform_log("debug.input_replay: %ld states from " HOST_LOG_PRIVATE ", %.1f s of game time", replay.state_count,
 		replay.replay_path, replay.state_count ? replay.states[replay.state_count - 1].ticks / 30.0 : 0.0);
 	if (!replay.state_count)
 		replay_finish();
@@ -702,12 +702,12 @@ static void take_close(const char *why)
 			snprintf(path, sizeof(path), "%s.%s", take.base, extensions[index]);
 			remove(path);
 		}
-		platform_log("debug.input_record: take %s was %ld ticks (%s): too short to keep", take.base,
+		platform_log("debug.input_record: take " HOST_LOG_PRIVATE " was %ld ticks (%s): too short to keep", take.base,
 			replay.actions_written, why);
 		return;
 	}
 	take_route_write(why);
-	platform_log("debug.input_record: take %s closed (%s): %ld ticks, %ld segment%s", take.base, why,
+	platform_log("debug.input_record: take " HOST_LOG_PRIVATE " closed (%s): %ld ticks, %ld segment%s", take.base, why,
 		replay.actions_written, replay.segment + 1, replay.segment ? "s" : "");
 }
 
@@ -760,7 +760,7 @@ static void take_open(const char *map, long tick, long difficulty, long players,
 	needs no press and its replay shows none: input_replay_scenario_help_suppressed) */
 	take_route_note("scenario_help = off\n");
 	take_route_write("open");
-	platform_log("debug.input_record: take %s: %s on %s from tick %ld%s", take.base, map,
+	platform_log("debug.input_record: take " HOST_LOG_PRIVATE ": " HOST_LOG_PRIVATE " on %s from tick %ld%s", take.base, map,
 		difficulty >= 0 && difficulty < 4 ? difficulties[difficulty] : "unknown", tick,
 		tick <= TAKE_START_TICKS ? "" : " (a saved game: this take replays nowhere else)");
 }
@@ -850,7 +850,7 @@ static void configure(void)
 	{
 		recording_path(record, replay.record_path, sizeof(replay.record_path));
 		actions_path(replay.record_path, replay.record_actions_path, sizeof(replay.record_actions_path));
-		platform_log("debug.input_record: recording controller 1 to %s and its tick actions to %s", replay.record_path,
+		platform_log("debug.input_record: recording controller 1 to " HOST_LOG_PRIVATE " and its tick actions to " HOST_LOG_PRIVATE, replay.record_path,
 			replay.record_actions_path);
 	}
 	if (*replay_name)
@@ -1074,7 +1074,7 @@ static void log_ended(void)
 		return;
 	replay.ended_logged = TRUE;
 	benchmark_replay_text(&replay.fidelity, fidelity, sizeof(fidelity));
-	platform_log("debug.input_replay: %s: %s", replay.replay_name, fidelity);
+	platform_log("debug.input_replay: " HOST_LOG_PRIVATE ": %s", replay.replay_name, fidelity);
 	if (replay.unit_known)
 		platform_log("debug.input_replay: ended at tick %ld, unit at (%.4f %.4f %.4f) facing yaw %.2f aim yaw %.2f",
 			replay.unit_tick, replay.unit_position[0], replay.unit_position[1], replay.unit_position[2],
@@ -1082,7 +1082,7 @@ static void log_ended(void)
 	else
 		platform_log("debug.input_replay: ended at tick %ld, no unit", replay.last_action_tick);
 	if (*replay.record_actions_path && replay.actions_version == 1 && halo_controller_run_aimed())
-		platform_log("debug.input_record: warning: a hand aimed, but %s was written as version 1 (the configuration"
+		platform_log("debug.input_record: warning: a hand aimed, but " HOST_LOG_PRIVATE " was written as version 1 (the configuration"
 			" didn't say a hand would aim at the first tick)", replay.record_actions_path);
 }
 
@@ -1143,7 +1143,7 @@ static void record(const XINPUT_GAMEPAD *pad, double ticks)
 		replay.record_file = fopen(replay.record_path, "w");
 		if (!replay.record_file)
 		{
-			platform_log("debug.input_record: cannot write %s", replay.record_path);
+			platform_log("debug.input_record: cannot write " HOST_LOG_PRIVATE, replay.record_path);
 			replay.record_ended = TRUE;
 			return;
 		}
@@ -1253,11 +1253,11 @@ static void replay_check_difficulty(void)
 	input_replay_level(map, sizeof(map), &difficulty, &players, &seed);
 	running = difficulty >= 0 && difficulty < 4 ? names[difficulty] : "unknown";
 	if (strcmp(running, replay.route_difficulty))
-		platform_log("debug.input_replay: warning: the take was recorded on %s and %s runs on %s; the replay will not "
+		platform_log("debug.input_replay: warning: the take was recorded on %s and " HOST_LOG_PRIVATE " runs on %s; the replay will not "
 			"follow its route (set the difficulty for the next map with game_difficulty_set or main_set_difficulty, "
 			"not game_difficulty_level_set, which the map load overwrites)", replay.route_difficulty, map, running);
 	else
-		platform_log("debug.input_replay: %s runs on %s, as the take was recorded", map, running);
+		platform_log("debug.input_replay: " HOST_LOG_PRIVATE " runs on %s, as the take was recorded", map, running);
 }
 
 /* debug.input_replay_route: "debug.input_replay: route segment S tick T at X,Y,Z (what the tick took)" every
@@ -1540,7 +1540,7 @@ void input_replay_tick_action(void *action)
 			replay.actions_file = fopen(replay.record_actions_path, "w");
 			if (!replay.actions_file)
 			{
-				platform_log("debug.input_record: cannot write %s", replay.record_actions_path);
+				platform_log("debug.input_record: cannot write " HOST_LOG_PRIVATE, replay.record_actions_path);
 				replay.record_actions_path[0] = 0;
 				return;
 			}
@@ -1824,7 +1824,7 @@ static void benchmark_report(long width, long height)
 		for (index = 0; index < replay.frame_count; index++)
 			fprintf(file, "%.3f\n", replay.frame_milliseconds[index]);
 		fclose(file);
-		platform_log("debug.benchmark: report in %s", path);
+		platform_log("debug.benchmark: report in " HOST_LOG_PRIVATE, path);
 	}
 	free(sorted);
 }

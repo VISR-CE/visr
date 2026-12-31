@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from probekit import source as probe_source  # noqa: E402  (the one implementation of the extractors)
+from probekit.cc import LOG_PRIVATE_HEADER  # noqa: E402
 from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -96,7 +97,7 @@ def build(test, generated):
     links = links_32_bit()
     command = [compiler(), *([] if links else ["-c"]), "-m32", *WARNING_FLAGS, "-std=gnu99", "-O2",
                "-I", str(HARNESS / "include"), "-I", str(work),
-               str(HARNESS / "tests" / f"{test}.c"), "-o", str(executable), *(["-lm"] if links else [])]
+               "-include", str(LOG_PRIVATE_HEADER), str(HARNESS / "tests" / f"{test}.c"), "-o", str(executable), *(["-lm"] if links else [])]
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode:
         raise RuntimeError(f"{test}.c does not compile:\n{result.stderr}")

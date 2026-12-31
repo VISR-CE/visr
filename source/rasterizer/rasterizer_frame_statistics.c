@@ -853,7 +853,7 @@ void rasterizer_frame_statistics_draw(
 			{
 				error(
 					_error_silent,
-					"### ERROR failed to open rasterizer profile log (%s)",
+					"### ERROR failed to open rasterizer profile log (" HOST_LOG_PRIVATE ")",
 					profile_log_path);
 				rasterizer_debug_options.profile_log_enabled = FALSE;
 			}

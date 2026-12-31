@@ -11,12 +11,12 @@ from probekit import cc, source
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST_FOLDERS = ('port/ios/host', 'port/macos')
-# guest code (its own platform_log writes to stderr only, and its host_logf calls reach the log)
-GUEST_FOLDERS = ('port/linux/src', 'port/linux/game')
+# the game's code. Its platform_log and error write to the terminal and debug.txt, which a player can hand on too
+GUEST_FOLDERS = ('port/linux', 'port/runtime', 'source')
 CALL = re.compile(r'\b(?:host_logf|host_fatal|host_crash|host_abort|host_log_file_line|platform_log|bonjour_log)\s*\(')
-GUEST_CALL = re.compile(r'\bhost_logf\s*\(')
+GUEST_CALL = re.compile(r'\b(?:host_logf|platform_log|error)\s*\(')
 STRING = re.compile(r'@?"(?:\\.|[^"\\])*"')
-FORMAT_TOKEN = re.compile(STRING.pattern + r'|\bHOST_LOG_(?:PRIVATE|FAILURE)\b')
+FORMAT_TOKEN = re.compile(STRING.pattern + r'|\bHOST_LOG_(?:PRIVATE(?:_OPEN|_CLOSE)?|FAILURE)\b')
 # a function's own definition or declaration, not a call
 DEFINITION = re.compile(r'\w+\s*\(\s*(?:const\s+)?(?:char|enum|int|void)\b')
 CONVERSION = re.compile(r'%[-+ #0]*[\d*]*(?:\.[\d*]+)?(?:[hlqjzt]*[a-zA-Z@]|$)')
@@ -43,6 +43,29 @@ FILE_PATH = re.compile(r'\bfileSystemRepresentation\b|\bpath\.UTF8String|getenv\
                        r'(?<!\w)(?:\w+_)?path\b(?!\s*[(\[])')
 # `condition ? a : b` prints a or b, never the condition
 CONDITION = re.compile(r'^[^?]*\?(?!:)')
+# the game's names for what the player owns: folders, files, maps, playlists, saves, machines, and players. The names of
+# tags, animations, screens, and settings are the game's own, and stay in the log
+GUEST_NAME = re.compile(
+    r'(?<!\w)(?:\w+_)?(?:pathname|directory|filename|file_name|gamertag|invite|join_code|messages)\b|'
+    r'\b(?:cache_map|header_map|host|level|loading|logged|map|peer|player|playlist|profile|refused|replay|scenario|'
+    r'self|variant)_name\b|'
+    r'\b(?:shader_list|games\[\w+\])\.(?:map|name)\b|\b(?:take\.base|header\.name|lobby_browser\.name|game->name)\b|'
+    r'(?:->|\.)(?:cache|png)\b|\b(?:chosen|patch|reader)->file\b|(?<![\w.>])(?:map|png|root)\b(?!\s*[(\[])|'
+    r'\bkept_part\b')
+# in these files a short word is the name of the player's file, map, or player
+GUEST_FILE_NAMES = {
+    'cache_files.c': r'\bname\b',
+    'custom_edition_maps.c': r'\b(?:name|label)\b',
+    'map_share_files.c': r'\b(?:name|base)\b',
+    'menu_files.c': r'\b(?:full|candidate)\b',
+    'network_test.c': r'(?<![\w.>])name\b',
+    'sdl_platform.c': r'\b(?:image|destination)\b',
+}
+# a stock map's own picture file, and a route an actor walks
+GUEST_OWN_NAMES = re.compile(r'\bstock_map_with_picture\b')
+GUEST_OWN_PATHS = {('actor_moving.c', 'path')}
+# the peer-to-peer code marks its names in a change of its own
+GUEST_UNCHECKED = re.compile(r'p2p\w*\.c')
 BONJOUR_NAME = re.compile(r'\bname\b|->name\b|\.name\b')
 
 
@@ -76,32 +99,70 @@ def split_arguments(call):
     return parts + [call[start:-1]]
 
 
-def is_marked(text):
-    """Whether each of a format's arguments is printed inside HOST_LOG_PRIVATE, in order."""
-    marks = []
+def alternatives(text):
+    """The formats a format argument chooses between: `done ? "wrote %s" : "could not write %s"` is two."""
+    formats, end = [], 0
+    for token in FORMAT_TOKEN.finditer(text):
+        if not formats or re.search('[?:]', text[end:token.start()]):
+            formats.append('')
+        formats[-1] += token.group() + ' '
+        end = token.end()
+    return formats
+
+
+def conversions(text):
+    """Each of a format's arguments in order: its conversion's letter, and whether it is printed inside the marks."""
+    found, inside = [], False
     for token in FORMAT_TOKEN.finditer(text):
         if token.group() in ('HOST_LOG_PRIVATE', 'HOST_LOG_FAILURE'):
-            marks.append(True)  # HOST_LOG_FAILURE_OF is one argument here, and only its last value is free text
+            found.append(('s', True))  # HOST_LOG_FAILURE_OF is one argument here, and only its last value is free text
+        elif token.group() in ('HOST_LOG_PRIVATE_OPEN', 'HOST_LOG_PRIVATE_CLOSE'):
+            inside = token.group() == 'HOST_LOG_PRIVATE_OPEN'
         else:
             for conversion in CONVERSION.finditer(token.group()[:-1].replace('%%', '')):
-                marks += [False] * (1 + conversion.group().count('*'))
-    return marks
+                found += [('*', inside)] * conversion.group().count('*') + [(conversion.group()[-1], inside)]
+    return found
 
 
-def unmarked(path, text, pattern=CALL):
-    for line, call in calls(text, pattern):
+def unmarked_values(call):
+    """The values a logging call prints outside the marks, each with its conversion's letter (None: not known)."""
+    arguments = split_arguments(call)
+    at = next((index for index, argument in enumerate(arguments) if STRING.search(argument)), None)
+    if at is None:
+        return [(None, argument) for argument in arguments]
+    formats, values = [conversions(text) for text in alternatives(arguments[at])], arguments[at + 1:]
+    if any(len(printed) != len(values) for printed in formats):
+        return [(None, value) for value in values]
+    return [(letter, value) for printed in formats
+            for (letter, marked), value in zip(printed, values) if not marked]
+
+
+def guest_name(path, value):
+    """The part of a printed value that names something of the player's, in the game's code."""
+    value = CONDITION.sub('', STRING.sub('""', value))
+    if GUEST_OWN_NAMES.search(value):
+        return None
+    found = FILE_PATH.search(value) or GUEST_NAME.search(value)
+    if not found and path.name in GUEST_FILE_NAMES:
+        found = re.search(GUEST_FILE_NAMES[path.name], value)
+    return None if found and (path.name, found.group()) in GUEST_OWN_PATHS else found
+
+
+def unmarked_in_guest(path, text):
+    for line, call in calls(text, GUEST_CALL):
         if DEFINITION.match(call):
             continue
-        arguments = split_arguments(call)
-        at = next((index for index, argument in enumerate(arguments) if STRING.search(argument)), None)
-        if at is None:
-            printed = arguments
-        else:
-            marks = is_marked(arguments[at])
-            values = arguments[at + 1:]
-            printed = values if len(marks) != len(values) else [
-                value for value, marked in zip(values, marks) if not marked]
-        for argument in printed:
+        for letter, value in unmarked_values(call):
+            named = guest_name(path, value) if letter in (None, 's') else None
+            if named:
+                yield f'{path}:{line}: {named.group()}'
+
+
+def unmarked(path, text):
+    for line, call in calls(text):
+        if DEFINITION.match(call):
+            continue
+        for _, argument in unmarked_values(call):
             folder = FILE_PATH.search(CONDITION.sub('', argument))
             argument = STRING.sub('""', argument)
             named = (folder or PRIVATE.search(argument) or MAP_NAME.search(argument)
@@ -115,10 +176,11 @@ def unmarked(path, text, pattern=CALL):
 
 
 def test_names_and_codes_are_logged_as_private():
-    found = [entry for folders, pattern in ((HOST_FOLDERS, CALL), (GUEST_FOLDERS, GUEST_CALL)) for folder in folders
-             for path in sorted((ROOT / folder).rglob('*.[mch]'))
-             for entry in unmarked(path.relative_to(ROOT), path.read_text(), pattern)]
-    assert not found, 'log these with HOST_LOG_PRIVATE (host.h):\n' + '\n'.join(found)
+    found = [entry for folders, check in ((HOST_FOLDERS, unmarked), (GUEST_FOLDERS, unmarked_in_guest))
+             for folder in folders for path in sorted((ROOT / folder).rglob('*.[mch]'))
+             if check is unmarked or not GUEST_UNCHECKED.fullmatch(path.name)
+             for entry in check(path.relative_to(ROOT), path.read_text(errors='replace'))]
+    assert not found, 'log these with HOST_LOG_PRIVATE (host_log_private.h):\n' + '\n'.join(found)
 
 
 def test_an_unmarked_name_is_found():
@@ -170,9 +232,32 @@ def test_a_definition_is_not_a_call():
     assert not list(unmarked(Path('a.c'), 'void host_abort(const char *player_name)'))
 
 
-def test_guest_code_is_checked_where_it_reaches_the_log():
-    text = 'platform_log("%s", map_name); host_logf(HOST_LOG_INFO, "%s", map_name);'
-    assert list(unmarked(Path('a.c'), text, GUEST_CALL)) == ['a.c:1: map_name']
+@pytest.mark.parametrize('call, name', (
+    ('platform_log("no map %s", map_name);', 'map_name'),
+    ('platform_log("map %.64s", request->level_name);', 'level_name'),
+    ('platform_log("%d: %s", line, state->final_path);', 'final_path'),
+    ('platform_log("read %s", full_pathname);', 'full_pathname'),
+    ('platform_log("read %s", texture_record_directory());', 'texture_record_directory'),
+    ('platform_log("invite %s", invite);', 'invite'),
+    ('error(_error_silent, "no map %s", header->map_name);', 'map_name'),
+    ('host_logf(HOST_LOG_INFO, "%s", map_name);', 'map_name'),
+    ('platform_log(found ? "map %s" : "no map %s", map_name);', 'map_name'),
+))
+def test_the_games_code_marks_the_players_own_names(call, name):
+    assert set(unmarked_in_guest(Path('a.c'), call)) == {f'a.c:1: {name}'}
+    marked = re.sub(r'%(\.64)?s', r'" HOST_LOG_PRIVATE_OPEN "\g<0>" HOST_LOG_PRIVATE_CLOSE "', call)
+    if '?' not in call:
+        assert not list(unmarked_in_guest(Path('a.c'), marked))
+
+
+@pytest.mark.parametrize('call', (
+    'platform_log("%d maps", map_name[0]);',
+    'platform_log("setting %s", setting->name);',
+    'platform_log("%s", path ? "found" : "missing");',
+    'error(_error_silent, "animation %s", animation->name);',
+))
+def test_the_games_own_words_need_no_mark(call):
+    assert not list(unmarked_in_guest(Path('a.c'), call))
 
 
 FAILURE_DRIVER = r"""

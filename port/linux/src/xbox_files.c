@@ -123,7 +123,7 @@ const char *platform_data_root(void)
 				platform_log("no maps/ folder found; set paths.data in config.toml to the folder that holds maps/");
 		}
 		trim_separators(root);
-		platform_log("data root: %s (the game's log: debug.txt there)", root);
+		platform_log("data root: " HOST_LOG_PRIVATE " (the game's log: debug.txt there)", root);
 	}
 	return root;
 }
@@ -178,7 +178,7 @@ const char *platform_save_root(void)
 			snprintf(root, sizeof(root), "%s", platform_data_root());
 		trim_separators(root);
 		make_directories(root);
-		platform_log("save root: %s", root);
+		platform_log("save root: " HOST_LOG_PRIVATE, root);
 	}
 	return root;
 }
@@ -199,11 +199,11 @@ const char *platform_custom_edition_root(void)
 		snprintf(maps, sizeof(maps), "%s/maps", root);
 		if (root[0] && posix_stat(maps, &information) != 0)
 		{
-			platform_log("Halo Custom Edition: %s has no maps folder; not using it", root);
+			platform_log("Halo Custom Edition: " HOST_LOG_PRIVATE " has no maps folder; not using it", root);
 			root[0] = 0;
 		}
 		if (root[0])
-			platform_log("Halo Custom Edition: using the install at %s", root);
+			platform_log("Halo Custom Edition: using the install at " HOST_LOG_PRIVATE, root);
 	}
 	return root;
 }

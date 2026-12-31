@@ -37,6 +37,7 @@ no screen pauses the game (a network game's clock runs on).
 #include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
 
 #include "halo_menus.h"
+#include "../../runtime/include/host_log_private.h"
 #include "menu_equivalence.h"
 #include "menu_live_rows.h"
 #include "menu_geometry.h"
@@ -1137,7 +1138,7 @@ static void *bitmap_build(struct halo_menu_bitmap const *source, long tag_index)
 			/* a game map's frame whose picture is not saved at all (not merely stale) draws its png, the blank one
 			for a picture: logged so a capture can fail on it (the capture tool: "the picture is not saved") */
 			if (build.game_map && data->map && !halo_menus_cache_exists(data->cache))
-				platform_log("menus: the picture %s is not saved, drawing %s", data->cache, png);
+				platform_log("menus: the picture " HOST_LOG_PRIVATE " is not saved, drawing " HOST_LOG_PRIVATE, data->cache, png);
 			snprintf(art, sizeof(art), "%s|%s", data->cache, png);
 			png = art;
 		}
@@ -2456,7 +2457,7 @@ static boolean patch_fail(struct patch_work const *work, char const *file, long 
 	char const *detail)
 {
 	halo_menus_log(file, line, message, detail);
-	platform_log("menus: %s:%ld: the patch of %s is not made; the list stays the map's", work->patch->file,
+	platform_log("menus: " HOST_LOG_PRIVATE ":%ld: the patch of %s is not made; the list stays the map's", work->patch->file,
 		work->patch->line, work->patch->list);
 	return FALSE;
 }
@@ -3986,7 +3987,7 @@ boolean menu_art_warm_wanted(
 	{
 		if (frame_wants_save(&menus->frames[index]) && !warm_failure_recorded(identity, menus->frames[index].cache))
 		{
-			platform_log("menus: %s is not saved; loading ui.map once to save the pictures", menus->frames[index].cache);
+			platform_log("menus: " HOST_LOG_PRIVATE " is not saved; loading ui.map once to save the pictures", menus->frames[index].cache);
 			return TRUE;
 		}
 	}
@@ -4010,7 +4011,7 @@ void menu_art_warm_finished(
 		{
 			size_t used = strlen(note);
 
-			platform_log("menus: the warm could not save %s", menus->frames[index].cache);
+			platform_log("menus: the warm could not save " HOST_LOG_PRIVATE, menus->frames[index].cache);
 			if (used + strlen(menus->frames[index].cache) + 2 < sizeof(note))
 				snprintf(note + used, sizeof(note) - used, "%s\n", menus->frames[index].cache);
 			any = 1;
@@ -4059,7 +4060,7 @@ void pc_menu_art_extract(
 		void *hardware_format = _texture_cache_bitmap_get_hardware_format(extractions[index].bitmap, TRUE, TRUE);
 
 		platform_log(halo_menus_art_extract(hardware_format, extractions[index].path) ?
-			"menus: saved the picture %s" : "menus: could not save the picture %s", extractions[index].path);
+			"menus: saved the picture " HOST_LOG_PRIVATE : "menus: could not save the picture " HOST_LOG_PRIVATE, extractions[index].path);
 	}
 }
 

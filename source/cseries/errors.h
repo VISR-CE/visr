@@ -6,6 +6,9 @@ ERRORS.H
 #define __ERRORS_H
 #pragma once
 
+/* port: HOST_LOG_PRIVATE, for a name or a path in an error's text */
+#include "../../port/runtime/include/host_log_private.h"
+
 /* ---------- constants */
 
 enum

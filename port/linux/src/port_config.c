@@ -3661,7 +3661,7 @@ static int config_origins_store(char *text, int locked)
 	config_origins_path(path, sizeof(path));
 	written = config_write_file(path, text);
 	if (!written)
-		platform_log("settings: cannot write %s", path);
+		platform_log("settings: cannot write " HOST_LOG_PRIVATE, path);
 	free(text);
 	if (!written)
 	{
@@ -4292,7 +4292,7 @@ static void config_load(void)
 					rewritten = 1;
 			}
 			config_report_unknown_keys(result.toptab);
-			platform_log("settings: %s", path);
+			platform_log("settings: " HOST_LOG_PRIVATE, path);
 			completed = config_add_missing(text, result.toptab);
 			/* (the folded file written back, so the player's edits and the
 			settings screen's land in one place) */
@@ -4300,18 +4300,18 @@ static void config_load(void)
 			{
 				/* (a file that parsed is never written back unparseable, whatever the edits above did to it; and the
 				record of which of its lines are defaults stays as it was, so a refused write changes neither) */
-				platform_log("settings: not writing %s: the edited text would not parse", path);
+				platform_log("settings: not writing " HOST_LOG_PRIVATE ": the edited text would not parse", path);
 				config_origins_restore(origins_kept);
 				origins_kept = NULL;
 			}
 			else if ((completed || folded || rewritten) && !config_write_file(path, completed ? completed : text))
 			{
-				platform_log("settings: cannot write %s", path);
+				platform_log("settings: cannot write " HOST_LOG_PRIVATE, path);
 				config_origins_restore(origins_kept);
 				origins_kept = NULL;
 			}
 			else if (folded)
-				platform_log("settings: folded the repeats out of %s", path);
+				platform_log("settings: folded the repeats out of " HOST_LOG_PRIVATE, path);
 			free(completed);
 		}
 		else
@@ -4327,7 +4327,7 @@ static void config_load(void)
 
 		if (defaults && config_write_file(path, defaults))
 		{
-			platform_log("settings: wrote the defaults to %s", path);
+			platform_log("settings: wrote the defaults to " HOST_LOG_PRIVATE, path);
 			for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS; index++)
 			{
 				if (config_written(index))
@@ -4336,7 +4336,7 @@ static void config_load(void)
 		}
 		else
 		{
-			platform_log("settings: cannot write %s; using the defaults", path);
+			platform_log("settings: cannot write " HOST_LOG_PRIVATE "; using the defaults", path);
 		}
 		free(defaults);
 	}

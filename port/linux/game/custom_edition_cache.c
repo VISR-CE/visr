@@ -689,7 +689,7 @@ boolean custom_edition_cache_refuse(
 	}
 	error(
 		_error_silent,
-		"'%.96s' is a Halo Custom Edition cache (build %.31s) this build cannot run: %s (docs/custom_edition_caches.md)",
+		"'" HOST_LOG_PRIVATE_OPEN "%.96s" HOST_LOG_PRIVATE_CLOSE "' is a Halo Custom Edition cache (build %.31s) this build cannot run: %s (docs/custom_edition_caches.md)",
 		path,
 		build,
 		status != _cache_file_status_ok ? cache_file_status_describe(status) :
@@ -860,7 +860,7 @@ boolean custom_edition_cache_present(
 	{
 		if (version && custom_edition_map_named(level_name, path))
 		{
-			error(_error_silent, "custom edition: '%s' is another version of the host's map (the host's %08lx)", path,
+			error(_error_silent, "custom edition: '" HOST_LOG_PRIVATE "' is another version of the host's map (the host's %08lx)", path,
 				version);
 			snprintf(message, message_size,
 				"Your %.64s.map is a different version from the host's. Copy the host's into custom_maps.", name);
@@ -872,7 +872,7 @@ boolean custom_edition_cache_present(
 	}
 	if (!halo_custom_edition_tag_cache())
 	{
-		error(_error_silent, "custom edition: the map '%s' cannot be played: %s", level_name,
+		error(_error_silent, "custom edition: the map '" HOST_LOG_PRIVATE "' cannot be played: %s", level_name,
 			custom_edition_unavailable_reason());
 		snprintf(message, message_size, "The map %.64s can't be played: Custom Edition maps can't run (see debug.txt).",
 			name);
@@ -892,7 +892,7 @@ boolean custom_edition_cache_present(
 	}
 	if (status != _cache_file_status_ok || identity.format != _cache_file_format_custom_edition_cache)
 	{
-		error(_error_silent, "custom edition: '%s' cannot be played: %s", path,
+		error(_error_silent, "custom edition: '" HOST_LOG_PRIVATE "' cannot be played: %s", path,
 			status != _cache_file_status_ok ? cache_file_status_describe(status) :
 			"it is not a Halo Custom Edition cache");
 		snprintf(message, message_size, "Your %.64s.map can't be played (debug.txt says why).", name);
@@ -907,7 +907,7 @@ boolean custom_edition_cache_present(
 			continue;
 		if (!custom_edition_resource_map_file_path(type, resource_path))
 		{
-			error(_error_silent, "custom edition: the map '%s' needs %s.map, which no maps folder has", level_name,
+			error(_error_silent, "custom edition: the map '" HOST_LOG_PRIVATE "' needs %s.map, which no maps folder has", level_name,
 				resource_name);
 			snprintf(message, message_size,
 				"The map %.64s needs Custom Edition's %s.map in custom_maps.", name, resource_name);
@@ -959,13 +959,13 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 	assert(!globals->tags_loaded);
 	if (!tag_cache)
 	{
-		error(_error_silent, "custom edition: cannot load the map '%s': %s", map_name,
+		error(_error_silent, "custom edition: cannot load the map '" HOST_LOG_PRIVATE "': %s", map_name,
 			custom_edition_unavailable_reason());
 		return NULL;
 	}
 	if (!custom_edition_map_path(map_name, path) || !custom_edition_file_open(&globals->map, path))
 	{
-		error(_error_silent, "custom edition: cannot open the map '%s' (it is looked for in the custom_maps folder)",
+		error(_error_silent, "custom edition: cannot open the map '" HOST_LOG_PRIVATE "' (it is looked for in the custom_maps folder)",
 			map_name);
 		return NULL;
 	}
@@ -976,7 +976,7 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 		identity.file_size > COMBINED_DECODED_OFFSET ||
 		!globals->map.source.read(globals->map.source.context, 0, CACHE_FILE_HEADER_BYTES, header))
 	{
-		error(_error_silent, "custom edition: '%s' is not a loadable cache (%s)", path, cache_file_status_describe(status));
+		error(_error_silent, "custom edition: '" HOST_LOG_PRIVATE "' is not a loadable cache (%s)", path, cache_file_status_describe(status));
 		custom_edition_cache_files_close();
 		return NULL;
 	}
@@ -986,7 +986,7 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 
 		memcpy((byte *)header + CACHE_FILE_HEADER_FILE_LENGTH_OFFSET, &file_length, sizeof(file_length));
 	}
-	error(_error_silent, "custom edition: loading '%s' (build %s)", path, identity.build);
+	error(_error_silent, "custom edition: loading '" HOST_LOG_PRIVATE "' (build %s)", path, identity.build);
 
 	for (type = _resource_map_bitmaps; type < NUMBER_OF_RESOURCE_MAP_TYPES; type++)
 	{
@@ -1005,7 +1005,7 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 			&globals->resource_map_storage[type]);
 		if (status != _cache_file_status_ok)
 		{
-			error(_error_silent, "custom edition: resource map '%s': %s", resource_path, cache_file_status_describe(status));
+			error(_error_silent, "custom edition: resource map '" HOST_LOG_PRIVATE "': %s", resource_path, cache_file_status_describe(status));
 			continue;
 		}
 		globals->resource_maps[type] = &globals->resource_map_storage[type];
@@ -1033,7 +1033,7 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 	{
 		error(
 			_error_silent,
-			"custom edition: cannot load '%s': %s (tag %ld, 0x%08lX)",
+			"custom edition: cannot load '" HOST_LOG_PRIVATE "': %s (tag %ld, 0x%08lX)",
 			path,
 			cache_file_status_describe(status),
 			(long)report.problem_tag_index,
@@ -1044,7 +1044,7 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 	custom_edition_cache_report_log(&report);
 	if (!custom_edition_cache_tags_convert(tag_cache, &report))
 	{
-		error(_error_silent, "custom edition: cannot run '%s'", path);
+		error(_error_silent, "custom edition: cannot run '" HOST_LOG_PRIVATE "'", path);
 		custom_edition_sounds_dispose();
 		custom_edition_models_dispose();
 		custom_edition_bitmaps_dispose();

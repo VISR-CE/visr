@@ -45,7 +45,12 @@ INPUTS = [
 
 
 def squeeze(text):
-    return re.sub(r"\s+", " ", text).strip()
+    """The text without layout, and with a value marked private in a log line written as the plain `%s` it replaces:
+    the mark changes the log, never the picture."""
+    text = re.sub(r"\s+", " ", text).strip()
+    text = text.replace('" HOST_LOG_PRIVATE "', "%s")
+    text = re.sub(r'" HOST_LOG_PRIVATE\b', '%s"', text)
+    return re.sub(r'\bHOST_LOG_PRIVATE "', '"%s', text)
 
 
 def version():

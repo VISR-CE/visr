@@ -961,7 +961,7 @@ void map_pictures_render_frame(const uint8_t *bgra, uint32_t width, uint32_t hei
 		ok = file_write(path, meta, strlen(meta));
 	}
 	if (ok)
-		platform_log("map pictures: %s: %ux%u frame to %spicture.png", render.key, width, height, directory);
+		platform_log("map pictures: %s: %ux%u frame to " HOST_LOG_PRIVATE "picture.png", render.key, width, height, directory);
 	free(picture);
 	free(menu);
 	free(bmp);

@@ -33,6 +33,8 @@ the SDK headers are read, exactly as game code sees them. */
 
 /* ---------- logging */
 
+#include "../../runtime/include/host_log_private.h"
+
 /* prints "halo-linux: <message>" to stderr */
 void platform_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
 

@@ -167,6 +167,11 @@ GAME_UNIT_RELAXED = (game_flags.UNDECLARED_CALL,)
 
 PLAYER_TEXT = ROOT / "port/linux/src/player_text.c"
 PLAYER_TEXT_HEADER = "halo_player_text.h"
+# The marks a log line puts around a player's own text. Any file may start marking a value, so a probe that cuts
+# functions out of it, or puts its own header in the place of errors.h or platform.h, gets the macros from here.
+# The header holds macros only.
+LOG_PRIVATE_HEADER = ROOT / "port/runtime/include/host_log_private.h"
+COMPILED_SUFFIXES = (".c", ".m", ".cpp", ".cc", ".mm")
 QUOTED_INCLUDE = re.compile(r'^[ \t]*#[ \t]*(?:include|import)[ \t]+"([^"]+)"', re.MULTILINE)
 
 
@@ -296,6 +301,8 @@ def build(sources, *, output=None, host_stubs=False, port_stubs=False, stub_dire
 def _build(sources, output, host_stubs, port_stubs, stub_directory, cwd, options) -> Path | None:
     output = None if output is None else Path(output)
     arguments = command(sources, output=output, **options)
+    if options.get("language") or any(str(source).endswith(COMPILED_SUFFIXES) for source in sources):
+        arguments += ["-include", str(LOG_PRIVATE_HEADER)]
     product = options.get("product", "program")
     if (host_stubs or port_stubs) and product != "program":
         raise ValueError(f"build(product={product!r}): the stubs are linked into programs only")

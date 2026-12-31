@@ -224,6 +224,26 @@ void errors_initialize(
 	return;
 }
 
+/* port: the marks around a private value (HOST_LOG_PRIVATE) are for the log
+files; the player's own screen shows the value alone */
+static void remove_private_marks(
+	char *string)
+{
+	static const char *const marks[] = { HOST_LOG_PRIVATE_OPEN, HOST_LOG_PRIVATE_CLOSE };
+	short index;
+
+	for (index = 0; index < NUMBEROF(marks); index++)
+	{
+		size_t length = strlen(marks[index]);
+		char *mark = string;
+
+		while ((mark = strstr(mark, marks[index])) != NULL)
+		{
+			memmove(mark, mark+length, strlen(mark+length)+1);
+		}
+	}
+}
+
 void error(
 	short priority,
 	const char *format,
@@ -282,6 +302,7 @@ void error(
 			while this call still held the lock, and the reason never reached
 			debug.txt) */
 			write_to_error_file(string, TRUE);
+			remove_private_marks(string);
 
 			/* (port: on screen as config.toml's game.console_log says: an
 			assert that stops the game, and what a command someone typed

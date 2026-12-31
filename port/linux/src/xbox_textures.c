@@ -1276,7 +1276,7 @@ void texture_upscale_map_loaded(void)
 	source = now;
 	texture_override_cache_map_loaded(texture_upscale_state_enabled(&texture_upscale));
 	if (texture_records_listed)
-		platform_log("texture cache: %lu upscaled textures listed in %s, %s", (unsigned long)texture_records_listed,
+		platform_log("texture cache: %lu upscaled textures listed in " HOST_LOG_PRIVATE ", %s", (unsigned long)texture_records_listed,
 			texture_record_directory(), format == TEXTURE_RECORD_BC7 ? "BC7" : "ASTC 4x4");
 	if (texture_upscale.compare)
 		platform_log("texture comparison: %s; %s is read as it is drawn once selected", texture_compare_label(),
@@ -2100,7 +2100,7 @@ int halo_menus_art_extract(void const *hardware_format, char const *cache_path)
 		snprintf(note_path, sizeof(note_path), "%s.key", cache_path);
 		halo_menus_cache_write_note(note_path, note);
 		if (upscaled)
-			platform_log("menus: saved %s from the upscaled texture, %lux%lu", cache_path, width, height);
+			platform_log("menus: saved " HOST_LOG_PRIVATE " from the upscaled texture, %lux%lu", cache_path, width, height);
 	}
 	return written;
 }

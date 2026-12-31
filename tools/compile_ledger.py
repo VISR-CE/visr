@@ -21,6 +21,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+import host_log
+
 KINDS = ("library", "function", "render-pipeline", "compute-pipeline")
 EVENT = re.compile(r"compile ledger: event level=(\S+) phase=(\S+) kind=(\S+) class=(\S+) ms=([\d.]+) frame=(\d+)")
 SUMMARY = re.compile(r"compile ledger: summary level=(\S+) phase=(\S+) frames=(\d+) " +
@@ -37,7 +39,7 @@ def parse(text):
     the visits add up."""
     visits = {}   # (level, phase) -> [finished visits' (frames, counts)..., current]
     events, table, made = [], {}, []
-    for line in text.splitlines():
+    for line in host_log.unmarked(text).splitlines():
         if "compile ledger:" not in line and "made while drawing" not in line:
             continue
         match = EVENT.search(line)

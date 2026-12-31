@@ -752,7 +752,7 @@ void bink_playback_start(
 		}
 		else
 		{
-			error(_error_silent, "### ERROR failed to open bink file '%s'", full_pathname);
+			error(_error_silent, "### ERROR failed to open bink file '" HOST_LOG_PRIVATE "'", full_pathname);
 			bink_free_texture_cache();
 		}
 	}
