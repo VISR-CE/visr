@@ -600,6 +600,50 @@ static BOOL launch_unsettled_defer(unsigned action, const char *what)
 /* The theater's UIKit work below runs on the main thread and nothing waits for it: host_main_async runs it at once
 when the caller is the main thread (the game on main, as it always ran), and queues it when the caller is the game
 thread, which may hold a Compositor frame open and must not wait for UIKit inside one. */
+static void scenes_close(BOOL (*which)(UIScene *), const char *what);
+
+static BOOL scene_is_window(UIScene *scene)
+{
+	return [scene isKindOfClass:UIWindowScene.class] && !scene_is_space(scene);
+}
+
+/* a scene for the window that is put away, as window_unpark asks for. The controller's chord can open VR again before
+it connects: the window then stays put away and the scene closes, or the game's window would sit in the space for as
+long as VR is open. A later turn closes it (it is still connecting), and VR may have closed again by then */
+static void window_scene_arrived(UIWindowScene *scene)
+{
+	if (!atomic_load(&renderer_open))
+	{
+		window_adopt(scene);
+		return;
+	}
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!atomic_load(&renderer_open))
+		{
+			window_adopt(scene);
+			return;
+		}
+		window_restoring = NO;
+		scenes_close(scene_is_window, "the game's window scene, which came after VR opened again");
+		host_extra_scene_restore_watch();
+	});
+}
+
+/* While the window is put away, every window scene that connects is dealt with here, whether or not one is awaited:
+the system can grant a request it refused or left unanswered before, and nobody else would close that scene over VR */
+static void window_scene_watch(void)
+{
+	if (scene_connect_observer)
+		return;
+	scene_connect_observer = [NSNotificationCenter.defaultCenter addObserverForName:UISceneWillConnectNotification
+		object:nil queue:nil usingBlock:^(NSNotification *notification) {
+			UIScene *scene = notification.object;
+
+			if (parked_window && scene_is_window(scene))
+				window_scene_arrived((UIWindowScene *)scene);
+		}];
+}
+
 static void window_park(void)
 {
 	host_main_async(^{
@@ -622,35 +666,8 @@ static void window_park(void)
 			errorHandler:^(NSError *error) {
 				host_logf(HOST_LOG_WARN, "theater: the game's window didn't close: " HOST_LOG_FAILURE,
 					HOST_LOG_FAILURE_OF(error));
-			}];	host_extra_scene_restore_watch();
-	});
-}
-
-static void scenes_close(BOOL (*which)(UIScene *), const char *what);
-
-static BOOL scene_is_window(UIScene *scene)
-{
-	return [scene isKindOfClass:UIWindowScene.class] && !scene_is_space(scene);
-}
-
-/* the scene window_unpark asked for. The controller's chord can open VR again before it connects: the window then
-stays put away and the scene closes, or the game's window would sit in the space for as long as VR is open. A later
-turn closes it (it is still connecting), and VR may have closed again by then */
-static void window_scene_arrived(UIWindowScene *scene)
-{
-	if (!atomic_load(&renderer_open))
-	{
-		window_adopt(scene);
-		return;
-	}
-	dispatch_async(dispatch_get_main_queue(), ^{
-		if (!atomic_load(&renderer_open))
-		{
-			window_adopt(scene);
-			return;
-		}
-		window_restoring = NO;
-		scenes_close(scene_is_window, "the game's window scene, which came after VR opened again");
+			}];
+		window_scene_watch();
 		host_extra_scene_restore_watch();
 	});
 }
@@ -731,14 +748,6 @@ static void window_unpark(void)
 			return;
 		}
 		window_restoring = YES;
-		if (!scene_connect_observer)
-			scene_connect_observer = [NSNotificationCenter.defaultCenter addObserverForName:UISceneWillConnectNotification
-				object:nil queue:nil usingBlock:^(NSNotification *notification) {
-					UIScene *scene = notification.object;
-
-					if (window_restoring && scene_is_window(scene))
-						window_scene_arrived((UIWindowScene *)scene);
-				}];
 		window_request(NO);
 	});
 }

@@ -17,7 +17,7 @@ from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
 from probekit import cc, source  # noqa: E402
 
 THEATER = ROOT / 'port/ios/host/host_theater.m'
-FUNCTIONS = ('window_adopt', 'scenes_close', 'scene_is_window', 'window_scene_arrived', 'window_park', 'vr_open_or_opening',
+FUNCTIONS = ('window_adopt', 'scenes_close', 'scene_is_window', 'window_scene_arrived', 'window_scene_watch', 'window_park', 'vr_open_or_opening',
              'window_refused', 'window_wait_start', 'window_request', 'window_unpark', 'host_theater_open_failed')
 PRELUDE = r'''
 #import <Foundation/Foundation.h>
@@ -225,6 +225,16 @@ int main(int argc, char **argv)
 			vr_closes();
 			bad |= check(app.requests == 2, "leaving VR asks for a window again");
 		}
+		else if (!strcmp(argv[1], "granted-after-refusal"))
+		{
+			vr_opens();
+			app.refused([NSError errorWithDomain:@"x" code:1 userInfo:nil]);
+			scene = scene_connects();
+			turns();
+			bad |= check(parked_window && game_window.hidden, "the window stays away in VR");
+			bad |= check(![app.connectedScenes containsObject:scene], "a scene nobody waits for closes");
+			bad |= check([app.connectedScenes containsObject:space], "the space stays open");
+		}
 		else if (!strcmp(argv[1], "refused"))
 		{
 			app.refused([NSError errorWithDomain:@"x" code:1 userInfo:nil]);
@@ -314,8 +324,8 @@ def _run(probe, case):
     return subprocess.run([str(probe), case], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
 
 
-CASES = ('leave', 'reopen', 'reopen-close', 'refused-in-vr', 'refused', 'refused-opening', 'opening-fails',
-         'unanswered-once', 'unanswered-twice', 'unanswered-in-vr', 'unanswered-opening-fails', 'suspended')
+CASES = ('leave', 'reopen', 'reopen-close', 'refused-in-vr', 'granted-after-refusal', 'refused',
+         'refused-opening', 'opening-fails', 'unanswered-once', 'unanswered-twice', 'unanswered-in-vr', 'unanswered-opening-fails', 'suspended')
 
 
 @needs_apple
@@ -330,6 +340,7 @@ def test_the_window_comes_back_only_when_vr_is_closed(tmp_path):
 @pytest.mark.parametrize('edit, case', [
     (('window_scene_arrived((UIWindowScene *)scene);', 'window_adopt((UIWindowScene *)scene);'), 'reopen'),
     (('return atomic_load(&renderer_open) || ', 'return '), 'refused-in-vr'),
+    (('if (parked_window && scene_is_window', 'if (window_restoring && scene_is_window'), 'granted-after-refusal'),
     ((' || atomic_load(&space_opening);', ';'), 'refused-opening'),
     (('enter_ornament_shown(YES);\n\t/*', 'enter_ornament_shown(YES);\n\treturn;\n\t/*'), 'opening-fails'),
     (('window_request(YES);', ';'), 'unanswered-once'),
