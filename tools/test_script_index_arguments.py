@@ -4,7 +4,8 @@
 The class: a map's compiled scripts are data the map supplies. An argument of a type that names a scenario element (a
 cutscene flag, a trigger volume, a chapter title, a recorded animation, a device group, a command list, a starting
 profile, a conversation, a camera point) is an index into a scenario block, and the functions read the block with it.
-The compiler only writes the index of a name it found, so only a damaged map holds one outside its block.
+The compiler only writes the index of a name it found, so only a damaged map holds one outside its block. A value of an
+enumeration (a team, an AI state, an actor type, a HUD corner) comes from the map the same way.
 
 The probe runs the real `hs_macro_function_evaluate` of `source/hs/hs_runtime.c`, which every script function gets its
 arguments from, over a scenario with two elements in each block.
@@ -86,6 +87,11 @@ static long returned;
 void hs_return(long thread_index, long value) { (void)thread_index; returns++; returned = value; }
 '''
 
+ENUM_TABLE = r'''
+struct hs_enum_definition const hs_enum_table[] = { { 4, 0, NULL }, { 10, 0, NULL }, { 12, 0, NULL }, { 16, 0, NULL },
+    { 5, 0, NULL } };
+'''
+
 TESTS = r'''
 /* 1 when the call ran (the function got its arguments), 0 when it was skipped with the type's default */
 static int call(short type, long value)
@@ -144,6 +150,11 @@ int main(int argc, char **argv)
         expect("an encounter", call(_hs_type_ai, ai(_ai_reference_type_encounter, 0, 1)), 1);
         expect("a platoon", call(_hs_type_ai, ai(_ai_reference_type_platoon, 0, 0)), 1);
         expect("a squad", call(_hs_type_ai, ai(_ai_reference_type_squad, 2, 0)), 1);
+        for (index = _hs_type_enum_game_difficulty; index <= _hs_type_enum_hud_corner; index++)
+        {
+            expect("first value", call((short)index, 0), 1);
+            expect("last value", call((short)index, hs_enum_table[index - _hs_type_enum_game_difficulty].count - 1), 1);
+        }
         /* a number is not an index, whatever it holds, and checking it does not ask for the scenario: most
         arguments of most calls are numbers and objects, and this runs for every one of them */
         scenario_asked = 0;
@@ -166,6 +177,13 @@ int main(int argc, char **argv)
             expect("far past the block", call(types[index], 0x7fff), 0);
             /* the index is the low word, as the functions read it */
             expect("negative", call(types[index], 0x8000), 0);
+        }
+        for (index = _hs_type_enum_game_difficulty; index <= _hs_type_enum_hud_corner; index++)
+        {
+            expect("past the values",
+                call((short)index, hs_enum_table[index - _hs_type_enum_game_difficulty].count), 0);
+            expect("no value", call((short)index, NONE), 0);
+            expect("far past the values", call((short)index, 0x7fff), 0);
         }
         expect("an encounter past the block", call(_hs_type_ai, ai(_ai_reference_type_encounter, 0, 2)), 0);
         expect("an encounter far past it", call(_hs_type_ai, ai(_ai_reference_type_encounter, 0, 0xffff)), 0);
@@ -192,6 +210,9 @@ def probe() -> str:
         PRELUDE,
         probe_source.enumeration(HS_HEADER, "_hs_type_trigger_volume"),
         probe_source.structure(HS_HEADER, "hs_function_definition"),
+        probe_source.structure(HS_HEADER, "hs_enum_definition"),
+        "#define HS_TYPE_IS_ENUM(type) ((type)>=_hs_type_enum_game_difficulty && (type)<=_hs_type_enum_hud_corner)",
+        ENUM_TABLE,
         STORE,
         probe_source.enumeration(AI, "_ai_reference_type_encounter"),
         *(probe_source.function(AI, name) for name in ai_checked),

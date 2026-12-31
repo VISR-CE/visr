@@ -2116,7 +2116,8 @@ void hs_return(
 }
 
 /* port: whether a script value of this type names an element its scenario
-has. Types that do not index a scenario block are always valid here. */
+has, or one of its enumeration's values. Every other type is always valid
+here. */
 static boolean hs_scenario_index_argument_valid(
 	short type,
 	long value)
@@ -2125,6 +2126,11 @@ static boolean hs_scenario_index_argument_valid(
 	struct tag_block const *block;
 	size_t block_offset;
 	short index = (short)value;
+
+	/* a team, a state, an actor type or a HUD corner: the functions shift by
+	it, store it or switch on it, and an unknown corner halts the HUD */
+	if (HS_TYPE_IS_ENUM(type))
+		return index>=0 && index<hs_enum_table[type-_hs_type_enum_game_difficulty].count;
 
 	switch (type)
 	{
