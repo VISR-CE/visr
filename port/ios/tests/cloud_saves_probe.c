@@ -1818,6 +1818,29 @@ static void test_deleted_while_a_pass_takes_the_notes(void)
 	device_end(&a); device_end(&b);
 }
 
+/* The app ended between taking a note and removing it, and by the next launch the player had deleted another profile: the
+   older note must not hide the newer one from the launch's pass. */
+static void test_deleted_behind_a_note_an_ended_app_had_taken(void)
+{
+	struct device a, b;
+	char path[600], taken[600];
+
+	two_in_step(&a, &b);
+	put_profile(&a, SLOT2, "Bravo", 1, 1, 100);
+	CHECK(running(&a) == CLOUD_STATE_IDLE && launch(&b) == CLOUD_STATE_IDLE && has_file(&b, SLOT2, "blam.sav"));
+	snprintf(path, sizeof(path), "%s.deleted", a.state_path);
+	snprintf(taken, sizeof(taken), "%s.deleted.taken", a.state_path);
+	game_deletes(&a, SLOT2);
+	/* the note, as the ended app leaves it */
+	CHECK(rename(path, taken) == 0);
+	game_deletes(&a, SLOT);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE);
+	CHECK(!has_file(&a, SLOT, "blam.sav") && !has_file(&a, SLOT2, "blam.sav"));
+	CHECK(cloud_is_deleted("slot-" SLOT) && cloud_is_deleted("slot-" SLOT2));
+	CHECK(access(path, F_OK) != 0 && access(taken, F_OK) != 0);
+	device_end(&a); device_end(&b);
+}
+
 static void test_delete_loses_to_newer_progress(void)
 {
 	struct device a, b;
@@ -2921,6 +2944,7 @@ int main(int argc, char **argv)
 		{ "a newer format", test_newer_format },
 		{ "a delete reaches the others", test_delete_reaches_the_others },
 		{ "a delete noted before a crash", test_delete_noted_before_a_crash },
+		{ "deleted behind a note an ended app had taken", test_deleted_behind_a_note_an_ended_app_had_taken },
 		{ "a delete loses to newer progress", test_delete_loses_to_newer_progress },
 		{ "deleted but played elsewhere", test_deleted_but_played_elsewhere },
 		{ "made again after a delete", test_made_again_after_delete },

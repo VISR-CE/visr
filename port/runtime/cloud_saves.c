@@ -3441,28 +3441,21 @@ void cloud_note_local_delete(const char *state_path, const char *slot)
 	pthread_mutex_unlock(&deletes_file_lock);
 }
 
-static void deletes_take(struct cloud_engine *engine)
+/* reads one note file into the engine; the state file that lets it go is still owed. 0 when there is none */
+static int deletes_read(struct cloud_engine *engine, const char *taken)
 {
-	char path[1100], taken[1100], line[CLOUD_SLOT_ID_SIZE + DELETES_NOTE_SIZE + 3], note[DELETES_NOTE_SIZE] = "";
+	char path[1100], line[CLOUD_SLOT_ID_SIZE + DELETES_NOTE_SIZE + 3], note[DELETES_NOTE_SIZE] = "";
 	FILE *file;
 	int none;
 
 	snprintf(path, sizeof(path), "%s.deleted", engine->state_path);
-	snprintf(taken, sizeof(taken), "%s.deleted.taken", engine->state_path);
-	if (engine->deletes_taken)
-	{
-		/* already read by this engine: only the state file is still owed */
-		engine->dirty = 1;
-		state_save(engine);
-		return;
-	}
 	/* one left by an app that ended before the state file was written is read again, against the same state file. One
 	   whose name is in the state file was read, and only has to go. */
 	pthread_mutex_lock(&deletes_file_lock);
 	none = access(taken, F_OK) != 0 && rename(path, taken) != 0;
 	pthread_mutex_unlock(&deletes_file_lock);
 	if (none)
-		return;
+		return 0;
 	file = fopen(taken, "r");
 	while (file && fgets(line, sizeof(line), file))
 	{
@@ -3478,12 +3471,28 @@ static void deletes_take(struct cloud_engine *engine)
 		cloud_engine_local_delete(engine, line);
 	}
 	if (!file)
-		return;
+		return 0;
 	fclose(file);
 	copy_text(engine->deletes_note, sizeof(engine->deletes_note), note);
 	engine->deletes_taken = 1;
-	engine->dirty = 1;
-	state_save(engine);
+	return 1;
+}
+
+static void deletes_take(struct cloud_engine *engine)
+{
+	char taken[1100];
+
+	snprintf(taken, sizeof(taken), "%s.deleted.taken", engine->state_path);
+	/* Until no note is left: behind one that an ended app had taken there can be a newer one, and a pass that began
+	   without it would download the save it is about. One already read by this engine (deletes_taken) only owes the state
+	   file. A note that could not be let go stays for the next pass. */
+	while (engine->deletes_taken || deletes_read(engine, taken))
+	{
+		engine->dirty = 1;
+		state_save(engine);
+		if (engine->deletes_taken || access(taken, F_OK) == 0)
+			return;
+	}
 }
 
 void cloud_engine_local_delete(struct cloud_engine *engine, const char *slot)
