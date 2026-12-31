@@ -42,11 +42,26 @@ void host_lifecycle_pause_back(int who)
     host_auto_pause_back(&auto_pause, who);
 }
 
+/* The absence was nobody leaving, and nobody else is away: the Start it was granted is taken back while the game has
+   not read it, and the gate is open again. The latch goes first: a press the game reads now is the game's. */
+static void granted_press_drop(void)
+{
+    int pending = host_touch_pending;
+
+    if (atomic_load(&auto_pause.away) || !atomic_load(&auto_pause.granted))
+        return;
+    if (!atomic_compare_exchange_strong(&start_latch.state, &pending, 0))
+        return;
+    atomic_store(&auto_pause.granted, 0);
+    atomic_store(&auto_pause.settle, 0);
+}
+
 int host_lifecycle_scene_inactive(int put_away)
 {
     if (put_away) {
         /* nobody left: whichever of the two came first, the putting away or the scene's news of it */
         host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
+        granted_press_drop();
         return 0;
     }
     return host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP);

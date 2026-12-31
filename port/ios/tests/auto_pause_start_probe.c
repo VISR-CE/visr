@@ -136,6 +136,27 @@ int main(void)
 	assert(!frame(0));
 	assert(!host_lifecycle_scene_inactive(1));
 	settle(HOST_AUTO_PAUSE_STOPS);
+	/* ... or the scene's news first in the middle of play, where its press is granted at once: it is taken back
+	   before the game reads it, and the gate is open for the next absence */
+	assert(host_lifecycle_scene_inactive(0));
+	assert(!host_lifecycle_scene_inactive(1));
+	assert(!frame(HOST_AUTO_PAUSE_STOPS));
+	assert(host_lifecycle_scene_inactive(0));
+	assert(frame(HOST_AUTO_PAUSE_STOPS));
+	settle(0);
+	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
+	settle(HOST_AUTO_PAUSE_STOPS);
+	/* the press of a headset that is off stays, and so does one nothing granted (the player's own) */
+	assert(host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_LAYER));
+	assert(!host_lifecycle_scene_inactive(1));
+	assert(frame(HOST_AUTO_PAUSE_STOPS));
+	settle(0);
+	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_LAYER);
+	settle(HOST_AUTO_PAUSE_STOPS);
+	assert(host_auto_pause_press());
+	assert(!host_lifecycle_scene_inactive(1));
+	assert(frame(HOST_AUTO_PAUSE_STOPS));
+	settle(HOST_AUTO_PAUSE_STOPS);
 	/* a scene that goes inactive with its window still up is the player leaving, as before */
 	assert(host_lifecycle_scene_inactive(0));
 	assert(frame(HOST_AUTO_PAUSE_STOPS));
