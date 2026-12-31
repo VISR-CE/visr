@@ -1059,10 +1059,14 @@ static boolean actor_combat_allow_special_fire_situation(
 	{
 		struct prop_datum *prop;
 
-		match_assert(
-			"c:\\halo\\SOURCE\\ai\\actor_combat.c",
-			970,
-			actor->control.current_fire_target_type == _actor_fire_target_prop);
+		/* port: was an assertion (line 970). A burst left pending for a strafing run
+		(control.next_burst_secondary) can start after the target became a point: a
+		command list's shoot command, or a corpse. There is no strafing run at a
+		point. */
+		if (actor->control.current_fire_target_type != _actor_fire_target_prop)
+		{
+			return FALSE;
+		}
 
 		prop = prop_get(actor->control.current_fire_target_prop_index);
 		if (prop->vehicle_index != NONE)
