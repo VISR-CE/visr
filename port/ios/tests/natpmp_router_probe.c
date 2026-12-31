@@ -2,7 +2,7 @@
 (port/ios/host/host_natpmp.c's map_udp_over): an address the internet reaches
 is taken; a private one (another NAT beyond the router) is refused with a
 reason, NAT-PMP's before a mapping is made and PCP's with the mapping it came
-with removed. */
+with removed. A mapping answered with external port 0 is refused too. */
 
 #include "../host/host_natpmp.c"
 
@@ -14,6 +14,7 @@ struct router
 	int fd;
 	int speaks; /* 1 NAT-PMP, 2 PCP */
 	unsigned char address[4];
+	int no_port; /* answers a mapping with external port 0 */
 	int mappings, removals;
 };
 
@@ -44,6 +45,8 @@ static void *run_router(void *context)
 
 			router->mappings++;
 			memcpy(answer + 8, packet + 4, 8);
+			if (router->no_port)
+				answer[10] = answer[11] = 0;
 			send(router->fd, answer, sizeof(answer), 0);
 		}
 		else
@@ -57,6 +60,8 @@ static void *run_router(void *context)
 				router->removals++;
 			packet[1] |= 0x80;
 			packet[3] = 0;
+			if (router->no_port && (lifetime[0] | lifetime[1] | lifetime[2] | lifetime[3]))
+				packet[42] = packet[43] = 0;
 			memset(packet + 44, 0, 10);
 			packet[54] = packet[55] = 0xFF;
 			memcpy(packet + 56, router->address, 4);
@@ -129,6 +134,16 @@ int main(void)
 			}
 		}
 	}
-	puts("PASS: a router's forwarding is taken only with an address the internet reaches");
+	for (speaks = 1; speaks <= 2; speaks++)
+	{
+		struct router router = { .speaks = speaks, .address = { 203, 0, 113, 7 }, .no_port = 1 };
+		uint32_t address;
+		char error[160] = "";
+
+		assert(!ask_router(&router, &address, error, sizeof(error)));
+		assert(address == 0 && strstr(error, "no external port"));
+		assert(router.mappings == 1 && router.removals == (speaks == 2));
+	}
+	puts("PASS: a router's forwarding is taken only with an address the internet reaches and a port");
 	return 0;
 }
