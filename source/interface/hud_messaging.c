@@ -624,10 +624,31 @@ void hud_messaging_dispose(
 	return;
 }
 
+/* whether a script may show this message: scripted_hud_set_state_message and
+scripted_hud_set_objective read it from the scenario's messages (a scenario
+with none reads nothing, so every index is harmless there) */
+static boolean scripted_hud_message_index_valid(
+	struct scenario const *scenario,
+	short message_index)
+{
+	struct hud_message_text_definition *hud_messages;
+
+	if (scenario->hud_messages.index == NONE)
+		return TRUE;
+	hud_messages = HUD_MESSAGE_TEXT_DEFINITION_GET(scenario->hud_messages.index);
+
+	return message_index >= 0 && message_index < hud_messages->messages.count;
+}
+
 void scripted_hud_set_state_message(
 	short message_index)
 {
 	struct scenario *scenario = global_scenario_get();
+
+	/* (the index is a script's own number: a map's script can hold one the
+	scenario's messages do not have, and reading that message would halt) */
+	if (!scripted_hud_message_index_valid(scenario, message_index))
+		return;
 
 	network_coop_note_hud(_coop_hud_help_text, message_index);
 	if (hud_scripted_globals->show_hud_help_text &&
@@ -680,6 +701,10 @@ void scripted_hud_set_objective(
 	short message_index)
 {
 	struct scenario *scenario = global_scenario_get();
+
+	/* (as in scripted_hud_set_state_message) */
+	if (!scripted_hud_message_index_valid(scenario, message_index))
+		return;
 
 	network_coop_note_hud(_coop_hud_objective, message_index);
 	if (scenario->hud_messages.index != NONE)
