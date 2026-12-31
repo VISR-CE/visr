@@ -33,6 +33,15 @@ class MetalAllocationTests(unittest.TestCase):
                                               "[MetalBuffer new]", "[buffers add:record]"),
                         "the chunk's buffer is made, and checked, before its record is filed")
 
+    def test_a_scaler_without_its_output_is_not_kept(self):
+        """MetalFX's scaler was kept when its output texture could not be made; it matched every later frame, so
+        the texture was never asked for again and each frame was scaled into nil."""
+        upscale = source.body(BACKEND, "upscale_into")
+        self.assertTrue(source.calls_in_order(upscale, "upscaled = [device newTextureWithDescriptor:output]",
+                                              "if (!upscaled)", "upscaler = nil", "return back_buffer",
+                                              "scene_scaler_encode("),
+                        "a nil output drops the scaler and the frame falls back before anything is encoded")
+
 
 if __name__ == "__main__":
     unittest.main()
