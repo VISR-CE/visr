@@ -1863,6 +1863,13 @@ static void download_offered(
 		}
 		download->total_bytes += file->size;
 	}
+	/* (the map asked for and not in the offer: its resource maps alone would
+	be downloaded, and the game still not joined) */
+	if (TEST_FLAG(download->wanted, _map_share_file_map) && !TEST_FLAG(offered, _map_share_file_map))
+	{
+		download_fail("The host's offer was not of this map.");
+		return;
+	}
 	/* port (this port's, not upstream's): not without room for it. The files'
 	sizes and a margin must be free where custom_maps is; a part file already
 	there is not counted for, so a download taken up again asks for the whole
