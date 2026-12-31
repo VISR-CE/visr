@@ -556,34 +556,34 @@ def test_menus_that_hear_nothing_take_no_pointer_and_no_events(tmp_path):
     ask(tmp_path, r"""
 #define HALO_UI_CAROUSEL_PITCH 1
 static int hears, keyboard, moved, finger, taken, flushed, went_on;
-struct halo_ui_pointer { int x, down; };
+struct halo_ui_pointer { int x, down; short radius; };
 static struct halo_ui_pointer pointer;
 struct widget { struct { struct { short number_of_items; } list; } parameters; };
 static struct carousel { int drag; struct widget *widget; } *ui_carousel_capture;
 static struct { boolean open; } ui_dropdown;
 static int ui_dropdown_selection, ui_slider_selection, ui_mouse_press_count;
 static void *ui_slider_widget;
-static real ui_mouse_radius;
+static short ui_mouse_radius;
 static boolean ui_slider_was_held, ui_mouse_menu_drawn, ui_carousel_pointer_was_down, ui_mouse_hover_pending, ui_mouse_click_pending;
 static boolean ui_touch_pressing;
 static void *ui_touch_chosen_widget;
 static boolean halo_ui_menus_hear_input(void) { return hears; }
 static boolean virtual_keyboard_active(void) { return keyboard; }
-static boolean ui_pointer_is_finger(void) { return finger; }
 static boolean ui_mouse_menus_active(void) { return TRUE; }
 static boolean halo_ui_pointer_update(boolean active, struct halo_ui_pointer *out) { CHECK(active && out == &pointer); return moved; }
 static boolean ui_dropdown_owner_valid(void) { return TRUE; }
 static void halo_ui_drag_cancel(int *drag, float pitch, float low, float high) { (void)pitch; (void)low; (void)high; *drag = 0; }
 static float halo_ui_carousel_max_first(short items) { return items; }
 static void event_manager_flush(void) { flushed++; }
-""", "static void process_mouse(void)\n{\nboolean pointer_read;\n" + lines(WIDGET, "pointer_read = halo_ui_pointer_update(", "&pointer) != 0;")
+""", probe_source.function(WIDGET, "ui_pointer_is_finger") + "\nstatic void process_mouse(void)\n{\nboolean pointer_read;\n" + lines(WIDGET, "pointer_read = halo_ui_pointer_update(", "&pointer) != 0;")
     + probe_source.block(WIDGET, "if (!pointer_read ||")
     + "\nelse taken++;\n}\nstatic void process_widgets(void)\n{\n" + probe_source.block(WIDGET, "if (!halo_ui_menus_hear_input())") + "\nwent_on++;\n}\n", r"""
     for (int bits = 0; bits < 32; bits++) {
         struct widget list = {{{3}}};
         struct carousel dragged = { 1, &list };
         hears = bits & 1; keyboard = bits >> 1 & 1; moved = bits >> 2 & 1;
-        finger = bits >> 3 & 1; pointer.down = bits >> 4 & 1;
+        finger = bits >> 3 & 1; pointer.down = bits >> 4 & 1; pointer.radius = finger ? 22 : 0;
+        ui_mouse_radius = 0; /* as an earlier frame that heard nothing left it */
         taken = flushed = went_on = 0;
         ui_mouse_hover_pending = ui_mouse_click_pending = ui_slider_was_held = TRUE;
         ui_mouse_press_count = 2; ui_carousel_capture = &dragged;

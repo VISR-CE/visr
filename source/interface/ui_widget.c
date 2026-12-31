@@ -10245,9 +10245,13 @@ static void ui_widgets_process_mouse(
 		ui_carousel_capture = NULL;
 		ui_carousel_pointer_was_down = FALSE;
 		/* (a finger still down is still the same press: noted again, it would
-		find the row it focused itself) */
+		find the row it focused itself. The radius is this frame's, since the
+		frame before may have cleared it below) */
 		if (pointer_read)
+		{
+			ui_mouse_radius = pointer.radius;
 			ui_touch_pressing = ui_pointer_is_finger() && pointer.down;
+		}
 		ui_touch_chosen_widget = NULL;
 		ui_mouse_radius = 0;
 		ui_mouse_press_count = 0;

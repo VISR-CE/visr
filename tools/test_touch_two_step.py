@@ -355,6 +355,23 @@ def test_menus_that_stop_listening_under_the_finger_leave_the_first_tap_a_first_
         assert run("b", "d100,220", "w200", "f", pause, pause, "f", "u", *TAP) == (2, 1), pause
 
 
+def test_frames_drawn_while_the_menus_hear_nothing_do_not_end_the_press() -> None:
+    # (the pointer's kind is forgotten on the first such frame; the ones after it must still know the finger)
+    for pause in "qs":
+        for drawn in (1, 2, 3):
+            frames = [pause + "+", *["f+"] * drawn, pause]
+            assert run("b", "d100,220", "w200", *frames, "u") == (2, 0), (pause, drawn)
+            assert run("b", "d100,220", "w200", *frames, "f", "u") == (2, 0), (pause, drawn)
+            assert run("b", "d100,220", "w200", *frames, "u", *TAP) == (2, 1), (pause, drawn, "the next tap joins")
+            assert run("l", "d100,220", "w200", *frames, "u") == (2, 1), (pause, drawn)
+
+
+def test_a_lift_the_menus_do_not_see_ends_the_press() -> None:
+    for pause in "qs":
+        assert run("b", "d100,220", "w200", pause, "u", pause) == (2, 0), pause
+        assert run("b", "d100,220", "w200", pause, "u", pause, *TAP) == (2, 1), pause
+
+
 def test_a_refresh_under_the_finger_joins_no_other_game() -> None:
     # (a refresh sorts the games again into the same rows)
     assert run("b", *TAP, "d100,220", "r", "u") == (2, 0)
