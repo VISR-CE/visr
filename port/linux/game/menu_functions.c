@@ -4987,13 +4987,26 @@ static short lobby_local_player_count(void)
 	return count;
 }
 
+/* the controller choosing its profile, NONE if none. The game can start, or the session end, with that screen still
+open or ADD PLAYER waiting for its START: the lobby is not come back to then, so the pick ends here, and does not count
+as a player of the level */
+static short lobby_joining_controller(void)
+{
+	if (!main_menu_is_active() || !global_network_game_client_get())
+	{
+		lobby_join.adding = FALSE;
+		lobby_join.controller = NONE;
+	}
+	return lobby_join.controller;
+}
+
 /* (xinput_sdl.c) whether this machine has, or is adding, a second player: co-op,
 or split screen in a network game (a player who quit keeps their part of the
 screen until the game ends). Then one gamepad is its own controller, not
 sharing player 1's with the keyboard */
 unsigned char pc_menu_split_players(void)
 {
-	return player_spawn_count >= 2 || lobby_join.adding || lobby_join.controller != NONE ||
+	return player_spawn_count >= 2 || lobby_joining_controller() != NONE || lobby_join.adding ||
 		lobby_local_player_count() >= 2 || players_port_local_player_count() >= 2;
 }
 
@@ -5068,7 +5081,8 @@ static boolean lobby_leave(struct widget_instance *widget, struct event_record *
 else the first no other player of this machine has */
 static boolean lobby_player_list_initialize(struct widget_instance *list)
 {
-	long mine = lobby_join.controller != NONE ? player_ui_get_active_player_profile_index(lobby_join.controller) : NONE;
+	short joining = lobby_joining_controller();
+	long mine = joining != NONE ? player_ui_get_active_player_profile_index(joining) : NONE;
 	short index, controller;
 
 	profile_list_read(TRUE);
@@ -5079,7 +5093,7 @@ static boolean lobby_player_list_initialize(struct widget_instance *list)
 
 		for (controller = 0; controller < MAXIMUM_LOCAL_PLAYERS; controller++)
 		{
-			taken |= controller != lobby_join.controller && lobby_controller_playing(controller) &&
+			taken |= controller != joining && lobby_controller_playing(controller) &&
 				player_ui_get_active_player_profile_index(controller) == profile_list.indices[index];
 		}
 		if (!taken)
@@ -5100,7 +5114,7 @@ static boolean lobby_player_list_initialize(struct widget_instance *list)
 chosen (the lobby's "net splitscreen prejoin players" adds them) */
 static boolean lobby_player_choose(void)
 {
-	short controller = lobby_join.controller;
+	short controller = lobby_joining_controller();
 
 	if (controller == NONE || profile_list.chosen >= profile_list.count ||
 		!ui_widget_port_multiplayer_player(controller, profile_list.indices[profile_list.chosen]))
