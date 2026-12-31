@@ -5,8 +5,8 @@
      no other controller takes that from it, whatever its type or when it connected;
    - the unused ones follow in the order they connected, SDL's generic gamepads last: iOS lists some key devices as
      generic gamepads, and so are many real controllers, so only a press tells them apart;
-   - when a controller goes away the seats close up, and whoever presses next is first of those behind it. A player
-     whose controller dropped out is player 1 again with the first press after it returns.
+   - when a controller goes away the seats close up and the others keep their order. It returns as a new controller,
+     behind the used ones: an idle one that wakes up does not take player 1 from whoever plays by then.
    With two or more (hold), nobody moves: a seat whose controller goes away stays empty for the one that comes back (the
    same id, else the first of the same type, else the first new controller). An unused generic gamepad takes only a
    generic one's seat; it may take any empty one with its first press. Two controllers of one type that both dropped
@@ -56,9 +56,8 @@ static inline void host_gamepad_seats_update(struct host_gamepad_seats *seats, c
     if (hold) seats->held = true;
     else if (at_rest) seats->held = false;
     /* who is still here, or here again under the same id */
-    bool left = false;
     for (int at = 0; at < seats->count; at++) {
-        bool used = seats->seat[at].used && (seats->held || !left);
+        bool used = seats->seat[at].used;
         seats->seat[at].here = false;
         for (int i = 0; i < count; i++) {
             if (seated[i] || pads[i].id != seats->seat[at].id) continue;
@@ -68,7 +67,6 @@ static inline void host_gamepad_seats_update(struct host_gamepad_seats *seats, c
             seated[i] = true;
             break;
         }
-        if (!seats->seat[at].here) left = true;
     }
     if (!seats->held) {
         struct host_gamepad_seats closed = { 0 };
