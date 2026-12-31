@@ -136,7 +136,7 @@ static atomic_int invite_up;
     details.alignment = UIStackViewAlignmentFill;
     details.spacing = 16;
     UILabel *title = [self label:UIFontTextStyleTitle1 color:inviteColor(0xe8f6fa)];
-    title.text = @"Invite";
+    title.text = host_player_text(_text_invite_title);
     [details addArrangedSubview:title];
     self.codeLabel = [self label:UIFontTextStyleTitle2 color:inviteColor(0xe8f6fa)];
     self.codeLabel.font = [UIFont monospacedSystemFontOfSize:self.codeLabel.font.pointSize weight:UIFontWeightMedium];

@@ -26,15 +26,17 @@ def function(source, signature):
 
 def test_advertised_unsupported_kind_is_refused_before_join(tmp_path):
     source = (ROOT / "source/networking/network_client_manager.c").read_text()
-    production = probe_source.function("source/networking/network_client_manager.c", "network_game_client_advertised_game_compatible")
+    production = "\n".join(probe_source.function("source/networking/network_client_manager.c", name) for name in (
+        "show_join_refusal", "network_game_client_advertised_game_compatible"))
     fixture = (ROOT / "port/ios/tests/network_discovery_probe.c").read_text()
     program = fixture.replace("/* PRODUCTION */", production)
-    for name in ("halo_network_version.h", "halo_network_content.h", "halo_network_join_wire.h"):
+    for name in ("halo_network_version.h", "halo_network_content.h", "halo_network_join_wire.h", "halo_code_text.h",
+                 "halo_player_text.h"):
         program = program.replace('"' + name + '"',
                                   '"' + str(ROOT / "port/linux/include" / name) + '"')
     probe, binary = tmp_path / "discovery.c", tmp_path / "discovery"
     probe.write_text(program)
-    cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", probe], output=binary, std="c11",
+    cc.build([ROOT / "port/linux/src/delta_legacy_runtime.c", ROOT / "port/linux/src/player_text.c", probe], output=binary, std="c11",
              options=["-pthread"], port_stubs=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr

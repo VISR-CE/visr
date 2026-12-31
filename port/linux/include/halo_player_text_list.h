@@ -35,19 +35,20 @@
 	X(_text_import_tv_send, "code.import.tv_send", "To play, send your own Halo: Combat Evolved Xbox disc image (.iso or .xiso)\nfrom a phone or computer on the same network. No game files are included.") \
 	X(_text_import_mac_failed_title, "code.import.mac_failed_title", "Import did not complete") \
 	X(_text_import_mac_choose_title, "code.import.mac_choose_title", "Choose your Halo disc image") \
-	X(_text_import_mac_canceled, "code.import.mac_canceled", "Import canceled.") \
 	X(_text_import_mac_progress, "code.import.mac_progress", "Import progress") \
 	X(_text_import_mac_importing, "code.import.mac_importing", "Importing Halo") \
 	X(_text_import_mac_pictures, "code.import.mac_pictures", "Preparing map pictures") \
 	X(_text_import_mac_choose, "code.import.mac_choose", "Select an original Xbox PAL or NTSC-US ISO or XISO. No game files are included.") \
 	X(_text_import_mac_failed, "code.import.mac_failed", "The import did not complete.") \
 	X(_text_import_mac_unchanged, "code.import.mac_unchanged", "Your original disc image stays unchanged.") \
+	X(_text_import_importing_file, "code.import.importing_file", "Importing {file}") \
 	X(_text_common_ok, "code.common.ok", "OK") \
 	X(_text_common_easy, "code.common.easy", "Easy") \
 	X(_text_common_normal, "code.common.normal", "Normal") \
 	X(_text_common_heroic, "code.common.heroic", "Heroic") \
 	X(_text_common_legendary, "code.common.legendary", "Legendary") \
 	X(_text_common_cancel, "code.common.cancel", "Cancel") \
+	X(_text_common_done, "code.common.done", "Done") \
 	X(_text_common_quit, "code.common.quit", "Quit") \
 	X(_text_cloud_saves_off, "code.cloud_saves.off", "Off") \
 	X(_text_cloud_saves_next_launch, "code.cloud_saves.next_launch", "Starts next launch") \
@@ -55,6 +56,7 @@
 	X(_text_cloud_saves_up_to_date_one, "code.cloud_saves.up_to_date_one", "Up to date \302\267 {count} save \302\267 {time}") \
 	X(_text_cloud_saves_up_to_date_many, "code.cloud_saves.up_to_date_many", "Up to date \302\267 {count} saves \302\267 {time}") \
 	X(_text_cloud_saves_waiting, "code.cloud_saves.waiting", "Waiting for iCloud") \
+	X(_text_cloud_saves_delete_failed, "code.cloud_saves.delete_failed", "Could not delete. Try again later.") \
 	X(_text_cloud_saves_no_account, "code.cloud_saves.no_account", "Not signed in to iCloud") \
 	X(_text_cloud_saves_full, "code.cloud_saves.full", "iCloud storage is full") \
 	X(_text_cloud_saves_other_account, "code.cloud_saves.other_account", "Paused: another iCloud account") \
@@ -133,7 +135,6 @@
 	X(_text_benchmark_finished, "code.benchmark.finished", "Benchmark finished \302\267 report {code}") \
 	X(_text_benchmark_download_back, "code.benchmark.download_back", "With a phone or computer on this network, scan the code or open the address, then download the report.\nPress Back when you are done.") \
 	X(_text_benchmark_download_keep_open, "code.benchmark.download_keep_open", "With a phone or computer on this network, scan the code or open the address, then download the report.\nKeep this screen open until the download finishes.") \
-	X(_text_benchmark_done, "code.benchmark.done", "Done") \
 	X(_text_benchmark_connect, "code.benchmark.connect", "Connect this device to your network to get the report.") \
 	X(_text_benchmark_graph, "code.benchmark.graph", "Render intervals in milliseconds") \
 	X(_text_benchmark_graph_value, "code.benchmark.graph_value", "{renders} most recent renders. Peak {peak} milliseconds. {clipped} above the graph range.") \
@@ -169,6 +170,8 @@
 	X(_text_benchmark_saved_one, "code.benchmark.saved_one", "{count} report saved on this device. Upload will retry automatically.") \
 	X(_text_benchmark_saved_many, "code.benchmark.saved_many", "{count} reports saved on this device. Upload will retry automatically.") \
 	X(_text_benchmark_uploaded, "code.benchmark.uploaded", "Benchmark data uploaded.") \
+	X(_text_benchmark_stop_tv, "code.benchmark.stop_tv", "Choose Finish or press Back to save available data and return to the menu.") \
+	X(_text_benchmark_stop, "code.benchmark.stop", "Leave the device alone until the benchmark says it has finished.") \
 	X(_text_touch_move, "code.touch.move", "MOVE") \
 	X(_text_touch_look, "code.touch.look", "LOOK") \
 	X(_text_touch_a, "code.touch.a", "A \342\200\224 Jump or select") \
@@ -201,6 +204,7 @@
 	X(_text_invite_qr_code, "code.invite.qr_code", "Invite QR code") \
 	X(_text_invite_code_unavailable, "code.invite.code_unavailable", "Join code unavailable") \
 	X(_text_invite_not_an_invite, "code.invite.not_an_invite", "That link isn't a Halo invite, or it's from an older version of the game.") \
+	X(_text_invite_title, "code.invite.title", "Invite") \
 	X(_text_tv_upload_importing, "code.tv_upload.importing", "Importing {file}") \
 	X(_text_tv_upload_storage_receiving, "code.tv_upload.storage_receiving", "The Apple TV ran out of storage while receiving the disc image.") \
 	X(_text_tv_upload_storage, "code.tv_upload.storage", "The Apple TV ran out of storage.") \
@@ -220,6 +224,15 @@
 	X(_text_tv_upload_bad_request, "code.tv_upload.bad_request", "Bad request.") \
 	X(_text_tv_upload_server_failed, "code.tv_upload.server_failed", "Could not start the import server.") \
 	X(_text_tv_upload_waiting, "code.tv_upload.waiting", "Waiting for the disc image\342\200\246") \
+	X(_text_tv_upload_page_title, "code.tv_upload.page_title", "VISR for Apple TV") \
+	X(_text_tv_upload_page_intro, "code.tv_upload.page_intro", "Send your own Halo: Combat Evolved Xbox disc image (.iso or .xiso) to your Apple TV. Keep the VISR setup screen open on the TV until the import finishes.") \
+	X(_text_tv_upload_page_code, "code.tv_upload.page_code", "Code shown on the TV") \
+	X(_text_tv_upload_page_file, "code.tv_upload.page_file", "Disc image") \
+	X(_text_tv_upload_page_drop, "code.tv_upload.page_drop", "Drop the disc image here, or choose it") \
+	X(_text_tv_upload_page_sending, "code.tv_upload.page_sending", "Sending {file} \302\267 {percent}%") \
+	X(_text_tv_upload_page_lost, "code.tv_upload.page_lost", "Lost contact with the Apple TV.") \
+	X(_text_tv_upload_page_refused, "code.tv_upload.page_refused", "The Apple TV refused the upload.") \
+	X(_text_tv_upload_code, "code.tv_upload.code", "Code {code}") \
 	X(_text_upscale_no_storage, "code.upscale.no_storage", "Not enough free storage to upscale textures") \
 	X(_text_upscale_no_storage_detail, "code.upscale.no_storage_detail", "VISR will try again when space is available.") \
 	X(_text_upscale_too_warm, "code.upscale.too_warm", "Device is too warm to upscale textures") \
@@ -232,6 +245,7 @@
 	X(_text_upscale_skip, "code.upscale.skip", "Skip") \
 	X(_text_upscale_not_used, "code.upscale.not_used", "Not used on this device") \
 	X(_text_upscale_ready, "code.upscale.ready", "{ready} of {textures} ready") \
+	X(_text_upscale_ready_to_start, "code.upscale.ready_to_start", "ready to start") \
 	X(_text_mac_exit_full_screen, "code.mac.exit_full_screen", "Exit Full Screen") \
 	X(_text_mac_enter_full_screen, "code.mac.enter_full_screen", "Enter Full Screen") \
 	X(_text_mac_release_mouse, "code.mac.release_mouse", "Release Mouse") \
@@ -244,6 +258,81 @@
 	X(_text_mac_benchmark_complete, "code.mac.benchmark_complete", "Benchmark complete") \
 	X(_text_two_screens_camera_refused, "code.two_screens.camera_refused", "Allow camera access in Settings to use the outer display") \
 	X(_text_two_screens_open_to_continue, "code.two_screens.open_to_continue", "OPEN THE DUO TO CONTINUE") \
-	X(_text_two_screens_open_for_player_2, "code.two_screens.open_for_player_2", "OPEN THE DUO FOR PLAYER 2")
+	X(_text_two_screens_open_for_player_2, "code.two_screens.open_for_player_2", "OPEN THE DUO FOR PLAYER 2") \
+	X(_text_join_refusal_title, "code.join_refusal.title", "{product}: cannot join this game") \
+	X(_text_join_refusal_lockstep, "code.join_refusal.lockstep", "The host is using the lockstep network code, which this version no longer has.\n\nAsk the host to update the game.") \
+	X(_text_join_refusal_host_newer, "code.join_refusal.host_newer", "The host is using a newer version of the network code than you.\n\nYou are on version {ours}. The host is on version {theirs}.\n\nUpdate the game to join this host.") \
+	X(_text_join_refusal_host_older, "code.join_refusal.host_older", "The host is using an older version of the network code than you.\n\nYou are on version {ours}. The host is on version {theirs}.\n\nAsk the host to update the game.") \
+	X(_text_multiplayer_unavailable, "code.multiplayer.unavailable", "Halo: multiplayer unavailable") \
+	X(_text_multiplayer_map_unsupported, "code.multiplayer.map_unsupported", "The map {map} (build {build}) isn't supported for multiplayer yet.\n\nAsk in the Discord to get it added.") \
+	X(_text_multiplayer_maps_unsupported, "code.multiplayer.maps_unsupported", "Your maps (build {build}) aren't supported for multiplayer yet.\n\nAsk in the Discord to get them added.") \
+	X(_text_multiplayer_map_not_loaded, "code.multiplayer.map_not_loaded", "Couldn't load this map. It may be missing or different from the host's.") \
+	X(_text_multiplayer_no_late_joiners, "code.multiplayer.no_late_joiners", "The host is not accepting late joiners.") \
+	X(_text_fatal_metal_multisample_compile, "code.fatal.metal_multisample_compile", "Metal: cannot compile the multisample depth fill: {error}") \
+	X(_text_fatal_metal_multisample_pipeline, "code.fatal.metal_multisample_pipeline", "Metal: cannot create the multisample fill pipeline: {error}") \
+	X(_text_fatal_metal_shaders, "code.fatal.metal_shaders", "Metal: cannot compile the backend's own shaders: {error}") \
+	X(_text_fatal_metal_unavailable, "code.fatal.metal_unavailable", "Metal is unavailable (layer {layer}, device {device})") \
+	X(_text_fatal_renderer_not_metal, "code.fatal.renderer_not_metal", "visionOS draws with Metal only, but display.renderer isn't \"metal\"") \
+	X(_text_fatal_level_not_loaded, "code.fatal.level_not_loaded", "The level {level} could not be loaded. Its map file ({level}.map) may be damaged or missing: import the game again.") \
+	X(_text_fatal_save_progress, "code.fatal.save_progress", "Could not save map preparation progress: {error}") \
+	X(_text_fatal_import_screen, "code.fatal.import_screen", "Could not open the game import screen.") \
+	X(_text_fatal_tv_import_folder, "code.fatal.tv_import_folder", "Could not create the import folder. Check the Apple TV's free storage.") \
+	X(_text_fatal_maps_unusable, "code.fatal.maps_unusable", "The imported maps are not usable ({reason}).") \
+	X(_text_fatal_touch_controls, "code.fatal.touch_controls", "Could not initialize touch controls: {error}") \
+	X(_text_fatal_remote_controls, "code.fatal.remote_controls", "Could not initialize remote controls: {error}") \
+	X(_text_fatal_data_folder, "code.fatal.data_folder", "Could not create the native app's data folder: {error}") \
+	X(_text_fatal_data_folder_path, "code.fatal.data_folder_path", "Could not create the native app's data folder: expected an absolute path") \
+	X(_text_fatal_data_folder_long, "code.fatal.data_folder_long", "The native app's data folder path is too long") \
+	X(_text_fatal_sdl, "code.fatal.sdl", "SDL initialization: {error}") \
+	X(_text_fatal_display_clock, "code.fatal.display_clock", "The native display clock has no SDL window") \
+	X(_text_fatal_gl_function, "code.fatal.gl_function", "OpenGL ES entry point unavailable: {name}") \
+	X(_text_away_player_waiting, "code.away.player_waiting", "{player} is away: waiting up to {seconds} s") \
+	X(_text_away_player_back, "code.away.player_back", "{player} is back") \
+	X(_text_away_player_gone, "code.away.player_gone", "{player} did not come back in time") \
+	X(_text_away_host_waiting, "code.away.host_waiting", "The host is away: waiting up to {seconds} s") \
+	X(_text_away_host_back, "code.away.host_back", "The host is back") \
+	X(_text_away_host_gone, "code.away.host_gone", "The host did not come back in time") \
+	X(_text_away_someone_waiting, "code.away.someone_waiting", "A player is away: waiting up to {seconds} s") \
+	X(_text_away_someone_back, "code.away.someone_back", "A player is back") \
+	X(_text_away_someone_gone, "code.away.someone_gone", "A player did not come back in time") \
+	X(_text_saves_failed_menu, "code.saves.failed_menu", "Unable to save. Check the\r\nsaved game file and\r\navailable storage.") \
+	X(_text_saves_failed_play, "code.saves.failed_play", "Unable to save. Check available storage.") \
+	X(_text_map_share_no_space, "code.map_share.no_space", "There is not enough free space for it: it needs {needed} MB and {free} MB are free.") \
+	X(_text_disc_image_damaged, "code.disc_image.damaged", "The disc image has a damaged directory tree.") \
+	X(_text_disc_image_truncated, "code.disc_image.truncated", "The disc image is truncated. Download it again, then choose it.") \
+	X(_text_disc_image_unreadable, "code.disc_image.unreadable", "Could not read the disc image.") \
+	X(_text_disc_image_memory_reading, "code.disc_image.memory_reading", "Not enough memory to read the disc image.") \
+	X(_text_disc_image_memory_importing, "code.disc_image.memory_importing", "Not enough memory to import the disc image.") \
+	X(_text_disc_image_unsafe_name, "code.disc_image.unsafe_name", "The disc image has an unsafe filename.") \
+	X(_text_disc_image_duplicate_names, "code.disc_image.duplicate_names", "The disc image has duplicate filenames.") \
+	X(_text_disc_image_too_many_files, "code.disc_image.too_many_files", "The disc image has too many files.") \
+	X(_text_disc_image_not_xiso, "code.disc_image.not_xiso", "This is not an Xbox XISO. Choose an uncompressed Halo: Combat Evolved .iso or .xiso file.") \
+	X(_text_disc_image_no_maps_folder, "code.disc_image.no_maps_folder", "This disc image has no maps folder.") \
+	X(_text_disc_image_no_maps, "code.disc_image.no_maps", "This disc image has no maps.") \
+	X(_text_disc_image_listing_stopped, "code.disc_image.listing_stopped", "Listing stopped.") \
+	X(_text_disc_image_write_failed, "code.disc_image.write_failed", "Could not write {name}. Check available storage.") \
+	X(_text_disc_image_create_failed, "code.disc_image.create_failed", "Could not create {name}. Check available storage.") \
+	X(_text_disc_image_create_failed_reason, "code.disc_image.create_failed_reason", "Could not create {name} ({reason}). Check available storage.") \
+	X(_text_disc_image_open_failed, "code.disc_image.open_failed", "Could not open the disc image.") \
+	X(_text_disc_image_open_failed_reason, "code.disc_image.open_failed_reason", "Could not open the disc image ({reason}).") \
+	X(_text_disc_image_folder_has_maps, "code.disc_image.folder_has_maps", "The folder already contains maps.") \
+	X(_text_disc_image_import_folder_has_maps, "code.disc_image.import_folder_has_maps", "The import folder already contains maps.") \
+	X(_text_disc_image_maps_folder_failed, "code.disc_image.maps_folder_failed", "Could not create the maps folder. Check available storage.") \
+	X(_text_disc_image_maps_folder_failed_reason, "code.disc_image.maps_folder_failed_reason", "Could not create the maps folder ({reason}). Check available storage.") \
+	X(_text_disc_image_import_folder_failed, "code.disc_image.import_folder_failed", "Could not create the import folder. Check available storage.") \
+	X(_text_disc_image_copy_failed_reason, "code.disc_image.copy_failed_reason", "Could not finish the copy ({reason}).") \
+	X(_text_disc_image_finish_failed, "code.disc_image.finish_failed", "Could not finish the import. Check available storage.") \
+	X(_text_disc_image_map_missing, "code.disc_image.map_missing", "{name} is missing.") \
+	X(_text_disc_image_map_unreadable, "code.disc_image.map_unreadable", "{name} could not be read.") \
+	X(_text_disc_image_map_not_xbox, "code.disc_image.map_not_xbox", "{name} is not an original Xbox Halo map.") \
+	X(_text_disc_image_map_build, "code.disc_image.map_build", "Unsupported Xbox map build {build} in {name}.") \
+	X(_text_disc_image_mixed_builds, "code.disc_image.mixed_builds", "The maps are from mixed map releases.") \
+	X(_text_text_prompt_name, "code.text_prompt.name", "Name") \
+	X(_text_text_prompt_text, "code.text_prompt.text", "Text") \
+	X(_text_aim_head, "code.aim.head", "Aiming with your head") \
+	X(_text_aim_controller, "code.aim.controller", "Aiming with the controller") \
+	X(_text_aim_holding, "code.aim.holding", "Holding gameplay aim") \
+	X(_text_headset_enter, "code.headset.enter", "Enter VR") \
+	X(_text_headset_enter_hint, "code.headset.enter_hint", "Plays the game around you in the headset")
 
 #endif

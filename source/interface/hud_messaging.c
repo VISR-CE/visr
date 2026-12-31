@@ -1373,7 +1373,8 @@ void hud_print_message(
 			NONE,
 			0);
 
-		ustrncpy(message->text, message_text, NUMBEROF(message->text));
+		/* text of 63 characters or more would have no end: the drawing would read on into the next fields */
+		ustrncpy_terminated(message->text, message_text, NUMBEROF(message->text));
 		message->item_definition_index = NONE;
 		message->time = game_time_get();
 		message->valid = TRUE;

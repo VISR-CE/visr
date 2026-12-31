@@ -59,6 +59,7 @@ build with render validation; nothing otherwise */
 #include "metal_compile_calls.h"
 #include "metal_utility_set.h"
 #include "host.h"
+#include "host_player_text.h"
 #include "host_benchmark.h"
 #include "host_benchmark_offscreen.h"
 #import "host_data_updates.h"
@@ -4169,7 +4170,9 @@ static void multisample_fill(MetalTexture *record, uint32_t samples, MTLPixelFor
 		id<MTLLibrary> library = metal_compile_library(device, msaa_stencil_export ? [fill_depth_source stringByAppendingString:stencil_source] : fill_depth_source, nil, "multisample-fill", &error);
 
 		if (!library)
-			host_fatal("Metal: cannot compile the multisample depth fill: %s", error.description.UTF8String);
+			host_fatal_text(host_player_text_filled(_text_fatal_metal_multisample_compile,
+				PLAYER_TEXT_STRING("error", error.description.UTF8String)).UTF8String,
+				"Metal: cannot compile the multisample depth fill: %s", error.description.UTF8String);
 		fill_depth_fragment = [library newFunctionWithName:@"fill_depth_fragment"];
 		fill_stencil_fragment = msaa_stencil_export ? [library newFunctionWithName:@"fill_stencil_fragment"] : nil;
 	}
@@ -4187,7 +4190,9 @@ static void multisample_fill(MetalTexture *record, uint32_t samples, MTLPixelFor
 		descriptor.rasterSampleCount = samples;
 		pipeline = metal_compile_render_pipeline(device, descriptor, MTLPipelineOptionNone, nil, "multisample-fill", &error);
 		if (!pipeline)
-			host_fatal("Metal: cannot create the multisample fill pipeline: %s", error.description.UTF8String);
+			host_fatal_text(host_player_text_filled(_text_fatal_metal_multisample_pipeline,
+				PLAYER_TEXT_STRING("error", error.description.UTF8String)).UTF8String,
+				"Metal: cannot create the multisample fill pipeline: %s", error.description.UTF8String);
 		fill_pipelines[key] = pipeline;
 	}
 	if (!fill_blank)
@@ -13535,7 +13540,10 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 #endif
 		device = MTLCreateSystemDefaultDevice();
 		if (!layer || !device)
-			host_fatal("Metal is unavailable (layer %p, device %p)", (__bridge void *)layer, (__bridge void *)device);
+			host_fatal_text(host_player_text_filled(_text_fatal_metal_unavailable,
+				PLAYER_TEXT_STRING("layer", ([NSString stringWithFormat:@"%p", layer].UTF8String)),
+				PLAYER_TEXT_STRING("device", ([NSString stringWithFormat:@"%p", device].UTF8String))).UTF8String,
+				"Metal is unavailable (layer %p, device %p)", (__bridge void *)layer, (__bridge void *)device);
 		host_perf_metal_initialize(device);
 		queue = [device newCommandQueue];
 #if HALO_TURN_WARP_HOST
@@ -13591,7 +13599,9 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 		clear_depth_states = [NSMutableDictionary dictionary];
 		utilities = metal_compile_library(device, utility_source, nil, "utilities", &error);
 		if (!utilities)
-			host_fatal("Metal: cannot compile the backend's own shaders: %s", error.description.UTF8String);
+			host_fatal_text(host_player_text_filled(_text_fatal_metal_shaders,
+				PLAYER_TEXT_STRING("error", error.description.UTF8String)).UTF8String,
+				"Metal: cannot compile the backend's own shaders: %s", error.description.UTF8String);
 		clear_vertex = [utilities newFunctionWithName:@"clear_vertex"];
 		clear_fragment = [utilities newFunctionWithName:@"clear_fragment"];
 		present_vertex = [utilities newFunctionWithName:@"present_vertex"];

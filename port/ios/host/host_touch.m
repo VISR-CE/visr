@@ -81,7 +81,8 @@ void host_ios_touch_initialize(void) {
     desc.name="Halo Touch Controls";
     merge.virtual_id=SDL_AttachVirtualJoystick(&desc);
     touch_joystick=SDL_OpenJoystick(merge.virtual_id);
-    if(!touch_joystick)host_fatal("Could not initialize touch controls: %s",SDL_GetError());
+    if(!touch_joystick)host_fatal_text(host_player_text_filled(_text_fatal_touch_controls,
+        PLAYER_TEXT_STRING("error", SDL_GetError())).UTF8String, "Could not initialize touch controls: %s",SDL_GetError());
     axis_state(SDL_GAMEPAD_AXIS_LEFT_TRIGGER,-1);
     axis_state(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-1);
 }

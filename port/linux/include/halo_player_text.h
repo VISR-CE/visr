@@ -68,6 +68,11 @@ size_t player_text_fill_values(char *out, size_t size, enum player_text_entry en
 size_t player_text_fill_values_wide(unsigned short *out, size_t size, enum player_text_entry entry,
 	const struct player_text_value *values, size_t count);
 
+/* A catalog text that player_text_list does not hold, by its ID (halo_code_text.h's are the menus' too), with its
+English, which is what shows when the language has no such text. It needs no menu tags. Ended, cut and counted as
+above. */
+size_t player_text_copy(char *out, size_t size, const char *id, const char *english);
+
 #define PLAYER_TEXT_VALUES(...) (const struct player_text_value[]){ __VA_ARGS__ }, \
 	sizeof((const struct player_text_value[]){ __VA_ARGS__ }) / sizeof(struct player_text_value)
 #define player_text_fill(out, size, entry, ...) \

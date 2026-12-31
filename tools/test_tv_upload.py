@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """The Apple TV import's upload page (port/ios/host/host_tv_upload.m), served on this Mac and driven over real sockets."""
+import html
 import json
 import re
 import socket
@@ -11,6 +12,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import player_text  # noqa: E402
 from probe_timeouts import PROBE_RUN_SECONDS, wait_for  # noqa: E402
 from probekit import cc  # noqa: E402
 
@@ -21,12 +23,24 @@ WAIT, STALL = 4, 5   # seconds; the app's are 5 and 30
 WRONG = "That code doesn't match the one on the TV."
 
 
+def page_texts():
+    """The catalog's English for this page (code.toml, [code.tv_upload]), by name."""
+    return {entry.split(".")[-1]: text for entry, text in player_text.entries().items() if entry.startswith("code.tv_upload.")}
+
+
+def script_texts(page):
+    """The texts the page's script shows, by name: the first object in the served script."""
+    script = page.partition("<script>")[2]
+    return json.JSONDecoder().raw_decode(script, script.index("{"))[0]
+
+
 @pytest.fixture(scope="module")
 def probe(tmp_path_factory):
     if sys.platform != "darwin" or not cc.available(apple=True):
         pytest.skip("needs Foundation and Network (macOS)")
     output = tmp_path_factory.mktemp("tv-upload") / "probe"
-    cc.build(["port/ios/tests/tv_upload_probe.m", "port/ios/host/host_tv_upload.m", "port/runtime/xiso.c"], output=output,
+    cc.build(["port/ios/tests/tv_upload_probe.m", "port/ios/host/host_tv_upload.m", "port/runtime/xiso.c",
+              "port/linux/src/player_text.c"], output=output,
              apple=True, includes=["port/ios/host", "port/runtime", "port/runtime/include"],
              defines=[f"HOST_TV_UPLOAD_WAIT_SECONDS={WAIT}", f"HOST_TV_UPLOAD_STALL_SECONDS={STALL}"],
              options=["-g", "-fobjc-arc", "-fblocks", "-fsanitize=address,undefined", "-framework", "Foundation",
@@ -35,9 +49,9 @@ def probe(tmp_path_factory):
 
 
 class Server:
-    def __init__(self, probe, folder):
+    def __init__(self, probe, folder, *language):
         self.folder = folder
-        self.process = subprocess.Popen([str(probe), str(folder)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.process = subprocess.Popen([str(probe), str(folder), *language], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=(folder / "log.txt").open("w"), text=True)
         address, port = self.process.stdout.readline().split()
         self.address, self.port = address, int(port)
@@ -89,6 +103,32 @@ def server(probe, tmp_path):
     server = Server(probe, tmp_path)
     yield server
     server.close()
+
+
+def test_the_page_says_the_catalogs_text(server):
+    """every text of the page comes from the catalog, whole, and none of the page's own marks is left in it"""
+    _, page = server.request("GET /?code=" + server.ask("code"))
+    catalog = page_texts()
+    assert not re.findall(r"@\w+@", page)
+    assert "page_title" in catalog
+    script = script_texts(page)
+    assert script == {name: catalog["page_" + name] for name in ("lost", "sending", "refused")}
+    for name in ("title", "intro", "code", "file", "drop"):
+        assert ">" + html.escape(catalog["page_" + name], quote=False) + "<" in page, name
+
+
+def test_the_page_in_the_pseudo_locale(probe, tmp_path):
+    """no word of the page is left in English, and each text is whole: its brackets are its ends (VISR is the name)"""
+    server = Server(probe, tmp_path, "en-XA")
+    try:
+        status, page = server.request("GET /?code=" + server.ask("code"))
+    finally:
+        server.close()
+    script = script_texts(page)
+    assert len(script) == 3 and all(text[0] + text[-1] == "[]" for text in script.values())
+    shown = re.sub(r"<(script|style)\b.*?</\1>|<[^>]*>", "\n", page, flags=re.S)
+    shown = [line.strip() for line in shown.splitlines() if line.strip() not in ("", "VISR")]
+    assert len(shown) >= 5 and all(line[0] + line[-1] == "[]" for line in shown), shown
 
 
 def test_the_page_and_an_upload(server):

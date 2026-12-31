@@ -8,7 +8,9 @@
 #include "ios_host.h"
 #include "host_main_thread.h"
 #include "host_menu_pointer.h"
+#import "host_player_text.h"
 #include "host_development_env.h"
+#include "halo_text_field.h"
 
 #define pointer_state (*host_menu_pointer_shared())
 /* HALO_TOUCH_DEBUG=1 logs every touch the recognizer sees (debug only) */
@@ -138,7 +140,7 @@ static HaloMenuText *menu_text;
 
 int host_menu_text_active(void) { return atomic_load(&menu_text_up); }
 
-static int menu_text_prompt_main(int on, const char *title, const char *text, int masked) {
+static int menu_text_prompt_main(int on, const char *title, const char *text, int kind) {
     if (!menu_text) menu_text = [HaloMenuText new];
     if (!on) {
         [menu_text.alert dismissViewControllerAnimated:NO completion:nil];
@@ -153,15 +155,15 @@ static int menu_text_prompt_main(int on, const char *title, const char *text, in
     UIViewController *presenter = ui.rootViewController;
     if (!presenter || presenter.presentedViewController) return 0;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:
-        [NSString stringWithUTF8String:title && *title ? title : "Name"] message:nil
+        [NSString stringWithUTF8String:title && *title ? title : player_text(_text_text_prompt_name)] message:nil
         preferredStyle:UIAlertControllerStyleAlert];
     menu_text.alert = alert;
     menu_text.result = 0;
     menu_text.answer = nil;
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
         field.text = [NSString stringWithUTF8String:text ?: ""];
-        field.secureTextEntry = masked != 0;
-        field.keyboardType = title && !strcmp(title, "Server Port") ?
+        field.secureTextEntry = kind == HALO_TEXT_FIELD_PASSWORD;
+        field.keyboardType = kind == HALO_TEXT_FIELD_NUMBER ?
             UIKeyboardTypeNumbersAndPunctuation : UIKeyboardTypeASCIICapable;
         field.autocorrectionType = UITextAutocorrectionTypeNo;
         field.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -169,9 +171,9 @@ static int menu_text_prompt_main(int on, const char *title, const char *text, in
         field.returnKeyType = UIReturnKeyGo;
         field.delegate = menu_text;
     }];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel
+    [alert addAction:[UIAlertAction actionWithTitle:host_player_text(_text_common_cancel) style:UIAlertActionStyleCancel
         handler:^(UIAlertAction *action) { [menu_text finish:2]; }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Done" style:UIAlertActionStyleDefault
+    [alert addAction:[UIAlertAction actionWithTitle:host_player_text(_text_common_done) style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *action) { [menu_text finish:3]; }]];
     [presenter presentViewController:alert animated:YES completion:^{
         [alert.textFields.firstObject becomeFirstResponder];
@@ -181,9 +183,9 @@ static int menu_text_prompt_main(int on, const char *title, const char *text, in
 
 /* The game thread calls these from host_sdl_poll_event; UIKit presentation and
    the alert's state belong to the main thread. */
-int host_menu_text_prompt(int on, const char *title, const char *text, int masked) {
+int host_menu_text_prompt(int on, const char *title, const char *text, int kind) {
     __block int presented = 0;
-    host_main_sync(^{ presented = menu_text_prompt_main(on, title, text, masked); });
+    host_main_sync(^{ presented = menu_text_prompt_main(on, title, text, kind); });
     return presented;
 }
 

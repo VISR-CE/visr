@@ -31,7 +31,6 @@ against the free space before anything is written.
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +41,7 @@ against the free space before anything is written.
 #include <CoreFoundation/CoreFoundation.h>
 #endif
 
+#include "../linux/include/halo_player_text.h"
 #include "import_limits.h"
 #include "loading_picture.h"
 #include "stock_maps.h"
@@ -75,15 +75,16 @@ static const char *const supported_builds[] = {"01.10.12.2276", "01.01.14.2342"}
 
 #define COUNT(array) (sizeof(array) / sizeof(*(array)))
 
-static int fail(char *error, size_t size, const char *format, ...) {
-    if (error && size) {
-        va_list arguments;
-        va_start(arguments, format);
-        vsnprintf(error, size, format, arguments);
-        va_end(arguments);
-    }
+static int fail(char *error, size_t size, enum player_text_entry entry) {
+    if (error && size) snprintf(error, size, "%s", player_text(entry));
     return 0;
 }
+
+static int fail_values(char *error, size_t size, enum player_text_entry entry, const struct player_text_value *values, size_t count) {
+    if (error && size) player_text_fill_values(error, size, entry, values, count);
+    return 0;
+}
+#define fail_filled(error, size, entry, ...) fail_values(error, size, entry, PLAYER_TEXT_VALUES(__VA_ARGS__))
 
 static uint32_t read16(const unsigned char *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
 static uint32_t read32(const unsigned char *p) { return read16(p) | read16(p + 2) << 16; }
@@ -128,18 +129,18 @@ int xiso_maps_ready(const char *maps, char *error, size_t error_size) {
         if (!(rows[i].flags & REQUIRED_MAP_FLAGS)) continue;
         snprintf(name, sizeof(name), "%s.map", rows[i].file);
         snprintf(path, sizeof(path), "%s/%s", maps, name);
-        if (stat(path, &info) || !S_ISREG(info.st_mode)) return fail(error, error_size, "%s is missing.", name);
+        if (stat(path, &info) || !S_ISREG(info.st_mode)) return fail_filled(error, error_size, _text_disc_image_map_missing, PLAYER_TEXT_STRING("name", name));
         file = fopen(path, "rb");
-        if (!file) return fail(error, error_size, "%s could not be read.", name);
+        if (!file) return fail_filled(error, error_size, _text_disc_image_map_unreadable, PLAYER_TEXT_STRING("name", name));
         got = fread(header, 1, sizeof(header), file);
         fclose(file);
         if (got != sizeof(header) || memcmp(header, "daeh", 4) || memcmp(header + SECTOR - 4, "toof", 4) || read32(header + 4) != 5)
-            return fail(error, error_size, "%s is not an original Xbox Halo map.", name);
+            return fail_filled(error, error_size, _text_disc_image_map_not_xbox, PLAYER_TEXT_STRING("name", name));
         memcpy(text, header + 64, 32);
         for (j = 0; j < COUNT(supported_builds); j++) if (!strcmp(text, supported_builds[j])) break;
         if (j == COUNT(supported_builds))
-            return fail(error, error_size, "Unsupported Xbox map build %.32s in %s.", text, name);
-        if (have_build && strcmp(build, text)) return fail(error, error_size, "The maps are from mixed map releases.");
+            return fail_filled(error, error_size, _text_disc_image_map_build, PLAYER_TEXT_STRING("build", text), PLAYER_TEXT_STRING("name", name));
+        if (have_build && strcmp(build, text)) return fail(error, error_size, _text_disc_image_mixed_builds);
         memcpy(build, text, sizeof(build));
         have_build = 1;
     }
@@ -223,9 +224,9 @@ static void directory_free(struct directory *directory) {
 
 static int directory_failure(int status, char *error, size_t error_size) {
     switch (status) {
-    case DIR_TRUNCATED: return fail(error, error_size, "The disc image is truncated. Download it again, then choose it.");
-    case DIR_DAMAGED: return fail(error, error_size, "The disc image has a damaged directory tree.");
-    default: return fail(error, error_size, "Could not read the disc image.");
+    case DIR_TRUNCATED: return fail(error, error_size, _text_disc_image_truncated);
+    case DIR_DAMAGED: return fail(error, error_size, _text_disc_image_damaged);
+    default: return fail(error, error_size, _text_disc_image_unreadable);
     }
 }
 
@@ -322,14 +323,14 @@ static int names_usable(const struct directory *directory, char *error, size_t e
     const struct entry **sorted;
     size_t i;
     for (i = 0; i < directory->count; i++)
-        if (!safe_name(&directory->entries[i])) return fail(error, error_size, "The disc image has an unsafe filename.");
+        if (!safe_name(&directory->entries[i])) return fail(error, error_size, _text_disc_image_unsafe_name);
     if (directory->count < 2) return 1;
     sorted = malloc(directory->count * sizeof(*sorted));
-    if (!sorted) return fail(error, error_size, "Not enough memory to read the disc image.");
+    if (!sorted) return fail(error, error_size, _text_disc_image_memory_reading);
     for (i = 0; i < directory->count; i++) sorted[i] = &directory->entries[i];
     qsort(sorted, directory->count, sizeof(*sorted), compare_names);
     for (i = 1; i < directory->count; i++)
-        if (!compare_names(&sorted[i - 1], &sorted[i])) {free(sorted); return fail(error, error_size, "The disc image has duplicate filenames.");}
+        if (!compare_names(&sorted[i - 1], &sorted[i])) {free(sorted); return fail(error, error_size, _text_disc_image_duplicate_names);}
     free(sorted);
     return 1;
 }
@@ -385,12 +386,12 @@ static int analyze(struct image *image, uint64_t available, struct analysis *ana
 
     memset(analysis, 0, sizeof(*analysis));
     if (!find_partition(image, available) || !volume_read(image, available, &analysis->volume))
-        return available < image->limit ? -1 : fail(error, error_size, "This is not an Xbox XISO. Choose an uncompressed Halo: Combat Evolved .iso or .xiso file.");
+        return available < image->limit ? -1 : fail(error, error_size, _text_disc_image_not_xiso);
     status = directory_load(image, available, analysis->volume.root_sector, analysis->volume.root_size, &analysis->root);
     if (status == DIR_WAITING) return -1;
     if (status != DIR_OK) return directory_failure(status, error, error_size);
     analysis->maps_entry = directory_find(&analysis->root, "maps", 1);
-    if (!analysis->maps_entry) {analysis_free(analysis); return fail(error, error_size, "This disc image has no maps folder.");}
+    if (!analysis->maps_entry) {analysis_free(analysis); return fail(error, error_size, _text_disc_image_no_maps_folder);}
     status = directory_load(image, available, analysis->maps_entry->sector, analysis->maps_entry->size, &analysis->maps);
     if (status == DIR_WAITING) {analysis_free(analysis); return -1;}
     if (status != DIR_OK) {analysis_free(analysis); return directory_failure(status, error, error_size);}
@@ -513,7 +514,7 @@ struct run {
 static int tick(struct run *run, const char *file) {
     if (run->progress && !run->progress(run->context, file, run->done, run->total)) {
         run->cancelled = 1;
-        return fail(run->error, run->error_size, "Import canceled.");
+        return fail(run->error, run->error_size, _text_import_canceled);
     }
     return 1;
 }
@@ -564,26 +565,26 @@ static int copy_file(struct run *run, const struct entry *entry, const struct en
     snprintf(path, sizeof(path), "%s/%s", folder, name);
     if (start == UINT64_MAX) return directory_failure(DIR_TRUNCATED, run->error, run->error_size);
     fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
-    if (fd < 0) return fail(run->error, run->error_size, "Could not create %s. Check available storage.", name);
+    if (fd < 0) return fail_filled(run->error, run->error_size, _text_disc_image_create_failed, PLAYER_TEXT_STRING("name", name));
     while (left) {
         size_t chunk = left < COPY_BUFFER ? (size_t)left : COPY_BUFFER, written = 0;
         if (!image_read(&run->image, at, run->buffer, chunk)) {
             close(fd);
-            return fail(run->error, run->error_size, "The disc image is truncated. Download it again, then choose it.");
+            return fail(run->error, run->error_size, _text_disc_image_truncated);
         }
         while (written < chunk) {
             ssize_t put = write(fd, run->buffer + written, chunk - written);
             if (put < 0 && errno == EINTR) continue;
             if (put <= 0) {
                 close(fd);
-                return fail(run->error, run->error_size, "Could not write %s. Check available storage.", name);
+                return fail_filled(run->error, run->error_size, _text_disc_image_write_failed, PLAYER_TEXT_STRING("name", name));
             }
             written += (size_t)put;
         }
         at += chunk; left -= chunk; run->done += chunk;
         if (!tick(run, name)) {close(fd); return 0;}
     }
-    if (fsync(fd) || close(fd)) return fail(run->error, run->error_size, "Could not write %s. Check available storage.", name);
+    if (fsync(fd) || close(fd)) return fail_filled(run->error, run->error_size, _text_disc_image_write_failed, PLAYER_TEXT_STRING("name", name));
     if (run->consume)
         consume_file(run, start, start + entry->size, next ? run->image.base + (uint64_t)next->sector * SECTOR : UINT64_MAX);
     return 1;
@@ -695,15 +696,15 @@ static int extract(const char *image_path, const char *destination, xiso_progres
     snprintf(maps_partial, sizeof(maps_partial), "%s/maps.partial", destination);
     snprintf(movies, sizeof(movies), "%s/bink", destination);
     snprintf(movies_partial, sizeof(movies_partial), "%s/bink.partial", destination);
-    if (!lstat(maps, &info)) return fail(error, error_size, "The import folder already contains maps.");
-    if (!image_open(&run.image, image_path, consume)) return fail(error, error_size, "Could not open the disc image.");
+    if (!lstat(maps, &info)) return fail(error, error_size, _text_disc_image_import_folder_has_maps);
+    if (!image_open(&run.image, image_path, consume)) return fail(error, error_size, _text_disc_image_open_failed);
     if (analyze(&run.image, run.image.length, &analysis, error, error_size) != 1) goto done;
     analyzed = 1;
 
     copies = malloc((analysis.maps.count + 1) * sizeof(*copies));
     kept_movies = malloc((analysis.movies.count + 1) * sizeof(*kept_movies));
     run.buffer = malloc(COPY_BUFFER);
-    if (!copies || !kept_movies || !run.buffer) {fail(error, error_size, "Not enough memory to import the disc image."); goto done;}
+    if (!copies || !kept_movies || !run.buffer) {fail(error, error_size, _text_disc_image_memory_importing); goto done;}
     picture_on_disc = disc_picture_usable(&run, analysis.picture);
     for (i = 0; i < analysis.maps.count; i++) {
         const struct entry *entry = &analysis.maps.entries[i];
@@ -715,11 +716,11 @@ static int extract(const char *image_path, const char *destination, xiso_progres
     }
     qsort(copies, copy_count, sizeof(*copies), compare_places);
     qsort(kept_movies, movie_count, sizeof(*kept_movies), compare_places);
-    if (copy_count > IMPORT_LIMITS_FILES) {fail(error, error_size, "The disc image has too many files."); goto done;}
+    if (copy_count > IMPORT_LIMITS_FILES) {fail(error, error_size, _text_disc_image_too_many_files); goto done;}
     if (!files_allowed(&run, copies, copy_count, NULL, 0)) {directory_failure(DIR_DAMAGED, error, error_size); goto done;}
     available = xiso_free_space(destination);
     if (room_needed(&run, copies, copy_count) > available) {
-        fail(error, error_size, "Could not create the import folder. Check available storage.");
+        fail(error, error_size, _text_disc_image_import_folder_failed);
         goto done;
     }
     for (i = 0; i < copy_count; i++) run.total += copies[i]->size;
@@ -728,7 +729,7 @@ static int extract(const char *image_path, const char *destination, xiso_progres
         (consume ? 0 : run.total) + room_needed(&run, kept_movies, movie_count) > available) movie_count = 0;
     for (i = 0; i < movie_count; i++) run.total += kept_movies[i]->size;
 
-    if (mkdir(maps_partial, 0755)) {fail(error, error_size, "Could not create the import folder. Check available storage."); goto done;}
+    if (mkdir(maps_partial, 0755)) {fail(error, error_size, _text_disc_image_import_folder_failed); goto done;}
     if (!tick(&run, "")) goto done;
     for (i = 0; i < copy_count; i++) if (!copy_file(&run, copies[i], i + 1 < copy_count ? copies[i + 1] : NULL, maps_partial)) goto done;
     if (!picture_on_disc) picture_from_executable(&run, analysis.executable, maps_partial);
@@ -747,7 +748,7 @@ static int extract(const char *image_path, const char *destination, xiso_progres
         }
     } else movie_count = 0;
     if (rename(maps_partial, maps)) {
-        fail(error, error_size, "Could not finish the import. Check available storage.");
+        fail(error, error_size, _text_disc_image_finish_failed);
         goto done;
     }
     if (movie_count && rename(movies_partial, movies)) remove_folder_files(movies_partial);
@@ -808,8 +809,8 @@ static int list_directory(struct listing *listing, uint32_t sector, uint32_t siz
         } else {
             uint64_t at = entry->size ? extent(&listing->image, entry->sector, entry->size) : 0;
             if (at == UINT64_MAX) ok = directory_failure(DIR_TRUNCATED, listing->error, listing->error_size);
-            else if (++listing->files > LIST_FILES_MAXIMUM) ok = fail(listing->error, listing->error_size, "The disc image has too many files.");
-            else if (!listing->list(listing->context, path, at, entry->size)) ok = fail(listing->error, listing->error_size, "Listing stopped.");
+            else if (++listing->files > LIST_FILES_MAXIMUM) ok = fail(listing->error, listing->error_size, _text_disc_image_too_many_files);
+            else if (!listing->list(listing->context, path, at, entry->size)) ok = fail(listing->error, listing->error_size, _text_disc_image_listing_stopped);
         }
     }
     directory_free(&directory);
@@ -822,11 +823,11 @@ int xiso_list(const char *image_path, xiso_list_proc list, void *context, char *
     char path[4096] = {0};
     int ok = 0;
 
-    if (!listing) return fail(error, error_size, "Not enough memory to read the disc image.");
+    if (!listing) return fail(error, error_size, _text_disc_image_memory_reading);
     listing->list = list; listing->context = context; listing->error = error; listing->error_size = error_size;
-    if (!image_open(&listing->image, image_path, 0)) {free(listing); return fail(error, error_size, "Could not open the disc image.");}
+    if (!image_open(&listing->image, image_path, 0)) {free(listing); return fail(error, error_size, _text_disc_image_open_failed);}
     if (!find_partition(&listing->image, listing->image.length) || !volume_read(&listing->image, listing->image.length, &volume))
-        fail(error, error_size, "This is not an Xbox XISO. Choose an uncompressed Halo: Combat Evolved .iso or .xiso file.");
+        fail(error, error_size, _text_disc_image_not_xiso);
     else ok = list_directory(listing, volume.root_sector, volume.root_size, path, 0, 0);
     close(listing->image.fd);
     free(listing);

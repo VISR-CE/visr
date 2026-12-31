@@ -32,9 +32,6 @@
  "code.benchmark.display_mode_detail": [
   "Waiting for the display to settle before measuring."
  ],
- "code.benchmark.done": [
-  "Done"
- ],
  "code.benchmark.download_back": [
   "With a phone or computer on this network, scan the code or open the address, then download the report.\\nPress Back when you are done."
  ],
@@ -314,6 +311,9 @@
  "code.common.cancel": [
   "Cancel"
  ],
+ "code.common.done": [
+  "Done"
+ ],
  "code.common.easy": [
   "Easy"
  ],
@@ -382,9 +382,6 @@
  ],
  "code.import.kinds": [
   "Original Xbox PAL or NTSC-US · .iso or .xiso\\nNo game files are included."
- ],
- "code.import.mac_canceled": [
-  "Import canceled."
  ],
  "code.import.mac_choose": [
   "Select an original Xbox PAL or NTSC-US ISO or XISO. No game files are included."

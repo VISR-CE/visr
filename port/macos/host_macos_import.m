@@ -216,7 +216,9 @@ static BOOL pictures_try_mark_pending(NSString *root,NSError **error) {
 static void pictures_mark_pending(NSString *root) {
     NSError *error=nil;
     if(!pictures_try_mark_pending(root,&error))
-        host_fatal("Could not save map preparation progress: " HOST_LOG_PRIVATE, error.localizedDescription.UTF8String);
+        host_fatal_text(host_player_text_filled(_text_fatal_save_progress,
+            PLAYER_TEXT_STRING("error", error.localizedDescription.UTF8String)).UTF8String,
+            "Could not save map preparation progress: " HOST_LOG_PRIVATE, error.localizedDescription.UTF8String);
 }
 static void pictures_phase(NSString *root) {
     pictures_root=root;
@@ -408,7 +410,7 @@ static BOOL import_disc(NSURL *url, NSString *root, BOOL save_bookmark, NSString
                 imported = xiso_extract_maps(url.fileSystemRepresentation, staging.fileSystemRepresentation,
                     progress, (__bridge void *)operation, message, sizeof(message));
                 if (!imported) message_text = host_text(message);
-                if (atomic_load(&operation->canceled)) { imported = NO; message_text = host_player_text(_text_import_mac_canceled); }
+                if (atomic_load(&operation->canceled)) { imported = NO; message_text = host_player_text(_text_import_canceled); }
                 atomic_store(&operation->completed, 1);
                 if (completed) dispatch_semaphore_signal(completed);
                 if (completed) {

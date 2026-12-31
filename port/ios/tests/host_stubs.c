@@ -2060,7 +2060,7 @@ __attribute__((weak)) void host_touch_replay_active(int active)
 { }
 __attribute__((weak)) void host_tv_import(const char *documents)
 { }
-__attribute__((weak)) int host_tv_text_prompt(int on, const char *title, const char *text, int masked)
+__attribute__((weak)) int host_tv_text_prompt(int on, const char *title, const char *text, int kind)
 { fprintf(stderr, "host_stubs: probe called host_tv_text_prompt without defining it\n"); abort(); }
 __attribute__((weak)) void host_tv_text_prompt_tick(void)
 { }
