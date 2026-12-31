@@ -1405,8 +1405,9 @@ static boolean structure_material_surfaces_clamp(
 }
 
 /* a mirror the camera sees reflects as its shader says
-(structure_visibility.c), and there is no reflecting with none: a mirror
-without a shader is no mirror of its cluster's. */
+(structure_visibility.c), and there is no reflecting with none; the camera
+is reflected about its plane (render_camera_mirror), which halts on one that
+is no plane. A mirror without either is no mirror of its cluster's. */
 static void structure_cluster_mirrors_check(
 	struct tag_validation *validation,
 	struct structure_cluster_schema *cluster,
@@ -1421,6 +1422,12 @@ static void structure_cluster_mirrors_check(
 		if (mirrors[index].shader.index == NONE)
 		{
 			tag_validate_correct(validation, "cluster %d's mirror %ld has no shader: no mirror",
+				cluster_index, index);
+			continue;
+		}
+		if (!valid_real_plane3d(&mirrors[index].plane))
+		{
+			tag_validate_correct(validation, "cluster %d's mirror %ld has no plane: no mirror",
 				cluster_index, index);
 			continue;
 		}
