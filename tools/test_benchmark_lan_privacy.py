@@ -10,6 +10,7 @@ from probekit import cc, source
 
 ROOT = Path(__file__).resolve().parents[1]
 XNET = ROOT / "port/linux/src/xnet.c"
+SUITE = ROOT / "port/linux/src/benchmark_suite.c"
 HANDLER = ROOT / "source/networking/network_server_message_handler.c"
 
 
@@ -31,7 +32,7 @@ typedef int SOCKET;
 static struct { int count; } lan_listeners;
 static pthread_mutex_t lan_listeners_lock = PTHREAD_MUTEX_INITIALIZER;
 static int benchmark, published;
-int benchmark_suite_running(void) { return benchmark; }
+int benchmark_game_is_private(void) { return benchmark; }
 static int posix_socket_listen(int socket, int backlog) { return 0; }
 static void note_socket_port(SOCKET socket, int listening) {}
 static void halo_lan_listener_add(void *listeners, int socket) { lan_listeners.count++; }
@@ -48,6 +49,43 @@ int main(void)
     assert(!lan_hosting());
     benchmark = 0;
     assert(lan_hosting());
+    return 0;
+}
+""")
+
+
+def test_which_runs_keep_their_game_private(tmp_path):
+    run(tmp_path, """
+#include <assert.h>
+#include <string.h>
+static int suite, benchmark;
+static const char *replay = "", *network_test = "";
+static int benchmark_suite_running(void) { return suite; }
+static int config_boolean(const char *name) { return !strcmp(name, "debug.benchmark") && benchmark; } /* fake: the run's settings */
+static const char *config_string(const char *name) /* fake: the run's settings */
+{
+    return !strcmp(name, "debug.input_replay") ? replay : !strcmp(name, "debug.network_test") ? network_test : "";
+}
+""" + source.function(SUITE, "benchmark_game_is_private") + """
+int main(void)
+{
+    /* a player's game, and a network test's, are found */
+    assert(!benchmark_game_is_private());
+    network_test = "host:chillout";
+    assert(!benchmark_game_is_private());
+    /* a benchmark or a replay beside a network test still is */
+    benchmark = 1; replay = "run";
+    assert(!benchmark_game_is_private());
+    /* by themselves neither is */
+    network_test = "";
+    assert(benchmark_game_is_private());
+    benchmark = 0;
+    assert(benchmark_game_is_private());
+    replay = ""; benchmark = 1;
+    assert(benchmark_game_is_private());
+    /* a suite's game never is */
+    benchmark = 0; suite = 1; network_test = "host:chillout";
+    assert(benchmark_game_is_private());
     return 0;
 }
 """)
@@ -74,7 +112,7 @@ struct network_game_server { int x; };
 struct transport_address { int x; };
 struct message_client_broadcast_game_search { int version; };
 static int benchmark, answered;
-int benchmark_suite_running(void) { return benchmark; }
+int benchmark_game_is_private(void) { return benchmark; }
 static unsigned long system_milliseconds(void) { return 1000; }
 """ + body + """
 int main(void)
