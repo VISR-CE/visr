@@ -37,8 +37,8 @@ pointer did since the last call. On iOS a touch or pointer device on the
 host (halo_host_pointer.h) is the source, a look and pinch on the Vision Pro;
 0 where the host has none (Apple TV). */
 int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer);
-/* a map load is starting: gameplay ends until the next update after it (d3d8_device.c) */
-void halo_ui_pointer_gameplay_end(void);
+/* a map load is starting: gameplay and steady frames end until the next update after it (d3d8_device.c) */
+void halo_ui_pointer_load_begins(void);
 
 /* A wait outside the menus that a tap or a click may end (the loading screen's upscaling wait): the host collects
 them as it does for a menu, and this returns how many came since the last call. The menus' next update puts the host

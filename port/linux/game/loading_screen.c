@@ -120,8 +120,6 @@ short main_get_solo_level_from_name(char const *name);
 int map_pictures_render_active(void);
 #endif
 unsigned long system_milliseconds(void);
-/* port/linux/src/d3d8_device.c: a map load is starting, gameplay ends */
-void halo_ui_pointer_gameplay_end(void);
 void __stdcall Sleep(unsigned long milliseconds);
 
 enum
@@ -379,7 +377,7 @@ void halo_loading_screen_begin(char const *map_name)
 {
 	/* (a network game's map has its own entry,
 	halo_loading_screen_begin_network) */
-	halo_ui_pointer_gameplay_end();
+	halo_ui_pointer_load_begins();
 	if (loading_screen.active || !loading_screen_campaign_level(map_name) || !loading_screen_wanted())
 		return;
 	loading_screen_start(map_name, FALSE);
@@ -391,7 +389,7 @@ last frame until game_load has read the level and the shaders and pipelines
 it needs are compiled, so no frame shows the level with its draws missing */
 void halo_loading_screen_begin_network(char const *map_name)
 {
-	halo_ui_pointer_gameplay_end();
+	halo_ui_pointer_load_begins();
 	if (loading_screen.active || !loading_screen_wanted())
 		return;
 	loading_screen_start(map_name, TRUE);
