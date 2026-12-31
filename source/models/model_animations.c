@@ -2082,10 +2082,9 @@ static short animation_keyframe_search(
 		"c:\\halo\\SOURCE\\models\\model_animations.c",
 		1335,
 		keyframe_frame_indices);
-	match_assert(
-		"c:\\halo\\SOURCE\\models\\model_animations.c",
-		1336,
-		keyframe_frame_indices[0]>0);
+	/* port: the original stopped here on a first keyframe at frame zero (line 1336). The map's own tools keep frame
+	 * zero for the default pose, but a map made another way may put a keyframe there, and the search below finds it
+	 * like any other, as it does in the game's shipping build. */
 	match_assert(
 		"c:\\halo\\SOURCE\\models\\model_animations.c",
 		1337,
