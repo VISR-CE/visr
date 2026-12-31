@@ -182,6 +182,9 @@ int main(void) { @autoreleasepool {
     host_cloud_saves_set_enabled(1);
     assert(host_cloud_saves_enabled() && !atomic_load(&cloud_active) && !host_cloud_saves_sync_allowed());
     assert(!strcmp(host_cloud_saves_status(), "Starts next launch"));
+    /* the stored "Off" is recognized by its flag, not by its words: this one was stored in another language */
+    [NSUserDefaults.standardUserDefaults setObject:@"Aus" forKey:@"cloud_saves_status"];
+    assert(!strcmp(host_cloud_saves_status(), "Starts next launch"));
     host_cloud_saves_start("unused", "unused");
     assert(startup_calls == !suppressed);
     /* the sync latch stays closed once the player turned it off during a session */

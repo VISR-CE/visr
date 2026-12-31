@@ -72,10 +72,13 @@ static void cloud_slot_removing(void *context, const char *folder) {
     host_save_folder_removing(folder);
 }
 
-/* the Settings page's status line */
+/* the Settings page's status line, and beside it whether that line says the saves are off: the text is for the player
+and is never read back to decide anything */
 static void cloud_publish(NSString *status) {
-    [NSUserDefaults.standardUserDefaults setObject:host_cloud_saves_enabled() ? status : host_player_text(_text_cloud_saves_off)
+    BOOL off = !host_cloud_saves_enabled();
+    [NSUserDefaults.standardUserDefaults setObject:off ? host_player_text(_text_cloud_saves_off) : status
         forKey:@"cloud_saves_status"];
+    [NSUserDefaults.standardUserDefaults setBool:off forKey:@"cloud_saves_status_off"];
 }
 
 static void cloud_publish_waiting(void) { cloud_publish(host_player_text(_text_cloud_saves_waiting)); }
@@ -144,7 +147,7 @@ const char *host_cloud_saves_status(void) {
     NSString *value = host_cloud_saves_enabled() ?
         [NSUserDefaults.standardUserDefaults stringForKey:@"cloud_saves_status"] : host_player_text(_text_cloud_saves_off);
     if (host_cloud_saves_enabled() && !atomic_load(&cloud_active) &&
-            (!value.length || [value isEqualToString:host_player_text(_text_cloud_saves_off)])) value = host_player_text(_text_cloud_saves_next_launch);
+            (!value.length || [NSUserDefaults.standardUserDefaults boolForKey:@"cloud_saves_status_off"])) value = host_player_text(_text_cloud_saves_next_launch);
     snprintf(status, sizeof(status), "%s", (value ?: host_player_text(_text_cloud_saves_next_launch)).UTF8String);
     return status;
 }
