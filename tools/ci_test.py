@@ -99,6 +99,7 @@ APPLE_FILES = (
     "test_linux_strict.py",
     "test_log_private_text.py",
     "test_look_hold.py",
+    "test_macos_pause.py",
     "test_menu_build_number.py",
     "test_menu_delete.py",
     "test_menu_input_switch.py",
