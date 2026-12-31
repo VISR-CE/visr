@@ -28,6 +28,8 @@ BROKEN = {
     "open": ('\t\t\taudio_music_open = config_boolean("audio.music_enabled");\n', ""),
     # a silent render leaves the device, and the platform's audio session with it, open
     "hold": ("int hold = capture_mute;", "int hold = 0;"),
+    # a device refused at launch leaves the run silent
+    "refused": ("if (device_refused && monotonic_seconds()", "if (0 && monotonic_seconds()"),
 }
 
 

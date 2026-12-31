@@ -411,10 +411,14 @@ goes on, and the hour is not to be mixed when the app is back */
 static long long clock_now, clock_begun; /* nanoseconds */
 static unsigned long clock_sleeps, clock_late_mixes;
 
+static long long game_now; /* the game thread's time: the clock thread moves its own as it runs */
+
 static void probe_clock_now(struct timespec *now)
 {
-	now->tv_sec = (time_t)(clock_now / 1000000000LL);
-	now->tv_nsec = (long)(clock_now % 1000000000LL);
+	long long at = pthread_main_np() ? game_now : clock_now;
+
+	now->tv_sec = (time_t)(at / 1000000000LL);
+	now->tv_nsec = (long)(at % 1000000000LL);
 }
 
 static void probe_clock_sleep_until(const struct timespec *until)
@@ -462,7 +466,7 @@ static void case_clock(void)
 
 static BOOL config_music = TRUE, config_enabled;
 static unsigned long config_changed, device_opens, device_closes;
-static BOOL device_music;
+static BOOL device_music, device_refuses;
 
 int probe_config_boolean(const char *name)
 {
@@ -488,6 +492,8 @@ static SDL_AudioStream *probe_device_open(void)
 	hint = SDL_GetHint("VISR_AUDIO_MIX_ONLY");
 	device_music = !hint || !*hint;
 	device_opens++;
+	if (device_refuses)
+		return NULL;
 	return SDL_CreateAudioStream(&spec, &spec);
 }
 
@@ -532,7 +538,7 @@ static void case_open(void)
 	open_check("sound off", FALSE, FALSE, 0, 1);
 	open_check("music on, sound off", FALSE, TRUE, 0, 0);
 	open_check("sound on", TRUE, TRUE, 1, 0);
-	/* the clock thread is left asleep: nothing after this reads the probe's clock */
+	/* the clock thread is left asleep */
 }
 
 /* a silent map picture render closes the device: an open one keeps the audio session, which stops other apps' music */
@@ -555,6 +561,57 @@ static void case_hold(void)
 	dsound_set_capture_mute(0);
 	open_check("a render ends with sound off", FALSE, FALSE, 0, 0);
 	open_check("sound on after a render", TRUE, FALSE, 1, 0);
+	/* (as case_open leaves it) */
+}
+
+static void play_seconds(int seconds)
+{
+	while (seconds-- > 0)
+	{
+		game_now += 1000000000LL;
+		DirectSoundDoWork();
+	}
+}
+
+/* a device that refuses to open, as in a phone call, is tried again with no setting changed */
+static void case_refused(void)
+{
+	static const struct audio_backend devices = { probe_device_open, probe_device_close };
+	unsigned long was_open;
+
+	start_over();
+	audio_backend = devices;
+	audio_set_device(FALSE);
+	audio_started = FALSE;
+	config_enabled = config_music = TRUE;
+	config_changed++;
+	device_refuses = TRUE;
+	was_open = device_opens;
+	audio_start();
+	play_seconds(60);
+	/* at 0, 1 (the first look at the settings), 5, 13, 29 and 45 seconds */
+	CHECK(device_opens - was_open == 6, "%lu tries in a minute of refusals, not 6", device_opens - was_open);
+	CHECK(audio_driver == AUDIO_DRIVER_CLOCK, "driver %d with the device refused", audio_driver);
+	device_refuses = FALSE;
+	play_seconds(16);
+	CHECK(audio_driver == AUDIO_DRIVER_SDL, "still silent 16 seconds after the device could be opened");
+	was_open = device_opens;
+	play_seconds(60);
+	CHECK(device_opens == was_open, "%lu more opens of a device that plays", device_opens - was_open);
+	/* refused again, then the sound is turned off: there is nothing to open */
+	device_refuses = TRUE;
+	open_check("sound off after a refusal", FALSE, TRUE, 0, 1);
+	config_enabled = TRUE;
+	config_changed++;
+	DirectSoundDoWork();
+	config_enabled = FALSE;
+	config_changed++;
+	DirectSoundDoWork();
+	was_open = device_opens;
+	play_seconds(60);
+	CHECK(device_opens == was_open, "%lu tries with the sound off", device_opens - was_open);
+	device_refuses = FALSE;
+	open_check("sound on", TRUE, TRUE, 1, 0);
 	/* (as case_open leaves it) */
 }
 
@@ -678,6 +735,7 @@ static const struct { const char *name; void (*run)(void); } cases[] =
 {
 	{ "tail", case_tail }, { "reuse", case_reuse }, { "stop", case_stop }, { "bus", case_bus },
 	{ "clock", case_clock }, { "open", case_open }, { "hold", case_hold }, { "cut", case_cut },
+	{ "refused", case_refused },
 };
 
 int main(int count, char **arguments)

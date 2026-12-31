@@ -1055,11 +1055,30 @@ static void audio_close_device(SDL_AudioStream *stream)
 
 static struct audio_backend audio_backend = { audio_open_device, audio_close_device };
 
+/* The device can refuse to open while nothing here changes: another app holds the output (a phone call), or there
+is no output yet. DirectSoundDoWork tries again, waiting longer each time, since a try can cost a frame. */
+#define DEVICE_RETRY_SECONDS 2
+#define DEVICE_RETRY_LONGEST_SECONDS 16
+
+static BOOL device_refused = FALSE;
+static time_t device_retry_at;
+static long device_retry_wait;
+
+static time_t monotonic_seconds(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return now.tv_sec;
+}
+
 /* turns the device on or off with no gap: the clock covers the mixer from
 before the old driver goes until after the new one runs. Game thread only. */
 static void audio_set_device(BOOL wanted)
 {
 	pthread_mutex_lock(&driver_lock);
+	if (!wanted)
+		device_refused = FALSE;
 	if (wanted && audio_driver != AUDIO_DRIVER_SDL)
 	{
 		SDL_AudioStream *stream;
@@ -1074,13 +1093,22 @@ static void audio_set_device(BOOL wanted)
 			audio_music_open = config_boolean("audio.music_enabled");
 			audio_clock_stop();
 			audio_driver = AUDIO_DRIVER_SDL;
+			device_refused = FALSE;
 			__atomic_store_n(&silence_gate, 0, __ATOMIC_RELEASE);
 		}
 		else
 		{
 			__atomic_store_n(&silence_gate, 0, __ATOMIC_RELEASE);
-			/* stay on the clock; the next toggle tries again */
-			platform_log("cannot open an audio device (%s); sound is silent", SDL_GetError());
+			/* stay on the clock until a later try, and log only the first refusal */
+			if (!device_refused)
+			{
+				platform_log("cannot open an audio device (%s); sound is silent until one opens", SDL_GetError());
+				device_retry_wait = DEVICE_RETRY_SECONDS;
+			}
+			device_refused = TRUE;
+			device_retry_at = monotonic_seconds() + device_retry_wait;
+			if (device_retry_wait < DEVICE_RETRY_LONGEST_SECONDS)
+				device_retry_wait *= 2;
 			if (audio_driver != AUDIO_DRIVER_CLOCK)
 			{
 				audio_clock_start();
@@ -1414,6 +1442,8 @@ VOID WINAPI DirectSoundDoWork(void)
 			audio_set_device(!hold && config_boolean("audio.enabled") && platform_sdl_initialize());
 		}
 	}
+	if (device_refused && monotonic_seconds() >= device_retry_at)
+		audio_set_device(TRUE);
 	streams_complete_finished();
 }
 
