@@ -4,6 +4,7 @@
 #import <CommonCrypto/CommonDigest.h>
 #include "ios_host.h"
 #include "host_benchmark.h"
+#include "host_report_text.h"
 #import "host_benchmark_outbox.h"
 #import "host_benchmark_snapshot.h"
 #include <zlib.h>
@@ -130,9 +131,34 @@ static BOOL wait_for(dispatch_semaphore_t done, CFAbsoluteTime deadline) {
     return dispatch_semaphore_wait(done,DISPATCH_TIME_NOW)==0;
 }
 
+/* A report an earlier build saved can hold the display's own name. The outbox keeps every original byte, so the copy
+   that is sent is where the name becomes its kind, in every "output" block at any depth. */
+static id with_display_kinds(id value, BOOL output) {
+    if([value isKindOfClass:NSArray.class]) {
+        NSMutableArray *checked=[NSMutableArray arrayWithCapacity:[value count]];
+        for(id one in value)[checked addObject:with_display_kinds(one,NO)];
+        return checked;
+    }
+    if(![value isKindOfClass:NSDictionary.class])return value;
+    NSMutableDictionary *checked=[NSMutableDictionary dictionaryWithCapacity:[value count]];
+    for(NSString *key in value)checked[key]=with_display_kinds(value[key],[key isEqualToString:@"output"]);
+    /* (earlier builds left the name empty for the device's own display) */
+    if(output && value[@"name"])checked[@"name"]=@(host_report_display_kind([value[@"kind"] isEqual:@"builtin"] ? "built-in" :
+        [value[@"name"] isKindOfClass:NSString.class] ? [value[@"name"] UTF8String] : NULL));
+    return checked;
+}
+/* the bytes to send for a saved report: its own bytes when nothing in it had to change */
+static NSData *report_to_send(NSData *saved) {
+    id whole=[NSJSONSerialization JSONObjectWithData:saved options:0 error:nil];
+    if(![whole isKindOfClass:NSDictionary.class])return nil;
+    id checked=with_display_kinds(whole,NO);
+    return [checked isEqual:whole] ? saved : [NSJSONSerialization dataWithJSONObject:checked options:NSJSONWritingSortedKeys error:nil];
+}
+
 /* saves the record; 1 sent, 0 not, with a sentence for the screen either way */
-static int upload(NSData *report, NSString *record_name, double seconds, NSString **message) {
-    NSDictionary *whole = [NSJSONSerialization JSONObjectWithData:report options:0 error:nil];
+static int upload(NSData *saved, NSString *record_name, double seconds, NSString **message) {
+    NSData *report = report_to_send(saved);
+    NSDictionary *whole = report ? [NSJSONSerialization JSONObjectWithData:report options:0 error:nil] : nil;
     NSDictionary *device = whole[@"device"], *app = whole[@"app"];
     CKContainer *container = [CKContainer containerWithIdentifier:@HALO_BENCHMARK_CLOUD];
     NSURL *file = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:
