@@ -131,27 +131,42 @@ static BOOL wait_for(dispatch_semaphore_t done, CFAbsoluteTime deadline) {
     return dispatch_semaphore_wait(done,DISPATCH_TIME_NOW)==0;
 }
 
-/* A report an earlier build saved can hold the display's own name. The outbox keeps every original byte, so the copy
-   that is sent is where the name becomes its kind, in every "output" block at any depth. */
-static id with_display_kinds(id value, BOOL output) {
+/* A report an earlier build saved can hold text a person chose: a display's own name, a map's, a line of the settings
+   file, a path in the system's wording of a failure. The outbox keeps every original byte, so the copy that is sent is
+   where each becomes what this build would have written, in the blocks that carry them, at any depth. */
+static NSDictionary *checked_block(NSString *key, NSDictionary *block) {
+    NSMutableDictionary *checked=[block mutableCopy];
+    NSString *(^text)(NSString *)=^NSString *(NSString *name) {
+        return [block[name] isKindOfClass:NSString.class] ? block[name] : nil;
+    };
+    /* (earlier builds left the name empty for the device's own display) */
+    if([key isEqual:@"output"] && block[@"name"])
+        checked[@"name"]=@(host_report_display_kind([block[@"kind"] isEqual:@"builtin"] ? "built-in" : text(@"name").UTF8String));
+    if([key isEqual:@"shader_capture"] && text(@"map"))checked[@"map"]=host_report_map_name(text(@"map"));
+    if([key isEqual:@"benchmark_catalog"] && text(@"note"))checked[@"note"]=host_report_catalog_note(text(@"note"));
+    if([key isEqual:@"settings"] || [key isEqual:@"values"])
+        for(NSString *name in block) /* a dotted name is the settings file's; the others are words the report made itself */
+            if([name containsString:@"."] && text(name))checked[name]=host_report_setting_text(name,text(name));
+    if(text(@"requested_output"))
+        checked[@"requested_output"]=host_report_setting_text(@"debug.external_mode",text(@"requested_output"));
+    return checked;
+}
+static id with_checked_text(id value, NSString *key) {
     if([value isKindOfClass:NSArray.class]) {
         NSMutableArray *checked=[NSMutableArray arrayWithCapacity:[value count]];
-        for(id one in value)[checked addObject:with_display_kinds(one,NO)];
+        for(id one in value)[checked addObject:with_checked_text(one,nil)];
         return checked;
     }
     if(![value isKindOfClass:NSDictionary.class])return value;
     NSMutableDictionary *checked=[NSMutableDictionary dictionaryWithCapacity:[value count]];
-    for(NSString *key in value)checked[key]=with_display_kinds(value[key],[key isEqualToString:@"output"]);
-    /* (earlier builds left the name empty for the device's own display) */
-    if(output && value[@"name"])checked[@"name"]=@(host_report_display_kind([value[@"kind"] isEqual:@"builtin"] ? "built-in" :
-        [value[@"name"] isKindOfClass:NSString.class] ? [value[@"name"] UTF8String] : NULL));
-    return checked;
+    for(NSString *name in value)checked[name]=with_checked_text(value[name],name);
+    return checked_block(key,checked);
 }
 /* the bytes to send for a saved report: its own bytes when nothing in it had to change */
 static NSData *report_to_send(NSData *saved) {
     id whole=[NSJSONSerialization JSONObjectWithData:saved options:0 error:nil];
     if(![whole isKindOfClass:NSDictionary.class])return nil;
-    id checked=with_display_kinds(whole,NO);
+    id checked=with_checked_text(whole,nil);
     return [checked isEqual:whole] ? saved : [NSJSONSerialization dataWithJSONObject:checked options:NSJSONWritingSortedKeys error:nil];
 }
 

@@ -58,6 +58,24 @@ static inline NSString *host_report_setting_text(NSString *name, NSString *value
     return @"other";
 }
 
+/* The map a report names is one of the game's own file names; the name of a map somebody made can say anything. */
+static inline NSString *host_report_map_name(NSString *map) {
+    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789_"];
+    if (map.length <= 48 && [map rangeOfCharacterFromSet:allowed.invertedSet].location == NSNotFound) return map ?: @"";
+    return @"other";
+}
+
+/* Why a report has no signed catalog. The system's own wording can hold a path, so a report says one of these. */
+#define HOST_REPORT_CATALOG_TOO_MANY @"Too many benchmark cases were selected."
+#define HOST_REPORT_CATALOG_UNLOADED @"The signed benchmark catalog could not be loaded."
+#define HOST_REPORT_CATALOG_MISMATCH @"The signed benchmark catalog identity does not match the snapshot."
+#define HOST_REPORT_CATALOG_OVERFLOW @"The catalog case list exceeded runtime capacity."
+#define HOST_REPORT_CATALOG_NO_MATCH @"No catalog cases matched this selection."
+static inline NSString *host_report_catalog_note(NSString *note) {
+    return [@[@"", HOST_REPORT_CATALOG_TOO_MANY, HOST_REPORT_CATALOG_UNLOADED, HOST_REPORT_CATALOG_MISMATCH,
+        HOST_REPORT_CATALOG_OVERFLOW, HOST_REPORT_CATALOG_NO_MATCH] containsObject:note] ? note : HOST_REPORT_CATALOG_UNLOADED;
+}
+
 /* a graphics snapshot with every text value of its settings checked */
 static inline NSDictionary *host_report_graphics(NSDictionary *snapshot) {
     NSMutableDictionary *checked = [snapshot mutableCopy], *values = [snapshot[@"values"] mutableCopy];

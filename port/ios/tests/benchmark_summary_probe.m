@@ -71,9 +71,43 @@ static void verify_display_kinds(void) {
     }
     assert(!report_to_send([@"[1]" dataUsingEncoding:NSUTF8StringEncoding]));
 }
+/* the other text an earlier build copied into a report as it stood: a map's name, the system's wording of a catalog
+   failure, and what the settings file said */
+static void verify_free_text(void) {
+    NSString *own=@"someones own words";
+    NSDictionary *graphics=@{ @"available":@YES, @"last":@{}, @"first":@{ @"schema":@1,
+        @"values":@{ @"display.anti_aliasing":own, @"display.render_scale":@"0.75", @"display.vsync":@YES } } };
+    NSDictionary *run=@{ @"map":@"a10", @"graphics":graphics, @"shader_capture":@{ @"map":own, @"status":@"invalid_map" },
+        @"settings":@{ @"display.anti_aliasing":own, @"display.frame_rate":@"60", @"model_lod":@"max", @"upscaler_requested":@"metalfx" } };
+    NSDictionary *pass=@{ @"code":@"OLD", @"requested_output":own, @"runs":@[run],
+        @"benchmark_catalog":@{ @"status":@"unavailable", @"sha256":@"", @"note":[@"The file could not be opened: " stringByAppendingString:own] } };
+    NSData *sent=report_to_send(encode(@{ @"code":@"OLD", @"runs":@[run], @"variant_reports":@[pass] }));
+    assert([sent rangeOfData:[own dataUsingEncoding:NSUTF8StringEncoding] options:0 range:NSMakeRange(0,sent.length)].location==NSNotFound);
+    NSDictionary *whole=[NSJSONSerialization JSONObjectWithData:sent options:0 error:nil], *old=whole[@"variant_reports"][0];
+    assert([old[@"requested_output"] isEqual:@"other"]);
+    assert([old[@"benchmark_catalog"][@"note"] isEqual:HOST_REPORT_CATALOG_UNLOADED]);
+    assert([old[@"runs"][0][@"shader_capture"] isEqual:(@{ @"map":@"other", @"status":@"invalid_map" })]);
+    assert([old[@"runs"][0][@"settings"] isEqual:(@{ @"display.anti_aliasing":@"other", @"display.frame_rate":@"60",
+        @"model_lod":@"max", @"upscaler_requested":@"metalfx" })]);
+    assert([old[@"runs"][0][@"graphics"][@"first"][@"values"] isEqual:(@{ @"display.anti_aliasing":@"other",
+        @"display.render_scale":@"0.75", @"display.vsync":@YES })]);
+    /* what this build writes is what it sends, byte for byte */
+    for(NSString *note in @[@"", HOST_REPORT_CATALOG_TOO_MANY, HOST_REPORT_CATALOG_UNLOADED, HOST_REPORT_CATALOG_MISMATCH,
+        HOST_REPORT_CATALOG_OVERFLOW, HOST_REPORT_CATALOG_NO_MATCH]) {
+        NSData *clean=encode(@{ @"code":@"NEW", @"requested_output":@"native", @"benchmark_catalog":@{ @"note":note },
+            @"runs":@[@{ @"map":@"a10", @"shader_capture":@{ @"map":@"bloodgulch", @"status":@"ok" },
+                @"graphics":@{ @"first":@{ @"values":@{ @"display.anti_aliasing":@"smaa" } }, @"last":@{} },
+                @"settings":@{ @"display.anti_aliasing":@"smaa", @"model_lod":@"max", @"upscaler_requested":@"metalfx" } }] });
+        assert([report_to_send(clean) isEqual:clean]);
+    }
+    /* a block of an unexpected type passes through instead of stopping the report */
+    NSData *odd=encode(@{ @"runs":@[@{ @"graphics":@"none", @"settings":@[], @"shader_capture":@1 }], @"benchmark_catalog":@"none", @"output":@[] });
+    assert([report_to_send(odd) isEqual:odd]);
+}
 int main(int argc, char **argv) { @autoreleasepool {
     verify_background_wait();
     verify_display_kinds();
+    verify_free_text();
     NSString *trace=[@"A" stringByPaddingToLength:9*1024*1024 withString:@"A" startingAtIndex:0];
     NSDictionary *report=@{ @"code":@"LARGE", @"format":@1, @"suite":@3, @"mode":@"full-unified",
         @"flags":@[@"finished_early"], @"runs":@[@{ @"index":@0, @"scene":@"a10", @"status":@"partial",
