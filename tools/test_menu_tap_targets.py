@@ -22,7 +22,14 @@ def test_target_search_reach():
 #include <stddef.h>
 typedef short boolean;
 typedef struct { short x0, y0, x1, y1; } rectangle2d;
-struct widget_instance;
+struct widget_instance { int definition_tag_index; struct widget_instance *parent; };
+struct ui_widget_definition { struct { int count; } event_handlers; unsigned long flags; };
+enum { _widget_pass_unhandled_events_to_children_bit = 3 };
+#define TEST_FLAG(flags, bit) ((flags) >> (bit) & 1)
+#define FALSE 0
+#define TRUE 1
+static struct ui_widget_definition definitions[2] = {{{0}, 1 << _widget_pass_unhandled_events_to_children_bit}, {{1}, 0}};
+static struct ui_widget_definition *ui_widget_definition_get(int index) { return &definitions[index]; }
 struct ui_mouse_target { struct widget_instance *widget; rectangle2d bounds; short kind; short button_index; };
 #define UI_MOUSE_MAXIMUM_TARGETS 96
 static struct ui_mouse_target ui_mouse_targets[UI_MOUSE_MAXIMUM_TARGETS];
@@ -34,6 +41,7 @@ static boolean ui_pointer_is_finger(void) { return ui_mouse_radius > 0; }
 enum { _ui_mouse_target_item, _ui_mouse_target_value, _ui_mouse_target_list_slot, _ui_mouse_target_button,
        _ui_mouse_target_action };
 static long ui_redraw_touch_target_units(void) { return 0; }
+__GROUP__
 __SEARCH__
 static void add(short x0, short y0, short x1, short y1) {
     ui_mouse_targets[ui_mouse_target_count].bounds = (rectangle2d){ x0, y0, x1, y1 };
@@ -63,9 +71,20 @@ int main(void) {
     assert(ui_mouse_target_at(260, 110) == &ui_mouse_targets[2]);
     ui_mouse_radius = 0;
     assert(!ui_mouse_target_at(150, 125));
+    /* a group noted after its row, as a list is, does not take a finger's press from the row or near it */
+    struct widget_instance group = {0, NULL}, row = {1, &group};
+    ui_mouse_target_count = 0;
+    add(100, 100, 300, 120);
+    add(80, 90, 320, 200);
+    ui_mouse_targets[0].widget = &row;
+    ui_mouse_targets[1].widget = &group;
+    assert(ui_mouse_target_is_group(&ui_mouse_targets[1]) && !ui_mouse_target_is_group(&ui_mouse_targets[0]));
+    ui_mouse_radius = 10;
+    assert(ui_mouse_target_at(150, 110) == &ui_mouse_targets[0]);
+    assert(ui_mouse_target_at(150, 125) == &ui_mouse_targets[0]);
     return 0;
 }
-'''.replace("__SEARCH__", search)
+'''.replace("__SEARCH__", search).replace("__GROUP__", probe_source.function(WIDGET, "ui_mouse_target_is_group"))
     with tempfile.TemporaryDirectory() as directory:
         probe = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"
@@ -117,6 +136,7 @@ def test_touch_legend_labels_have_minimum_tap_bounds(tmp_path):
     program = program.replace("/* SLICE */", probe_source.function(WIDGET, "ui_widget_draw_touch_legend_slice"))
     program = program.replace("/* DRAW */", probe_source.function(WIDGET, "ui_widget_draw_touch_legend"))
     program = program.replace("/* NOTE */", probe_source.function(WIDGET, "ui_mouse_note_target"))
+    program = program.replace("/* GROUP */", probe_source.function(WIDGET, "ui_mouse_target_is_group"))
     program = program.replace("/* SEARCH */", probe_source.span(WIDGET, "ui_mouse_distance_squared", "ui_mouse_target_at"))
     if not cc.available():
         raise SkipTest("A C compiler is required for the legend tap probe")
