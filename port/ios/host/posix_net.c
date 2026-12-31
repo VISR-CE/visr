@@ -121,6 +121,8 @@ these from one thread at a time; ports are in network byte order here */
 #include "host_natpmp.h"
 
 static int forward_method = POSIX_UPNP_NAT_PMP, forward_renew_seconds;
+/* (the lifetime the router gave the mapping, in seconds; 0 when it gave none) */
+static int forward_lease_seconds;
 
 int posix_upnp_forward_udp(unsigned short port, unsigned short preferred_port, posix_ulong *external_address,
 	unsigned short *external_port, char *error, int error_size)
@@ -142,6 +144,7 @@ int posix_upnp_forward_udp(unsigned short port, unsigned short preferred_port, p
 	/* (renewed after half of the lifetime the router gave, when that is
 	shorter than p2p.c's half hour, and never sooner than a minute) */
 	forward_renew_seconds = natpmp_renew_seconds(lifetime);
+	forward_lease_seconds = lifetime <= 0x7fffffff ? (int)lifetime : 0;
 	*external_address = address;
 	*external_port = htons(mapped);
 	return 1;
@@ -176,6 +179,11 @@ int posix_upnp_method(void)
 int posix_upnp_renew_seconds(void)
 {
 	return forward_renew_seconds;
+}
+
+int posix_upnp_lease_seconds(void)
+{
+	return forward_lease_seconds;
 }
 
 /* Native Bonjour and the guest game use the same verified compatibility row. */

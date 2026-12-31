@@ -60,6 +60,7 @@ only look up and create stand-ins.
 #include "p2p_internal.h"
 #include "p2p_code.h"
 #include "p2p_away.h"
+#include "p2p_lease.h"
 #include "halo_internet.h"
 #include "halo_port_limits.h"
 #include "ikcp.h"
@@ -482,6 +483,10 @@ static struct
 	struct p2p_candidate upnp_candidate;
 	unsigned long upnp_time;
 	unsigned long upnp_renew_interval;
+	/* when the router last made or renewed the forwarding, and the seconds it
+	lasts from then (0: not known), after which upnp_candidate is dropped */
+	unsigned long upnp_lease_time;
+	int upnp_lease_seconds;
 	int upnp_renew_now;
 	int upnp_stop_wanted;
 	/* this app in the background (posix_app_in_background): its peers told,
@@ -3708,10 +3713,18 @@ static void *upnp_thread(void *unused)
 		/* (sooner than usual where the router gave a shorter lease) */
 		p2p.upnp_renew_interval = renew_seconds > 0 && (unsigned long)renew_seconds * 1000 < UPNP_RENEW_INTERVAL ?
 			(unsigned long)renew_seconds * 1000 : UPNP_RENEW_INTERVAL;
+		p2p.upnp_lease_time = p2p.upnp_time;
+		p2p.upnp_lease_seconds = posix_upnp_lease_seconds();
 	}
 	else if (!p2p.upnp_forwarded)
 	{
 		platform_log("Internet play: %s: %s", upnp_method_name(), error);
+	}
+	else
+	{
+		/* (the forwarding stays told to peers until its lease is over:
+		update_upnp) */
+		platform_log("Internet play: %s: the router did not renew the forwarding: %s", upnp_method_name(), error);
 	}
 	pthread_mutex_unlock(&p2p_lock);
 	return NULL;
@@ -3828,6 +3841,14 @@ static void update_upnp(void)
 				pthread_detach(thread);
 			return;
 		}
+	}
+	if (p2p.upnp_forwarded && p2p_lease_over(p2p_now(), p2p.upnp_lease_time, p2p.upnp_lease_seconds))
+	{
+		/* no renewal came through in the time the router gave the
+		forwarding, so it no longer leads here: it is not told to peers
+		anymore, and is asked for anew like one never made */
+		platform_log("Internet play: %s: the forwarding ran out without a renewal", upnp_method_name());
+		p2p.upnp_forwarded = 0;
 	}
 	if (p2p.upnp_forwarded)
 		ask = p2p.upnp_renew_now || elapsed(p2p.upnp_time, p2p.upnp_renew_interval ? p2p.upnp_renew_interval :

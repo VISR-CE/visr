@@ -1,0 +1,42 @@
+/*
+LEASE_PROBE.C
+
+When the router's forwarding of internet play is over (p2p_lease.h): a
+forwarding that was not renewed stops being told to peers once the time the
+router gave it has passed, and not before; a lease of unknown length never
+ends; the 32-bit millisecond clock may wrap in between.
+*/
+
+#include <assert.h>
+#include <stdio.h>
+
+#include "p2p_lease.h"
+
+int main(void)
+{
+	/* not before its time, and from its last millisecond on */
+	assert(!p2p_lease_over(1000, 1000, 120));
+	assert(!p2p_lease_over(1000 + 119999, 1000, 120));
+	assert(p2p_lease_over(1000 + 120000, 1000, 120));
+	assert(p2p_lease_over(1000 + 500000, 1000, 120));
+	assert(!p2p_lease_over(3599999, 0, 3600));
+	assert(p2p_lease_over(3600000, 0, 3600));
+	/* one second is a lease too */
+	assert(!p2p_lease_over(999, 0, 1));
+	assert(p2p_lease_over(1000, 0, 1));
+	/* unknown, negative, and longer than the clock counts: never over */
+	assert(!p2p_lease_over(0xFFFFFFF0ul, 0, 0));
+	assert(!p2p_lease_over(0xFFFFFFF0ul, 0, -1));
+	assert(!p2p_lease_over(0xFFFFFFF0ul, 0, P2P_LEASE_MAXIMUM_SECONDS + 1));
+	assert(!p2p_lease_over(0xFFFFFFF0ul, 0, 0x7fffffff));
+	/* the longest lease counted fits the clock */
+	assert(!p2p_lease_over((unsigned long)P2P_LEASE_MAXIMUM_SECONDS * 1000 - 1, 0, P2P_LEASE_MAXIMUM_SECONDS));
+	assert(p2p_lease_over((unsigned long)P2P_LEASE_MAXIMUM_SECONDS * 1000, 0, P2P_LEASE_MAXIMUM_SECONDS));
+	/* the clock wraps between the forwarding and now */
+	assert(!p2p_lease_over(0x00000010ul, 0xFFFFFFF0ul, 60));
+	assert(p2p_lease_over(60000 - 16, 0xFFFFFFF0ul, 60));
+	/* a clock wider than 32 bits counts the same */
+	assert(p2p_lease_over((unsigned long)0xFFFFFFF0u + 60016, 0xFFFFFFF0ul, 60));
+	printf("lease_probe: PASS\n");
+	return 0;
+}

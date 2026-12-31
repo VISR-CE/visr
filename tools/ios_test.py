@@ -666,6 +666,10 @@ probe('natpmp-router-probe', ['port/ios/tests/natpmp_router_probe.c', 'port/ios/
 # internet play's away notice (p2p_away.h): the packet an app in the background sends its peers and when a wait is up
 probe('away-probe', ['port/ios/tests/away_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/src'])
+# the router's forwarding of internet play (p2p_lease.h): one that was not renewed is over when the router's time is, and
+# p2p.c drops the address it told peers then, and logs a renewal that failed (the lines are required below)
+probe('lease-probe', ['port/ios/tests/lease_probe.c'],
+    includes=['port/linux/src'], sanitize=True, options=['-O2'])
 # the re-aim's one decision for a frame (turn_warp.h): nothing is left out of a frame a menu or the pause covers
 probe('turn-warp-frame-probe', ['port/ios/tests/turn_warp_frame_probe.c'],
     includes=['port/linux/src', 'port/runtime'], sanitize=True, options=['-O2'])
@@ -763,6 +767,11 @@ def required(path, *needles):
             raise SystemExit(f'{path}: missing `{needle}`')
 required('port/linux/src/p2p.c', '#include "p2p_away.h"', 'peer->away && p2p_away_wait_over(p2p_now(), peer->away_until)',
          '!peer->away && elapsed(peer->heard_time, PEER_TIMEOUT)', 'p2p_away_packet_make(inner, _packet_away, away, grace);')
+# the lease probe's call sites (lease-probe above)
+required('port/linux/src/p2p.c',
+    'if (p2p.upnp_forwarded && p2p_lease_over(p2p_now(), p2p.upnp_lease_time, p2p.upnp_lease_seconds))',
+    'p2p.upnp_lease_seconds = posix_upnp_lease_seconds();',
+    'the router did not renew the forwarding: %s')
 required('source/networking/network_server_manager.c',
          'if (network_game_server_client_machine_away(machine))\n\t\treturn FALSE;')
 required('source/networking/network_connection.c', '!network_connection_peer_away(connection))\n\t\t\t{')
