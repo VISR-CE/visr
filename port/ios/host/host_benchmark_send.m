@@ -252,7 +252,8 @@ static int upload(NSData *saved, NSString *record_name, double seconds, NSString
 
 
 /* sends the saved reports in turn until one fails or the time is up; the paths of those that were sent. A damaged one
-   is set aside, so it does not hold up the ones after it, now or the next time. */
+   is set aside, so it does not hold up the ones after it, now or the next time. One that cannot be read now is passed
+   over and stays pending: it may only be locked. */
 static NSArray<NSString *> *send_pending(NSArray<NSString *> *pending, double seconds, BOOL (^send)(NSData *data, NSString *name, double left)) {
     NSMutableArray *sent=[NSMutableArray array];
     CFAbsoluteTime deadline=CFAbsoluteTimeGetCurrent()+seconds;
@@ -260,7 +261,7 @@ static NSArray<NSString *> *send_pending(NSArray<NSString *> *pending, double se
         double left=deadline-CFAbsoluteTimeGetCurrent();
         if(left<=0)break;
         NSData *data=[NSData dataWithContentsOfFile:path];
-        if(!data)break;
+        if(!data){host_logf(HOST_LOG_INFO,"benchmark: a saved report cannot be read now; it is kept for later");continue;}
         if(!host_benchmark_outbox_sendable(data)) {
             BOOL noted=host_benchmark_outbox_set_aside(path,nil);
             host_logf(HOST_LOG_INFO,"benchmark: a saved report is damaged and cannot be sent%s",noted ? "; it is set aside" : "");

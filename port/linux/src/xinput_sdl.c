@@ -1665,25 +1665,6 @@ static SDL_Gamepad *port_gamepad(SDL_Gamepad *gamepads[PORT_COUNT], int count, i
 	return port < count ? gamepads[port] : NULL;
 }
 
-/* True when a real game controller is attached. Port 0 always has a handle
-for the keyboard and touch, so the menus cannot use input_has_gamepad(0). */
-int xinput_sdl_has_physical_gamepad(void)
-{
-	SDL_Gamepad *gamepads[PORT_COUNT];
-	int count = sdl_gamepads(gamepads), index;
-
-	/* iOS lists the simulator's keyboard and some phones' key devices as generic gamepads (sdl_gamepads
-	orders them last); only a recognized controller type counts as a real one */
-	for (index = 0; index < count; index++)
-	{
-		SDL_GamepadType type = gamepads[index] ? SDL_GetGamepadType(gamepads[index]) : SDL_GAMEPAD_TYPE_UNKNOWN;
-
-		if (type != SDL_GAMEPAD_TYPE_UNKNOWN && type != SDL_GAMEPAD_TYPE_STANDARD)
-			return 1;
-	}
-	return 0;
-}
-
 #ifdef HALO_IOS
 /* SDL sends an axis event for each change of a stick's value, so a stick held over keeps sending them as its value
 wavers. An axis counts when it crosses the dead zone, the rule a polled pad's controls follow
