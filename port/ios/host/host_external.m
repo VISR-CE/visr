@@ -1339,7 +1339,7 @@ static void external_commit_threaded_output(int allow_pause) {
             } else {
                 external_window.hidden=YES;playing_label.hidden=YES;
                 if(!candidate_screen){external_window=nil;offered=nil;first_low=-1;accepting_low=0;}
-                if(was_external && allow_pause)host_ios_touch_pause();
+                if(was_external && allow_pause)host_lifecycle_pause_request();
             }
         } else session_state.pending=1;
 #else
@@ -1414,6 +1414,7 @@ static void external_commit_threaded(int allow_pause) {
 #endif
 }
 void host_external_commit(int allow_pause) {
+    host_lifecycle_pause_frame(allow_pause);
     if(host_game_thread_enabled()){external_commit_threaded(allow_pause);return;}
     (void)allow_pause;
     /* (a benchmark display variant's built-in output cap, before the frame's first draw) */
@@ -1502,9 +1503,9 @@ void host_external_commit(int allow_pause) {
             host_main_sync(^{ external_window.hidden=YES; });
             if(!candidate_screen) {external_window=nil;offered=nil;first_low=-1;accepting_low=0;}
             host_main_sync(^{ playing_label.hidden=YES; });
-            if(was_external && allow_pause)host_ios_touch_pause();
+            int paused=was_external && allow_pause && host_lifecycle_pause_request();
             host_logf(HOST_LOG_INFO,"external display: disconnected; the game is back on this device%s",
-                was_external&&allow_pause?", paused":"");
+                paused?", paused":"");
         }
     }
 #endif

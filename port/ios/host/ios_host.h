@@ -115,6 +115,10 @@ the game holds at its next Present until the app is back, since iOS ends an
 app that submits GPU work in the background and a closed visionOS window only
 backgrounds the app */
 void host_lifecycle_install(void);
+/* The pause for a player taken away from a game (host_auto_pause.h): the game reports each
+   frame whether Start would pause, and a request presses Start at most once per pause. */
+void host_lifecycle_pause_frame(int allow_pause);
+int host_lifecycle_pause_request(void);
 /* before_waiting (may be NULL): runs once when the hold is about to wait (with the encode thread, the queue's drain,
 so the frame's records reach the GPU before the wait and not during it) */
 void host_lifecycle_hold(void (*before_waiting)(void));
