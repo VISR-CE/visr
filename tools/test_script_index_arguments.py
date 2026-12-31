@@ -8,8 +8,8 @@ The compiler only writes the index of a name it found, so only a damaged map hol
 an effect, an animation graph) comes from the map the same way.
 
 A function that answers such a value itself keeps its answer: those types pass through here, and so does a value of an
-enumeration (a team, an AI state, an actor type, a HUD corner). `test_script_answers_for_no_element.py` and
-`test_script_values_past_their_enumeration.py` cover the functions.
+enumeration (a team, an AI state, an actor type, a HUD corner) or an AI reference. `test_script_answers_for_no_element.py`,
+`test_script_values_past_their_enumeration.py` and `test_script_ai_references.py` cover the functions.
 
 The probe runs the real `hs_macro_function_evaluate` of `source/hs/hs_runtime.c`, which every script function gets its
 arguments from, over a scenario with two elements in each block.
@@ -25,7 +25,6 @@ from probekit import cc, source as probe_source
 
 RUNTIME = "source/hs/hs_runtime.c"
 HS_HEADER = "source/hs/hs.h"
-AI = "source/ai/ai_script.c"
 
 INDEX_TYPES = ("cutscene_flag", "cutscene_title", "starting_profile")
 # the functions of these answer an index outside the block themselves, so every value reaches them
@@ -51,7 +50,6 @@ struct scenario
         recorded_animations, device_groups, ai_command_lists, starting_profiles, ai_conversations,
         ai_encounters;
 };
-struct encounter_definition { struct tag_block platoons, squads; };
 static struct scenario scenario;
 static boolean scenario_loaded;
 static int scenario_asked;
@@ -132,24 +130,15 @@ static void expect(char const *what, int got, int wanted)
     if (got != wanted) { printf("%s: %s\n", what, wanted ? "the call was skipped" : "the call ran"); exit(1); }
 }
 
-/* a script's reference to an encounter, or to a platoon or squad of one */
-static long ai(int kind, int member, int encounter)
-{
-    return (long)(int)((unsigned)kind << 30 | (unsigned)member << 16 | (unsigned)encounter);
-}
-
 int main(int argc, char **argv)
 {
     static short const types[] = { INDEX_TYPES };
     static short const answered[] = { ANSWERED_TYPES };
     struct tag_block *blocks = (struct tag_block *)&scenario;
-    /* the first encounter has one platoon and three squads, the second none */
-    static struct encounter_definition encounters[2] = { { { 1, NULL }, { 3, NULL } } };
     unsigned index;
 
     (void)argc;
     for (index = 0; index < sizeof(scenario) / sizeof(struct tag_block); index++) blocks[index].count = 2;
-    scenario.ai_encounters.address = encounters;
     scenario_loaded = TRUE;
     values_ready = TRUE;
     if (strcmp(argv[1], "valid") == 0)
@@ -159,10 +148,6 @@ int main(int argc, char **argv)
             expect("first element", call(types[index], 0), 1);
             expect("last element", call(types[index], 1), 1);
         }
-        expect("no AI", call(_hs_type_ai, NONE), 1);
-        expect("an encounter", call(_hs_type_ai, ai(_ai_reference_type_encounter, 0, 1)), 1);
-        expect("a platoon", call(_hs_type_ai, ai(_ai_reference_type_platoon, 0, 0)), 1);
-        expect("a squad", call(_hs_type_ai, ai(_ai_reference_type_squad, 2, 0)), 1);
         for (index = _hs_type_enum_game_difficulty; index <= _hs_type_enum_hud_corner; index++)
         {
             expect("a value of an enumeration", call((short)index, 0), 1);
@@ -207,15 +192,9 @@ int main(int argc, char **argv)
             expect("a tag the map does not have", call((short)index, 0x65660002), 0);
             if (index != _hs_type_effect) expect("a tag of another kind", call((short)index, EFFECT_TAG), 0);
         }
-        expect("an encounter past the block", call(_hs_type_ai, ai(_ai_reference_type_encounter, 0, 2)), 0);
-        expect("an encounter far past it", call(_hs_type_ai, ai(_ai_reference_type_encounter, 0, 0xffff)), 0);
-        expect("a platoon past its encounter's", call(_hs_type_ai, ai(_ai_reference_type_platoon, 1, 0)), 0);
-        expect("a squad past its encounter's", call(_hs_type_ai, ai(_ai_reference_type_squad, 3, 0)), 0);
-        expect("a squad of an encounter without any", call(_hs_type_ai, ai(_ai_reference_type_squad, 0, 1)), 0);
-        expect("a squad of no encounter", call(_hs_type_ai, ai(_ai_reference_type_squad, 0, 2)), 0);
-        expect("no kind of reference", call(_hs_type_ai, ai(3, 0, 0)), 0);
+        expect("no AI", call(_hs_type_ai, NONE), 1);
+        expect("an encounter past the block", call(_hs_type_ai, 2), 1);
         scenario_loaded = FALSE;
-        expect("an encounter without a scenario", call(_hs_type_ai, 0), 0);
         expect("no scenario", call(types[0], 0), 0);
     }
     return 0;
@@ -226,7 +205,6 @@ int main(int argc, char **argv)
 def probe() -> str:
     runtime = probe_source.read(RUNTIME)
     checked = [name for name in ("hs_scenario_index_argument_valid",) if probe_source.defined_in(runtime, name)]
-    ai_checked = [name for name in ("ai_index_valid",) if probe_source.defined_in(probe_source.read(AI), name)]
     types = ", ".join(f"_hs_type_{name}" for name in INDEX_TYPES)
     answered = ", ".join(f"_hs_type_{name}" for name in ANSWERED_TYPES)
     return "\n".join((
@@ -236,8 +214,6 @@ def probe() -> str:
         "#define HS_TYPE_IS_TAG_REFERENCE(type) ((type)>=_hs_type_sound && (type)<=_hs_type_object_definition)",
         TAG_TABLE,
         STORE,
-        probe_source.enumeration(AI, "_ai_reference_type_encounter"),
-        *(probe_source.function(AI, name) for name in ai_checked),
         *(probe_source.function(RUNTIME, name) for name in (*checked, "hs_macro_function_evaluate")),
         f"#define INDEX_TYPES {types}",
         f"#define ANSWERED_TYPES {answered}",

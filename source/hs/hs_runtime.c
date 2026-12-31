@@ -2138,23 +2138,19 @@ static boolean hs_scenario_index_argument_valid(
 	{
 	/* only the types whose functions halt on an index they do not have. A
 	trigger volume, a camera point, a recorded animation, a device group, a
-	command list and a conversation are not here: their functions answer an
+	command list, a conversation and an AI are not here: their functions answer an
 	index outside the block themselves, some of them with another value than
 	the type's default (the line of no conversation is 999), and no camera
 	point is how a script gives the visible area back to the camera. */
 	case _hs_type_cutscene_flag: block_offset = offsetof(struct scenario, cutscene_flags); break;
 	case _hs_type_cutscene_title: block_offset = offsetof(struct scenario, cutscene_chapter_titles); break;
 	case _hs_type_starting_profile: block_offset = offsetof(struct scenario, starting_profiles); break;
-	/* a script may name no AI, and each function answers that itself */
-	case _hs_type_ai: if (value == NONE) return TRUE; block_offset = offsetof(struct scenario, ai_encounters); break;
 	default: return TRUE;
 	}
 
 	/* only a type that indexes a scenario block asks for the scenario */
 	scenario = global_scenario_try_and_get();
 	if (!scenario) return FALSE;
-	/* an AI reference packs a squad or platoon above its encounter */
-	if (type == _hs_type_ai) return ai_index_valid(value, scenario);
 	block = (struct tag_block const *)((byte const *)scenario + block_offset);
 
 	return index>=0 && index<block->count;
