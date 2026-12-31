@@ -25,6 +25,7 @@ to read the eyes' poses and presents it full view. */
 #include "host_stereo_entry.h"
 #include "host.h"
 #include "ios_host.h"
+#include "host_auto_pause.h"
 #include "host_main_thread.h"
 #include "host_game_thread.h"
 #include "host_renderer_latch.h"
@@ -528,6 +529,8 @@ static void layer_pause_tell(void)
 		return;
 	told = now;
 	atomic_store(&layer_pause_holds, !atomic_load(&in_network_game));
+	/* the headset came off, or the system took the room: a local game is paused when it is back */
+	host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS);
 	host_lifecycle_layer_paused();
 }
 
