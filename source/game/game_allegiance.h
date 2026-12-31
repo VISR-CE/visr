@@ -70,4 +70,9 @@ boolean game_allegiance_incident(
 
 extern char const *global_game_team_names[];
 
+/* port: a team's name for a debug message. A script can give an encounter a
+team outside the table. */
+char const *game_team_get_name(
+	short team_index);
+
 #endif // __GAME_ALLEGIANCE_H

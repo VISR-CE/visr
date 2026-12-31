@@ -4,12 +4,12 @@
 The class: a map's compiled scripts are data the map supplies. An argument of a type that names a scenario element (a
 cutscene flag, a trigger volume, a chapter title, a recorded animation, a device group, a command list, a starting
 profile, a conversation, a camera point) is an index into a scenario block, and the functions read the block with it.
-The compiler only writes the index of a name it found, so only a damaged map holds one outside its block. A value of an
-enumeration (a team, an AI state, an actor type, a HUD corner) comes from the map the same way, and so does a tag (a
-sound, an effect, an animation graph).
+The compiler only writes the index of a name it found, so only a damaged map holds one outside its block. A tag (a sound,
+an effect, an animation graph) comes from the map the same way.
 
-A function that answers such a value itself keeps its answer: those types pass through here, and
-`test_script_answers_for_no_element.py` covers the functions.
+A function that answers such a value itself keeps its answer: those types pass through here, and so does a value of an
+enumeration (a team, an AI state, an actor type, a HUD corner). `test_script_answers_for_no_element.py` and
+`test_script_values_past_their_enumeration.py` cover the functions.
 
 The probe runs the real `hs_macro_function_evaluate` of `source/hs/hs_runtime.c`, which every script function gets its
 arguments from, over a scenario with two elements in each block.
@@ -100,11 +100,6 @@ static long returned;
 void hs_return(long thread_index, long value) { (void)thread_index; returns++; returned = value; }
 '''
 
-ENUM_TABLE = r'''
-struct hs_enum_definition const hs_enum_table[] = { { 4, 0, NULL }, { 10, 0, NULL }, { 12, 0, NULL }, { 16, 0, NULL },
-    { 5, 0, NULL } };
-'''
-
 TAG_TABLE = r'''
 tag const hs_tag_reference_type_group_tags[] = { 'snd!', 'effe', 'jpt!', 'lsnd', 'antr', 'actv', 'jpt!', 'obje' };
 '''
@@ -170,8 +165,7 @@ int main(int argc, char **argv)
         expect("a squad", call(_hs_type_ai, ai(_ai_reference_type_squad, 2, 0)), 1);
         for (index = _hs_type_enum_game_difficulty; index <= _hs_type_enum_hud_corner; index++)
         {
-            expect("first value", call((short)index, 0), 1);
-            expect("last value", call((short)index, hs_enum_table[index - _hs_type_enum_game_difficulty].count - 1), 1);
+            expect("a value of an enumeration", call((short)index, 0), 1);
         }
         expect("an effect", call(_hs_type_effect, EFFECT_TAG), 1);
         /* a number is not an index, whatever it holds, and checking it does not ask for the scenario: most
@@ -204,10 +198,8 @@ int main(int argc, char **argv)
         }
         for (index = _hs_type_enum_game_difficulty; index <= _hs_type_enum_hud_corner; index++)
         {
-            expect("past the values",
-                call((short)index, hs_enum_table[index - _hs_type_enum_game_difficulty].count), 0);
-            expect("no value", call((short)index, NONE), 0);
-            expect("far past the values", call((short)index, 0x7fff), 0);
+            expect("no value of an enumeration", call((short)index, NONE), 1);
+            expect("far past the values of an enumeration", call((short)index, 0x7fff), 1);
         }
         for (index = _hs_type_sound; index <= _hs_type_object_definition; index++)
         {
@@ -241,10 +233,7 @@ def probe() -> str:
         PRELUDE,
         probe_source.enumeration(HS_HEADER, "_hs_type_trigger_volume"),
         probe_source.structure(HS_HEADER, "hs_function_definition"),
-        probe_source.structure(HS_HEADER, "hs_enum_definition"),
-        "#define HS_TYPE_IS_ENUM(type) ((type)>=_hs_type_enum_game_difficulty && (type)<=_hs_type_enum_hud_corner)",
         "#define HS_TYPE_IS_TAG_REFERENCE(type) ((type)>=_hs_type_sound && (type)<=_hs_type_object_definition)",
-        ENUM_TABLE,
         TAG_TABLE,
         STORE,
         probe_source.enumeration(AI, "_ai_reference_type_encounter"),
