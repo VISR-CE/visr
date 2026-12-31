@@ -65,34 +65,35 @@ static inline const char *anti_aliasing_name(struct anti_aliasing_choice choice)
 	return anti_aliasing_names[0].name;
 }
 
-/* What runs. asked: the setting in force. device_choice: the device's own value without the player's (config_default).
-most_samples: the GPU's (gpu_capabilities.max_samples, 1 without multisampling). failed: a bit (1 << method) for each
-pass whose programs could not be made.
+/* What runs. asked: the setting in force. device_choice: the value the device's own profile gives, or NULL when it says
+nothing. most_samples: the GPU's (gpu_capabilities.max_samples, 1 without multisampling). failed: a bit (1 << method)
+for each pass whose programs could not be made.
 
-Anything but off runs as asked or as the nearest thing the GPU has, never as nothing while a pass is left:
+Anything but off runs as asked or as the nearest thing the device should run:
 - multisampling with too many samples takes the most the GPU has;
-- multisampling on a GPU without it takes the pass the device's profile chose, whose cost was measured there, or else
-  FXAA, the cheaper of the two (a profile that leaves antialiasing off does not overrule a player who asked for it);
-- SMAA that cannot be made takes FXAA. */
+- multisampling on a GPU without it, and SMAA that cannot be made, take the profile's choice, whose cost was measured
+  there: its pass, or off, because a profile that turns antialiasing off found that the device cannot afford one;
+- where the profile says nothing, or its choice cannot run either, they take FXAA, the cheapest pass;
+- FXAA that cannot be made is off. */
 static inline struct anti_aliasing_choice anti_aliasing_choose(const char *asked, const char *device_choice,
 	uint32_t most_samples, unsigned int failed)
 {
 	struct anti_aliasing_choice choice = anti_aliasing_named(asked);
 
-	if (choice.method == _anti_aliasing_msaa)
+	if (choice.method == _anti_aliasing_msaa && most_samples >= 2)
 	{
-		if (most_samples >= 2)
-		{
-			if (choice.samples > most_samples)
-				choice.samples = most_samples;
-			return choice;
-		}
-		choice = anti_aliasing_named(device_choice);
-		if (choice.method != _anti_aliasing_smaa)
+		if (choice.samples > most_samples)
+			choice.samples = most_samples;
+		return choice;
+	}
+	if (choice.method == _anti_aliasing_msaa ||
+		(choice.method == _anti_aliasing_smaa && failed & 1u << _anti_aliasing_smaa))
+	{
+		choice = anti_aliasing_named(device_choice ? device_choice : "fxaa");
+		if (choice.method == _anti_aliasing_msaa ||
+			(choice.method == _anti_aliasing_smaa && failed & 1u << _anti_aliasing_smaa))
 			choice = anti_aliasing_named("fxaa");
 	}
-	if (choice.method == _anti_aliasing_smaa && failed & 1u << _anti_aliasing_smaa)
-		choice = anti_aliasing_named("fxaa");
 	if (choice.method == _anti_aliasing_fxaa && failed & 1u << _anti_aliasing_fxaa)
 		choice = anti_aliasing_named("off");
 	return choice;

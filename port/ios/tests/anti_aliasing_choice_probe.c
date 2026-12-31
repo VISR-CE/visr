@@ -40,6 +40,7 @@ static uint32_t anti_aliasing_samples;
 static unsigned int anti_aliasing_failed;
 static unsigned long anti_aliasing_pass_count;
 
+/* the profile's value, NULL when it says nothing */
 static const char *stored, *profile;
 /* the passes (1 << method) whose programs cannot be made */
 static unsigned int broken;
@@ -58,12 +59,19 @@ static void config_scene_string(const char *name, int scene, char *text, size_t 
 	snprintf(text, size, "%s", stored);
 }
 
-/* fake: the profile value under test */
+/* fake: the profile value under test, or the setting's own default */
 static int config_default(const char *name, char *text, size_t size)
 {
 	(void)name;
-	snprintf(text, size, "%s", profile);
+	snprintf(text, size, "%s", profile ? profile : "off");
 	return 1;
+}
+
+/* fake: whether the profile under test gives a value */
+int config_profile_sets(const char *name)
+{
+	(void)name;
+	return profile != NULL;
 }
 
 /* fake: captures log lines the probe reads back */
@@ -99,7 +107,8 @@ static void expect(const char *gpu, const char *expected)
 	if (strcmp(drawn, expected) || !wired)
 	{
 		fprintf(stderr, "%s: \"%s\" with a profile of \"%s\" runs %s (method %d, %u samples, ready %d), not %s\n", gpu,
-			stored, profile, drawn, anti_aliasing_method, (unsigned)anti_aliasing_samples, anti_aliasing_ready, expected);
+			stored, profile ? profile : "(nothing)", drawn, anti_aliasing_method, (unsigned)anti_aliasing_samples,
+			anti_aliasing_ready, expected);
 		failures++;
 	}
 }
@@ -117,7 +126,9 @@ static void choose(const char *setting, const char *device_choice)
 static void gpu(int family, int mac, uint8_t most)
 {
 	static const char *const asked[] = { "off", "fxaa", "smaa", "msaa2x", "msaa4x", "msaa8x" };
-	static const char *const profiles[] = { "off", "fxaa", "smaa" };
+	static const char *const profiles[] = { NULL, "off", "fxaa", "smaa", "msaa4x" };
+	/* what each of those profiles falls back to */
+	static const char *const fallbacks[] = { "fxaa", "off", "fxaa", "smaa", "fxaa" };
 	struct metal_gate_facts facts = { 0 };
 	int multisampling = family >= 5 || mac;
 	char name[32];
@@ -137,7 +148,7 @@ static void gpu(int family, int mac, uint8_t most)
 			if (index >= 3)
 			{
 				if (!multisampling)
-					expected = other == 2 ? "smaa" : "fxaa";
+					expected = fallbacks[other];
 				else if (index == 5 && most == 4)
 					expected = "msaa4x";
 			}
@@ -160,12 +171,15 @@ static void gpu(int family, int mac, uint8_t most)
 	expect(name, "off");
 	/* a pass that cannot be made hands over to the next one */
 	broken = 1u << _anti_aliasing_smaa;
-	choose("smaa", "off");
-	expect(name, "fxaa");
+	for (other = 0; other < sizeof(profiles) / sizeof(profiles[0]); other++)
+	{
+		choose("smaa", profiles[other]);
+		expect(name, other == 1 ? "off" : "fxaa");
+	}
 	choose("msaa4x", "smaa");
 	expect(name, multisampling ? "msaa4x" : "fxaa");
 	broken |= 1u << _anti_aliasing_fxaa;
-	choose("smaa", "off");
+	choose("smaa", NULL);
 	expect(name, "off");
 	/* and is tried again the next time it is asked for */
 	broken = 0;

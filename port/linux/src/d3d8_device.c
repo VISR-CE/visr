@@ -3088,14 +3088,17 @@ static BOOL anti_aliasing_make(int method)
 /* the passes (1 << method) whose programs could not be made */
 static unsigned int anti_aliasing_failed;
 
-/* what this GPU runs for the text asked for */
+/* what this GPU runs for the text asked for. The profile's value is its
+[display] one: a [variable.display] or [external.display] value would not be
+seen here, and no profile gives one for this setting */
 static struct anti_aliasing_choice anti_aliasing_chosen(const char *asked)
 {
 	char device_choice[32];
+	int profile_says = config_profile_sets("display.anti_aliasing") &&
+		config_default("display.anti_aliasing", device_choice, sizeof(device_choice));
 
-	if (!config_default("display.anti_aliasing", device_choice, sizeof(device_choice)))
-		snprintf(device_choice, sizeof(device_choice), "off");
-	return anti_aliasing_choose(asked, device_choice, device_capabilities.max_samples, anti_aliasing_failed);
+	return anti_aliasing_choose(asked, profile_says ? device_choice : NULL, device_capabilities.max_samples,
+		anti_aliasing_failed);
 }
 
 /* what the GPU runs for the text asked for (anti_aliasing_chosen), and its

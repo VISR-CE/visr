@@ -6,6 +6,7 @@ the Metal gate.
 """
 import pathlib
 import subprocess
+import tomllib
 
 import pytest
 
@@ -26,3 +27,9 @@ def test_every_family_antialiases_when_asked_to(tmp_path):
              includes=[tmp_path, ROOT / "port/ios/host", ROOT / "port/linux/src"], options=["-O1"])
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_a_device_measured_too_slow_for_a_pass_says_so_in_its_profile():
+    """A comment is not a value: only a profile that gives "off" keeps the fallback off."""
+    profile = tomllib.loads((ROOT / "profiles/apple-tv-hd.toml").read_text())
+    assert profile["display"]["anti_aliasing"] == "off"
