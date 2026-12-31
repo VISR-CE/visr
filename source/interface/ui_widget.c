@@ -7535,6 +7535,12 @@ static boolean ui_mouse_click_pending = FALSE;
 static short ui_mouse_hover_x, ui_mouse_hover_y;
 static boolean ui_mouse_hover_dragging;
 static short ui_mouse_click_x, ui_mouse_click_y;
+
+/* the touch in progress, and the widget under it that had the focus before it
+came down: a drag and a hold move the focus, so by the lift the row under the
+finger is always focused and cannot say whether this tap is the first */
+static boolean ui_touch_pressing;
+static struct widget_instance *ui_touch_chosen_widget;
 /* port: the pointer's last hover x in menu units, so a screen with two side-by-side lists (the lobby roster) can tell
 which one the wheel is over */
 short ui_widget_port_pointer_x(void)
@@ -7562,6 +7568,8 @@ static void ui_mouse_forget_targets(
 	ui_mouse_press_count = 0;
 	ui_mouse_hover_pending = FALSE;
 	ui_mouse_click_pending = FALSE;
+	ui_touch_pressing = FALSE;
+	ui_touch_chosen_widget = NULL;
 	ui_touch_back_seen = FALSE;
 	ui_touch_back_generic = FALSE;
 	ui_touch_back_scope = FALSE;
@@ -9539,6 +9547,24 @@ static void ui_mouse_give_focus(
 	return;
 }
 
+/* a finger coming down: what it lands on, if that was focused already */
+static void ui_touch_note_press(
+	struct halo_ui_pointer const *pointer)
+{
+	boolean finger = ui_pointer_is_finger();
+
+	if (finger && !ui_touch_pressing && (pointer->down || pointer->left_clicks))
+	{
+		struct ui_mouse_target *target = pointer->left_clicks ?
+			ui_mouse_target_at(pointer->click_x, pointer->click_y) :
+			ui_mouse_target_at(pointer->x, pointer->y);
+
+		ui_touch_chosen_widget = target && target->widget &&
+			ui_mouse_widget_has_focus(target->widget) ? target->widget : NULL;
+	}
+	ui_touch_pressing = finger && pointer->down;
+}
+
 /* the d-pad buttons that step a widget back and forward */
 static void ui_mouse_list_directions(
 	struct widget_instance *widget,
@@ -10194,6 +10220,8 @@ static void ui_widgets_process_mouse(
 		}
 		ui_carousel_capture = NULL;
 		ui_carousel_pointer_was_down = FALSE;
+		ui_touch_pressing = FALSE;
+		ui_touch_chosen_widget = NULL;
 		ui_mouse_radius = 0;
 		ui_mouse_press_count = 0;
 		ui_mouse_hover_pending = FALSE;
@@ -10202,12 +10230,14 @@ static void ui_widgets_process_mouse(
 	else
 	{
 		halo_menu_pointer_activity(&pointer);
+		ui_mouse_radius = pointer.radius;
+		/* (before anything below moves the focus) */
+		ui_touch_note_press(&pointer);
 		if (ui_dropdown_process_pointer(&pointer))
 		{
 			ui_mouse_hover_pending = ui_mouse_click_pending = FALSE;
 			goto post_pointer_presses;
 		}
-		ui_mouse_radius = pointer.radius;
 		if (ui_slider_process_pointer(&pointer))
 		{
 			ui_mouse_hover_pending = ui_mouse_click_pending = FALSE;
@@ -10533,9 +10563,11 @@ static void ui_widgets_process_mouse(
 					/* (a selection list's row: chosen by a click, used by
 					a click on it chosen) */
 					if (ui_mouse_selection_row(target->widget) && target->widget->parent &&
-						target->widget->parent->focused_child != target->widget)
+						(ui_pointer_is_finger() ? ui_touch_chosen_widget != target->widget :
+						target->widget->parent->focused_child != target->widget))
 					{
-						halo_ui_pointer_feedback(1);
+						if (!ui_mouse_widget_has_focus(target->widget))
+							halo_ui_pointer_feedback(1);
 						ui_mouse_give_focus(target->widget);
 						break;
 					}

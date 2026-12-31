@@ -565,6 +565,8 @@ static int ui_dropdown_selection, ui_slider_selection, ui_mouse_press_count;
 static void *ui_slider_widget;
 static real ui_mouse_radius;
 static boolean ui_slider_was_held, ui_mouse_menu_drawn, ui_carousel_pointer_was_down, ui_mouse_hover_pending, ui_mouse_click_pending;
+static boolean ui_touch_pressing;
+static void *ui_touch_chosen_widget;
 static boolean halo_ui_menus_hear_input(void) { return hears; }
 static boolean virtual_keyboard_active(void) { return keyboard; }
 static boolean ui_mouse_menus_active(void) { return TRUE; }
@@ -582,11 +584,13 @@ static void event_manager_flush(void) { flushed++; }
         taken = flushed = went_on = 0;
         ui_mouse_hover_pending = ui_mouse_click_pending = ui_slider_was_held = TRUE;
         ui_mouse_press_count = 2; ui_carousel_capture = &dragged;
+        ui_touch_pressing = TRUE; ui_touch_chosen_widget = &dragged;
         process_mouse();
         CHECK(taken == (hears && moved && !keyboard));
         /* a press or a drag begun before it is dropped, not kept for when the menus hear again */
         if (!hears) CHECK(!ui_mouse_hover_pending && !ui_mouse_click_pending && !ui_slider_was_held && !ui_mouse_press_count);
         if (!hears) CHECK(!ui_carousel_capture && !dragged.drag);
+        if (!hears) CHECK(!ui_touch_pressing && !ui_touch_chosen_widget);
         process_widgets();
         CHECK(flushed == !hears && went_on == hears);
     }
