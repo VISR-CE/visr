@@ -99,6 +99,7 @@ APPLE_FILES = (
     "test_linux_strict.py",
     "test_log_private_text.py",
     "test_look_hold.py",
+    "test_macos_pause.py",
     "test_menu_build_number.py",
     "test_menu_delete.py",
     "test_menu_input_switch.py",
@@ -113,8 +114,10 @@ APPLE_FILES = (
     "test_secondary_drawables.py",
     "test_settings_profile_prompt.py",
     "test_sim_experiments.py",
+    "test_spatial_second_controller.py",
     "test_test_input_exit.py",
     "test_theater_frame_finished.py",
+    "test_theater_window_returns.py",
     "test_traced_shadows.py",
     "test_tv_upload.py",
 )
