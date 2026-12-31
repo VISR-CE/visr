@@ -704,6 +704,7 @@ long ui_redraw_touch_target_units(void);
 #include "halo_menu_screen.h"
 #include "halo_ui_surface.h" /* port: which display a view is on, and a closed Duo */
 #include "hud_clear.h"
+#include "input_hold.h" /* port: a press a menu took does not also act on the scores under it */
 #include "../../port/linux/include/halo_development_hooks.h"
 #include "../../port/runtime/include/halo_ui_carousel.h" /* shared with the host and probes; not on the guest include path */
 #include "../../port/runtime/include/halo_ui_map_art.h"
@@ -8563,26 +8564,33 @@ boolean ui_widget_port_postgame_pressed(
 	return TRUE;
 }
 
-/* port: whether the scores after a game may act on the pads' buttons. A menu over them (a dialog, the pause menu, the
-keyboard) takes the buttons, and the press that closed it is still down when the scores read the pads next, so they
-wait until every button is up again. input_hold.h is not this latch: it gives a button that was down before the screen
-back to the player's controls, and here that button would leave the scores. */
-static boolean ui_postgame_buttons_covered = FALSE;
+/* port: the pads' buttons as the scores after a game may read them (down: a row of bytes, one a button). A menu over the
+scores (a dialog, the pause menu, the keyboard) takes the buttons, and the press that closed it is still down when the
+scores read the pads next, so what was down under the menu reads as up until it is let go of (input_hold.h). FALSE while
+a menu is up. */
+static struct input_hold ui_postgame_hold;
+
+static boolean ui_widget_port_postgame_covered(
+	void)
+{
+	return ui_widgets_active() || virtual_keyboard_active();
+}
 
 static void ui_widget_port_postgame_note_cover(
 	void)
 {
-	if (ui_widgets_active() || virtual_keyboard_active())
-		ui_postgame_buttons_covered = TRUE;
+	if (ui_widget_port_postgame_covered())
+		input_hold_note_cover(&ui_postgame_hold);
 }
 
 boolean ui_widget_port_postgame_takes_buttons(
-	boolean any_down)
+	unsigned char *down,
+	int count)
 {
-	if (!any_down)
-		ui_postgame_buttons_covered = FALSE;
-	ui_widget_port_postgame_note_cover();
-	return !ui_postgame_buttons_covered;
+	boolean covered = ui_widget_port_postgame_covered();
+
+	input_hold_under(&ui_postgame_hold, down, count, covered);
+	return !covered;
 }
 
 /* port: whether this screen's back action goes to another menu screen, the only case the touch BACK chevron (and the
