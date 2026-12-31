@@ -1573,7 +1573,9 @@ boolean network_game_server_handle_datagram(
 							struct network_game_server_client_machine *client_machine =
 								network_game_server_get_client_machine_at_address(server, source_address);
 
-							if (client_machine)
+							if (!client_machine)
+								network_game_server_unmatched_update_heard(server, source_address);
+							else
 							{
 								struct message_client_game_update game_update;
 
