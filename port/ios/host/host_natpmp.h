@@ -23,6 +23,7 @@ enum
 	/* a mapping's lifetime asked for, in seconds (p2p.c renews it after
 	half an hour) */
 	NATPMP_LIFETIME = 3600,
+	NATPMP_RENEW_FLOOR = 60,
 	/* NAT-PMP's result codes (RFC 6886 3.5) */
 	NATPMP_SUCCESS = 0,
 	NATPMP_UNSUPPORTED_VERSION = 1,
@@ -81,6 +82,13 @@ int pcp_map_response(const unsigned char *packet, int size, const unsigned char 
 internet: private, a provider's shared range (100.64.0.0/10), loopback,
 link-local, multicast, reserved or none at all */
 int natpmp_address_is_private(uint32_t address);
+
+/* Seconds after which to ask again for a mapping the router gave for lifetime
+seconds: half of it, and no sooner than NATPMP_RENEW_FLOOR, so that a router
+answering with a lifetime of a second or two cannot have this machine ask it
+without pause; 0 (the caller's usual interval) for no lifetime at all or one of
+an hour or longer. */
+int natpmp_renew_seconds(uint32_t lifetime);
 
 /* a result code in words, for the log */
 const char *natpmp_result_text(int result);
