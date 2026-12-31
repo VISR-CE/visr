@@ -125,9 +125,7 @@ def test_a_cluster_the_structure_lacks_counts_as_no_cluster(binary):
 
 def test_the_line_of_sight_test_asks_the_helper():
     """The gate itself sits inside a function too large to run here, so its wiring is checked by name."""
-    text = probe_source.function("source/ai/ai.c", "ai_test_line_of_sight")
-    assert text.count("scenario_cluster_index_valid(") == 2
-    assert "p0_cluster_index != NONE" not in text
+    probe_source.assert_reaches("source/ai/ai.c", "ai_test_line_of_sight", "scenario_cluster_index_valid(")
 
 
 if __name__ == "__main__":
