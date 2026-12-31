@@ -17,12 +17,12 @@ from probe_timeouts import PROBE_RUN_SECONDS  # noqa: E402
 from probekit import cc, source  # noqa: E402
 
 THEATER = ROOT / 'port/ios/host/host_theater.m'
+HOST_MAIN = ROOT / 'port/ios/host/host_main.m'
 FUNCTIONS = ('window_adopt', 'scenes_close', 'scene_is_window', 'window_scene_arrived', 'window_scene_watch', 'window_park', 'vr_open_or_opening',
-             'window_refused', 'window_wait_start', 'window_request', 'window_unpark', 'answer_wait_tick', 'answer_wait',
+             'answer_wait_tick', 'answer_wait', 'window_wait_start', 'window_request', 'window_unpark',
              'space_open_over', 'space_attached', 'space_open', 'host_theater_open_failed')
 PRELUDE = r'''
 #import <Foundation/Foundation.h>
-#include <errno.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
@@ -98,8 +98,8 @@ PRELUDE = r'''
 - (void)requestSceneSessionActivation:(id)session userActivity:(id)activity options:(id)options
     errorHandler:(void (^)(NSError *))handler { self.requests++; self.refused = handler; }
 @end
-#define WINDOW_ANSWER_SECONDS 0.4
 #define ANSWER_TICK_SECONDS 0.1
+#define WINDOW_ANSWER_TICKS 4
 #define SPACE_ANSWER_TICKS 4
 static _Atomic int renderer_open, space_opening, opening_enters;
 static unsigned window_wait, opening_wait;
@@ -120,7 +120,7 @@ static UIWindow *sdl_window(void) { return game_window; }
 /* fake: hides the window under VR */
 static void window_hidden(BOOL hidden) { game_window.hidden = hidden; }
 /* fake: counts, where the real one ends the game */
-static void host_exit(int code) { quits++; }
+static void host_game_quit(const char *why) { quits++; }
 /* fake: no log */
 static void host_logf(int level, const char *format, ...) { }
 /* fake: no extra scene */
@@ -163,7 +163,7 @@ static int reaches(const int *count_of_quits, int want)
 }
 static void waits(double count)
 {
-	[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:count * WINDOW_ANSWER_SECONDS]];
+	[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:count * WINDOW_ANSWER_TICKS * ANSWER_TICK_SECONDS]];
 }
 static void vr_opens(void) { atomic_store(&renderer_open, 1); atomic_store(&space_opening, 0); window_park(); }
 static void vr_closes(void) { atomic_store(&renderer_open, 0); window_hidden(NO); window_unpark(); }
@@ -238,7 +238,8 @@ int main(int argc, char **argv)
 		{
 			vr_opens();
 			app.refused([NSError errorWithDomain:@"x" code:1 userInfo:nil]);
-			bad |= check(!quits, "the game goes on in VR");
+			waits(2.5);
+			bad |= check(!quits && app.requests == 1, "the game goes on in VR, and no window is asked for");
 			vr_closes();
 			bad |= check(app.requests == 2, "leaving VR asks for a window again");
 		}
@@ -255,13 +256,38 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[1], "refused"))
 		{
 			app.refused([NSError errorWithDomain:@"x" code:1 userInfo:nil]);
-			bad |= check(quits == 1, "no window to come back to ends the game");
+			bad |= check(!quits && app.requests == 1, "a refusal doesn't end the game");
+			bad |= check(reaches(NULL, 2) && !quits, "the window is asked for once more");
+			app.refused([NSError errorWithDomain:@"x" code:1 userInfo:nil]);
+			bad |= check(!quits, "the last wait runs its time too");
+			bad |= check(reaches(&quits, 1) && app.requests == 2, "no window to come back to ends the game");
+		}
+		else if (!strcmp(argv[1], "refused-then-back"))
+		{
+			app.refused([NSError errorWithDomain:@"x" code:1 userInfo:nil]);
+			scene = scene_connects();
+			waits(2.5);
+			bad |= check(back_in(scene) && !quits && app.requests == 1, "a window that comes after a refusal is taken");
+		}
+		else if (!strcmp(argv[1], "inactive"))
+		{
+			app.applicationState = 1;
+			waits(2.5);
+			bad |= check(!quits && app.requests == 1, "nothing is asked with the headset off");
+			app.applicationState = UIApplicationStateActive;
+			bad |= check(reaches(NULL, 2) && !quits, "the wait goes on once the app is active");
+			app.applicationState = 1;
+			waits(2.5);
+			bad |= check(!quits, "the game doesn't end with the headset off");
+			app.applicationState = UIApplicationStateActive;
+			bad |= check(reaches(&quits, 1) && app.requests == 2, "the last wait ends in active time");
 		}
 		else if (!strcmp(argv[1], "refused-opening"))
 		{
 			atomic_store(&space_opening, 1);
 			app.refused([NSError errorWithDomain:@"x" code:1 userInfo:nil]);
-			bad |= check(!quits, "the game goes on while VR opens");
+			waits(2.5);
+			bad |= check(!quits && app.requests == 1, "the game goes on while VR opens, and no window is asked for");
 		}
 		else if (!strcmp(argv[1], "opening-fails"))
 		{
@@ -309,7 +335,7 @@ int main(int argc, char **argv)
 		}
 		else if (!strcmp(argv[1], "suspended"))
 		{
-			[NSThread sleepForTimeInterval:2.5 * WINDOW_ANSWER_SECONDS];
+			[NSThread sleepForTimeInterval:2.5 * WINDOW_ANSWER_TICKS * ANSWER_TICK_SECONDS];
 			turns();
 			bad |= check(app.requests == 1 && !quits, "time spent suspended is not time to answer");
 			bad |= check(reaches(NULL, 2), "the wait starts over");
@@ -371,8 +397,8 @@ def _run(probe, case):
 
 
 CASES = ('leave', 'reopen', 'reopen-close', 'refused-in-vr', 'granted-after-refusal', 'refused',
-         'refused-opening', 'opening-fails', 'unanswered-once', 'unanswered-twice', 'unanswered-in-vr', 'unanswered-opening-fails', 'suspended',
-         'space-unanswered', 'space-late', 'space-inactive')
+         'refused-opening', 'opening-fails', 'unanswered-once', 'unanswered-twice', 'unanswered-in-vr', 'unanswered-opening-fails',
+         'suspended', 'inactive', 'refused-then-back', 'space-unanswered', 'space-late', 'space-inactive')
 
 
 @needs_apple
@@ -391,11 +417,12 @@ def test_the_window_comes_back_only_when_vr_is_closed(tmp_path):
     ((' || atomic_load(&space_opening);', ';'), 'refused-opening'),
     (('enter_ornament_shown(YES);\n\t/*', 'enter_ornament_shown(YES);\n\treturn;\n\t/*'), 'opening-fails'),
     (('window_request(YES);', ';'), 'unanswered-once'),
-    (('wait == window_wait && window_restoring', 'wait || 1'), 'unanswered-once'),
-    (('else if (last)', 'else if (0)'), 'unanswered-twice'),
+    (('window_request(YES);', 'host_game_quit("");'), 'refused'),
+    (('if (last)', 'if (0)'), 'unanswered-twice'),
     (('window_wait_start(NO);', ';'), 'unanswered-in-vr'),
     (('window_wait_start(NO);', ';'), 'unanswered-opening-fails'),
-    (('CFAbsoluteTimeGetCurrent() > due + WINDOW_ANSWER_SECONDS', 'due < 0'), 'suspended'),
+    (('return;\n\t\t\tif (remaining > 0)', 'return;\n\t\t\tif (0)'), 'suspended'),
+    (('.applicationState == UIApplicationStateActive', '.applicationState >= 0'), 'inactive'),
     (('\t\t\tspace_open_over();\n', ''), 'space-unanswered'),
     (('atomic_exchange(&opening_enters, 0)', '0'), 'space-late'),
     (('.applicationState == UIApplicationStateActive', '.applicationState >= 0'), 'space-inactive'),
@@ -404,3 +431,32 @@ def test_the_probe_sees_the_old_behavior(tmp_path, edit, case):
     """Without the fix the late scene takes the window into VR, a refusal quits the game, and silence is forever
     for the window and for the space."""
     assert _run(_build(tmp_path, edit), case).returncode == 1
+
+
+@needs_apple
+def test_the_game_is_asked_to_quit_and_not_cut_off(tmp_path):
+    """Giving up on the window goes the way of a closed window: the game gets its quit event and saves. Without
+    the game thread there is nobody to ask, and the app exits."""
+    path = tmp_path / 'quit.c'
+    path.write_text('''#include <stdlib.h>
+#define HOST_LOG_INFO 4
+#define host_logf(...) ((void)0) /* fake: the log is not under test */
+static int thread, asked, exited;
+static int host_game_thread_enabled(void) { return thread; } /* fake: the setting, chosen by the test */
+static void quit_request(void) { asked++; }                  /* fake: counts the quit events */
+static void host_exit(int code) { exited += !code; }         /* fake: the probe must outlive the exit */
+''' + source.function(HOST_MAIN, 'host_game_quit') + '''
+int main(void)
+{
+	thread = 1;
+	host_game_quit("test");
+	if (asked != 1 || exited)
+		return 1;
+	thread = 0;
+	host_game_quit("test");
+	return asked != 1 || exited != 1;
+}
+''')
+    probe = tmp_path / 'quit'
+    cc.build([path], output=probe, std='gnu11', relaxed=['missing-prototypes'])
+    assert subprocess.run([str(probe)], timeout=PROBE_RUN_SECONDS).returncode == 0

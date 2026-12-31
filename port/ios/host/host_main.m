@@ -433,6 +433,13 @@ static void quit_request(void) {
     SDL_PushEvent(&event);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{host_exit(0);});
 }
+/* with the game thread the app is not torn down here, under a Compositor frame that thread may hold open: the game is
+   asked to quit, as on the Mac */
+void host_game_quit(const char *why) {
+    host_logf(HOST_LOG_INFO,"quit: %s",why);
+    if(host_game_thread_enabled())quit_request();
+    else host_exit(0);
+}
 #endif
 #if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC
 /* A quit signal (host_quit_signals.c) ends the Mac app the way Command-Q does. */
@@ -645,14 +652,7 @@ int main(int argc,char **argv) {
                     host_logf(HOST_LOG_INFO,"a scene that isn't the game's window disconnected");
                     return;
                 }
-                /* with the game thread the app is not torn down here, under a Compositor frame that thread may
-                   hold open: the game is asked to quit, as on the Mac */
-                if(host_game_thread_enabled()){
-                    host_logf(HOST_LOG_INFO,"quit: the game's window scene closed");
-                    quit_request();
-                    return;
-                }
-                host_exit(0);}];
+                host_game_quit("the game's window scene closed");}];
 #endif
 #if !HALO_NATIVE_MAC
         host_main_sync(^{ UIApplication.sharedApplication.idleTimerDisabled=YES; });
