@@ -143,22 +143,22 @@ void host_auto_pause_replay(int active);
 int host_auto_pause_start(void);
 void host_auto_pause_input_frame(void);
 
-/* The Mac, where a game that isn't the active app may still be in view. */
-enum host_auto_pause_mac_event {
-    HOST_AUTO_PAUSE_MAC_INACTIVE, /* another app is the active one */
-    HOST_AUTO_PAUSE_MAC_UNSEEN,   /* hidden, minimized, covered, on another Space, or the display is off */
-};
+/* The Mac, where a game that isn't the active app may still be in view. The window's occlusion state says
+   whether any of it shows: covered, on another Space or behind a locked screen all clear this bit. */
+#define HOST_AUTO_PAUSE_MAC_SEEN 2ul /* NSWindowOcclusionStateVisible; host_macos_pause.m asserts it */
 
-/* 1 if the event is to pause a local game. A game nobody can see always is. One that only stopped
-   being the active app is left running when a controller could still play it: window_visible, a
-   controller connected (pads), and background_input, which is whether the app takes controller
-   input while it isn't active (SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS; off today, so every
-   such game pauses). */
-static inline int host_auto_pause_mac_wanted(enum host_auto_pause_mac_event event, int window_visible, int pads,
-    int background_input)
+/* 1 if the player is away from a Mac game in this state. A game nobody can see always is: the app hidden, the
+   window in the Dock or out of view, or the screens or the Mac asleep. One that only stopped being the active app
+   is not while a controller could still play it: a controller connected (pads) and background_input, which is
+   whether the app takes controller input while it isn't active (SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS; off
+   today, so every such game pauses). */
+static inline int host_auto_pause_mac_away(int active, int hidden, int miniaturized, unsigned long occlusion,
+    int asleep, int pads, int background_input)
 {
-    if (event != HOST_AUTO_PAUSE_MAC_INACTIVE || !window_visible)
+    if (hidden || miniaturized || asleep || !(occlusion & HOST_AUTO_PAUSE_MAC_SEEN))
         return 1;
+    if (active)
+        return 0;
     return !(pads > 0 && background_input);
 }
 #endif

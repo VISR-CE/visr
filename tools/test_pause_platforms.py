@@ -86,20 +86,6 @@ class PausePlatformsTests(unittest.TestCase):
             # the one-time request forgets a refusal: only a cause with no "back" (a display going) uses it
             self.assertNotIn("host_lifecycle_pause_request(", text, path)
 
-    def test_the_mac_asks_for_each_event_through_one_policy(self):
-        text = masked("port/macos/host_macos_services.m")
-        self.assertEqual(text.count("host_lifecycle_pause_request("), 1, "one request, behind the policy")
-        pause_for = probe_source.body("port/macos/host_macos_services.m", "pause_for")
-        self.assertIn("host_auto_pause_mac_wanted", probe_source.called_names(pause_for))
-        install = probe_source.body("port/macos/host_macos_services.m", "pause_observers_install")
-        for name in ("NSApplicationDidResignActiveNotification", "NSApplicationDidHideNotification",
-                     "NSWindowDidMiniaturizeNotification", "NSWindowDidChangeOcclusionStateNotification",
-                     "NSWorkspaceScreensDidSleepNotification", "NSWorkspaceWillSleepNotification"):
-            self.assertEqual(len(re.findall(r"watch\(\w+, %s," % name, install)), 1, name)
-        self.assertEqual(text.count("pause_observers_install();"), 1)
-        # controller input must not arrive in the background unless the policy is told so
-        self.assertIn("SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS", pause_for)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,6 +11,7 @@
 #include "../linux/src/photo_overlay.h"
 #include "ios_host.h"
 #include "host_auto_pause.h"
+#include "host_macos_pause.h"
 #include "host_external.h"
 #include "host_duo_dual.h"
 #include "host_config.h"
@@ -132,50 +133,23 @@ void host_macos_metal_view_ready(void *sdl_window, void *view) {
     if (!watching) watching = SDL_AddEventWatch(metal_view_resized, NULL);
     if (!watching) host_logf(HOST_LOG_ERROR, "The Metal layer will not follow the window's size: %s", SDL_GetError());
 }
-/* The player was taken away from the game (main thread): a local game pauses, once (host_auto_pause.h).
-   Another app in front leaves a game in view running only if a controller could still play it. */
-static void pause_for(enum host_auto_pause_mac_event event) {
+/* What host_macos_pause.m asks at each event (main thread): the game window and what could keep a player in it. */
+static void pause_state_read(struct host_macos_pause_state *state) {
     NSWindow *window = game_window();
-    int visible = window && !window.miniaturized && !NSApp.hidden &&
-        (window.occlusionState & NSWindowOcclusionStateVisible) != 0;
-    int pads = 0;
-    SDL_free(SDL_GetGamepads(&pads));
-    if (host_auto_pause_mac_wanted(event, visible, pads,
-            SDL_GetHintBoolean(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, false)))
-        host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS);
-}
-static void pause_observers_install(void) {
-    static NSMutableArray *observers;
-    if (observers) return;
-    observers = [NSMutableArray array];
-    NSNotificationCenter *app = NSNotificationCenter.defaultCenter, *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
-    void (^watch)(NSNotificationCenter *, NSNotificationName, enum host_auto_pause_mac_event) =
-        ^(NSNotificationCenter *center, NSNotificationName name, enum host_auto_pause_mac_event event) {
-            [observers addObject:[center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
-                usingBlock:^(NSNotification *note) {
-                    /* a window's own news counts only for the game's window, and occlusion only once it is out of view */
-                    if ([note.object isKindOfClass:NSWindow.class]) {
-                        NSWindow *window = note.object;
-                        if (window != game_window()) return;
-                        if ([note.name isEqualToString:NSWindowDidChangeOcclusionStateNotification] &&
-                            (window.occlusionState & NSWindowOcclusionStateVisible) != 0) return;
-                    }
-                    pause_for(event);
-                }]];
-        };
-    watch(app, NSApplicationDidResignActiveNotification, HOST_AUTO_PAUSE_MAC_INACTIVE);
-    watch(app, NSApplicationDidHideNotification, HOST_AUTO_PAUSE_MAC_UNSEEN);
-    watch(app, NSWindowDidMiniaturizeNotification, HOST_AUTO_PAUSE_MAC_UNSEEN);
-    watch(app, NSWindowDidChangeOcclusionStateNotification, HOST_AUTO_PAUSE_MAC_UNSEEN);
-    watch(workspace, NSWorkspaceScreensDidSleepNotification, HOST_AUTO_PAUSE_MAC_UNSEEN);
-    watch(workspace, NSWorkspaceWillSleepNotification, HOST_AUTO_PAUSE_MAC_UNSEEN);
+    state->window = (__bridge void *)window;
+    state->active = NSApp.active;
+    state->hidden = NSApp.hidden;
+    state->miniaturized = window.miniaturized;
+    state->occlusion = window.occlusionState;
+    SDL_free(SDL_GetGamepads(&state->pads));
+    state->background_input = SDL_GetHintBoolean(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, false);
 }
 void host_macos_window_ready(void *sdl_window) {
     host_main_sync(^{
         require_main();
         (void)sdl_window;
         host_macos_refresh_rate();
-        pause_observers_install();
+        host_macos_pause_watch(pause_state_read);
         static id screen_observer, rate_observer;
         if (!screen_observer) {
             NSNotificationCenter *center = NSNotificationCenter.defaultCenter;

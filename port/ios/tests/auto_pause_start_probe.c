@@ -95,14 +95,16 @@ int main(void)
 	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
 	settle(HOST_AUTO_PAUSE_STOPS);
 
-	/* The Mac: out of sight always pauses; another app in front with the game in view pauses unless a controller
-	   could still play it, which needs input delivered in the background. */
-	for (int visible = 0; visible < 2; visible++)
+	/* The Mac: out of sight is away whatever else is true; in view and in front is not; in view behind another
+	   app is away unless a controller could still play it, which needs input delivered in the background. */
+	for (int bits = 0; bits < 32; bits++)
 		for (int pads = 0; pads < 3; pads++)
 			for (int background = 0; background < 2; background++) {
-				assert(host_auto_pause_mac_wanted(HOST_AUTO_PAUSE_MAC_UNSEEN, visible, pads, background));
-				assert(host_auto_pause_mac_wanted(HOST_AUTO_PAUSE_MAC_INACTIVE, visible, pads, background) ==
-					!(visible && pads && background));
+				int active = bits & 1, hidden = bits >> 1 & 1, miniaturized = bits >> 2 & 1, asleep = (bits >> 3 & 1) * (1 + pads % 2);
+				unsigned long seen = bits & 16 ? HOST_AUTO_PAUSE_MAC_SEEN | 1 : 1; /* other bits say nothing */
+				int unseen = hidden || miniaturized || asleep || !(seen & HOST_AUTO_PAUSE_MAC_SEEN);
+				assert(host_auto_pause_mac_away(active, hidden, miniaturized, seen, asleep, pads, background) ==
+					(unseen || (!active && !(pads && background))));
 			}
 	return 0;
 }
