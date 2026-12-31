@@ -670,6 +670,10 @@ probe('away-probe', ['port/ios/tests/away_probe.c'],
 # p2p.c drops the address it told peers then, and logs a renewal that failed (the lines are required below)
 probe('lease-probe', ['port/ios/tests/lease_probe.c'],
     includes=['port/linux/src'], sanitize=True, options=['-O2'])
+# which addresses internet play sends to or takes as its own, and how many packets an address that never answered gets
+# (p2p_reach.h)
+probe('reach-probe', ['port/ios/tests/reach_probe.c'],
+    includes=['port/linux/src'], sanitize=True, options=['-O2'])
 # the re-aim's one decision for a frame (turn_warp.h): nothing is left out of a frame a menu or the pause covers
 probe('turn-warp-frame-probe', ['port/ios/tests/turn_warp_frame_probe.c'],
     includes=['port/linux/src', 'port/runtime'], sanitize=True, options=['-O2'])

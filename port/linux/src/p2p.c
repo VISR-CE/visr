@@ -61,6 +61,7 @@ only look up and create stand-ins.
 #include "p2p_code.h"
 #include "p2p_away.h"
 #include "p2p_lease.h"
+#include "p2p_reach.h"
 #include "halo_internet.h"
 #include "halo_port_limits.h"
 #include "ikcp.h"
@@ -319,6 +320,8 @@ struct stun_server
 	unsigned long sent_time;
 	int has_mapped;
 	struct p2p_candidate mapped;
+	/* its answer was refused once already (said once in the log) */
+	int reported_unusable;
 };
 
 pthread_mutex_t p2p_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -1612,6 +1615,17 @@ static void stun_received(const unsigned char *packet, int size, const struct so
 			break;
 		}
 		offset += 4 + ((length + 3) & ~3);
+			/* (an answer naming an address nothing can be reached at is
+			not this machine's: it is neither kept nor given to players) */
+			if (!p2p_reach_mapped(((unsigned long)ip[0] << 24) | ((unsigned long)ip[1] << 16) |
+				((unsigned long)ip[2] << 8) | ip[3], ((unsigned int)port[0] << 8) | port[1]))
+			{
+				if (!server->reported_unusable)
+					platform_log("Internet play: %s answered with an address that cannot be this "
+						"machine's, so its answer is not used", server->host);
+				server->reported_unusable = 1;
+				break;
+			}
 	}
 }
 
