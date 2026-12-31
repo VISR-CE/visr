@@ -562,6 +562,12 @@ boolean custom_edition_bitmaps_verify(
 					bitmap->flags);
 				return FALSE;
 			}
+			/* the game halts when it swizzles a bitmap without this flag, and a map can leave it clear
+			on a bitmap whose sizes are powers of two all the same, as the check above just proved */
+			if (!TEST_FLAG(bitmap->flags, _bitmap_compressed_bit) && !TEST_FLAG(bitmap->flags, _bitmap_linear_bit))
+			{
+				bitmap->flags |= FLAG(_bitmap_has_power_of_two_dimensions_bit);
+			}
 			bitmap_count++;
 		}
 	}
