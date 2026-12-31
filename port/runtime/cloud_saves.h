@@ -230,7 +230,8 @@ void cloud_engine_answer(struct cloud_engine *engine, int carry_on);
 
 /* Before the game starts: makes a unit's newest set-aside copy (or a profile's deleted version)
    current again, setting the present one aside. unit NULL: whichever is newest of all.
-   Returns CLOUD_OK, CLOUD_NOT_FOUND when there is none, or the store's failure. */
+   Returns CLOUD_OK when this device holds the restored version, even if a later pass has to upload it;
+   CLOUD_NOT_FOUND when there is none; or the store's failure, with the present version still current. */
 enum cloud_status cloud_engine_restore_copy(struct cloud_engine *engine, const char *unit);
 
 /* Deletes everything in the cloud and forgets the bases; local slots stay. */
