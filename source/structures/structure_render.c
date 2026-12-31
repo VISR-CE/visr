@@ -506,17 +506,7 @@ static void structure_render_pass(
 				material_index,
 				struct structure_material);
 
-			/* port: surfaces that no material (from the map) has are
-			undrawn. Their triangles are in the buffer all the same, so they
-			are counted. */
-			while (surface_index_cursor < surface_index_end
-				&& *surface_index_cursor < material->first_surface_index)
-			{
-				surface_index_cursor++;
-				first_triangle_index++;
-			}
-			if (surface_index_cursor >= surface_index_end
-				|| *surface_index_cursor >= material->first_surface_index + material->surface_count)
+			if (*surface_index_cursor >= material->first_surface_index + material->surface_count)
 			{
 				continue;
 			}
@@ -582,7 +572,8 @@ static void structure_render_pass(
 	}
 
 	/* port: the original halted here on surfaces past the last material's
-	(599): they are undrawn, as are those between two materials */
+	(599): they are undrawn. Those between two materials are drawn with the
+	next one, whose vertices structure_material_check fits them to */
 
 	return;
 }

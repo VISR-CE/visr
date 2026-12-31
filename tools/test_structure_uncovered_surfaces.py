@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""A level's surface that no material has is undrawn: it does not halt the game, and it does not shift or take the
-vertices of the surfaces that a material has.
+"""A level's surface that no material has does not halt the game: it is drawn with the next material that has surfaces,
+as it always was, or it is undrawn when no material follows it.
 
 The class: a list walked beside another that must cover it. The triangles of every visible surface go into one
 buffer, in order, and `structure_render_pass` walks the surfaces beside the lightmaps' materials to find each
@@ -169,16 +169,16 @@ def test_a_covered_level_draws_every_visible_surface_with_its_material(binary, l
 @pytest.mark.parametrize("level,surfaces,expected", [
     ("0+3,3+2", range(8), ["opaque 0: 0 1 2", "opaque 1: 3 4"]),
     ("0+3,3+2", [6, 7], []),
-    ("0+3,5+3", range(8), ["opaque 0: 0 1 2", "opaque 1: 5 6 7"]),
-    ("0+3,5+3", [0, 4], ["opaque 0: 0"]),
-    ("0+3,5+1t,6+2", range(8), ["opaque 0: 0 1 2", "transparent 1: 5", "opaque 2: 6 7"]),
-    ("0+3/5+3", range(8), ["opaque 0: 0 1 2", "opaque 1: 5 6 7"]),
-    ("2+3/5+3", range(8), ["opaque 0: 2 3 4", "opaque 1: 5 6 7"]),
-    ("0+3,3+0,5+3", range(8), ["opaque 0: 0 1 2", "opaque 2: 5 6 7"]),
+    ("0+3,5+3", range(8), ["opaque 0: 0 1 2", "opaque 1: 3 4 5 6 7"]),
+    ("0+3,5+3", [0, 4], ["opaque 0: 0", "opaque 1: 4"]),
+    ("0+3,5+1t,6+2", range(8), ["opaque 0: 0 1 2", "transparent 1: 3 4 5", "opaque 2: 6 7"]),
+    ("0+3/5+3", range(8), ["opaque 0: 0 1 2", "opaque 1: 3 4 5 6 7"]),
+    ("2+3/5+3", range(8), ["opaque 0: 0 1 2 3 4", "opaque 1: 5 6 7"]),
+    ("0+3,3+0,5+3", range(8), ["opaque 0: 0 1 2", "opaque 2: 3 4 5 6 7"]),
     ("0+3//3+5", range(8), ["opaque 0: 0 1 2", "opaque 1: 3 4 5 6 7"]),
     ("/", range(8), []),
     ("", range(8), []),
 ], ids=["past-the-last", "only-uncovered", "gap", "ends-in-a-gap", "gap-then-transparent", "gap-between-lightmaps",
         "before-the-first", "emptied-material", "lightmap-without-materials", "no-materials", "no-lightmaps"])
-def test_a_surface_without_a_material_is_undrawn_and_moves_no_other(binary, level, surfaces, expected):
+def test_a_surface_without_a_material_is_drawn_with_the_next_or_undrawn(binary, level, surfaces, expected):
     assert draws(binary, level, surfaces) == expected
