@@ -324,6 +324,24 @@ static long function(void) { static long inside; return inside; }
         "a_index", "b_indices", "d"]
 
 
+def test_file_scope_pointers_are_the_ones_outside_any_brace():
+    text = """
+static struct plain *held;
+struct plain * shared = NULL;
+static struct plain *rows[4], other, *last;
+static struct plain *listed[2] = { 0 };
+/* static struct plain *commented; */
+static struct other *different;
+static struct plain value;
+struct plain *function(struct plain *argument) { static struct plain *inside; return inside; }
+struct keeper {
+\tstruct plain *member;
+};
+"""
+    assert source.file_scope_pointers_in(text, "plain") == [
+        ("held", ""), ("shared", ""), ("rows", "[4]"), ("last", ""), ("listed", "[2]")]
+
+
 def test_block_takes_the_one_brace_block_after_a_marker():
     text = source.block_in(ENUMS, 'if (!misfired)')
     assert text.startswith('if (!misfired)\n\t{') and text.endswith('g();\n\t}')

@@ -862,7 +862,7 @@ void game_engine_post_rasterize_post_game(
 /* port: the scores' buttons on touch (source/interface/ui_widget.c) */
 boolean ui_widget_port_postgame_legend(long font_index, real alpha, boolean pick_game);
 boolean ui_widget_port_postgame_pressed(short button);
-boolean ui_widget_port_postgame_takes_buttons(boolean any_down);
+boolean ui_widget_port_postgame_takes_buttons(unsigned char *down, int count);
 
 static boolean internal_rasterize_score(
 	long player_index,
@@ -4796,28 +4796,37 @@ void game_engine_update_non_deterministic(
 			break;
 
 		case game_engine_mode_postgame_rasterize:
+		{
+			/* port: every pad's buttons in one row, so a held one is held for every pad */
+			unsigned char down[NUMBER_OF_GAMEPAD_BUTTONS];
+			long button_index;
+
 			rumble_clear_all_now();
 			game_engine_globals.postgame_progress += delta_seconds;
 			if (game_engine_globals.postgame_progress > 1.0f)
 				game_engine_globals.postgame_progress = 1.0f;
 
 			/* port: not the press that closed a menu over the scores */
-			if (!ui_widget_port_postgame_takes_buttons(test_any_gamepad_button(0) || test_any_gamepad_button(1) ||
-				test_any_gamepad_button(12) || test_any_gamepad_button(13)))
+			for (button_index = 0; button_index < NUMBER_OF_GAMEPAD_BUTTONS; button_index++)
+				down[button_index] = test_any_gamepad_button(button_index);
+			if (!ui_widget_port_postgame_takes_buttons(down, NUMBER_OF_GAMEPAD_BUTTONS))
 				break;
 
 			/* port: or a tap on the scores' PICK GAME and QUIT buttons (ui_widget.c) */
-			if (test_any_gamepad_button(0) || test_any_gamepad_button(12) || ui_widget_port_postgame_pressed(0))
+			if (down[_gamepad_analog_button_a] || down[_gamepad_binary_button_start] ||
+				ui_widget_port_postgame_pressed(_gamepad_analog_button_a))
 			{
 				if (global_network_game_server_get())
 				network_game_server_reset_to_pregame(
 					global_network_game_server_get());
 			}
-			else if (test_any_gamepad_button(1) || test_any_gamepad_button(13) || ui_widget_port_postgame_pressed(1))
+			else if (down[_gamepad_analog_button_b] || down[_gamepad_binary_button_back] ||
+				ui_widget_port_postgame_pressed(_gamepad_analog_button_b))
 			{
 				network_game_abort();
 			}
 			break;
+		}
 		}
 	}
 

@@ -123,5 +123,35 @@ indices of halo_keyboard.h; the real code latches scancodes (xinput_sdl.c), the 
 	assert(!see(&hold, with(B, -1), ROWS, 0, 1).down[B]);
 	for (poll = 0; poll < 3; poll++)
 		assert(see(&other, with(B, -1), ROWS, 0, 1).down[B]);
+
+	/* a screen under another one gets nothing back: what was down before the cover and what was pressed under it both
+	stay out until they are let go of, and an input pressed after it is the screen's */
+	memset(&hold, 0, sizeof(hold));
+	seen = with(RIGHT_TRIGGER, -1);
+	input_hold_under(&hold, seen.down, ROWS, 0);
+	assert(seen.down[RIGHT_TRIGGER]);
+	seen = with(RIGHT_TRIGGER, A);
+	input_hold_under(&hold, seen.down, ROWS, 1);
+	assert(!seen.down[RIGHT_TRIGGER] && !seen.down[A]);
+	for (poll = 0; poll < 3; poll++)
+	{
+		seen = with(RIGHT_TRIGGER, A);
+		seen.down[B] = 1;
+		input_hold_under(&hold, seen.down, ROWS, 0);
+		/* (the first poll after the cover cannot tell B from the press that took the cover away) */
+		assert(!seen.down[RIGHT_TRIGGER] && !seen.down[A] && !seen.down[B]);
+	}
+	seen = with(-1, -1);
+	input_hold_under(&hold, seen.down, ROWS, 0);
+	seen = with(A, -1);
+	input_hold_under(&hold, seen.down, ROWS, 0);
+	assert(seen.down[A]);
+
+	/* a cover that came and went between two polls counts */
+	memset(&hold, 0, sizeof(hold));
+	input_hold_note_cover(&hold);
+	seen = with(A, -1);
+	input_hold_under(&hold, seen.down, ROWS, 0);
+	assert(!seen.down[A]);
 	return 0;
 }

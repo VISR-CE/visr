@@ -707,6 +707,8 @@ long ui_redraw_touch_target_units(void);
 #include "halo_view_display.h" /* port: halo_views_separate */
 #endif
 #include "hud_clear.h"
+#include "ui_widget_kept.h" /* port: pointers kept to a widget let go of it when it is deleted */
+#include "input_hold.h" /* port: a press a menu took does not also act on the scores under it */
 #include "../../port/linux/include/halo_development_hooks.h"
 #include "../../port/runtime/include/halo_ui_carousel.h" /* shared with the host and probes; not on the guest include path */
 #include "../../port/runtime/include/halo_ui_map_art.h"
@@ -2950,8 +2952,8 @@ memory the next screen now uses (ui_widget.c, "pointer") */
 static void ui_mouse_forget_targets(
 	void);
 
-/* port: a caption's noted shift goes with its widget, too */
-static void ui_touch_legend_forget_caption_shift(
+/* port: every pointer kept to a widget lets go of it with the delete (ui_widget_kept.h) */
+static void ui_widget_forget_kept(
 	struct widget_instance *widget);
 
 /* the game's time and sound stop while anything holds them: widgets that pause and, port, a closed Duo */
@@ -3066,8 +3068,7 @@ void ui_widget_delete(
 	ui_widget_delete_children_recursive(widget);
 	if (widget->previous)
 		widget->previous->next = widget->next;
-	ui_widget_port_widget_deleted(widget); /* port */
-	ui_touch_legend_forget_caption_shift(widget); /* port */
+	ui_widget_forget_kept(widget); /* port */
 	if (widget->next)
 		widget->next->previous = widget->previous;
 	if (widget->parent && widget->parent->child == widget)
@@ -3077,13 +3078,6 @@ void ui_widget_delete(
 	case _ui_widget_type_text_box:
 		if (widget->parameters.text_box.text)
 			dispose_pointer(widget_memory_pool, widget->parameters.text_box.text);
-		if (widget == ui_widget_port_build_label)
-			ui_widget_port_build_label = NULL;
-		if (widget == ui_widget_port_error_text_box)
-		{
-			ui_widget_port_error_text_box = NULL;
-			ui_widget_port_error_text = NULL;
-		}
 		break;
 	case _ui_widget_type_spinner_list:
 	case _ui_widget_type_column_list:
@@ -7952,7 +7946,6 @@ padding when a caption is wider than its slot) and centers the caption in it. */
 
 void halo_screen_menu_visible_bottom(float *bottom_unit, float *points_per_unit);
 
-static short ui_touch_legend_caption_shift_count;
 static struct widget_instance *ui_touch_legend_caption_shift_widgets[UI_TOUCH_LEGEND_CAPTION_SHIFTS];
 static short ui_touch_legend_caption_shifts[UI_TOUCH_LEGEND_CAPTION_SHIFTS];
 
@@ -7962,12 +7955,25 @@ static short ui_touch_legend_caption_shift(
 {
 	short i;
 
-	for (i = 0; i < ui_touch_legend_caption_shift_count; i++)
+	for (i = 0; widget && i < UI_TOUCH_LEGEND_CAPTION_SHIFTS; i++)
 	{
 		if (ui_touch_legend_caption_shift_widgets[i] == widget)
 			return ui_touch_legend_caption_shifts[i];
 	}
 	return 0;
+}
+
+/* port: a caption no longer in a touch slot (the glyph is drawn again) keeps no shift */
+static void ui_touch_legend_forget_caption_shift(
+	struct widget_instance *widget)
+{
+	short i;
+
+	for (i = 0; i < UI_TOUCH_LEGEND_CAPTION_SHIFTS; i++)
+	{
+		if (ui_touch_legend_caption_shift_widgets[i] == widget)
+			ui_touch_legend_caption_shift_widgets[i] = NULL;
+	}
 }
 
 static void ui_touch_legend_note_caption_shift(
@@ -7976,39 +7982,16 @@ static void ui_touch_legend_note_caption_shift(
 {
 	short i;
 
-	for (i = 0; i < ui_touch_legend_caption_shift_count; i++)
-	{
-		if (ui_touch_legend_caption_shift_widgets[i] == widget)
-		{
-			ui_touch_legend_caption_shifts[i] = shift;
-			return;
-		}
-	}
+	ui_touch_legend_forget_caption_shift(widget);
+	for (i = 0; i < UI_TOUCH_LEGEND_CAPTION_SHIFTS && ui_touch_legend_caption_shift_widgets[i]; i++)
+		;
 	if (i == UI_TOUCH_LEGEND_CAPTION_SHIFTS)
-		i = ui_touch_legend_caption_shift_count = 0;
+	{
+		memset(ui_touch_legend_caption_shift_widgets, 0, sizeof(ui_touch_legend_caption_shift_widgets));
+		i = 0;
+	}
 	ui_touch_legend_caption_shift_widgets[i] = widget;
 	ui_touch_legend_caption_shifts[i] = shift;
-	ui_touch_legend_caption_shift_count = MAX(ui_touch_legend_caption_shift_count, i + 1);
-}
-
-/* port: a caption no longer in a touch slot (the glyph is drawn again, or the
-widget is deleted and its memory may be the next screen's) keeps no shift */
-static void ui_touch_legend_forget_caption_shift(
-	struct widget_instance *widget)
-{
-	short i;
-
-	for (i = 0; i < ui_touch_legend_caption_shift_count; i++)
-	{
-		if (ui_touch_legend_caption_shift_widgets[i] == widget)
-		{
-			short last = --ui_touch_legend_caption_shift_count;
-
-			ui_touch_legend_caption_shift_widgets[i] = ui_touch_legend_caption_shift_widgets[last];
-			ui_touch_legend_caption_shifts[i] = ui_touch_legend_caption_shifts[last];
-			return;
-		}
-	}
 }
 
 /* the slot (0 = A ... 3 = X) a legend button owns. Any other button of a bar (a fifth action such
@@ -8063,6 +8046,31 @@ static void ui_touch_legend_slot_bounds(
 
 	*x0 = slots[slot][0];
 	*x1 = slots[slot][1];
+}
+
+static void ui_widget_port_error_let_go(
+	int index)
+{
+	(void)index;
+	ui_widget_port_error_text = NULL;
+}
+
+/* port: every pointer this file keeps to one widget. (The pointer's targets, dropdown, slider and context menu go with
+any delete: ui_mouse_forget_targets.) */
+static void ui_widget_forget_kept(
+	struct widget_instance *widget)
+{
+	static struct ui_widget_kept const kept[] =
+	{
+		UI_WIDGET_KEPT(ui_widget_port_build_label, NULL),
+		UI_WIDGET_KEPT(ui_widget_port_error_text_box, ui_widget_port_error_let_go),
+		UI_WIDGET_KEPT(ui_hold_widget, NULL),
+		UI_WIDGET_KEPT(ui_touch_legend_pressed, NULL),
+		UI_WIDGET_KEPT_IN(ui_touch_legend_caption_shift_widgets, ui_touch_legend_caption_shift_widgets[0], NULL),
+	};
+
+	ui_widget_kept_forget(kept, NUMBEROF(kept), widget);
+	ui_widget_port_widget_deleted(widget);
 }
 
 /* port: a legend caption starts within this many units of its button's right edge (the disc's
@@ -8717,26 +8725,33 @@ boolean ui_widget_port_postgame_pressed(
 	return TRUE;
 }
 
-/* port: whether the scores after a game may act on the pads' buttons. A menu over them (a dialog, the pause menu, the
-keyboard) takes the buttons, and the press that closed it is still down when the scores read the pads next, so they
-wait until every button is up again. input_hold.h is not this latch: it gives a button that was down before the screen
-back to the player's controls, and here that button would leave the scores. */
-static boolean ui_postgame_buttons_covered = FALSE;
+/* port: the pads' buttons as the scores after a game may read them (down: a row of bytes, one a button). A menu over the
+scores (a dialog, the pause menu, the keyboard) takes the buttons, and the press that closed it is still down when the
+scores read the pads next, so what was down under the menu reads as up until it is let go of (input_hold.h). FALSE while
+a menu is up. */
+static struct input_hold ui_postgame_hold;
+
+static boolean ui_widget_port_postgame_covered(
+	void)
+{
+	return ui_widgets_active() || virtual_keyboard_active();
+}
 
 static void ui_widget_port_postgame_note_cover(
 	void)
 {
-	if (ui_widgets_active() || virtual_keyboard_active())
-		ui_postgame_buttons_covered = TRUE;
+	if (ui_widget_port_postgame_covered())
+		input_hold_note_cover(&ui_postgame_hold);
 }
 
 boolean ui_widget_port_postgame_takes_buttons(
-	boolean any_down)
+	unsigned char *down,
+	int count)
 {
-	if (!any_down)
-		ui_postgame_buttons_covered = FALSE;
-	ui_widget_port_postgame_note_cover();
-	return !ui_postgame_buttons_covered;
+	boolean covered = ui_widget_port_postgame_covered();
+
+	input_hold_under(&ui_postgame_hold, down, count, covered);
+	return !covered;
 }
 
 /* port: whether this screen's back action goes to another menu screen, the only case the touch BACK chevron (and the

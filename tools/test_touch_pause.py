@@ -18,7 +18,7 @@ FAKE_SDL = r'''
 typedef int SDL_JoystickID;
 typedef int SDL_GamepadButton, SDL_GamepadAxis;
 typedef enum { SDL_GAMEPAD_TYPE_UNKNOWN, SDL_GAMEPAD_TYPE_STANDARD } SDL_GamepadType;
-typedef struct { int id; int axes[6]; unsigned char buttons[32]; } SDL_Gamepad;
+typedef struct SDL_Gamepad { int id; int axes[6]; unsigned char buttons[32]; } SDL_Gamepad;
 static SDL_JoystickID SDL_GetGamepadID(SDL_Gamepad *pad);
 static SDL_Gamepad *SDL_GetGamepadFromID(SDL_JoystickID id);
 static __attribute__((unused)) SDL_JoystickID *SDL_GetGamepads(int *count) { *count = 0; return NULL; }
@@ -92,11 +92,13 @@ static SDL_JoystickID SDL_GetGamepadID(SDL_Gamepad *pad) { return pad->id; }
 static int SDL_GetGamepadAxis(SDL_Gamepad *pad, int axis) { return pad->axes[axis]; }
 static SDL_Gamepad *SDL_GetGamepadFromID(SDL_JoystickID id) { assert(id == 2); return &hardware; }
 /* fake: the latch (host_pad_latch.h, tested by pad_latch_probe.c) with no press waiting */
-static int host_pad_button(SDL_Gamepad *pad, int button) { return SDL_GetGamepadButton(pad, button); }
+int host_pad_button(SDL_Gamepad *pad, int button) { return SDL_GetGamepadButton(pad, button); }
 /* fake: as above, for the triggers */
-static int host_pad_axis(SDL_Gamepad *pad, int axis) { return SDL_GetGamepadAxis(pad, axis); }
+int host_pad_axis(SDL_Gamepad *pad, int axis) { return SDL_GetGamepadAxis(pad, axis); }
 /* fake: nothing is ever waiting */
-static void host_pad_latch_reset(void) {}
+void host_pad_latch_reset(void) {}
+/* fake: the one hardware controller there is has nobody to be ordered against */
+int host_pad_used(uint32_t id) { (void)id; return 0; }
 __PRIMARY_PAD__
 static int __attribute__((unused)) SDL_GetHintBoolean(const char *name, int fallback) {
     assert(!strcmp(name, "VISR_PAUSE_MENU")); (void)fallback; return paused;

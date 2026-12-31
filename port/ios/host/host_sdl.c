@@ -994,6 +994,17 @@ int host_sdl_gamepad_button(uint32_t gamepad, int button)
 	return value;
 }
 
+uint32_t host_sdl_gamepad_id(uint32_t gamepad)
+{
+	SDL_Gamepad *object = handle_get(gamepad, _handle_gamepad);
+	uint32_t value;
+
+	pad_read_begin();
+	value = object ? host_ios_gamepad_id(object) : 0;
+	pad_read_end();
+	return value;
+}
+
 int host_sdl_gamepad_type(uint32_t gamepad)
 {
 	SDL_Gamepad *object = handle_get(gamepad, _handle_gamepad);

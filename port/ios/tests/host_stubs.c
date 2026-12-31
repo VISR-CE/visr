@@ -1103,6 +1103,8 @@ __attribute__((weak)) int host_ios_gamepad_axis(struct SDL_Gamepad *pad, int axi
 { fprintf(stderr, "host_stubs: probe called host_ios_gamepad_axis without defining it\n"); abort(); }
 __attribute__((weak)) int host_ios_gamepad_button(struct SDL_Gamepad *pad, int button)
 { fprintf(stderr, "host_stubs: probe called host_ios_gamepad_button without defining it\n"); abort(); }
+__attribute__((weak)) uint32_t host_ios_gamepad_id(struct SDL_Gamepad *pad)
+{ fprintf(stderr, "host_stubs: probe called host_ios_gamepad_id without defining it\n"); abort(); }
 __attribute__((weak)) struct SDL_Gamepad * host_ios_gamepad_physical(struct SDL_Gamepad *pad)
 { fprintf(stderr, "host_stubs: probe called host_ios_gamepad_physical without defining it\n"); abort(); }
 __attribute__((weak)) int host_ios_gamepad_type(struct SDL_Gamepad *pad)
@@ -1261,6 +1263,8 @@ __attribute__((weak)) void host_pad_latch_frame(int blocked)
 { }
 __attribute__((weak)) void host_pad_latch_reset(void)
 { }
+__attribute__((weak)) int host_pad_used(uint32_t id)
+{ fprintf(stderr, "host_stubs: probe called host_pad_used without defining it\n"); abort(); }
 __attribute__((weak)) void host_perf_hooks_budget(uint64_t budget_us)
 { }
 __attribute__((weak)) void host_perf_hooks_context(unsigned field, uint64_t value)

@@ -269,6 +269,29 @@ static struct input_globals input_globals = {0};
 static long gamepad_button_down_times[MAXIMUM_GAMEPADS][NUMBER_OF_GAMEPAD_BUTTONS];
 static long key_down_times[NUMBER_OF_KEYS];
 
+/* port: the buttons of each pad as last read, on whichever port that was. The
+ports close up when a pad leaves, and the first pad used takes the first port,
+so a pad can change ports while its player holds a button. */
+struct pad_hold
+{
+	unsigned long pad;
+	short port;
+	long update;
+	byte buttons[NUMBER_OF_GAMEPAD_BUTTONS];
+	byte analog_button_thresholds[NUMBER_OF_GAMEPAD_ANALOG_BUTTONS];
+	long down_times[NUMBER_OF_GAMEPAD_BUTTONS];
+};
+
+enum
+{
+	/* a pad that moves between the reads of two ports is on neither for one
+	update */
+	MAXIMUM_PAD_HOLD_AGE = 2
+};
+
+static struct pad_hold pad_holds[2 * MAXIMUM_GAMEPADS];
+static long pad_hold_update;
+
 static const byte gamepad_analog_button_indices[NUMBER_OF_GAMEPAD_ANALOG_BUTTONS] =
 {
 	XINPUT_GAMEPAD_A,
@@ -417,6 +440,75 @@ static void update_hold_ticks(
 		held = held < 0 ? 0 : MIN(held, (long)UNSIGNED_CHAR_MAX * 1000 / TICKS_PER_SECOND);
 		*ticks = (byte)PIN(1 + held * TICKS_PER_SECOND / 1000, 2, UNSIGNED_CHAR_MAX);
 	}
+
+	return;
+}
+
+/* port: a pad that was on another port brings its held buttons to this one, so
+they go on being held and are not pressed a second time. The port keeps the
+longer hold: the first port also has the touch controls. */
+static void pad_hold_arrive(
+	unsigned long pad,
+	short port,
+	struct gamepad_state *state,
+	long *down_times)
+{
+	short index;
+
+	for (index = 0; index < NUMBEROF(pad_holds); index++)
+	{
+		struct pad_hold const *hold = &pad_holds[index];
+		short button_index;
+
+		if (hold->pad != pad)
+			continue;
+		if (hold->port == port || pad_hold_update - hold->update > MAXIMUM_PAD_HOLD_AGE)
+			break;
+		for (button_index = 0; button_index < NUMBER_OF_GAMEPAD_BUTTONS; button_index++)
+		{
+			short analog_index = button_index - FIRST_GAMEPAD_ANALOG_BUTTON;
+
+			if (hold->buttons[button_index] <= state->buttons[button_index])
+				continue;
+			state->buttons[button_index] = hold->buttons[button_index];
+			down_times[button_index] = hold->down_times[button_index];
+			if (analog_index >= 0 && analog_index < NUMBER_OF_GAMEPAD_ANALOG_BUTTONS)
+				state->analog_button_thresholds[analog_index] = hold->analog_button_thresholds[analog_index];
+		}
+		break;
+	}
+
+	return;
+}
+
+/* port: remembers what a pad holds after its port was read */
+static void pad_hold_remember(
+	unsigned long pad,
+	short port,
+	struct gamepad_state const *state,
+	long const *down_times)
+{
+	struct pad_hold *hold = &pad_holds[0];
+	short index;
+
+	if (!pad)
+		return;
+	for (index = 0; index < NUMBEROF(pad_holds); index++)
+	{
+		if (pad_holds[index].pad == pad)
+		{
+			hold = &pad_holds[index];
+			break;
+		}
+		if (pad_holds[index].update < hold->update)
+			hold = &pad_holds[index];
+	}
+	hold->pad = pad;
+	hold->port = port;
+	hold->update = pad_hold_update;
+	memcpy(hold->buttons, state->buttons, sizeof(hold->buttons));
+	memcpy(hold->analog_button_thresholds, state->analog_button_thresholds, sizeof(hold->analog_button_thresholds));
+	memcpy(hold->down_times, down_times, sizeof(hold->down_times));
 
 	return;
 }
@@ -921,6 +1013,7 @@ static void input_get_device_states(
 
 	input_abstraction_update_device_changes(device_change_flags);
 
+	pad_hold_update++;
 	for (gamepad_index = 0; gamepad_index < MAXIMUM_GAMEPADS; gamepad_index++)
 	{
 		if (input_globals.gamepad_handles[gamepad_index] != NULL)
@@ -932,9 +1025,12 @@ static void input_get_device_states(
 
 			if (result >= 0)
 			{
+				extern unsigned long halo_linux_port_pad(short gamepad_index);
 				struct gamepad_state *gamepad_state = &input_globals.gamepad_states[gamepad_index];
+				unsigned long pad = halo_linux_port_pad(gamepad_index);
 				short button_index;
 
+				pad_hold_arrive(pad, gamepad_index, gamepad_state, gamepad_button_down_times[gamepad_index]);
 				for (button_index = 0; button_index < NUMBER_OF_GAMEPAD_ANALOG_BUTTONS; button_index++)
 				{
 					gamepad_state->analog_buttons[button_index] =
@@ -956,6 +1052,7 @@ static void input_get_device_states(
 						&gamepad_button_down_times[gamepad_index][FIRST_GAMEPAD_BINARY_BUTTON + button_index],
 						(input_state.Gamepad.wButtons & gamepad_binary_button_masks[button_index]) != 0);
 				}
+				pad_hold_remember(pad, gamepad_index, gamepad_state, gamepad_button_down_times[gamepad_index]);
 
 				input_globals.raw_gamepad_states[gamepad_index].sticks[_gamepad_stick_left].x = input_state.Gamepad.sThumbLX;
 				input_globals.raw_gamepad_states[gamepad_index].sticks[_gamepad_stick_left].y = input_state.Gamepad.sThumbLY;

@@ -97,7 +97,7 @@ def test_the_callbacks_are_found_in_the_host():
 # The same walk, from those entry points, through every platform's definition of a function (host_ios_gamepad_axis
 # and the rest are defined once per platform, so same-named bodies are joined).
 PAD_READS = ("host_sdl_get_gamepads", "host_sdl_update_joysticks", "host_sdl_open_gamepad", "host_sdl_gamepad_from_id",
-             "host_sdl_gamepad_axis", "host_sdl_gamepad_button", "host_sdl_gamepad_type")
+             "host_sdl_gamepad_axis", "host_sdl_gamepad_button", "host_sdl_gamepad_type", "host_sdl_gamepad_id")
 # Waits named here are found in C functions; Objective-C methods and message sends are not followed.
 MAIN_WAIT = re.compile(r"\bhost_main_sync\w*|\bdispatch_(?:barrier_)?sync\w*|\bdispatch_(?:semaphore|group)_wait\b|"
                        r"\bperformSelectorOnMainThread\b|\bwaitUntilDone\s*:\s*YES")
