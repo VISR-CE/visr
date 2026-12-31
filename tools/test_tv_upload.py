@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """The Apple TV import's upload page (port/ios/host/host_tv_upload.m), served on this Mac and driven over real sockets."""
+import html
 import json
 import re
 import socket
@@ -11,6 +12,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import player_text  # noqa: E402
 from probe_timeouts import PROBE_RUN_SECONDS, wait_for  # noqa: E402
 from probekit import cc  # noqa: E402
 
@@ -19,6 +21,11 @@ WAITING, RECEIVING, EXTRACTING, DONE, FAILED = range(5)
 IMAGE = 64 << 20   # the smallest upload that is taken for a disc image
 WAIT, STALL = 4, 5   # seconds; the app's are 5 and 30
 WRONG = "That code doesn't match the one on the TV."
+
+
+def page_texts():
+    """The catalog's English for this page (code.toml, [code.tv_upload]), by name."""
+    return {entry.split(".")[-1]: text for entry, text in player_text.entries().items() if entry.startswith("code.tv_upload.")}
 
 
 @pytest.fixture(scope="module")
@@ -89,6 +96,18 @@ def server(probe, tmp_path):
     server = Server(probe, tmp_path)
     yield server
     server.close()
+
+
+def test_the_page_says_the_catalogs_text(server):
+    """every text of the page comes from the catalog, whole, and none of the page's own marks is left in it"""
+    _, page = server.request("GET /?code=" + server.ask("code"))
+    catalog = page_texts()
+    assert not re.findall(r"@\w+@", page)
+    assert "page_title" in catalog
+    script = json.loads(re.search(r"const text=(\{.*?\});", page)[1])
+    assert script == {name: catalog["page_" + name] for name in ("lost", "sending", "refused")}
+    for name in ("title", "intro", "code", "file", "drop"):
+        assert ">" + html.escape(catalog["page_" + name], quote=False) + "<" in page, name
 
 
 def test_the_page_and_an_upload(server):

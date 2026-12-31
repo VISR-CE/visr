@@ -87,8 +87,9 @@ NSString *host_tv_status(struct host_tv_status *out) {
 
 /* ---------- HTTP */
 
-static NSString *const page=@"<!doctype html><html><head><meta charset=utf-8>"
-"<meta name=viewport content='width=device-width,initial-scale=1'><title>VISR for Apple TV</title><style>"
+/* The page with its text to be filled in: @name@ is text of the page, and @script_text@ what its script shows */
+static NSString *const page_template=@"<!doctype html><html><head><meta charset=utf-8>"
+"<meta name=viewport content='width=device-width,initial-scale=1'><title>@page_title@</title><style>"
 ":root{color-scheme:light dark;--bg:#f4f5f2;--fg:#15191b;--muted:#5c6468;--card:#fff;--accent:#4f8f3a;--line:#d6dad6}"
 "@media (prefers-color-scheme:dark){:root{--bg:#0b1114;--fg:#e8ece9;--muted:#9aa4a8;--card:#141d21;--line:#27343a}}"
 "body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,system-ui,sans-serif}"
@@ -98,27 +99,51 @@ static NSString *const page=@"<!doctype html><html><head><meta charset=utf-8>"
 "#drop{display:block;border:2px dashed var(--line);border-radius:12px;padding:32px 16px;text-align:center;background:var(--card);cursor:pointer}"
 "#drop.over{border-color:var(--accent)}#file{display:none}progress{width:100%;height:12px;margin-top:20px;accent-color:var(--accent)}"
 "#status{margin-top:8px;min-height:3em;overflow-wrap:anywhere}</style></head><body><main>"
-"<h1>VISR</h1><p>Send your own Halo: Combat Evolved Xbox disc image (.iso or .xiso) to your Apple TV. "
-"Keep the VISR setup screen open on the TV until the import finishes.</p>"
-"<label for=code>Code shown on the TV</label><input id=code type=text inputmode=numeric autocomplete=off maxlength=6>"
-"<label>Disc image</label><label id=drop for=file>Drop the disc image here, or choose it</label>"
+"<h1>VISR</h1><p>@page_intro@</p>"
+"<label for=code>@page_code@</label><input id=code type=text inputmode=numeric autocomplete=off maxlength=6>"
+"<label>@page_file@</label><label id=drop for=file>@page_drop@</label>"
 "<input id=file type=file accept='.iso,.xiso'><progress id=bar max=1 value=0 hidden></progress><div id=status></div>"
 "<script>"
+"const text=@script_text@;"
 "const $=id=>document.getElementById(id),status=t=>$('status').textContent=t;"
 "$('code').value=new URLSearchParams(location.search).get('code')||'';let busy=false;"
 "function poll(){fetch('/status').then(r=>r.json()).then(s=>{status(s.message);"
 "if(s.total){$('bar').hidden=false;$('bar').value=s.done/s.total}"
-"if(s.state=='extracting'||s.state=='receiving')setTimeout(poll,1000);else busy=false}).catch(()=>{status('Lost contact with the Apple TV.');busy=false})}"
+"if(s.state=='extracting'||s.state=='receiving')setTimeout(poll,1000);else busy=false}).catch(()=>{status(text.lost);busy=false})}"
 "function send(f){if(busy||!f)return;busy=true;const x=new XMLHttpRequest();x.open('PUT','/upload');"
 "x.setRequestHeader('X-Halo-Code',$('code').value.trim());$('bar').hidden=false;$('bar').value=0;"
 "x.upload.onprogress=e=>{if(e.lengthComputable){$('bar').value=e.loaded/e.total;"
-"status('Sending '+f.name+' · '+Math.floor(100*e.loaded/e.total)+'%')}};"
-"x.onload=()=>{if(x.status==200)poll();else{status(x.responseText||'The Apple TV refused the upload.');busy=false}};"
+"status(text.sending.replace(/{file}|{percent}/g,m=>m=='{file}'?f.name:Math.floor(100*e.loaded/e.total)))}};"
+"x.onload=()=>{if(x.status==200)poll();else{status(x.responseText||text.refused);busy=false}};"
 "x.onerror=()=>poll();x.send(f)}"
 "$('file').onchange=e=>send(e.target.files[0]);const d=$('drop');"
 "d.ondragover=e=>{e.preventDefault();d.classList.add('over')};d.ondragleave=()=>d.classList.remove('over');"
 "d.ondrop=e=>{e.preventDefault();d.classList.remove('over');send(e.dataTransfer.files[0])};"
 "</script></main></body></html>";
+
+static NSString *upload_page(void)
+{
+    static const struct { const char *name; enum player_text_entry entry; } texts[]={
+        {"@page_title@",_text_tv_upload_page_title},{"@page_intro@",_text_tv_upload_page_intro},
+        {"@page_code@",_text_tv_upload_page_code},{"@page_file@",_text_tv_upload_page_file},
+        {"@page_drop@",_text_tv_upload_page_drop},
+    };
+    NSMutableString *html=[page_template mutableCopy];
+    for(size_t index=0;index<sizeof(texts)/sizeof(texts[0]);index++)
+    {
+        NSString *text=[host_player_text(texts[index].entry) stringByReplacingOccurrencesOfString:@"&" withString:@"&amp;"];
+        text=[text stringByReplacingOccurrencesOfString:@"<" withString:@"&lt;"];
+        [html replaceOccurrencesOfString:@(texts[index].name) withString:text options:NSLiteralSearch range:NSMakeRange(0,html.length)];
+    }
+    /* JSON is JavaScript, but a "</script>" in it would end the script */
+    NSData *json=[NSJSONSerialization dataWithJSONObject:@{@"lost":host_player_text(_text_tv_upload_page_lost),
+        @"sending":host_player_text(_text_tv_upload_page_sending),@"refused":host_player_text(_text_tv_upload_page_refused)}
+        options:NSJSONWritingSortedKeys error:nil];
+    NSString *script=[[[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]
+        stringByReplacingOccurrencesOfString:@"<" withString:@"\\u003c"];
+    [html replaceOccurrencesOfString:@"@script_text@" withString:script options:NSLiteralSearch range:NSMakeRange(0,html.length)];
+    return html;
+}
 
 @interface HaloUploadRequest : NSObject
 @property(nonatomic,strong) nw_connection_t connection;
@@ -408,7 +433,7 @@ static void handle_request(HaloUploadRequest *request,NSString *head,NSData *res
     if(!own_host(header_value(lines,@"Host")))
         respond_text(connection,403,host_player_text(_text_tv_upload_open_address));
     else if([method isEqualToString:@"GET"] && [path isEqualToString:@"/"])
-        respond(connection,200,@"text/html; charset=utf-8",page);
+        respond(connection,200,@"text/html; charset=utf-8",upload_page());
     else if([method isEqualToString:@"GET"] && [path isEqualToString:@"/status"])
         respond(connection,200,@"application/json",status_json());
     else if([method isEqualToString:@"PUT"] && [path isEqualToString:@"/upload"])

@@ -220,6 +220,14 @@
 	X(_text_tv_upload_bad_request, "code.tv_upload.bad_request", "Bad request.") \
 	X(_text_tv_upload_server_failed, "code.tv_upload.server_failed", "Could not start the import server.") \
 	X(_text_tv_upload_waiting, "code.tv_upload.waiting", "Waiting for the disc image\342\200\246") \
+	X(_text_tv_upload_page_title, "code.tv_upload.page_title", "VISR for Apple TV") \
+	X(_text_tv_upload_page_intro, "code.tv_upload.page_intro", "Send your own Halo: Combat Evolved Xbox disc image (.iso or .xiso) to your Apple TV. Keep the VISR setup screen open on the TV until the import finishes.") \
+	X(_text_tv_upload_page_code, "code.tv_upload.page_code", "Code shown on the TV") \
+	X(_text_tv_upload_page_file, "code.tv_upload.page_file", "Disc image") \
+	X(_text_tv_upload_page_drop, "code.tv_upload.page_drop", "Drop the disc image here, or choose it") \
+	X(_text_tv_upload_page_sending, "code.tv_upload.page_sending", "Sending {file} \302\267 {percent}%") \
+	X(_text_tv_upload_page_lost, "code.tv_upload.page_lost", "Lost contact with the Apple TV.") \
+	X(_text_tv_upload_page_refused, "code.tv_upload.page_refused", "The Apple TV refused the upload.") \
 	X(_text_upscale_no_storage, "code.upscale.no_storage", "Not enough free storage to upscale textures") \
 	X(_text_upscale_no_storage_detail, "code.upscale.no_storage_detail", "VISR will try again when space is available.") \
 	X(_text_upscale_too_warm, "code.upscale.too_warm", "Device is too warm to upscale textures") \
