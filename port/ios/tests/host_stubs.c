@@ -1198,6 +1198,8 @@ __attribute__((weak)) void host_lifecycle_pause_frame(int allow_pause)
 { }
 __attribute__((weak)) int host_lifecycle_pause_request(int at_least)
 { fprintf(stderr, "host_stubs: probe called host_lifecycle_pause_request without defining it\n"); abort(); }
+__attribute__((weak)) int host_lifecycle_scene_inactive(int put_away)
+{ fprintf(stderr, "host_stubs: probe called host_lifecycle_scene_inactive without defining it\n"); abort(); }
 __attribute__((weak)) int host_linux_errno(int native_errno)
 { fprintf(stderr, "host_stubs: probe called host_linux_errno without defining it\n"); abort(); }
 __attribute__((weak)) int host_load_image(const void *elf, size_t size)

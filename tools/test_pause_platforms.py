@@ -113,14 +113,23 @@ int main(void) {
     def test_an_absence_is_told_and_taken_back(self):
         """A refused pause is kept while the player is away (host_auto_pause.h), so whoever says "away"
         also says "back": an absence that is never taken back pauses a player who has returned."""
-        for path, reason in (("port/ios/host/host_lifecycle.m", "HOST_AUTO_PAUSE_AWAY_APP"),
-                             ("port/ios/host/host_theater.m", "HOST_AUTO_PAUSE_AWAY_LAYER")):
+        for path, away, reason in (
+                ("port/ios/host/host_lifecycle.m", r"host_lifecycle_scene_inactive\(", "HOST_AUTO_PAUSE_AWAY_APP"),
+                ("port/ios/host/host_theater.m", r"host_lifecycle_pause_away\(\s*HOST_AUTO_PAUSE_AWAY_LAYER\s*\)",
+                 "HOST_AUTO_PAUSE_AWAY_LAYER")):
             text = masked(path)
-            self.assertEqual(len(re.findall(r"host_lifecycle_pause_away\(\s*%s\s*\)" % reason, text)), 1, path)
+            self.assertEqual(len(re.findall(away, text)), 1, path)
             self.assertEqual(len(re.findall(r"host_lifecycle_pause_back\(\s*%s\s*\)" % reason, text)), 1, path)
             # the one-time request forgets a refusal: only a cause with no "back" (a display going) uses it
             self.assertNotIn("host_lifecycle_pause_request(", text, path)
 
+    def test_a_window_put_away_is_not_the_player_leaving(self):
+        """Vision Pro closes the game's window scene to open VR. The scene's deactivation goes through the one
+        call that knows the window was put away, and putting it away takes back an absence already told
+        (both orders are played in auto_pause_start_probe.c)."""
+        self.assertIn("host_theater_window_parked", probe_source.called_names(masked("port/ios/host/host_lifecycle.m")))
+        self.assertIn("host_lifecycle_scene_inactive",
+                      probe_source.called_names(probe_source.body("port/ios/host/host_theater.m", "window_park")))
 
 if __name__ == "__main__":
     unittest.main()

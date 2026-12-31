@@ -216,8 +216,9 @@ void host_lifecycle_install(void) {
        its first frame that can while the player is still away (host_auto_pause.h). */
     [center addObserverForName:UISceneWillDeactivateNotification object:nil queue:nil
         usingBlock:^(NSNotification *notification){
+            /* (not the scene of a window the app put away itself: Vision Pro's VR, host_theater.m) */
             if(host_scene_is_games((__bridge void *)notification.object) &&
-                    host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP))
+                    host_lifecycle_scene_inactive(host_theater_window_parked()))
                 host_logf(HOST_LOG_INFO,"lifecycle: the game's scene is no longer active; paused");
         }];
     [center addObserverForName:UISceneDidActivateNotification object:nil queue:nil

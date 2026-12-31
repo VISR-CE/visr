@@ -42,6 +42,16 @@ void host_lifecycle_pause_back(int who)
     host_auto_pause_back(&auto_pause, who);
 }
 
+int host_lifecycle_scene_inactive(int put_away)
+{
+    if (put_away) {
+        /* nobody left: whichever of the two came first, the putting away or the scene's news of it */
+        host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
+        return 0;
+    }
+    return host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP);
+}
+
 void host_auto_pause_replay(int active)
 {
     atomic_store(&replay, active != 0);

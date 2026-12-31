@@ -145,6 +145,11 @@ static inline void host_auto_pause_back(struct host_auto_pause *pause, int who)
    stops the game (HOST_AUTO_PAUSE_STOPS), so it never opens a menu in network play; away is 1 if it pressed now,
    and a refused one is pressed by the frame that first allows it. The press is the platform's (host_ios_touch_pause):
    the touch pad's on iPhone and iPad, host_auto_pause_press everywhere else.
+   host_lifecycle_scene_inactive: (any thread) the scene of the game's window is no longer the active one,
+   the absence HOST_AUTO_PAUSE_AWAY_APP; 1 if it pressed now. put_away: the app took the window out of its scene
+   itself (Vision Pro's VR, whose space the layer speaks for), which is nobody leaving: it presses nothing and
+   takes back an absence the scene told first. Called by the scene's observer and by the putting away, so
+   either order ends the same.
 
    host_auto_pause_press holds Start for player one until one whole input frame of the game has
    read it (host_auto_pause_start, the game's thread, from XInputGetState); host_auto_pause_input_frame
@@ -157,6 +162,7 @@ void host_lifecycle_pause_frame(int allow_pause);
 int host_lifecycle_pause_request(int at_least);
 int host_lifecycle_pause_away(int who);
 void host_lifecycle_pause_back(int who);
+int host_lifecycle_scene_inactive(int put_away);
 int host_auto_pause_press(void);
 void host_auto_pause_replay(int active);
 int host_auto_pause_start(int allow_pause);

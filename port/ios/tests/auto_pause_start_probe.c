@@ -124,6 +124,25 @@ int main(void)
 	assert(!frame(0));
 	settle(HOST_AUTO_PAUSE_STOPS);
 
+	/* Vision Pro puts its window away to open VR, and the scene that closes with it says it is inactive. That is
+	   not the player leaving, in either order: put away first (the scene's news is then ignored) ... */
+	assert(!host_lifecycle_scene_inactive(1));
+	assert(!host_lifecycle_scene_inactive(1));
+	settle(HOST_AUTO_PAUSE_STOPS);
+	/* ... or the scene's news first, in the menu the game was started from: the refusal kept for a player who
+	   is away is dropped when the window is put away, so the first frame of the game does not pause */
+	assert(!frame(0));
+	assert(!host_lifecycle_scene_inactive(0));
+	assert(!frame(0));
+	assert(!host_lifecycle_scene_inactive(1));
+	settle(HOST_AUTO_PAUSE_STOPS);
+	/* a scene that goes inactive with its window still up is the player leaving, as before */
+	assert(host_lifecycle_scene_inactive(0));
+	assert(frame(HOST_AUTO_PAUSE_STOPS));
+	settle(0);
+	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
+	settle(HOST_AUTO_PAUSE_STOPS);
+
 	/* The Mac: out of sight is away whatever else is true; in view and in front is not; in view behind another
 	   app is away unless a controller could still play it, which needs input delivered in the background. */
 	for (int bits = 0; bits < 32; bits++)
