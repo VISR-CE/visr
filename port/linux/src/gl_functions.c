@@ -32,7 +32,7 @@ static void *gles_proc(const char *name)
 
 #ifdef GPU_GL_HOST
 #include "host.h"
-#include "halo_player_text.h"
+#include "../include/halo_player_text.h"
 
 /* the ES 3.2 entry points, which gpu_initialize's capability probe leaves
 unused when the context lacks them (Apple's ES 3.0 does); without any other,

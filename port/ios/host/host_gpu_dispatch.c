@@ -11,7 +11,7 @@ visionOS has no OpenGL ES, and its build leaves the GL backend out.
 #include "gpu_backend.h"
 #include "ios_host.h"
 #include "host_data_updates.h"
-#include "halo_player_text.h"
+#include "../../linux/include/halo_player_text.h"
 #include <string.h>
 #include "host_benchmark.h"
 #include "host_perf_hooks.h"

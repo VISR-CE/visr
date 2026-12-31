@@ -13540,8 +13540,8 @@ static void gpu_metal_initialize(uint32_t flags, struct gpu_capabilities *capabi
 		device = MTLCreateSystemDefaultDevice();
 		if (!layer || !device)
 			host_fatal_text(host_player_text_filled(_text_fatal_metal_unavailable,
-				PLAYER_TEXT_STRING("layer", [NSString stringWithFormat:@"%p", layer].UTF8String),
-				PLAYER_TEXT_STRING("device", [NSString stringWithFormat:@"%p", device].UTF8String)).UTF8String,
+				PLAYER_TEXT_STRING("layer", ([NSString stringWithFormat:@"%p", layer].UTF8String)),
+				PLAYER_TEXT_STRING("device", ([NSString stringWithFormat:@"%p", device].UTF8String))).UTF8String,
 				"Metal is unavailable (layer %p, device %p)", (__bridge void *)layer, (__bridge void *)device);
 		host_perf_metal_initialize(device);
 		queue = [device newCommandQueue];

@@ -33,7 +33,7 @@ a report always keeps is the crashed thread's frames and registers. So:
 #include <TargetConditionals.h>
 #include "ios_host.h"
 #include "host_config.h"
-#include "halo_player_text.h"
+#include "../../linux/include/halo_player_text.h"
 #include "host_crash.h"
 #include "guest_image.h"
 #include <dlfcn.h>
