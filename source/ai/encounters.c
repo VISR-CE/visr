@@ -3659,7 +3659,12 @@ static void encounter_update_follow(
 			while ((actor = ai_index_actor_iterator_next(&iterator)) != NULL &&
 				target_count < MAXIMUM_FOLLOW_TARGET_UNITS)
 			{
-				target_unit_indices[target_count++] = actor->meta.unit_index;
+				/* port: a swarm has no unit of its own (NONE), and the encounter halted
+				reading where that unit is; it is not a target to follow. */
+				if (actor->meta.unit_index != NONE)
+				{
+					target_unit_indices[target_count++] = actor->meta.unit_index;
+				}
 			}
 		}
 		break;
