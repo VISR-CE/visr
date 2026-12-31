@@ -1075,6 +1075,7 @@ static void audio_close_device(SDL_AudioStream *stream)
 	SDL_DestroyAudioStream(stream);
 }
 
+/* probe-region: refused-device */
 static BOOL device_refused = FALSE;
 static int device_chance; /* the count at the last refusal */
 
@@ -1102,6 +1103,7 @@ static int audio_open_chances(void)
 	return (int)((now.tv_sec - refused_at) / DEVICE_RETRY_SECONDS);
 }
 #endif
+/* probe-region-end: refused-device */
 
 static struct audio_backend audio_backend = { audio_open_device, audio_close_device, audio_open_chances };
 

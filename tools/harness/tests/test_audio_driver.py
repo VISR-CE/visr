@@ -6,6 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from harness import CHECK_FAILED, build, function, mutated, read, run
+from probekit import source as probe_source  # noqa: E402
 
 CASES = ["toggle-orders", "blocking-close", "no-gap", "open-failure"]
 NEGATIVE_CONTROLS = {
@@ -26,7 +27,7 @@ def generated(fault=None):
     code += "\n".join(function(source, name) for name in ["audio_callback", "silent_clock_thread",
         "audio_clock_start", "audio_clock_stop", "audio_apply_category", "audio_open_device", "audio_close_device"])
     # when a refused device is asked for again: its state and its clock, just above `audio_set_device`
-    code += "\n" + source[source.index("static BOOL device_refused"):source.index("static struct audio_backend audio_backend")]
+    code += "\n" + probe_source.region("port/linux/src/dsound_sdl.c", "refused-device")
     code += "\nstatic struct audio_backend audio_backend = { audio_open_device, audio_close_device, audio_open_chances };\n"
     code += function(source, "audio_set_device")
     if fault:
