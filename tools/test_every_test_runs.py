@@ -304,6 +304,7 @@ def test_the_jobs_run_the_lists():
     assert always_run('ci.yml', 'tools/ci_test.py --linux --shard')
     assert always_run('ios.yml', 'python3 tools/ios_test.py')
     assert always_run('ios.yml', 'tools/ci_test.py --apple')
+    assert always_run('ios.yml', 'tools/ci_test.py --guest-build')
     assert ['tools/macos_test.py'] in native_runs() or always_run('ios.yml', 'python3 tools/macos_test.py')
 
 
