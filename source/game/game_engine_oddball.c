@@ -508,9 +508,9 @@ static real_point3d find_position_for_ball(
 	struct scenario *scenario = global_scenario_get();
 	long flag_index = NONE;
 	/* port: the first player starting location (else the origin) when the map
-	has no ball spawn, as a Custom Edition map may not: the original returned
-	whatever was on the stack after its missing-spawn assertion, which a
-	release build carries on past */
+	has no ball spawn, as a Custom Edition map may not: the original asserted
+	that it had one, and the retail game, carrying on, returned whatever was
+	on the stack */
 	real_point3d position = scenario->players.count > 0 ?
 		TAG_BLOCK_GET_ELEMENT(&scenario->players, 0, struct player_starting_location)->position :
 		*global_origin3d;
@@ -545,11 +545,10 @@ static real_point3d find_position_for_ball(
 
 		if (ball_flag_count == 0)
 		{
+			/* port: and no assertion that the map is set up for oddball, which
+			stopped the checked builds (the Apple builds among them) before
+			the position above was returned */
 			error(_error_silent, "### failed to find any suitable netgame flag to create the ball");
-			match_assert(
-				"c:\\halo\\SOURCE\\game\\game_engine_oddball.c",
-				0xAD,
-				0 && "this map was not correctly setup for oddball");
 		}
 		else
 		{
