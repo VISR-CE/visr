@@ -2585,7 +2585,7 @@ than stretched by the quad's bilinear sampler. The scaler is made again when
 either size changes. */
 static BOOL metalfx_wanted, metalfx_requested;
 #ifdef HAVE_METALFX
-static id<MTLFXSpatialScaler> upscaler API_AVAILABLE(ios(16.0), tvos(16.0), visionos(1.0));
+static id<MTLFXSpatialScaler> upscaler API_AVAILABLE(ios(16.0), tvos(27.1), visionos(1.0));
 #endif
 static id<MTLTexture> upscaled;
 
@@ -7324,7 +7324,7 @@ takes the content size on every encode, so a change of dynamic resolution's
 level never rebuilds it. A temporal scaler takes the same content rectangle,
 with the scene's depth, motion and jitter, in this one place. */
 static void scene_scaler_encode(id<MTLTexture> color, NSUInteger content_width, NSUInteger content_height,
-	id<MTLTexture> output) API_AVAILABLE(ios(16.0), tvos(16.0), visionos(1.0))
+	id<MTLTexture> output) API_AVAILABLE(ios(16.0), tvos(27.1), visionos(1.0))
 {
 	/* MetalFX reads a few texels past the content's right and bottom edges
 	(the Mac runner showed the last 4 output columns differing from a
@@ -7359,6 +7359,18 @@ static void scene_scaler_encode(id<MTLTexture> color, NSUInteger content_width, 
 }
 #endif
 
+#ifdef HAVE_METALFX
+/* no scaler on this device or this system: said once, and display.upscaler's request is dropped, so that
+anti-aliasing folds into the bilinear scale again instead of running as a pass of its own (gpu_present) */
+static void metalfx_unavailable(void)
+{
+	platform_log("Metal: MetalFX's spatial scaler is unavailable; the picture is scaled bilinearly");
+	GPU_VALIDATION_REPORT(GPU_VALIDATION_UPSCALER_UNAVAILABLE, 0, "Metal: MetalFX's spatial scaler is unavailable; "
+		"the picture is scaled bilinearly");
+	metalfx_wanted = NO;
+}
+#endif
+
 /* (output: a texture of that size to scale into in place of the scaler's
 own, if its usage allows; the result says which was written. The picture is
 content_width x content_height at the back buffer's top left: the whole of
@@ -7367,7 +7379,7 @@ static id<MTLTexture> upscale_into(id<MTLTexture> back_buffer, NSUInteger conten
 	long width, long height, id<MTLTexture> output)
 {
 #ifdef HAVE_METALFX
-	if (@available(iOS 16.0, tvOS 16.0, visionOS 1.0, *))
+	if (@available(iOS 16.0, tvOS 27.1, visionOS 1.0, *))
 	{
 		if (!metalfx_wanted || (long)content_width >= width || (long)content_height >= height)
 			return back_buffer;
@@ -7388,10 +7400,7 @@ static id<MTLTexture> upscale_into(id<MTLTexture> back_buffer, NSUInteger conten
 			if (![MTLFXSpatialScalerDescriptor supportsDevice:device] ||
 				!(upscaler = [descriptor newSpatialScalerWithDevice:device]))
 			{
-				platform_log("Metal: MetalFX's spatial scaler is unavailable; the picture is scaled bilinearly");
-				GPU_VALIDATION_REPORT(GPU_VALIDATION_UPSCALER_UNAVAILABLE, 0, "Metal: MetalFX's spatial scaler is unavailable; "
-					"the picture is scaled bilinearly");
-				metalfx_wanted = NO;
+				metalfx_unavailable();
 				return back_buffer;
 			}
 			output = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:back_buffer.pixelFormat
@@ -7426,6 +7435,9 @@ static id<MTLTexture> upscale_into(id<MTLTexture> back_buffer, NSUInteger conten
 		scene_scaler_encode(back_buffer, content_width, content_height, output);
 		return output;
 	}
+	/* (a system older than MetalFX's first, an Apple TV below tvOS 27.1) */
+	else if (metalfx_wanted)
+		metalfx_unavailable();
 #endif
 	(void)content_width;
 	(void)content_height;
