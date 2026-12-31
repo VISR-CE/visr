@@ -500,3 +500,11 @@ def test_a_leaping_unit_does_not_read_a_deleted_target():
     assert reads and guard and guard.start() < reads[0], "the target is read without object_try_and_get first"
     between = text[guard.start():reads[0]]
     assert between.count("{") == 1 and "}" not in between, "the test does not guard the read"
+
+
+def test_a_place_outside_the_level_is_not_taken():
+    """`biped_fix_position` tests a place's cluster before `collision_fix_pill` moves it, so the place it ends with
+    can be outside every cluster: it is passed over, not asserted on."""
+    text = probe_source.mask(probe_source.function(BIPEDS, "biped_fix_position"))
+    assert not re.search(r"match_assert\([^;]*fixed_location\.cluster_index", text)
+    assert re.search(r"if \(fixed_location\.cluster_index\s*==\s*NONE\)\s*continue;", text)

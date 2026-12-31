@@ -1300,8 +1300,11 @@ boolean biped_fix_position(
 					struct location fixed_location;
 
 					scenario_location_from_point(&fixed_location, &fixed_position);
-					match_assert("c:\\halo\\SOURCE\\units\\bipeds.c", 1054,
-						fixed_location.cluster_index!=NONE);
+					/* port: a place outside every cluster is not taken (was an
+					assert): fixing the pill can move the place tested above out
+					of the level, and the next one is tried */
+					if (fixed_location.cluster_index==NONE)
+						continue;
 					if (!TEST_FLAG(
 						definition->biped.flags,
 						_biped_pill_centered_at_origin_bit))
