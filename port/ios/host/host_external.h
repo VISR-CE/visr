@@ -71,5 +71,11 @@ int host_sdl_audio_open_count(void);
 int host_thread_count(void);
 /* host_sdl.c: a stream that should be playing has had no callback for over 1.5 s (now: SDL_GetTicksNS); -1 as above. */
 int host_sdl_audio_stalled(unsigned long long now);
+/* host_sdl.c: the last open of a sound device failed and none has worked since; takes no lock. */
+int host_sdl_audio_open_refused(void);
+/* host_sdl.c: a refused open is worth another try now; takes no lock. */
+void host_sdl_audio_open_chance(void);
+/* host_sdl.c: how many times the app has come back to the foreground; takes no lock. */
+int host_sdl_audio_returns(void);
 /* host_sdl.c: every stream's stall clock starts now; takes no lock. */
 void host_sdl_audio_touch(void);

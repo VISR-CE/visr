@@ -1507,10 +1507,58 @@ void host_sdl_audio_touch(void)
 	atomic_store(&audio_touched_ns, SDL_GetTicksNS());
 }
 
+/* A device that would not open is tried again when the count of chances moves (the guest polls it: guest_host.h). On
+iOS the main thread's poll says when that is (host_external.m, host_audio_open_due). */
+static atomic_int audio_open_refused, audio_open_chance_count, audio_return_count;
+static _Atomic Uint64 audio_refused_ns;
+
+int host_sdl_audio_open_refused(void)
+{
+	return atomic_load(&audio_open_refused);
+}
+
+void host_sdl_audio_open_chance(void)
+{
+	atomic_fetch_add(&audio_open_chance_count, 1);
+}
+
+int host_sdl_audio_returns(void)
+{
+	return atomic_load(&audio_return_count);
+}
+
+int host_sdl_audio_open_chances(void)
+{
+	int chances = atomic_load(&audio_open_chance_count);
+
+#if !TARGET_OS_IOS || TARGET_OS_MACCATALYST
+	/* no poll here: the return to the foreground (host_sdl_audio_pause), and once a minute */
+	chances += atomic_load(&audio_return_count);
+	if (atomic_load(&audio_open_refused))
+		chances += (int)((SDL_GetTicksNS() - atomic_load(&audio_refused_ns)) / (60 * SDL_NS_PER_SECOND));
+#endif
+	return chances;
+}
+
+static void audio_open_result(int opened)
+{
+	if (!opened)
+	{
+		if (!atomic_load(&audio_open_refused))
+			atomic_store(&audio_refused_ns, SDL_GetTicksNS());
+		atomic_store(&audio_open_refused, 1);
+	}
+	/* (another stream's open worked, a movie's for one: so may the refused one) */
+	else if (atomic_exchange(&audio_open_refused, 0))
+		host_sdl_audio_open_chance();
+}
+
 void host_sdl_audio_pause(int paused)
 {
 	size_t index;
 
+	if (!paused)
+		atomic_fetch_add(&audio_return_count, 1);
 	pthread_mutex_lock(&audio_life_lock);
 	for (index = 0; index < SDL_arraysize(audio_streams); index++)
 		if (audio_streams[index])
@@ -1548,6 +1596,7 @@ uint32_t host_sdl_open_audio_stream(uint32_t device, const void *spec, uint32_t 
 	pthread_cond_init(&binding->done, NULL);
 	stream = SDL_OpenAudioDeviceStream((SDL_AudioDeviceID)device, spec,
 		callback ? audio_callback : NULL, binding);
+	audio_open_result(stream != NULL);
 	if (stream)
 		host_audio_session_apply();
 	if (!stream)

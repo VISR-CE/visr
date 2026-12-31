@@ -29,7 +29,11 @@ BROKEN = {
     # a silent render leaves the device, and the platform's audio session with it, open
     "hold": ("int hold = capture_mute;", "int hold = 0;"),
     # a device refused at launch leaves the run silent
-    "refused": ("if (device_refused && monotonic_seconds()", "if (0 && monotonic_seconds()"),
+    "refused": ("if (device_refused && audio_backend.chances() != device_chance)", "if (0)"),
+    # a refused device is tried again with no reason to
+    "refused blind": ("if (device_refused && audio_backend.chances() != device_chance)", "if (device_refused)"),
+    # a chance that comes during a failing try is lost
+    "refused chance": ("device_chance = chance;", "device_chance = audio_backend.chances();"),
     # a channel's next sound cuts off the last frames of the one before
     "dry": ("\t\tvoice_cut(stream);\n\t\tstream->cursor = 0;", "\t\tstream->cursor = 0;"),
     # a device that opens plays the end of a sound that only the clock had mixed
@@ -62,5 +66,5 @@ def test_broken_mixer_fails(tmp_path, case):
     assert whole in text
     mixer = tmp_path / "mixer.c"
     mixer.write_text(text.replace(whole, broken))
-    result = subprocess.run([build(tmp_path / "probe", mixer), case], capture_output=True, text=True)
+    result = subprocess.run([build(tmp_path / "probe", mixer), case.split()[0]], capture_output=True, text=True)
     assert result.returncode == 1, f"the {case} case missed it: {result.stdout[-400:]}"

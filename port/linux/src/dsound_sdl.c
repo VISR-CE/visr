@@ -939,6 +939,8 @@ struct audio_backend
 {
 	SDL_AudioStream *(*open)(void);
 	void (*close)(SDL_AudioStream *stream);
+	/* moves each time a refused device is worth another try */
+	int (*chances)(void);
 };
 
 static void SDLCALL audio_callback(void *userdata, SDL_AudioStream *stream, int additional_amount, int total_amount)
@@ -1073,24 +1075,35 @@ static void audio_close_device(SDL_AudioStream *stream)
 	SDL_DestroyAudioStream(stream);
 }
 
-static struct audio_backend audio_backend = { audio_open_device, audio_close_device };
-
-/* The device can refuse to open while nothing here changes: another app holds the output (a phone call), or there
-is no output yet. DirectSoundDoWork tries again, waiting longer each time, since a try can cost a frame. */
-#define DEVICE_RETRY_SECONDS 2
-#define DEVICE_RETRY_LONGEST_SECONDS 16
-
 static BOOL device_refused = FALSE;
-static time_t device_retry_at;
-static long device_retry_wait;
+static int device_chance; /* the count at the last refusal */
 
-static time_t monotonic_seconds(void)
+#ifdef HALO_IOS
+/* port/runtime/guest/runtime/guest_host.h: a route change, the end of an interruption, the player's return to the
+game, or a minute without any of them, but never while another app should keep the output */
+int host_sdl_audio_open_chances(void);
+
+static int audio_open_chances(void)
 {
+	return host_sdl_audio_open_chances();
+}
+#else
+#define DEVICE_RETRY_SECONDS 60
+
+/* nothing here hears of a new output, so time alone gives another chance */
+static int audio_open_chances(void)
+{
+	static time_t refused_at;
 	struct timespec now;
 
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	return now.tv_sec;
+	if (!device_refused)
+		refused_at = now.tv_sec;
+	return (int)((now.tv_sec - refused_at) / DEVICE_RETRY_SECONDS);
 }
+#endif
+
+static struct audio_backend audio_backend = { audio_open_device, audio_close_device, audio_open_chances };
 
 /* turns the device on or off with no gap: the clock covers the mixer from
 before the old driver goes until after the new one runs. Game thread only. */
@@ -1102,6 +1115,8 @@ static void audio_set_device(BOOL wanted)
 	if (wanted && audio_driver != AUDIO_DRIVER_SDL)
 	{
 		SDL_AudioStream *stream;
+		/* read before the try, so a chance that comes during it still counts */
+		int chance = audio_backend.chances();
 
 		/* opened gated, so a first callback cannot overlap the clock */
 		__atomic_store_n(&silence_gate, 1, __ATOMIC_RELEASE);
@@ -1122,14 +1137,9 @@ static void audio_set_device(BOOL wanted)
 			__atomic_store_n(&silence_gate, 0, __ATOMIC_RELEASE);
 			/* stay on the clock until a later try, and log only the first refusal */
 			if (!device_refused)
-			{
 				platform_log("cannot open an audio device (%s); sound is silent until one opens", SDL_GetError());
-				device_retry_wait = DEVICE_RETRY_SECONDS;
-			}
+			device_chance = chance;
 			device_refused = TRUE;
-			device_retry_at = monotonic_seconds() + device_retry_wait;
-			if (device_retry_wait < DEVICE_RETRY_LONGEST_SECONDS)
-				device_retry_wait *= 2;
 			if (audio_driver != AUDIO_DRIVER_CLOCK)
 			{
 				audio_clock_start();
@@ -1464,7 +1474,9 @@ VOID WINAPI DirectSoundDoWork(void)
 			audio_set_device(!hold && config_boolean("audio.enabled") && platform_sdl_initialize());
 		}
 	}
-	if (device_refused && monotonic_seconds() >= device_retry_at)
+	/* The device can refuse to open while nothing here changes: a phone call holds the output, or there is no output
+	yet. A try can cost a frame and can take the output from another app, so each waits for a reason. */
+	if (device_refused && audio_backend.chances() != device_chance)
 		audio_set_device(TRUE);
 	streams_complete_finished();
 }

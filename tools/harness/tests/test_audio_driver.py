@@ -26,9 +26,8 @@ def generated(fault=None):
     code += "\n".join(function(source, name) for name in ["audio_callback", "silent_clock_thread",
         "audio_clock_start", "audio_clock_stop", "audio_apply_category", "audio_open_device", "audio_close_device"])
     # when a refused device is asked for again: its state and its clock, just above `audio_set_device`
-    code += "\n" + source[source.index("#define DEVICE_RETRY_SECONDS"):source.index("static time_t monotonic_seconds")]
-    code += function(source, "monotonic_seconds")
-    code += "\nstatic struct audio_backend audio_backend = { audio_open_device, audio_close_device };\n"
+    code += "\n" + source[source.index("static BOOL device_refused"):source.index("static struct audio_backend audio_backend")]
+    code += "\nstatic struct audio_backend audio_backend = { audio_open_device, audio_close_device, audio_open_chances };\n"
     code += function(source, "audio_set_device")
     if fault:
         code = mutated(code, *fault)

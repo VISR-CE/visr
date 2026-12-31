@@ -481,6 +481,7 @@ static void case_clock(void)
 static BOOL config_music = TRUE, config_enabled;
 static unsigned long config_changed, device_opens, device_closes;
 static BOOL device_music, device_refuses;
+static int device_chances, device_chance_in_open;
 
 int probe_config_boolean(const char *name)
 {
@@ -506,9 +507,16 @@ static SDL_AudioStream *probe_device_open(void)
 	hint = SDL_GetHint("VISR_AUDIO_MIX_ONLY");
 	device_music = !hint || !*hint;
 	device_opens++;
+	device_chances += device_chance_in_open;
+	device_chance_in_open = 0;
 	if (device_refuses)
 		return NULL;
 	return SDL_CreateAudioStream(&spec, &spec);
+}
+
+static int probe_device_chances(void)
+{
+	return device_chances;
 }
 
 static void probe_device_close(SDL_AudioStream *stream)
@@ -541,7 +549,7 @@ static void open_check(const char *when, BOOL enabled, BOOL music, unsigned long
 
 static void case_open(void)
 {
-	static const struct audio_backend devices = { probe_device_open, probe_device_close };
+	static const struct audio_backend devices = { probe_device_open, probe_device_close, probe_device_chances };
 
 	start_over();
 	audio_backend = devices;
@@ -558,7 +566,7 @@ static void case_open(void)
 /* a silent map picture render closes the device: an open one keeps the audio session, which stops other apps' music */
 static void case_hold(void)
 {
-	static const struct audio_backend devices = { probe_device_open, probe_device_close };
+	static const struct audio_backend devices = { probe_device_open, probe_device_close, probe_device_chances };
 
 	start_over();
 	audio_backend = devices;
@@ -587,10 +595,11 @@ static void play_seconds(int seconds)
 	}
 }
 
-/* a device that refuses to open, as in a phone call, is tried again with no setting changed */
+/* a device that refuses to open, as in a phone call, is tried again when the platform has a reason to (chances), and
+not before: a try can take the output from another app */
 static void case_refused(void)
 {
-	static const struct audio_backend devices = { probe_device_open, probe_device_close };
+	static const struct audio_backend devices = { probe_device_open, probe_device_close, probe_device_chances };
 	unsigned long was_open;
 
 	start_over();
@@ -602,16 +611,43 @@ static void case_refused(void)
 	device_refuses = TRUE;
 	was_open = device_opens;
 	audio_start();
-	play_seconds(60);
-	/* at 0, 1 (the first look at the settings), 5, 13, 29 and 45 seconds */
-	CHECK(device_opens - was_open == 6, "%lu tries in a minute of refusals, not 6", device_opens - was_open);
-	CHECK(audio_driver == AUDIO_DRIVER_CLOCK, "driver %d with the device refused", audio_driver);
-	device_refuses = FALSE;
-	play_seconds(16);
-	CHECK(audio_driver == AUDIO_DRIVER_SDL, "still silent 16 seconds after the device could be opened");
+	play_seconds(1); /* (the first look at the settings) */
 	was_open = device_opens;
+	play_seconds(600);
+	CHECK(device_opens == was_open, "%lu tries with nothing changed", device_opens - was_open);
+	CHECK(audio_driver == AUDIO_DRIVER_CLOCK, "driver %d with the device refused", audio_driver);
+	device_chances++;
+	play_seconds(60);
+	CHECK(device_opens - was_open == 1, "%lu tries for one chance", device_opens - was_open);
+	/* a chance that comes while a try is failing (a call ends) is not lost */
+	device_chance_in_open = 1;
+	device_chances++;
+	play_seconds(60);
+	CHECK(device_opens - was_open == 3, "%lu tries for three chances", device_opens - was_open);
+	device_refuses = FALSE;
+	play_seconds(60);
+	CHECK(audio_driver == AUDIO_DRIVER_CLOCK, "opened without a chance");
+	device_chances++;
+	play_seconds(1);
+	CHECK(audio_driver == AUDIO_DRIVER_SDL, "still silent after the device could be opened");
+	was_open = device_opens;
+	device_chances++;
 	play_seconds(60);
 	CHECK(device_opens == was_open, "%lu more opens of a device that plays", device_opens - was_open);
+	/* with no platform to say so, one try a minute */
+	audio_backend.chances = audio_open_chances;
+	device_refuses = TRUE;
+	open_check("sound off before a refusal", FALSE, TRUE, 0, 1);
+	config_enabled = TRUE;
+	config_changed++;
+	DirectSoundDoWork();
+	was_open = device_opens;
+	play_seconds(300);
+	CHECK(device_opens - was_open == 5, "%lu tries in five minutes, not 5", device_opens - was_open);
+	audio_backend = devices;
+	device_refuses = FALSE;
+	config_changed++; /* (any setting: the player may have just mended it) */
+	open_check("sound changed after a refusal", TRUE, TRUE, 1, 0);
 	/* refused again, then the sound is turned off: there is nothing to open */
 	device_refuses = TRUE;
 	open_check("sound off after a refusal", FALSE, TRUE, 0, 1);
@@ -622,6 +658,7 @@ static void case_refused(void)
 	config_changed++;
 	DirectSoundDoWork();
 	was_open = device_opens;
+	device_chances++;
 	play_seconds(60);
 	CHECK(device_opens == was_open, "%lu tries with the sound off", device_opens - was_open);
 	device_refuses = FALSE;
@@ -749,7 +786,7 @@ static void case_cut(void)
 fades began at a level that only the clock's mix reached */
 static void case_forget(void)
 {
-	static const struct audio_backend devices = { probe_device_open, probe_device_close };
+	static const struct audio_backend devices = { probe_device_open, probe_device_close, probe_device_chances };
 	enum { CUT_CLOSED, CUT_OPENED, NUMBER_OF_TIMES };
 	const unsigned long callback = 960;
 	unsigned long bus, time;

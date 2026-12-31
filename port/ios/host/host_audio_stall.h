@@ -61,3 +61,42 @@ static inline int host_audio_hold_ask(struct host_audio_hold *state,uint64_t now
     state->asked=now;state->asks++;
     return 1;
 }
+
+/* When a sound device that would not open is worth another try. A try can cost a frame, and opening takes the output
+   from another app, so time alone is a poor reason. The reasons are a route change, the end of an interruption and
+   the player's return to the game, then once a minute for a cause that nothing announces.
+
+   While an interruption lasts, or the app is not active, no try is made and a reason is kept. If another app's sound
+   should keep playing (secondaryAudioShouldBeSilencedHint: after a call it is most likely the music that came back)
+   only the player's return is reason enough, or 5 minutes of active play since the last interruption, as in
+   host_audio_hold_ask. A return counts for 5 s, so one just before the end's notice is not lost and one early in a
+   call is.
+
+   refused: the last open failed and none has worked since; changed: the route changed since the last call; returns:
+   a count of returns to the foreground (becoming active is noticed here). Asked regularly while refused. */
+struct host_audio_open {
+    int refused,interrupted,active,returns,reason,returned;
+    uint64_t seen,tried,returned_at,active_total;
+};
+static inline int host_audio_open_due(struct host_audio_open *state,uint64_t now,int refused,int interrupted,int active,
+    int others,int changed,int returns) {
+    static const uint64_t second=1000000000ull;
+    if(!refused) {state->refused=0;return 0;}
+    if(!state->refused) {
+        struct host_audio_open fresh={.refused=1,.interrupted=interrupted,.active=active,.returns=returns,.seen=now,.tried=now};
+        *state=fresh;
+    }
+    uint64_t step=now-state->seen;
+    state->seen=now;
+    if(interrupted)state->active_total=0;
+    else if(active && step<=second)state->active_total+=step;
+    if(changed || (state->interrupted && !interrupted))state->reason=1;
+    if(returns!=state->returns || (active && !state->active)) {state->returned=1;state->returned_at=now;}
+    if(now-state->returned_at>5*second)state->returned=0;
+    state->interrupted=interrupted;state->active=active;state->returns=returns;
+    if(interrupted || !active)return 0;
+    if(others && !state->returned && state->active_total<300*second)return 0;
+    if(!state->reason && !state->returned && now-state->tried<60*second)return 0;
+    state->reason=state->returned=0;state->tried=now;
+    return 1;
+}

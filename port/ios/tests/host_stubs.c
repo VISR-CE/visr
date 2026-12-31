@@ -905,6 +905,8 @@ __attribute__((weak)) void host_event_pump(void)
 { }
 __attribute__((weak)) void host_exit(int code)
 { abort(); }
+__attribute__((weak)) int host_sdl_audio_open_chances(void)
+{ return 0; }
 __attribute__((weak)) int host_external_active(void)
 { int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
 __attribute__((weak)) void host_external_attach(void *sdl_window, int metal)

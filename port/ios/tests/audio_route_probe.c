@@ -112,4 +112,46 @@ int main(void) {
     assert(!host_audio_hold_ask(&hold,now+=S/4,5,1,0));
     assert(!host_audio_hold_ask(&hold,now+=S/4,5,1,0));
     puts("PASS: an interruption with no end is looked at after 5 active seconds, or 5 minutes under another app's sound");
+
+    /* A device that would not open. step: a poll every quarter second; the arguments are as the rule names them. */
+    struct host_audio_open opening={0};
+    int returns=0;
+#define POLL(interrupted,active,others,changed) \
+    host_audio_open_due(&opening,now+=S/4,1,interrupted,active,others,changed,returns)
+    /* nothing refused: never */
+    for(int i=0;i<1000;i++)assert(!host_audio_open_due(&opening,now+=S/4,0,0,1,0,1,returns));
+    /* no reason: once a minute, not sooner */
+    for(int tries=0;tries<3;tries++) {
+        uint64_t since=now;
+        while(!POLL(0,1,0,0))assert(now-since<61*S);
+        assert(now-since>=60*S);
+    }
+    /* a route change and a return to the foreground are each one try, at once */
+    assert(POLL(0,1,0,1));assert(!POLL(0,1,0,0));
+    returns++;assert(POLL(0,1,0,0));assert(!POLL(0,1,0,0));
+    assert(!POLL(0,0,0,0));assert(POLL(0,1,0,0));assert(!POLL(0,1,0,0));
+    /* a route change behind the app switcher waits for the game */
+    for(int i=0;i<400;i++)assert(!POLL(0,0,0,i==0));
+    assert(POLL(0,1,0,0));assert(!POLL(0,1,0,0));
+    puts("PASS: a refused open is tried again for a route change or a return, else once a minute");
+    /* a call the player takes with the game in front, however long: no try; its end is one */
+    for(int i=0;i<4*600;i++)assert(!POLL(1,1,i%2,i==40));
+    assert(POLL(0,1,0,0));assert(!POLL(0,1,0,0));
+    /* the call ends and the other app's music comes back: it keeps the output ... */
+    for(int i=0;i<4*600;i++)assert(!POLL(1,1,1,0));
+    for(int i=0;i<4*200;i++)assert(!POLL(0,1,1,i==40));
+    /* ... until the player comes back to the game */
+    assert(!POLL(0,0,1,0));assert(POLL(0,1,1,0));assert(!POLL(0,1,1,0));
+    /* a return early in a call is not one after it; a return just before the end's notice is */
+    assert(!POLL(1,0,1,0));
+    for(int i=0;i<4*20;i++)assert(!POLL(1,1,1,0));
+    for(int i=0;i<4*20;i++)assert(!POLL(0,1,1,0));
+    assert(!POLL(1,0,1,0));assert(!POLL(1,1,1,0));assert(POLL(0,1,1,0));
+    /* ... or until the game's own sound is due: 5 active minutes after the call, time away not counted */
+    assert(!POLL(1,1,1,0));
+    uint64_t ended=now;
+    while(!POLL(0,1,1,0))assert(now-ended<=301*S);
+    assert(now-ended>=300*S);
+    puts("PASS: a refused open waits for a call's end, and for the player or 5 minutes under another app's sound");
+#undef POLL
 }

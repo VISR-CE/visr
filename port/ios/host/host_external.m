@@ -251,6 +251,8 @@ static int accessory_available_logged=-1;
 static struct host_external_refresh accessory_refresh;
 static struct host_audio_route audio_route;
 static _Atomic int audio_recover;
+/* the route changed since audio_open_poll last looked */
+static _Atomic int audio_open_changed;
 /* a system interruption (a call, Siri, an alarm) is under way: the system has stopped the sound on purpose, so the
    stall check and debug.audio_reopen_test leave it alone until it ends. 0 for none, else that interruption's own
    number, so letting one go never lets go of another that began meanwhile. Its end clears it; when no end comes,
@@ -526,7 +528,9 @@ void host_external_install(void) {
     static int installed;
     if(installed++)return;
     [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionRouteChangeNotification object:nil queue:nil
-        usingBlock:^(NSNotification *note){(void)note;atomic_store(&audio_changed,1);}];
+        usingBlock:^(NSNotification *note){
+            (void)note;atomic_store(&audio_open_changed,1);atomic_store(&audio_changed,1);
+        }];
     /* a mode change (the display's own, or the one VISR asked for) resizes the scene: place the picture again */
     [NSNotificationCenter.defaultCenter addObserverForName:UIScreenModeDidChangeNotification object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *note){
@@ -558,7 +562,7 @@ void host_external_install(void) {
         }];
     [NSNotificationCenter.defaultCenter addObserverForName:AVAudioSessionMediaServicesWereResetNotification object:nil queue:nil
         usingBlock:^(NSNotification *note){
-            (void)note;atomic_store(&audio_recover,1);atomic_store(&audio_changed,1);
+            (void)note;atomic_store(&audio_recover,1);atomic_store(&audio_open_changed,1);atomic_store(&audio_changed,1);
         }];
 #endif
 }
@@ -913,6 +917,19 @@ static int audio_hold_poll(unsigned long long now) {
     host_logf(HOST_LOG_INFO,"audio route: the interruption is over though the system never said so (the sound is running)");
     return 0;
 }
+/* A sound device that would not open, whichever thread asked: says when the game may try again. */
+static void audio_open_poll(unsigned long long now,int interrupted) {
+    static struct host_audio_open opening;
+    static unsigned long long polled;
+    if(now-polled<250*SDL_NS_PER_MS)return;
+    polled=now;
+    int refused=host_sdl_audio_open_refused();
+    if(host_audio_open_due(&opening,now,refused,interrupted,
+        refused && UIApplication.sharedApplication.applicationState==UIApplicationStateActive,
+        refused && AVAudioSession.sharedInstance.secondaryAudioShouldBeSilencedHint,
+        atomic_exchange(&audio_open_changed,0),host_sdl_audio_returns()))
+        host_sdl_audio_open_chance();
+}
 /* A stream that should be playing (not paused by the game or the background) whose device has stopped asking for sound:
    no callback for 1.5 s, whatever the game's sound was. A silent game still gets its callbacks, so quiet moments never
    count, and a system interruption never does while it holds (host_audio_stall.h). Runs on the main thread every frame,
@@ -933,6 +950,7 @@ static void audio_poll(void) {
     if(was_interrupted && !interrupted)host_sdl_audio_touch();
     if(interrupted && !was_interrupted)host_logf(HOST_LOG_INFO,"audio route: a system interruption began; the sound waits for its end");
     was_interrupted=interrupted;
+    audio_open_poll(now,interrupted!=0);
     /* (debug.audio_reopen_test: the reopen a route change makes, on a timer, for a device that cannot be replugged) */
     if(test_every<0.0)test_every=host_config_real("debug.audio_reopen_test",0.0);
     if(test_every>0.0 && !interrupted) {
