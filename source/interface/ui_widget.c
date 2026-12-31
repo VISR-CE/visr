@@ -1466,6 +1466,9 @@ boolean ui_widget_port_row_unavailable(
 second opens (port/linux/game/menu_functions.c) */
 boolean ui_widget_port_selection_row(
 	struct widget_instance *widget);
+/* port: which entry that row shows now, as a number (0: none) */
+unsigned long ui_widget_port_selection_entry(
+	struct widget_instance *widget);
 /* port: a chip row's member that a controller's or a keyboard's left and right pass over (a dead group's tab), and
 whether the focus ends on a tab already selected in its group, whose A does nothing (menu_functions.c, the rules
 halo_ui_chip_row.h's) */
@@ -7535,6 +7538,13 @@ static boolean ui_mouse_click_pending = FALSE;
 static short ui_mouse_hover_x, ui_mouse_hover_y;
 static boolean ui_mouse_hover_dragging;
 static short ui_mouse_click_x, ui_mouse_click_y;
+
+/* the touch in progress, and the widget under it that had the focus before it
+came down: a drag and a hold move the focus, so by the lift the row under the
+finger is always focused and cannot say whether this tap is the first */
+static boolean ui_touch_pressing;
+static struct widget_instance *ui_touch_chosen_widget;
+static unsigned long ui_touch_chosen_entry; /* (which entry its row showed then) */
 /* port: the pointer's last hover x in menu units, so a screen with two side-by-side lists (the lobby roster) can tell
 which one the wheel is over */
 short ui_widget_port_pointer_x(void)
@@ -7562,6 +7572,8 @@ static void ui_mouse_forget_targets(
 	ui_mouse_press_count = 0;
 	ui_mouse_hover_pending = FALSE;
 	ui_mouse_click_pending = FALSE;
+	/* (ui_touch_pressing stays: the finger is still down) */
+	ui_touch_chosen_widget = NULL;
 	ui_touch_back_seen = FALSE;
 	ui_touch_back_generic = FALSE;
 	ui_touch_back_scope = FALSE;
@@ -9399,6 +9411,37 @@ static void ui_mouse_note_target(
 	return;
 }
 
+/* does this target only hold others? A container that passes its events on and
+handles none itself is not something to tap: it can be as large as the screen,
+and an A for it goes to whichever child has the focus */
+static boolean ui_mouse_target_is_group(
+	struct ui_mouse_target const *target)
+{
+	struct ui_widget_definition *definition;
+	struct widget_instance *widget;
+	short index;
+
+	if (target->kind != _ui_mouse_target_item || !target->widget)
+		return FALSE;
+	definition = ui_widget_definition_get(target->widget->definition_tag_index);
+	if (definition->event_handlers.count > 0 ||
+		!TEST_FLAG(definition->flags, _widget_pass_unhandled_events_to_children_bit))
+	{
+		return FALSE;
+	}
+	for (index = 0; index < ui_mouse_target_count; index++)
+	{
+		if (ui_mouse_targets[index].kind != _ui_mouse_target_item || !ui_mouse_targets[index].widget)
+			continue;
+		for (widget = ui_mouse_targets[index].widget->parent; widget; widget = widget->parent)
+		{
+			if (widget == target->widget)
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /* the squared distance from a point to a rectangle, 0 inside it */
 static long ui_mouse_distance_squared(
 	short x,
@@ -9425,6 +9468,8 @@ static struct ui_mouse_target *ui_mouse_target_at(
 	{
 		rectangle2d const *bounds = &ui_mouse_targets[index].bounds;
 
+		if (ui_pointer_is_finger() && ui_mouse_target_is_group(&ui_mouse_targets[index]))
+			continue;
 		if (x >= bounds->x0 && x < bounds->x1 && y >= bounds->y0 && y < bounds->y1)
 			return &ui_mouse_targets[index];
 		if (ui_pointer_is_finger())
@@ -9456,6 +9501,7 @@ static struct ui_mouse_target *ui_mouse_target_at(
 			if ((ui_mouse_targets[index].kind != _ui_mouse_target_item &&
 					ui_mouse_targets[index].kind != _ui_mouse_target_button &&
 					ui_mouse_targets[index].kind != _ui_mouse_target_action) ||
+				ui_mouse_target_is_group(&ui_mouse_targets[index]) ||
 				x < bounds->x0 || x >= bounds->x1 || distance > half)
 			{
 				continue;
@@ -9503,6 +9549,26 @@ static void ui_mouse_give_focus(
 	ui_play_audio_feedback_sound(_ui_audio_feedback_cursor);
 
 	return;
+}
+
+/* a finger coming down: what it lands on, if that was focused already */
+static void ui_touch_note_press(
+	struct halo_ui_pointer const *pointer)
+{
+	boolean finger = ui_pointer_is_finger();
+
+	if (finger && !ui_touch_pressing && (pointer->down || pointer->left_clicks))
+	{
+		struct ui_mouse_target *target = pointer->left_clicks ?
+			ui_mouse_target_at(pointer->click_x, pointer->click_y) :
+			ui_mouse_target_at(pointer->x, pointer->y);
+
+		ui_touch_chosen_widget = target && target->widget &&
+			ui_mouse_widget_has_focus(target->widget) ? target->widget : NULL;
+		ui_touch_chosen_entry = ui_touch_chosen_widget ?
+			ui_widget_port_selection_entry(ui_touch_chosen_widget) : 0;
+	}
+	ui_touch_pressing = finger && pointer->down;
 }
 
 /* the d-pad buttons that step a widget back and forward */
@@ -9657,6 +9723,22 @@ static boolean ui_mouse_selection_row(
 {
 	return widget && widget->parent && (ui_widget_port_selection_row(widget) ||
 		(pc_menu_tag(widget->parent->definition_tag_index) && ui_widget_port_list_row(widget)));
+}
+
+/* port: whether a tap or a click on this row only chooses it. A mouse chooses
+any selection row first, which hovering has usually done. A finger does so on a
+list-and-detail kind's rows only, whose details are to be read before the entry
+is opened, and unless the row was chosen and showed the same entry when the
+finger came down (the list may be sorted again under it). */
+static boolean ui_mouse_only_selects(
+	struct widget_instance *widget)
+{
+	if (!ui_mouse_selection_row(widget))
+		return FALSE;
+	if (!ui_pointer_is_finger())
+		return widget->parent->focused_child != widget;
+	return ui_widget_port_selection_row(widget) && (ui_touch_chosen_widget != widget ||
+		ui_touch_chosen_entry != ui_widget_port_selection_entry(widget));
 }
 
 /* port: a press the menus post from their updates (menu_functions.c: the
@@ -10141,10 +10223,12 @@ static void ui_widgets_process_mouse(
 	struct ui_mouse_target *target;
 	short controller_index = 0;
 	static short claim_controller = NONE;
+	boolean pointer_read;
 
 	/* port: use the same screen bounds for input and widget drawing. */
 	ui_widget_menu_content(virtual_keyboard_active() ? NULL : ui_mouse_menu());
-	if (!halo_ui_pointer_update(ui_mouse_menus_active(), &pointer) ||
+	pointer_read = halo_ui_pointer_update(ui_mouse_menus_active(), &pointer) != 0;
+	if (!pointer_read ||
 		virtual_keyboard_active() || !halo_ui_menus_hear_input())
 	{
 		if (virtual_keyboard_active() || !ui_dropdown_owner_valid()) ui_dropdown.open = FALSE;
@@ -10160,6 +10244,15 @@ static void ui_widgets_process_mouse(
 		}
 		ui_carousel_capture = NULL;
 		ui_carousel_pointer_was_down = FALSE;
+		/* (a finger still down is still the same press: noted again, it would
+		find the row it focused itself. The radius is this frame's, since the
+		frame before may have cleared it below) */
+		if (pointer_read)
+		{
+			ui_mouse_radius = pointer.radius;
+			ui_touch_pressing = ui_pointer_is_finger() && pointer.down;
+		}
+		ui_touch_chosen_widget = NULL;
 		ui_mouse_radius = 0;
 		ui_mouse_press_count = 0;
 		ui_mouse_hover_pending = FALSE;
@@ -10168,12 +10261,14 @@ static void ui_widgets_process_mouse(
 	else
 	{
 		halo_menu_pointer_activity(&pointer);
+		ui_mouse_radius = pointer.radius;
+		/* (before anything below moves the focus) */
+		ui_touch_note_press(&pointer);
 		if (ui_dropdown_process_pointer(&pointer))
 		{
 			ui_mouse_hover_pending = ui_mouse_click_pending = FALSE;
 			goto post_pointer_presses;
 		}
-		ui_mouse_radius = pointer.radius;
 		if (ui_slider_process_pointer(&pointer))
 		{
 			ui_mouse_hover_pending = ui_mouse_click_pending = FALSE;
@@ -10498,10 +10593,10 @@ static void ui_widgets_process_mouse(
 				case _ui_mouse_target_item:
 					/* (a selection list's row: chosen by a click, used by
 					a click on it chosen) */
-					if (ui_mouse_selection_row(target->widget) && target->widget->parent &&
-						target->widget->parent->focused_child != target->widget)
+					if (ui_mouse_only_selects(target->widget))
 					{
-						halo_ui_pointer_feedback(1);
+						if (!ui_mouse_widget_has_focus(target->widget))
+							halo_ui_pointer_feedback(1);
 						ui_mouse_give_focus(target->widget);
 						break;
 					}
