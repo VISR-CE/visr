@@ -428,6 +428,24 @@ static void trim(void) {
     }
     persist(delivery,[ROOT stringByAppendingPathComponent:@"delivery.json"]);
 }
+/* whether a saved report can never be sent as it stands. One that cannot be read now, or that another version of the
+   app wrote, is not damaged. */
+static BOOL report_damaged(NSString *path, NSString *asset) {
+    NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    if(!attrs)return NO;
+    if(attrs.fileSize>65536)return YES;
+    NSData *data=[NSData dataWithContentsOfFile:path];
+    if(!data)return NO;
+    NSDictionary *head=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if(![head isKindOfClass:NSDictionary.class])return YES;
+    if(![head[@"schema"] isEqual:@1])return NO;
+    if(![path.lastPathComponent isEqual:[NSString stringWithFormat:@"perf-%@.json",head[@"payloadSHA256"]]])return YES;
+    if(![NSFileManager.defaultManager fileExistsAtPath:asset])return YES;
+    NSFileHandle *readable=[NSFileHandle fileHandleForReadingAtPath:asset];
+    if(!readable)return NO;
+    [readable closeFile];
+    return !host_perf_validate_asset(asset,head,head[@"payloadSHA256"]);
+}
 static void deliver(void) {
 #if HALO_PERF_REPORTS_TESTING
     if(host_development_getenv("HALO_PERF_REPORTS_TEST_OVERRIDE") && !strcmp(host_development_getenv("HALO_PERF_REPORTS_TEST_OVERRIDE"),"1"))return;
@@ -438,12 +456,18 @@ static void deliver(void) {
     long day=(long)(NSDate.date.timeIntervalSince1970/86400);if([delivery[@"day"] longValue]!=day){delivery[@"day"]=@(day);delivery[@"attempts"]=@0;delivery[@"bytes"]=@0;}
     if([delivery[@"attempts"] unsignedIntegerValue]>=20)return;
     for(NSString *path in host_typed_outbox_pending(OUTBOX,@"perf")) {@autoreleasepool {
-        NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];if([attrs[NSFileSize] unsignedLongLongValue]>65536)continue;
-        NSDictionary *head=bounded_json(path,65536);
-        NSString *asset=[path stringByAppendingPathExtension:@"gz"];NSNumber *size=[NSFileManager.defaultManager attributesOfItemAtPath:asset error:nil][NSFileSize];
+        NSString *asset=[path stringByAppendingPathExtension:@"gz"];
         NSDictionary *retry=delivery[@"retries"][path.lastPathComponent];if([retry[@"after"] doubleValue]>NSDate.date.timeIntervalSince1970)continue;
+        /* a damaged one is noted and kept: it is not checked again, and it does not take a waiting report's place */
+        if(report_damaged(path,asset)) {
+            BOOL noted=host_benchmark_outbox_set_aside(path,nil);
+            host_logf(HOST_LOG_INFO,"performance reports: a saved report is damaged and cannot be sent%s",noted ? "; it is set aside" : "");
+            continue;
+        }
+        NSDictionary *head=bounded_json(path,65536);
+        NSNumber *size=[NSFileManager.defaultManager attributesOfItemAtPath:asset error:nil][NSFileSize];
         if(![head isKindOfClass:NSDictionary.class] || ![head[@"schema"] isEqual:@1] || !size || size.unsignedLongLongValue>ASSET_LIMIT || size.unsignedLongLongValue+[delivery[@"bytes"] unsignedLongLongValue]>32*1024*1024)continue;
-        if(![path.lastPathComponent isEqual:[NSString stringWithFormat:@"perf-%@.json",head[@"payloadSHA256"]]] || !host_perf_validate_asset(asset,head,head[@"payloadSHA256"]))continue;
+        if(!host_perf_validate_asset(asset,head,head[@"payloadSHA256"]))continue;
         if(!host_report_delivery_acquire())return;
         delivery[@"attempts"]=@([delivery[@"attempts"] unsignedIntegerValue]+1);delivery[@"bytes"]=@([delivery[@"bytes"] unsignedLongLongValue]+size.unsignedLongLongValue);
         if(!persist(delivery,[ROOT stringByAppendingPathComponent:@"delivery.json"])){host_report_delivery_release();return;}

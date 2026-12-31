@@ -1,4 +1,5 @@
 /* Apache-2.0. Worker persistence probe; no app or CloudKit delivery. */
+#include <sys/stat.h>
 #import <Foundation/Foundation.h>
 #include <assert.h>
 #include "../host/host_perf_reports.m"
@@ -136,6 +137,26 @@ int main(void) {@autoreleasepool {
     NSDictionary *suppressed_state=[delivery copy];deliver();assert([delivery isEqual:suppressed_state]);
     host_perf_reports_activate("ui",0);dispatch_sync(worker,^{});assert(!atomic_load(&runtime_suppressed));deliver();
     assert([delivery[@"day"] longValue]!=0 && [delivery[@"attempts"] unsignedIntegerValue]==0 && [delivery[@"bytes"] unsignedLongLongValue]==0);
+    /* A damaged report is noted once and kept with its frames. One that is only locked, or that a later version wrote,
+       stays pending. (Each is named to come before the good ones.) */
+    NSArray *whole=host_typed_outbox_pending(OUTBOX,@"perf");assert(whole.count);
+    NSString *(^put)(NSString *,id,NSString *)=^NSString *(NSString *hash,id fields,NSString *frames) {
+        NSString *file=[OUTBOX stringByAppendingPathComponent:[NSString stringWithFormat:@"perf-%@.json",hash]];
+        NSData *text=[fields isKindOfClass:NSString.class] ? [fields dataUsingEncoding:NSUTF8StringEncoding] : [NSJSONSerialization dataWithJSONObject:fields options:0 error:nil];
+        assert([text writeToFile:file atomically:YES]);
+        if(frames)assert([frames writeToFile:[file stringByAppendingPathExtension:@"gz"] atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+        return file;
+    };
+    NSArray *spoiled=@[put(@"!0",@"{\"schema\":1,\"pay",@"frames"),put(@"!1",@"[]",@"frames"),put(@"!2",@{@"schema":@1,@"payloadSHA256":@"!2"},nil),
+        put(@"!3",@{@"schema":@1,@"payloadSHA256":@"!3"},@"frames"),put(@"!4",@{@"schema":@1,@"payloadSHA256":@"other"},@"frames"),
+        put(@"!5",[@"" stringByPaddingToLength:65537 withString:@" " startingAtIndex:0],@"frames")];
+    NSString *later=put(@"!6",@{@"schema":@2,@"payloadSHA256":@"!6"},@"frames"),*locked=put(@"!7",@{@"schema":@1,@"payloadSHA256":@"!7"},@"frames");
+    assert(!chmod(locked.fileSystemRepresentation,0));
+    deliver();
+    NSArray *left=host_typed_outbox_pending(OUTBOX,@"perf");
+    assert(([left isEqual:[@[later,locked] arrayByAddingObjectsFromArray:whole]]));
+    for(NSString *file in spoiled)
+        assert([NSFileManager.defaultManager fileExistsAtPath:file] && [NSFileManager.defaultManager fileExistsAtPath:[file stringByAppendingPathExtension:@"gz"]]!=[file hasSuffix:@"!2.json"]);
     host_report_delivery_release();atomic_store(&enabled,false);atomic_store(&menu,false);
     delivery=[NSMutableDictionary dictionary];assert(!working_metadata_valid(@{}));
     assert([[@"orphan" dataUsingEncoding:NSUTF8StringEncoding] writeToFile:[ROOT stringByAppendingPathComponent:@"working.bin"] atomically:YES]);

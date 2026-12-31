@@ -1,5 +1,6 @@
 /* Exercise the production searchable summary and full gzip asset without CloudKit requests. */
 #include "test_wait.h"
+#include <sys/stat.h>
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #include <assert.h>
@@ -119,16 +120,19 @@ static void verify_damaged_report(void) {
         assert([damaged[i] writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil]);
         [kept addObject:path];
     }
+    /* one that cannot be read now is passed over too, but stays pending: it is not known to be damaged */
+    NSString *locked=[folder stringByAppendingPathComponent:@"benchmark-!locked.json"];
+    assert([good writeToFile:locked atomically:YES] && !chmod(locked.fileSystemRepresentation,0));
     __block NSUInteger tried=0;
     BOOL (^offline)(NSData *,NSString *,double)=^BOOL(NSData *data,NSString *name,double left) {
         (void)name; assert(left>0 && [data isEqual:good]); tried++; return NO;
     };
     assert(send_pending(host_benchmark_outbox_pending(folder),60,offline).count==0 && tried==1);
-    assert([host_benchmark_outbox_pending(folder) isEqual:@[last]]);
+    assert(([host_benchmark_outbox_pending(folder) isEqual:@[locked,last]]));
     NSArray *sent=send_pending(host_benchmark_outbox_pending(folder),60,^BOOL(NSData *data,NSString *name,double left) {
         (void)data; (void)name; (void)left; return YES;
     });
-    assert([sent isEqual:@[last]] && host_benchmark_outbox_pending(folder).count==0);
+    assert([sent isEqual:@[last]] && [host_benchmark_outbox_pending(folder) isEqual:@[locked]]);
     for(NSUInteger i=0;i<damaged.count;i++)
         assert([[NSString stringWithContentsOfFile:kept[i] encoding:NSUTF8StringEncoding error:nil] isEqual:damaged[i]] &&
             ![NSFileManager.defaultManager fileExistsAtPath:[kept[i] stringByAppendingPathExtension:@"sent"]]);
