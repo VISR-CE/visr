@@ -1308,6 +1308,12 @@ in `assets/maps`. `map_validate --fuzz <runs> map.map` changes a few words
 of the tags at random in each run. The checks must not crash or hang, and a
 map that they let through must need no more corrections.
 
+`python3 tools/path_open_edges.py map.map...` counts each BSP's collision
+edges with a surface on one side only, the one place where the AI path code
+answers differently from the original game. The game's own maps have none in
+2,066,607 edges; `HALO_MAPS=<folder> python3 -m pytest
+tools/test_path_open_edges.py` checks that.
+
 A map's scripts can call only the script functions that a map needs (the
 allowlist in `hs/hs.c`). They cannot call the functions for files, the
 saved state of the game, the console, debugging or cheats. A script that
