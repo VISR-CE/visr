@@ -1721,7 +1721,9 @@ static int receiving_begin(struct cloud_engine *engine, const char *unit, const 
 	return !engine->dirty;
 }
 
-/* a download that an earlier run began: the unit's files are what it wrote, and so in step, or they are not */
+/* A download that an earlier run began: the unit's files are what it wrote, and so in step, or they are not. Only a unit
+   that had a base takes the note's: with none, the files are compared with the record as they are, and a copy is kept
+   where they differ. iCloud's saves may have been deleted and begun again since, and these files be the only ones left. */
 static void receiving_settle(struct cloud_engine *engine, const char *unit, const char *hash)
 {
 	int i;
@@ -1729,7 +1731,7 @@ static void receiving_settle(struct cloud_engine *engine, const char *unit, cons
 	for (i = 0; i < engine->receiving_count; i++)
 		if (!strcmp(engine->receiving[i].unit, unit))
 		{
-			if (!strcmp(engine->receiving[i].written, hash))
+			if (base_hash(engine, unit)[0] && !strcmp(engine->receiving[i].written, hash))
 				base_set(engine, unit, engine->receiving[i].content, "");
 			receiving_drop(engine, unit);
 			return;

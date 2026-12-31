@@ -2108,6 +2108,32 @@ static void test_the_app_ends_in_a_download(void)
 	device_end(&a); device_end(&b);
 }
 
+/* The app ends in a device's first download, and iCloud's saves are deleted and begun again by another device before the
+   next launch: this device has the only one left of the first version, and a note of it alone must not give it up. */
+static void test_the_app_ends_in_a_first_download(void)
+{
+	struct device a, b, c;
+	char then[400];
+
+	cloud_reset();
+	device_make(&a, "iPhone");
+	device_make(&b, "Vision Pro");
+	device_make(&c, "Apple TV");
+	put_profile(&a, SLOT, "Chief", 2, 1, 100);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE);
+	b.end_after_write = 1;
+	launch(&b);
+	snprintf(then, sizeof(then), "%s.then", b.state_path);
+	cloud_engine_destroy(b.engine);
+	CHECK(!b.end_after_write && rename(then, b.state_path) == 0 && file_variation(&b, SLOT, "blam.sav") == 1);
+	device_start(&b);
+	cloud_reset();
+	put_profile(&c, SLOT, "Chief", 3, 2, 50);
+	CHECK(launch(&c) == CLOUD_STATE_IDLE && launch(&b) == CLOUD_STATE_IDLE);
+	CHECK(file_variation(&b, SLOT, "blam.sav") == 1 || cloud_copies("slot-" SLOT) == 1);
+	device_end(&a); device_end(&b); device_end(&c);
+}
+
 /* no bookkeeping, no download: the files would change with nothing on disk that explains them */
 static void test_no_download_without_the_state_file(void)
 {
@@ -2685,6 +2711,7 @@ int main(int argc, char **argv)
 		{ "what cannot be read waits", test_what_cannot_be_read_waits },
 		{ "a deletion waits for a failed fetch", test_a_deletion_waits_for_a_failed_fetch },
 		{ "the app ends in a download", test_the_app_ends_in_a_download },
+		{ "the app ends in a first download", test_the_app_ends_in_a_first_download },
 		{ "no download without the state file", test_no_download_without_the_state_file },
 		{ "a deletion spares a saved game it did not know", test_a_deletion_spares_a_saved_game_it_did_not_know },
 		{ "a deletion waits for a saved game it did not know", test_a_deletion_waits_for_a_saved_game_it_did_not_know },
