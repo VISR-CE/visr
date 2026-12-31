@@ -7,7 +7,10 @@
    away must hold bytes the cloud was given at some time, or nothing at all (all zeros). */
 #include <assert.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <ftw.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1479,6 +1482,55 @@ static void test_delete_noted_before_a_crash(void)
 	device_end(&a); device_end(&b);
 }
 
+/* the pass that runs while the game is in the middle of writing its note of a deletion */
+static struct device *pass_in_the_write;
+static pthread_t pass_thread;
+static atomic_int pass_done;
+
+static void *pass_run(void *context)
+{
+	running(context);
+	atomic_store(&pass_done, 1);
+	return NULL;
+}
+
+/* fake: the system's write, with a pass started just before it when a test asked for one; the pass gets
+   half a second to finish, which it does unless it waits for the note */
+ssize_t write(int fd, const void *data, size_t size)
+{
+	static ssize_t (*system_write)(int, const void *, size_t);
+	struct device *device = pass_in_the_write;
+	int i;
+
+	if (!system_write)
+		*(void **)&system_write = dlsym(RTLD_NEXT, "write");
+	if (device)
+	{
+		pass_in_the_write = NULL;
+		CHECK(pthread_create(&pass_thread, NULL, pass_run, device) == 0);
+		for (i = 0; i < 500 && !atomic_load(&pass_done); i++)
+			usleep(1000);
+	}
+	return system_write(fd, data, size);
+}
+
+static void test_deleted_while_a_pass_takes_the_notes(void)
+{
+	struct device a, b;
+
+	two_in_step(&a, &b);
+	/* an earlier note, for the pass to take */
+	cloud_note_local_delete(a.state_path, SLOT2);
+	atomic_store(&pass_done, 0);
+	pass_in_the_write = &a;
+	game_deletes(&a, SLOT);
+	CHECK(!pass_in_the_write && pthread_join(pass_thread, NULL) == 0);
+	/* the note is either in that pass or in the next one, and the save does not come back */
+	CHECK(launch(&a) == CLOUD_STATE_IDLE);
+	CHECK(cloud_is_deleted("slot-" SLOT) && !has_file(&a, SLOT, "blam.sav"));
+	device_end(&a); device_end(&b);
+}
+
 static void test_delete_loses_to_newer_progress(void)
 {
 	struct device a, b;
@@ -2457,6 +2509,7 @@ int main(int argc, char **argv)
 		{ "the writer's own files stay home", test_the_writers_own_files_stay_home },
 		{ "an older build uploads the writer's files", test_an_older_build_uploads_the_writers_files },
 		{ "updated with the writer's files there", test_updated_with_the_writers_files_there },
+		{ "deleted while a pass takes the notes", test_deleted_while_a_pass_takes_the_notes },
 		{ "a copy that goes meanwhile", test_a_copy_that_goes_meanwhile },
 		{ "what cannot be read waits", test_what_cannot_be_read_waits },
 		{ "a deletion waits for a failed fetch", test_a_deletion_waits_for_a_failed_fetch },

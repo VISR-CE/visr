@@ -8,6 +8,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -3043,6 +3044,11 @@ int cloud_engine_synced_slots(const struct cloud_engine *engine)
 	return count;
 }
 
+/* The game notes a deletion on its own thread while a pass takes the notes on another. Held from the note's
+   open to its close, and for the rename that takes the file: otherwise a note could be written to a file that
+   was already read and is about to be removed, and the deleted save would be restored. */
+static pthread_mutex_t deletes_file_lock = PTHREAD_MUTEX_INITIALIZER;
+
 void cloud_note_local_delete(const char *state_path, const char *slot)
 {
 	char path[1100], line[CLOUD_SLOT_ID_SIZE + 1];
@@ -3051,24 +3057,31 @@ void cloud_note_local_delete(const char *state_path, const char *slot)
 	if (!cloud_slot_id_valid(slot))
 		return;
 	snprintf(path, sizeof(path), "%s.deleted", state_path);
-	fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
-	if (fd < 0)
-		return;
 	snprintf(line, sizeof(line), "%s\n", slot);
-	if (write(fd, line, strlen(line)) == (ssize_t)strlen(line))
-		fsync(fd);
-	close(fd);
+	pthread_mutex_lock(&deletes_file_lock);
+	fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+	if (fd >= 0)
+	{
+		if (write(fd, line, strlen(line)) == (ssize_t)strlen(line))
+			fsync(fd);
+		close(fd);
+	}
+	pthread_mutex_unlock(&deletes_file_lock);
 }
 
 static void deletes_take(struct cloud_engine *engine)
 {
 	char path[1100], taken[1100], line[64];
 	FILE *file;
+	int none;
 
 	snprintf(path, sizeof(path), "%s.deleted", engine->state_path);
 	snprintf(taken, sizeof(taken), "%s.deleted.taken", engine->state_path);
 	/* one left by a pass that ended before the state file was written is read again */
-	if (access(taken, F_OK) != 0 && rename(path, taken) != 0)
+	pthread_mutex_lock(&deletes_file_lock);
+	none = access(taken, F_OK) != 0 && rename(path, taken) != 0;
+	pthread_mutex_unlock(&deletes_file_lock);
+	if (none)
 		return;
 	file = fopen(taken, "r");
 	while (file && fgets(line, sizeof(line), file))
