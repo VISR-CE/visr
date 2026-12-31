@@ -2631,6 +2631,33 @@ if (!valid_real_matrix4x3(matrix)) \
 	ocnm_parent_matrix_internal(file, line, matrix, string); \
 }
 
+/* port: a map's model or animation can hold a root node pose that is not a number (NaN or infinity). The root matrix
+   built from it fails the checks below, which end the game. Replace only the parts that are not finite with the rest
+   pose (no rotation, no offset, scale 1); a finite pose is left exactly as it is. */
+static void object_root_orientation_make_finite(
+	real_orientation *orientation)
+{
+	if (!valid_real(orientation->rotation.v.i) || !valid_real(orientation->rotation.v.j) ||
+		!valid_real(orientation->rotation.v.k) || !valid_real(orientation->rotation.w))
+	{
+		orientation->rotation.v.i = 0.f;
+		orientation->rotation.v.j = 0.f;
+		orientation->rotation.v.k = 0.f;
+		orientation->rotation.w = 1.f;
+	}
+	if (!valid_real(orientation->translation.x) || !valid_real(orientation->translation.y) ||
+		!valid_real(orientation->translation.z))
+	{
+		orientation->translation.x = 0.f;
+		orientation->translation.y = 0.f;
+		orientation->translation.z = 0.f;
+	}
+	if (!valid_real(orientation->scale))
+	{
+		orientation->scale = 1.f;
+	}
+}
+
 void object_compute_node_matrices(
 	long object_index)
 {
@@ -2862,6 +2889,7 @@ void object_compute_node_matrices(
 			
 			if (node_stack_index==0)
 			{
+				object_root_orientation_make_finite(node_orientations);
 				matrix4x3_from_orientation(&node_matrix, node_orientations);
 				
 				if (!world_relative)
