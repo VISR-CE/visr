@@ -456,6 +456,11 @@ static void structure_render_pass(
 			&structure_bsp->lightmaps,
 			lightmap_index,
 			struct structure_lightmap);
+		/* port: a lightmap (from the map) with no materials has no last one */
+		if (lightmap->materials.count <= 0)
+		{
+			continue;
+		}
 		last_material = TAG_BLOCK_GET_ELEMENT(
 			&lightmap->materials,
 			lightmap->materials.count - 1,
@@ -501,7 +506,17 @@ static void structure_render_pass(
 				material_index,
 				struct structure_material);
 
-			if (*surface_index_cursor >= material->first_surface_index + material->surface_count)
+			/* port: surfaces that no material (from the map) has are
+			undrawn. Their triangles are in the buffer all the same, so they
+			are counted. */
+			while (surface_index_cursor < surface_index_end
+				&& *surface_index_cursor < material->first_surface_index)
+			{
+				surface_index_cursor++;
+				first_triangle_index++;
+			}
+			if (surface_index_cursor >= surface_index_end
+				|| *surface_index_cursor >= material->first_surface_index + material->surface_count)
 			{
 				continue;
 			}
@@ -566,11 +581,8 @@ static void structure_render_pass(
 		}
 	}
 
-	match_vassert(
-		"c:\\halo\\SOURCE\\structures\\structure_render.c",
-		599,
-		surface_index_cursor >= surface_index_end,
-		"there are more surfaces than materials that reference them, stupid.");
+	/* port: the original halted here on surfaces past the last material's
+	(599): they are undrawn, as are those between two materials */
 
 	return;
 }
