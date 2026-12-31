@@ -602,6 +602,35 @@ static void window_park(void)
 	});
 }
 
+static void scenes_close(BOOL (*which)(UIScene *), const char *what);
+
+static BOOL scene_is_window(UIScene *scene)
+{
+	return [scene isKindOfClass:UIWindowScene.class] && !scene_is_space(scene);
+}
+
+/* the scene window_unpark asked for. The controller's chord can open VR again before it connects: the window then
+stays put away and the scene closes, or the game's window would sit in the space for as long as VR is open. A later
+turn closes it (it is still connecting), and VR may have closed again by then */
+static void window_scene_arrived(UIWindowScene *scene)
+{
+	if (!atomic_load(&renderer_open))
+	{
+		window_adopt(scene);
+		return;
+	}
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!atomic_load(&renderer_open))
+		{
+			window_adopt(scene);
+			return;
+		}
+		window_restoring = NO;
+		scenes_close(scene_is_window, "the game's window scene, which came after VR opened again");
+		host_extra_scene_restore_watch();
+	});
+}
+
 static void window_unpark(void)
 {
 	host_main_async(^{
@@ -613,18 +642,27 @@ static void window_unpark(void)
 				object:nil queue:nil usingBlock:^(NSNotification *notification) {
 					UIScene *scene = notification.object;
 
-					if (window_restoring && [scene isKindOfClass:UIWindowScene.class] &&
-						!scene_is_space(scene))
-						window_adopt((UIWindowScene *)scene);
+					if (window_restoring && scene_is_window(scene))
+						window_scene_arrived((UIWindowScene *)scene);
 				}];
 		host_logf(HOST_LOG_INFO, "theater: asking for a window scene for the game's window");
 		[UIApplication.sharedApplication requestSceneSessionActivation:nil userActivity:nil options:nil
 			errorHandler:^(NSError *error) {
-				/* no window to come back to: as when the player closes the game's
-				window (host_main.m), the game ends; it saves at checkpoints */
-				host_logf(HOST_LOG_WARN, "theater: no window scene for the game's window, quitting: " HOST_LOG_FAILURE,
-					HOST_LOG_FAILURE_OF(error));
-				host_exit(0);
+				host_main_async(^{
+					/* VR is open again: the window isn't needed until it closes, which asks again */
+					if (atomic_load(&renderer_open))
+					{
+						window_restoring = NO;
+						host_logf(HOST_LOG_WARN, "theater: no window scene for the game's window, but VR is open again: "
+							HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
+						return;
+					}
+					/* no window to come back to: as when the player closes the game's
+					window (host_main.m), the game ends; it saves at checkpoints */
+					host_logf(HOST_LOG_WARN, "theater: no window scene for the game's window, quitting: " HOST_LOG_FAILURE,
+						HOST_LOG_FAILURE_OF(error));
+					host_exit(0);
+				});
 			}];
 	});
 }
