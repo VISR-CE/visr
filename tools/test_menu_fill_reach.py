@@ -396,11 +396,54 @@ def test_widgets_are_laid_out_for_the_surface_not_the_frame():
     assert re.search(r"halo_ui_surface_width\(\)\s*<\s*640", source)
 
 
-def test_a_portrait_backdrop_is_centered_at_the_views_scale():
-    """The backdrop's margin is in frame pixels, like `halo_screen_ui_offset`'s: a view smaller than the frame
-    scales it."""
-    body = probe_source.function("port/linux/src/d3d8_device.c", "halo_screen_ui_backdrop")
-    assert "halo_ui_layout_margin(halo_ui_surface_width()) * ui_surface_scale()" in body
+BACKDROP_PROBE = r'''
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "halo_ui_layout.h"
+#define TRUE 1
+static float ui_scale, ui_y_offset, ui_offset, view_scale;
+static int view_width;
+static int halo_ui_surface_width(void) { return view_width; }
+static float ui_surface_scale(void) { return view_scale; }
+%s
+int main(int argc, char **argv)
+{
+    (void)argc;
+    view_width = atoi(argv[1]);
+    view_scale = strtof(argv[2], NULL);
+    halo_screen_ui_backdrop(1);
+    printf("%%.3f %%.3f %%.3f\n", ui_scale, ui_y_offset, ui_offset);
+    halo_screen_ui_backdrop(0);
+    printf("%%.3f\n", ui_offset);
+    return 0;
+}
+'''
+
+
+@pytest.fixture(scope="module")
+def backdrop(tmp_path_factory):
+    if not cc.available():
+        pytest.skip("A C compiler is required for the backdrop probe")
+    device = "port/linux/src/d3d8_device.c"
+    path = tmp_path_factory.mktemp("backdrop") / "backdrop.c"
+    path.write_text(BACKDROP_PROBE % (probe_source.function(device, "halo_screen_ui_offset") + "\n" +
+                                      probe_source.function(device, "halo_screen_ui_backdrop")))
+    header = next((ROOT / "port/linux").rglob("halo_ui_layout.h"))
+    binary = path.with_suffix("")
+    cc.build([path], output=binary, std="c11", includes=[header.parent], libs=["m"])
+    return binary
+
+
+@pytest.mark.parametrize("width", [332, 480, 640, 1040])
+@pytest.mark.parametrize("scale", [1.0, 0.5, 2.9125])
+def test_a_backdrop_is_centered_at_the_views_scale(backdrop, width, scale):
+    """The backdrop's margin is in frame pixels, like `halo_screen_ui_offset`'s: a view with its own display scales
+    it by the view's scale, so the 640 columns stay centered on the view."""
+    result = subprocess.run([backdrop, str(width), str(scale)], capture_output=True, text=True, check=True)
+    cover, restored = result.stdout.splitlines()
+    assert [float(value) for value in cover.split()] == pytest.approx([1.0, 0.0, (width - 640) / 2 * scale], abs=0.01)
+    assert float(restored) == pytest.approx(max(width - 640, 0) / 2 * scale, abs=0.01)
 
 
 def test_one_margin_formula():
