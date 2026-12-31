@@ -126,6 +126,8 @@ NEGATIVE_CONTROLS = {
                            "index < MAXIMUM_CONNECTIONS"), "map_share.c", "download_piece_had", "relay"),
     "catalog-trusted-after-judging": (("map_share_sending() && map_share_file_unchanged(file)", "map_share_sending()"),
                                       "map_share.c", "sent_catalog_file", "catalog-replaced"),
+    "refused-keeps-stamp": (("\t\t\tfile->size = 0;\n\t\t\tfile->modified = 0;\n", ""),
+                            "map_share_files.c", "map_share_file_hash", "catalog-replaced"),
     "catalog-sent-unhashed": (("return file && file->ready && map_share_sending()", "return file && map_share_sending()"),
                               "map_share.c", "sent_catalog_file", "catalog-replaced"),
     "refused-says-none": (("\t\tbody[1] = _have_pieces;\n\t\tcsmemset(body + 2, 0, bytes);",
