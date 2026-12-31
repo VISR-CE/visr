@@ -6,7 +6,7 @@ region with a decimal comma. The guest's C library ignores the locale and has no
 #include <stdlib.h>
 #if defined(__APPLE__) && defined(__has_include)
 #if __has_include(<xlocale.h>)
-#include <xlocale.h>
+#include <xlocale.h> /* apple-only */
 #define CONFIG_NUMBER_C_LOCALE 1
 #endif
 #endif
