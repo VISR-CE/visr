@@ -658,6 +658,11 @@ static const struct config_setting config_settings[] =
 		"displays, about 200 KB of writes a path. Off, that happens only while\n"
 		"ai_render_paths or ai_render_paths_failed is on, so a path shows from the\n"
 		"next request after the display is turned on. The paths are the same." },
+	{ "debug.reference_free_elements", _config_boolean, "true", "HALO_REFERENCE_FREE_ELEMENTS", _environment_value, _platform_all,
+		"A free reference for an object or light that joins a cluster is found in a\n"
+		"table of the free ones, 32 at a time, and not by looking at each reference in\n"
+		"turn. The same references are given out in the same order. Read once, when\n"
+		"the first map loads; false looks at each as before." },
 	{ "debug.collision_candidates", _config_boolean, "true", "HALO_COLLISION_CANDIDATES", _environment_value, _platform_all,
 		"Each cluster keeps a second list of its vehicles, scenery and other objects\n"
 		"that are not bipeds, items or projectiles, and a collision ray that tests\n"

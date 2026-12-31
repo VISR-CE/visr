@@ -73,6 +73,9 @@ symbols in this file:
 #include "structure_bsp_definitions.h"
 #include "structures/structures.h"
 
+/* port: a setting (port_config.h) */
+int config_boolean(const char *name);
+
 /* ---------- constants */
 
 /* ---------- macros */
@@ -98,7 +101,14 @@ static long cluster_partition_port_add(
 	struct data_array *array,
 	long *first_reference_index,
 	long datum_index,
-	long *previous_references);
+	long *previous_references,
+	struct cluster_partition_port_free_elements *free_elements);
+static void cluster_partition_port_find_free(
+	struct data_array *array,
+	struct cluster_partition_port_free_elements *free_elements);
+static void cluster_partition_port_element_freed(
+	struct cluster_partition_port_free_elements *free_elements,
+	long reference_index);
 static void cluster_partition_port_remove(
 	struct cluster_partition *partition,
 	short cluster_index,
@@ -228,6 +238,11 @@ void cluster_partition_new(
 	partition->port_previous_references = debug_malloc(HALO_PORT_MAXIMUM_CLUSTER_REFERENCES * sizeof(long), FALSE,
 		__FILE__, __LINE__);
 	partition->port_cluster_data_references = debug_malloc(HALO_PORT_MAXIMUM_CLUSTER_REFERENCES * sizeof(long), FALSE,
+		__FILE__, __LINE__);
+	/* (a bit for each reference: cluster_partition_port_find_free) */
+	partition->port_data_free_elements.bits = debug_malloc((HALO_PORT_MAXIMUM_CLUSTER_REFERENCES + 31) / 32 * sizeof(long), FALSE,
+		__FILE__, __LINE__);
+	partition->port_cluster_free_elements.bits = debug_malloc((HALO_PORT_MAXIMUM_CLUSTER_REFERENCES + 31) / 32 * sizeof(long), FALSE,
 		__FILE__, __LINE__);
 	cluster_partition_port_forget(partition);
 	if (cluster_partitions_port_count < MAXIMUM_PORT_CLUSTER_PARTITIONS)
@@ -411,12 +426,14 @@ void cluster_partition_port_reconnect_clusters(
 			partition->cluster_reference_data,
 			first_cluster_reference,
 			cluster_index,
-			NULL);
+			NULL,
+			&partition->port_cluster_free_elements);
 		long data_reference_index = cluster_partition_port_add(
 			partition->data_reference_data,
 			cluster_partition_get_first_reference(partition, cluster_index),
 			datum_index,
-			partition->port_previous_references);
+			partition->port_previous_references,
+			&partition->port_data_free_elements);
 
 		partition->port_modification_count++;
 		if (data_reference_index != NONE && partition->port_candidates_valid)
@@ -448,6 +465,7 @@ void cluster_partition_disconnect(
 			partition->port_cluster_data_references[DATUM_INDEX_TO_ABSOLUTE_INDEX(cluster_reference_index)] : NONE;
 
 		datum_delete(partition->cluster_reference_data, cluster_reference_index);
+		cluster_partition_port_element_freed(&partition->port_cluster_free_elements, cluster_reference_index);
 
 		/* port: reference_list_remove's, starting where the reference was
 		put */
@@ -558,10 +576,105 @@ static void cluster_partition_port_forget(
 	/* (the candidate lists are rebuilt from the clusters' lists when next
 	walked) */
 	partition->port_candidates_valid = FALSE;
+	/* (and the free elements from the arrays when a reference is next added) */
+	partition->port_data_free_elements.valid = FALSE;
+	partition->port_cluster_free_elements.valid = FALSE;
 	if (partition->port_previous_references)
 		csmemset(partition->port_previous_references, 0xFF, HALO_PORT_MAXIMUM_CLUSTER_REFERENCES * sizeof(long));
 	if (partition->port_cluster_data_references)
 		csmemset(partition->port_cluster_data_references, 0xFF, HALO_PORT_MAXIMUM_CLUSTER_REFERENCES * sizeof(long));
+}
+
+/* port: datum_new looks for a free element one at a time, from the array's
+first_free_absolute_index, and each datum_delete moves that back: an object
+that leaves its clusters and joins them again sends each datum_new past the
+references in use after the first gap. This moves first_free_absolute_index
+straight to the element datum_new would stop at, 32 at a time by the free
+elements' bits, so datum_new gives out the same datum and leaves the same
+array. debug.reference_free_elements 0 leaves datum_new to look. */
+static boolean cluster_partition_port_free_elements_enabled(
+	void)
+{
+	static short enabled = NONE;
+
+	if (enabled == NONE)
+		enabled = config_boolean("debug.reference_free_elements") != 0;
+
+	return enabled != 0;
+}
+
+static struct data_reference *cluster_partition_port_element(
+	struct data_array *array,
+	long absolute_index)
+{
+	return (struct data_reference *)((byte *)array->data + absolute_index * array->size);
+}
+
+static void cluster_partition_port_find_free(
+	struct data_array *array,
+	struct cluster_partition_port_free_elements *free_elements)
+{
+	short attempt;
+
+	/* (an array datum_new turns away is left as it is) */
+	if (!free_elements->bits || !array->valid || !array->next_identifier || array->first_free_absolute_index < 0 ||
+		array->maximum_count > HALO_PORT_MAXIMUM_CLUSTER_REFERENCES)
+	{
+		free_elements->valid = FALSE;
+		return;
+	}
+	for (attempt = 0; attempt < 2; attempt++)
+	{
+		long absolute_index = array->first_free_absolute_index;
+
+		if (!free_elements->valid)
+		{
+			long index;
+
+			csmemset(free_elements->bits, 0, (HALO_PORT_MAXIMUM_CLUSTER_REFERENCES + 31) / 32 * sizeof(long));
+			for (index = 0; index < array->maximum_count; index++)
+			{
+				if (!cluster_partition_port_element(array, index)->identifier)
+					free_elements->bits[index >> 5] |= 1UL << (index & 31);
+			}
+			free_elements->valid = TRUE;
+		}
+		while (absolute_index < array->maximum_count)
+		{
+			unsigned long const bits = free_elements->bits[absolute_index >> 5] >> (absolute_index & 31);
+
+			if (bits)
+			{
+				absolute_index += __builtin_ctz(bits);
+				break;
+			}
+			absolute_index = (absolute_index | 31) + 1;
+		}
+		if (absolute_index >= array->maximum_count)
+		{
+			array->first_free_absolute_index = array->maximum_count;
+			return;
+		}
+		if (!cluster_partition_port_element(array, absolute_index)->identifier)
+		{
+			array->first_free_absolute_index = (short)absolute_index;
+			return;
+		}
+		/* not free after all: note them again */
+		free_elements->valid = FALSE;
+	}
+}
+
+static void cluster_partition_port_element_freed(
+	struct cluster_partition_port_free_elements *free_elements,
+	long reference_index)
+{
+	if (free_elements->valid)
+	{
+		long const absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(reference_index);
+
+		free_elements->bits[absolute_index >> 5] |= 1UL << (absolute_index & 31);
+	}
 }
 
 /* reference_list_add's, and the new reference's place: first, before the
@@ -570,14 +683,24 @@ static long cluster_partition_port_add(
 	struct data_array *array,
 	long *first_reference_index,
 	long datum_index,
-	long *previous_references)
+	long *previous_references,
+	struct cluster_partition_port_free_elements *free_elements)
 {
-	long reference_index = datum_new(array);
+	long reference_index;
 
+	if (cluster_partition_port_free_elements_enabled())
+		cluster_partition_port_find_free(array, free_elements);
+	reference_index = datum_new(array);
 	if (reference_index != NONE)
 	{
 		struct data_reference *reference = (struct data_reference *)datum_get(array, reference_index);
 
+		if (free_elements->valid)
+		{
+			long const absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(reference_index);
+
+			free_elements->bits[absolute_index >> 5] &= ~(1UL << (absolute_index & 31));
+		}
 		reference->datum_index = datum_index;
 		reference->next_reference_index = *first_reference_index;
 		if (previous_references)
@@ -663,6 +786,7 @@ static void cluster_partition_port_remove(
 	reference = (struct data_reference *)datum_get(array, reference_index);
 	next_index = reference->next_reference_index;
 	datum_delete(array, reference_index);
+	cluster_partition_port_element_freed(&partition->port_data_free_elements, reference_index);
 	if (previous_index == NONE)
 		*first_reference_index = next_index;
 	else
