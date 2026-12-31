@@ -654,6 +654,9 @@ probe('socket-revival-probe', ['port/ios/tests/socket_revival_probe.c', 'port/io
 # a router's forwarding on Apple devices (host_natpmp_packets.c): NAT-PMP's and PCP's requests and answers
 probe('natpmp-probe', ['port/ios/tests/natpmp_probe.c', 'port/ios/host/host_natpmp_packets.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host'])
+# a forwarding asked of a stand-in router (host_natpmp.c): a private internet address is refused, its mapping removed
+probe('natpmp-router-probe', ['port/ios/tests/natpmp_router_probe.c', 'port/ios/host/host_natpmp_packets.c'],
+    includes=['port/ios/host'], sanitize=True, options=['-O2'])
 # internet play's away notice (p2p_away.h): the packet an app in the background sends its peers and when a wait is up
 probe('away-probe', ['port/ios/tests/away_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/src'])
