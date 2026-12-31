@@ -256,6 +256,29 @@ int main(int argc, char **argv)
 			"the file was touched before the resource map was there");
 		return 0;
 	}
+	/* the map asked for with a resource map, and only the resource map offered: refused, for the game could not be
+	joined with what would come */
+	CASE("offered-without-map")
+	{
+		struct distributed_map_share_offer offer;
+		struct distributed_map_share_offer_file file;
+
+		memset(&offer, 0, sizeof(offer));
+		memset(&file, 0, sizeof(file));
+		CHECK(begins("hugeass", (byte)(FLAG(_map_share_file_map) | FLAG(_map_share_file_bitmaps))),
+			"a map and its resource map were not asked for");
+		strcpy(offer.level_name, map_share_globals.download.level_name);
+		offer.result = _offer_ok;
+		offer.file_count = 1;
+		file.kind = _map_share_file_bitmaps;
+		file.size = 1000;
+		download_offered(&offer, &file);
+		free(map_share_globals.download.files[0].have);
+		free(map_share_globals.download.files[0].asked);
+		CHECK(fake_failed && map_share_globals.download.state == _download_failed,
+			"an offer without the map asked for was taken");
+		return 0;
+	}
 	CASE("named-back")
 	{
 		static char const *const kept[] = { "bitmaps", "Sounds", "loc", "bloodgulch", "A30", "bitmaps ", "loc." };
