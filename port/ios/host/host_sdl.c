@@ -1316,7 +1316,9 @@ static struct audio_binding *audio_bindings[4];
    device and stream locks, then a binding's lock, then the guest mixer's; handle_lock is taken alone
    or inside audio_life_lock and holds nothing else. So nothing the audio callback or its worker runs
    may take audio_life_lock: whoever holds it may be waiting for that callback to finish. Nor may its
-   holder wait for the main thread. The callback itself never waits for it. */
+   holder wait for the main thread. The callback itself never waits for it. Nor does the main thread's poll, every
+   frame: a reopen holds it across the audio session's activation, and the game thread across an open. What the poll
+   asks (host_sdl_audio_any_open, _open_count, _stalled) answers -1 while someone else holds it. */
 static pthread_mutex_t audio_life_lock=PTHREAD_MUTEX_INITIALIZER;
 
 static void audio_route_changed_locked(void)
@@ -1396,7 +1398,7 @@ struct audio_reopen_request {
     int (*activate)(const char *why);
     void (*done)(void);
 };
-static atomic_int audio_reopenings;
+static atomic_int audio_reopenings; /* 0 or 1 */
 
 static void audio_reopen_job(void *context)
 {
@@ -1408,7 +1410,7 @@ static void audio_reopen_job(void *context)
     } else host_logf(HOST_LOG_INFO,"audio route: no sound device open, nothing to reopen (%s)",request.why);
     pthread_mutex_unlock(&audio_life_lock);
     if(request.done)request.done();
-    atomic_fetch_sub(&audio_reopenings,1);
+    atomic_store(&audio_reopenings,0);
 }
 
 static dispatch_queue_t audio_reopen_queue;
@@ -1419,38 +1421,42 @@ static void audio_reopen_queue_make(void *context)
         dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL,QOS_CLASS_USER_INITIATED,0));
 }
 
-void host_sdl_audio_reopen(const char *why, int (*activate)(const char *why), void (*done)(void))
+/* 1 when queued; 0 with one under way, whose streams come back on the route of now anyway, or no memory for it */
+int host_sdl_audio_reopen(const char *why, int (*activate)(const char *why), void (*done)(void))
 {
+    int idle=0;
     static dispatch_once_t once;
     dispatch_once_f(&once,NULL,audio_reopen_queue_make);
+    if(!atomic_compare_exchange_strong(&audio_reopenings,&idle,1))return 0;
     struct audio_reopen_request *request=malloc(sizeof(*request));
-    if(!request)return;
+    if(!request){atomic_store(&audio_reopenings,0);return 0;}
     *request=(struct audio_reopen_request){why,activate,done};
-    atomic_fetch_add(&audio_reopenings,1);
     dispatch_async_f(audio_reopen_queue,request,audio_reopen_job);
+    return 1;
 }
 
 /* 1 from a reopen's request to its end. Takes no lock. */
 int host_sdl_audio_reopening(void)
 {
-    return atomic_load(&audio_reopenings)>0;
+    return atomic_load(&audio_reopenings);
 }
 
-/* 1 while the guest has any sound stream open. With sound off nothing is open and the audio session belongs to
+/* 1 while the guest has any sound stream open, -1 when it is not known now (audio_life_lock is held).
+   With sound off nothing is open and the audio session belongs to
    other apps, so nothing here may make it active (host_external.m's audio_hold_poll and the reopen above ask first). */
 int host_sdl_audio_any_open(void)
 {
-    pthread_mutex_lock(&audio_life_lock);
+    if(pthread_mutex_trylock(&audio_life_lock))return -1;
     int any=audio_any_open_locked();
     pthread_mutex_unlock(&audio_life_lock);
     return any;
 }
 
-/* how many sound streams are open (debug.audio_cycle's log) */
+/* how many sound streams are open (debug.audio_cycle's log), -1 when it is not known now */
 int host_sdl_audio_open_count(void)
 {
     int count=0;
-    pthread_mutex_lock(&audio_life_lock);
+    if(pthread_mutex_trylock(&audio_life_lock))return -1;
     for(size_t i=0;i<SDL_arraysize(audio_streams);i++)
         if(audio_streams[i])count++;
     pthread_mutex_unlock(&audio_life_lock);
@@ -1471,11 +1477,15 @@ int host_thread_count(void)
 
 /* A stream that should be playing whose callbacks stopped coming: the system stopped the device without a
    notification that reached SDL or the route check (an interruption whose end was never sent, a route change
-   while the app was in the background). now: SDL_GetTicksNS. 1 when a stream has been silent for over 1.5 s. */
+   while the app was in the background). now: SDL_GetTicksNS. 1 when a stream has been silent for over 1.5 s,
+   -1 when it is not known now. */
+static _Atomic Uint64 audio_touched_ns; /* host_sdl_audio_touch */
+
 int host_sdl_audio_stalled(Uint64 now)
 {
     int stalled=0;
-    pthread_mutex_lock(&audio_life_lock);
+    Uint64 touched=atomic_load(&audio_touched_ns);
+    if(pthread_mutex_trylock(&audio_life_lock))return -1;
     for(size_t i=0;i<SDL_arraysize(audio_streams);i++) {
         struct audio_binding *binding=audio_bindings[i];
         if(!binding)continue;
@@ -1484,22 +1494,17 @@ int host_sdl_audio_stalled(Uint64 now)
         if(!binding->callback || !atomic_load(&binding->audio_open))continue;
         if(SDL_AudioStreamDevicePaused(audio_streams[i]))continue;
         Uint64 last=atomic_load(&binding->last_callback_ns);
+        if(last && last<touched)last=touched;
         if(last && now>last && now-last>1500*SDL_NS_PER_MS)stalled=1;
     }
     pthread_mutex_unlock(&audio_life_lock);
     return stalled;
 }
 
-/* every stream's stall clock starts now (a system interruption has ended: host_sdl_audio_stalled) */
+/* every stream's stall clock starts now (a system interruption has ended: host_sdl_audio_stalled). Takes no lock. */
 void host_sdl_audio_touch(void)
 {
-	size_t index;
-
-	pthread_mutex_lock(&audio_life_lock);
-	for (index = 0; index < SDL_arraysize(audio_bindings); index++)
-		if (audio_bindings[index])
-			atomic_store(&audio_bindings[index]->last_callback_ns, SDL_GetTicksNS());
-	pthread_mutex_unlock(&audio_life_lock);
+	atomic_store(&audio_touched_ns, SDL_GetTicksNS());
 }
 
 void host_sdl_audio_pause(int paused)

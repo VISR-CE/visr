@@ -198,6 +198,18 @@ static int refused_activation(const char *why)
 	return 0;
 }
 
+static atomic_int activating, poll_answered;
+
+/* the system still busy with the session, for as long as the main thread's poll takes to ask everything it asks */
+static int activation_during_poll(const char *why)
+{
+	(void)why;
+	atomic_store(&activating, 1);
+	expect(TEST_WAIT_UNTIL(atomic_load(&poll_answered)), "the poll gets its answers while the session is being made active");
+	atomic_fetch_add(&activations, 1);
+	return 1;
+}
+
 static void reopen_done(void)
 {
 	atomic_fetch_add(&reopens_done, 1);
@@ -232,6 +244,32 @@ static void test_reopen_beside_the_caller(void)
 	expect(atomic_load(&reopens_done) == 2, "and the route is still reported");
 }
 
+/* The poll of the main thread runs every frame, so also inside a reopen that has just taken the streams. The class: the
+   poll never waits for a holder of the streams, and one reopen at a time is enough. */
+static void test_poll_beside_a_reopen(void)
+{
+	uint32_t handle = playing_stream();
+	int before = atomic_load(&activations), dones = atomic_load(&reopens_done);
+
+	expect(mixes_come(), "the stream plays");
+	expect(host_sdl_audio_reopen("the first", activation_during_poll, reopen_done), "a reopen is taken");
+	expect(TEST_WAIT_UNTIL(atomic_load(&activating)), "and starts");
+	expect(host_sdl_audio_any_open() == -1, "whether a stream is open is not known during it");
+	expect(host_sdl_audio_open_count() == -1, "nor how many");
+	expect(host_sdl_audio_stalled(SDL_GetTicksNS()) == -1, "nor whether one stalled");
+	host_sdl_audio_touch();
+	expect(!host_sdl_audio_reopen("the second", quick_activation, reopen_done), "a second one is not queued behind it");
+	atomic_store(&poll_answered, 1);
+	expect(TEST_WAIT_UNTIL(!host_sdl_audio_reopening()), "the reopen ends");
+	expect(mixes_come(), "the reopened stream plays");
+	expect(atomic_load(&activations) == before + 1 && atomic_load(&reopens_done) == dones + 1, "only one ran");
+	expect(host_sdl_audio_any_open() == 1 && host_sdl_audio_open_count() == 1 && !host_sdl_audio_stalled(SDL_GetTicksNS()),
+		"and the answers are back");
+	expect(host_sdl_audio_reopen("the next", quick_activation, NULL), "the next one is taken");
+	expect(TEST_WAIT_UNTIL(!host_sdl_audio_reopening()), "and ends");
+	host_sdl_destroy_audio_stream(handle);
+}
+
 int main(void)
 {
 	pthread_t game;
@@ -241,6 +279,7 @@ int main(void)
 	assert(SDL_Init(SDL_INIT_AUDIO));
 	test_failed_reopen();
 	test_reopen_beside_the_caller();
+	test_poll_beside_a_reopen();
 	assert(!pthread_create(&game, NULL, game_thread, &passes.passes[0]));
 	thread_passes_start(&passes, 1);
 	for (int step = 0; thread_passes_continue(&passes, step, 60); step++)
