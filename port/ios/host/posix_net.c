@@ -121,8 +121,6 @@ these from one thread at a time; ports are in network byte order here */
 #include "host_natpmp.h"
 
 static int forward_method = POSIX_UPNP_NAT_PMP, forward_renew_seconds;
-/* the internal port forwarded (a removal names it), 0 if none */
-static unsigned short forwarded_port;
 
 int posix_upnp_forward_udp(unsigned short port, unsigned short preferred_port, posix_ulong *external_address,
 	unsigned short *external_port, char *error, int error_size)
@@ -132,13 +130,7 @@ int posix_upnp_forward_udp(unsigned short port, unsigned short preferred_port, p
 	int method = 0;
 	char why[160] = "";
 
-	/* (the tunnel's socket on another port since: its old forwarding goes) */
-	if (forwarded_port && forwarded_port != port)
-	{
-		natpmp_unmap_udp(ntohs(forwarded_port), 0);
-		forwarded_port = 0;
-	}
-	if (!natpmp_map_udp(ntohs(port), ntohs(preferred_port), &address, &mapped, &lifetime, &method, why,
+	if (!natpmp_forward_udp(ntohs(port), ntohs(preferred_port), &address, &mapped, &lifetime, &method, why,
 		sizeof(why)))
 	{
 		forward_method = method == 2 ? POSIX_UPNP_PCP : method == 3 ? POSIX_UPNP_NAT_PMP_OR_PCP : POSIX_UPNP_NAT_PMP;
@@ -150,19 +142,15 @@ int posix_upnp_forward_udp(unsigned short port, unsigned short preferred_port, p
 	/* (renewed after half of the lifetime the router gave, when that is
 	shorter than p2p.c's half hour, and never sooner than a minute) */
 	forward_renew_seconds = natpmp_renew_seconds(lifetime);
-	forwarded_port = port;
 	*external_address = address;
 	*external_port = htons(mapped);
 	return 1;
 }
 
+/* (a port a renewal replaced is not removed: host_natpmp.c's forwarding) */
 void posix_upnp_stop_forwarding_udp(unsigned short external_port)
 {
-	(void)external_port;
-	if (!forwarded_port)
-		return;
-	natpmp_unmap_udp(ntohs(forwarded_port), 0);
-	forwarded_port = 0;
+	natpmp_stop_forwarding_udp(ntohs(external_port));
 }
 
 /* ---------- the app in the background (host_lifecycle.m) */

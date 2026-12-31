@@ -2108,15 +2108,17 @@ __attribute__((weak)) int natpmp_address_request(unsigned char *packet)
 { fprintf(stderr, "host_stubs: probe called natpmp_address_request without defining it\n"); abort(); }
 __attribute__((weak)) int natpmp_address_response(const unsigned char *packet, int size, int *result, uint32_t *external_address)
 { fprintf(stderr, "host_stubs: probe called natpmp_address_response without defining it\n"); abort(); }
+__attribute__((weak)) int natpmp_forward_udp(uint16_t port, uint16_t external_port, uint32_t *external_address, uint16_t *mapped_port, uint32_t *lifetime, int *method, char *error, int error_size)
+{ fprintf(stderr, "host_stubs: probe called natpmp_forward_udp without defining it\n"); abort(); }
 __attribute__((weak)) int natpmp_map_request(unsigned char *packet, uint16_t internal_port, uint16_t external_port, uint32_t lifetime)
 { fprintf(stderr, "host_stubs: probe called natpmp_map_request without defining it\n"); abort(); }
 __attribute__((weak)) int natpmp_map_response(const unsigned char *packet, int size, uint16_t internal_port, int *result, uint16_t *external_port, uint32_t *lifetime)
 { fprintf(stderr, "host_stubs: probe called natpmp_map_response without defining it\n"); abort(); }
-__attribute__((weak)) int natpmp_map_udp(uint16_t port, uint16_t external_port, uint32_t *external_address, uint16_t *mapped_port, uint32_t *lifetime, int *method, char *error, int error_size)
-{ fprintf(stderr, "host_stubs: probe called natpmp_map_udp without defining it\n"); abort(); }
+__attribute__((weak)) int natpmp_renew_seconds(uint32_t lifetime)
+{ fprintf(stderr, "host_stubs: probe called natpmp_renew_seconds without defining it\n"); abort(); }
 __attribute__((weak)) const char * natpmp_result_text(int result)
 { fprintf(stderr, "host_stubs: probe called natpmp_result_text without defining it\n"); abort(); }
-__attribute__((weak)) void natpmp_unmap_udp(uint16_t port, uint16_t external_port)
+__attribute__((weak)) void natpmp_stop_forwarding_udp(uint16_t external_port)
 { }
 __attribute__((weak)) int pcp_map_request(unsigned char *packet, uint32_t client_address, const unsigned char *nonce, uint16_t internal_port, uint16_t external_port, uint32_t external_address, uint32_t lifetime)
 { fprintf(stderr, "host_stubs: probe called pcp_map_request without defining it\n"); abort(); }
