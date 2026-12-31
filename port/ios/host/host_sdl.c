@@ -770,6 +770,18 @@ void host_sdl_update_joysticks(void)
 		host_controller_sample();
 }
 
+/* A gamepad's handle. The controller can go away on the main thread once this thread has its pointer, and its handle
+with it, so one that SDL no longer has by the time it is filed gives the handle back here. */
+static uint32_t gamepad_handle(SDL_JoystickID id, SDL_Gamepad *gamepad)
+{
+	uint32_t handle = handle_new(_handle_gamepad, gamepad);
+
+	if (!handle || SDL_GetGamepadFromID(id) == gamepad)
+		return handle;
+	handle_free(_handle_gamepad, gamepad);
+	return 0;
+}
+
 uint32_t host_sdl_open_gamepad(uint32_t id)
 {
 	SDL_Gamepad *gamepad = SDL_OpenGamepad((SDL_JoystickID)id);
@@ -777,15 +789,15 @@ uint32_t host_sdl_open_gamepad(uint32_t id)
 	if (gamepad)
 		host_logf(HOST_LOG_INFO, "gamepad %u: %s (type %d, %04x:%04x)", (unsigned)id, SDL_GetGamepadName(gamepad),
 			(int)SDL_GetGamepadType(gamepad), SDL_GetGamepadVendor(gamepad), SDL_GetGamepadProduct(gamepad));
-	return handle_new(_handle_gamepad, gamepad);
+	return gamepad_handle(id, gamepad);
 }
 
 /* A controller that disconnected is closed and its handle given back: it returns as a new one, with an ID of its
 own, so a handle that was kept would never be used again, and the table would run out. SDL counts every open (the
 guest's on the connect event, and the host's own), and nothing uses a gamepad after it disconnects, so all of them
 are closed. A read on another thread that still has the pointer finds nothing: SDL checks each gamepad it is given
-against those it has open. Closed first: until then another thread can look the controller up by its ID, which would
-give it a handle again. */
+against those it has open. The handle goes last: until SDL has closed the gamepad, a lookup on the game's thread
+would file it again. */
 static void gamepad_removed(SDL_JoystickID id)
 {
 	SDL_Gamepad *gamepad;
@@ -793,13 +805,14 @@ static void gamepad_removed(SDL_JoystickID id)
 	while ((gamepad = SDL_GetGamepadFromID(id)))
 	{
 		SDL_CloseGamepad(gamepad);
-		handle_free(_handle_gamepad, gamepad);
+		if (SDL_GetGamepadFromID(id) != gamepad)
+			handle_free(_handle_gamepad, gamepad);
 	}
 }
 
 uint32_t host_sdl_gamepad_from_id(uint32_t id)
 {
-	return handle_new(_handle_gamepad, SDL_GetGamepadFromID((SDL_JoystickID)id));
+	return gamepad_handle(id, SDL_GetGamepadFromID(id));
 }
 
 int host_sdl_gamepad_axis(uint32_t gamepad, int axis)
