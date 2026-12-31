@@ -1787,7 +1787,7 @@ static void effect_generate_part(
 		}
 
 		default:
-			match_vassert(
+			match_vwarn(
 				"c:\\halo\\SOURCE\\effects\\effects.c",
 				1753,
 				FALSE,
