@@ -5364,6 +5364,7 @@ struct list_detail_kind
 	short (*read)(void);
 	void (*row_fill)(struct widget_instance *row, short index); /* a shown row's cells, from the entry at this index */
 	boolean (*row_unavailable)(short index); /* whether the entry's row is drawn dimmed */
+	unsigned long (*row_entry)(short index); /* which entry it is, as a number that stays when the entries are sorted */
 	/* the detail panel from the chosen entry; with none chosen, the status line shown in the list's place */
 	void (*detail)(struct widget_instance *list, wchar_t const *status);
 	void (*bar)(struct widget_instance *list); /* the button bar's state for the chosen entry */
@@ -5676,15 +5677,31 @@ static void list_detail_reset(struct list_detail_kind const *kind)
 	memset(kind->state, 0, sizeof(*kind->state));
 }
 
-/* Whether the kind draws this row of its list dimmed: the entry the row shows decides. */
-static boolean list_detail_row_unavailable(struct list_detail_kind const *kind, struct widget_instance *row)
+/* The entry this row of the kind's list shows, or NONE. */
+static short list_detail_entry_index(struct list_detail_kind const *kind, struct widget_instance *row)
 {
 	short index = list_detail_row_index(kind, row);
 
 	if (index == NONE)
-		return FALSE;
+		return NONE;
 	index = (short)(index + kind->state->first);
-	return index >= 0 && index < kind->state->count && kind->row_unavailable(index);
+	return index >= 0 && index < kind->state->count ? index : NONE;
+}
+
+/* Whether the kind draws this row of its list dimmed: the entry the row shows decides. */
+static boolean list_detail_row_unavailable(struct list_detail_kind const *kind, struct widget_instance *row)
+{
+	short index = list_detail_entry_index(kind, row);
+
+	return index != NONE && kind->row_unavailable(index);
+}
+
+/* Which entry this row of the kind's list shows, as the kind's number for it (0: none). */
+static unsigned long list_detail_row_entry(struct list_detail_kind const *kind, struct widget_instance *row)
+{
+	short index = list_detail_entry_index(kind, row);
+
+	return index != NONE ? kind->row_entry(index) : 0;
 }
 
 /* A on the widget, or a dialog's confirm: the kind opens the entry on the widget's row, else the chosen one. */
@@ -5746,6 +5763,7 @@ static struct list_detail_state browser_list;
 static short browser_games_reread(void);
 static void browser_row_fill(struct widget_instance *row, short index);
 static boolean browser_row_blocked(short index);
+static unsigned long browser_row_game(short index);
 static void browser_c_detail_update(struct widget_instance *list, wchar_t const *status);
 static void browser_bar_update(struct widget_instance *list);
 static void lobby_browser_tick(struct widget_instance *list);
@@ -5802,6 +5820,7 @@ static struct list_detail_kind const browser_kind =
 	.read = browser_games_reread,
 	.row_fill = browser_row_fill,
 	.row_unavailable = browser_row_blocked,
+	.row_entry = browser_row_game,
 	.detail = browser_c_detail_update,
 	.bar = browser_bar_update,
 	.tick = lobby_browser_tick,
@@ -6317,6 +6336,21 @@ static boolean browser_row_blocked(short index)
 	return browser_listing_blocked(&lobby_browser.games[index]);
 }
 
+/* the game, by its host's identifier and its name */
+static unsigned long browser_row_game(short index)
+{
+	struct p2p_listing const *game = &lobby_browser.games[index];
+	unsigned long key = 2166136261UL;
+	char const *name;
+	int byte;
+
+	for (byte = 0; byte < (int)sizeof(game->identifier); byte++)
+		key = (key ^ game->identifier[byte]) * 16777619UL;
+	for (name = game->name; *name; name++)
+		key = (key ^ (unsigned char)*name) * 16777619UL;
+	return key;
+}
+
 /* Called by ui_widget.c for a row's text: whether the row is drawn dimmed. Unavailable rows stay focusable, so a
 list-and-detail row keeps its reason (another version, a mode this device cannot play) in the detail panel. */
 boolean ui_widget_port_row_unavailable(struct widget_instance *widget)
@@ -6338,6 +6372,15 @@ tap selects (the detail panel shows its entry) and a tap on the selected row ope
 boolean ui_widget_port_selection_row(struct widget_instance *widget)
 {
 	return list_detail_kind_row(widget) != NULL;
+}
+
+/* Called by ui_widget.c when a finger comes down on such a row and when it lifts: which entry the row shows (0: none).
+The rows stay while the entries are read and sorted again, so the row alone does not say which game a tap is for. */
+unsigned long ui_widget_port_selection_entry(struct widget_instance *widget)
+{
+	struct list_detail_kind const *kind = list_detail_kind_row(widget);
+
+	return kind ? list_detail_row_entry(kind, widget) : 0;
 }
 
 static void lobby_browser_begin(void)

@@ -69,22 +69,27 @@ def test_the_internet_browser_grays_rows_it_cannot_join(tmp_path):
     # The probe reads only the row names; the browser's real kind needs the whole screen.
     declarations += ('\nstatic char const *const browser_row_names[] = { "server_item_1", "server_item_2" };\n'
                      'static boolean browser_row_blocked(short index);\n'
+                     'static unsigned long browser_row_game(short index);\n'
                      'static struct list_detail_kind const browser_kind = { .list_name = "join_game_items_list", '
                      '.row_names = browser_row_names, .row_count = 2, .state = &browser_list, '
-                     '.row_unavailable = browser_row_blocked };\n'
+                     '.row_unavailable = browser_row_blocked, .row_entry = browser_row_game };\n'
                      'static struct list_detail_kind const *const list_detail_kinds[] = { &browser_kind };\n')
     join_enum = source[source.index("enum\n{\n\t_browser_join_ok"):]
     declarations += "\n" + join_enum[:join_enum.index("};") + 3]
     declarations += "\n" + probe_source.function_in(source, "browser_join_block")
     declarations += "\n" + probe_source.function_in(source, "browser_listing_blocked")
     declarations += "\n" + probe_source.function_in(source, "browser_row_blocked")
+    declarations += "\n" + probe_source.function_in(source, "browser_row_game")
+    declarations += "\n" + probe_source.function_in(source, "list_detail_entry_index")
     declarations += "\n" + probe_source.function_in(source, "list_detail_row_unavailable")
+    declarations += "\n" + probe_source.function_in(source, "list_detail_row_entry")
     declarations += "\n"
     # fake: no row of the browser declares a disabled_when condition (tools/test_menu_row_conditions.py runs the real one)
     declarations += "static boolean menu_row_disabled(struct widget_instance const *widget) { (void)widget; return FALSE; }\n"
     declarations += "\n" + probe_source.function_in(source, "list_detail_kind_row")
     declarations += "\n" + probe_source.function_in(source, "ui_widget_port_row_unavailable")
     declarations += "\n" + probe_source.function_in(source, "ui_widget_port_selection_row")
+    declarations += "\n" + probe_source.function_in(source, "ui_widget_port_selection_entry")
     renderer = (ROOT / "source/interface/ui_widget.c").read_text()
     start = renderer.index("\tif (ui_widget_port_row_unavailable(widget))")
     tint = renderer[start:renderer.index(";", start) + 1]
