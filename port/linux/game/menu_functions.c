@@ -121,6 +121,7 @@ char *strtok_r(char *string, char const *delimiters, char **rest);
 #include <xtl.h>
 #include "menu_geometry.h"
 #include "menu_filters.h"
+#include "ui_widget_kept.h"
 
 /* the platform layer's (port/linux/src) */
 void platform_log(char const *format, ...);
@@ -5014,22 +5015,31 @@ static struct chip_binding *chip_binding_of(struct widget_instance const *row)
 	return NULL;
 }
 
+static void chip_binding_let_go(int index)
+{
+	memset(&chip_bindings[index], 0, sizeof(chip_bindings[index]));
+}
+
+/* (a screen closed under a field being typed in, as an invite or the host's start does: a widget later made at the
+same address must not be taken for the field, nor its text entry stay up over a game) */
+static void text_field_let_go(int index)
+{
+	(void)index;
+	text_field_end(FALSE);
+}
+
+/* every pointer this file keeps to a widget (ui_widget_kept.h); ui_widget.c calls this for each widget deleted */
 void ui_widget_port_widget_deleted(struct widget_instance *widget)
 {
-	short index;
-
-	for (index = 0; widget && index < NUMBEROF(chip_bindings); index++)
+	static struct ui_widget_kept const kept[] =
 	{
-		if (chip_bindings[index].row == widget)
-			memset(&chip_bindings[index], 0, sizeof(chip_bindings[index]));
-	}
-	/* (a screen closed under a field being typed in, as an invite or the host's start does: a widget later made at the
-	same address must not be taken for the field, nor its text entry stay up over a game) */
-	if (widget && text_field_editing(widget))
-		text_field_end(FALSE);
-	/* (the Map screen's list: its strip is looked up in it) */
-	if (widget && map_list.grid_list == widget)
-		map_list.grid_list = NULL;
+		UI_WIDGET_KEPT_IN(chip_bindings, chip_bindings[0].row, chip_binding_let_go),
+		UI_WIDGET_KEPT(text_field.row, text_field_let_go),
+		/* (the Map screen's list: its strip is looked up in it) */
+		UI_WIDGET_KEPT(map_list.grid_list, NULL),
+	};
+
+	ui_widget_kept_forget(kept, NUMBEROF(kept), widget);
 }
 
 /* a member's group (-1 for an action) and its place in it, counted over the row's members before it */

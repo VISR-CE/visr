@@ -36,6 +36,7 @@ typedef int boolean;
 #define ustrncmp wcsncmp
 /* HEADERS */
 #include "halo_ui_chip_row.h"
+/* KEPT */
 struct widget_instance {
     char const *name;
     long definition_tag_index;
@@ -49,7 +50,7 @@ struct widget_instance {
 /* META ENUMS */
 /* fakes: what a deleted widget is also let go from, none of it on this screen */
 static struct { struct widget_instance *grid_list; } map_list;
-static boolean text_field_editing(struct widget_instance *row) { (void)row; return FALSE; }
+static struct { struct widget_instance *row; } text_field;
 static void text_field_end(boolean keep) { (void)keep; }
 static int ui_widget_port_draws_focus(enum halo_menu_focus_item kind, int focused) { (void)kind; return focused; } /* fake: a controller's */
 struct halo_menu_meta { long chip_row; unsigned char chip, chip_group, chip_part, panel; };
@@ -608,6 +609,7 @@ def test_the_component_serves_every_kind(tmp_path, kind):
                       ("HALO_MENU_FOCUS_ROW", "HALO_MENU_CHIP_TAB", "HALO_MENU_CHIP_PART_VALUE",
                                      "HALO_MENU_PANEL_DETAIL"))
     program = (HARNESS.replace("/* META ENUMS */", enums).replace("/* HEADERS */", menu_geometry.header())
+               .replace("/* KEPT */", probe_source.read("port/linux/include/ui_widget_kept.h"))
                .replace("/* PRODUCTION */", component()))
     program = "".join(f"#define {key} {value}\n" for key, value in defines.items()) + program
     source, binary = tmp_path / "list_detail_probe.c", tmp_path / "list_detail_probe"
