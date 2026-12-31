@@ -5824,7 +5824,7 @@
         "language": {
           "type": "string",
           "default": "",
-          "description": "The language the game asks the Xbox for: \"ja\", \"de\", \"fr\", \"es\" or \"it\"; empty for English. The game data decides what is translated.",
+          "description": "The language the game asks the Xbox for: \"ja\", \"de\", \"fr\", \"es\" or \"it\"; empty for English. Only these two-letter codes are taken, not \"ja-JP\". The game data decides what is translated.",
           "x-environment": "HALO_LANGUAGE",
           "x-environment-style": "value",
           "x-platforms": [

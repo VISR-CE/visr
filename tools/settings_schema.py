@@ -66,6 +66,8 @@ def config_settings(text=None):
     for entry in entries:
         name, kind, default, environment, style, platform, comment, tier, choices = entry.groups()
         name = c_string(name)
+        if choices and not tier:
+            raise ValueError(f'{name}: its choices stand where the tier goes; name a tier before them')
         if name in result:
             raise ValueError(f'duplicate setting {name}')
         if default.startswith('DEFAULT_'):
