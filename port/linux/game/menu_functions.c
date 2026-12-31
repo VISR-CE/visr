@@ -4848,8 +4848,15 @@ static boolean browser_join_big_finish(struct widget_instance *widget, boolean *
 	short controller = browser_join_big.controller;
 	short index;
 
+	/* (nothing to confirm: an invite opened Direct Link over the warning,
+	which ended the browsing, and Back from there shows the warning again;
+	either button leaves it for the browser, which starts afresh) */
 	if (!browser_join_big.active)
-		return campaign_fail();
+	{
+		ui_widget_port_go_back(widget);
+		*widget_deleted = TRUE;
+		return TRUE;
+	}
 	browser_join_big.returning = TRUE;
 	ui_widget_port_go_back(widget);
 	browser_join_big.returning = FALSE;

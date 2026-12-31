@@ -26,6 +26,7 @@ def test_join_warning(tmp_path):
         'static boolean browser_pick(',
         'static boolean browser_select(struct widget_instance *widget, struct event_record *event, short controller,\n\tboolean *widget_deleted)\n{',
         'static boolean browser_join_big_finish(',
+        'static void invite_jump(',
     )
     production = '\n'.join(function(source, signature) for signature in signatures)
     harness = r'''
@@ -44,15 +45,16 @@ typedef unsigned char byte;
 #define PREVIEW_NAME "preview"
 #define PASSWORD_NAME "password"
 #define JOIN_BIG_NAME "warning"
+#define JOIN_GAME_SCREEN "join_game_screen"
 #define csmemcpy memcpy
 enum { _multiplayer_mode_lan, _multiplayer_mode_server_browser, _multiplayer_mode_direct_link };
 struct event_record { int unused; };
 struct widget_instance { char const *name; short row; struct widget_instance *child, *next; boolean disabled, visible; };
 struct advertised_game { unsigned char key_id[8], xnaddr[12]; int player_count, maximum_player_count, open, live, valid; };
-static struct { short mode, game_count, game_chosen; struct advertised_game *games[4]; unsigned char preview_key_id[8], preview_xnaddr[12]; } multiplayer;
+static struct { boolean invite_jump; short mode, game_count, game_chosen; struct advertised_game *games[4]; unsigned char preview_key_id[8], preview_xnaddr[12]; } multiplayer;
 static struct { short count, first, chosen, controller; boolean ready, joining; unsigned long begin_time; struct p2p_listing games[4], password_game; } lobby_browser;
 static long capacity = 8;
-static int joins, passwords, warnings, previews, failures, backs, controller_seen, begins, stops;
+static int direct_links, joins, passwords, warnings, previews, failures, backs, controller_seen, begins, stops;
 static struct p2p_listing joined, available[4];
 static int available_count;
 static struct widget_instance join_button = { .name="join_game_button_join", .row=NONE };
@@ -75,7 +77,7 @@ static int network_game_client_advertised_game_compatible(void *c, struct advert
 static int advertised_in_progress(struct advertised_game *g) { return g->live; }
 static int multiplayer_player(short c) { controller_seen=c; return 1; }
 static int ui_widget_port_join(struct widget_instance *w, struct advertised_game *g, char const *name, boolean *deleted) { (void)w; (void)g; (void)name; (void)deleted; joins++; return 1; }
-static int ui_widget_port_open(struct widget_instance *w, char const *name, boolean *deleted) { (void)w; *deleted=1; if (!strcmp(name, JOIN_BIG_NAME)) { warnings++; lobby_browser_end(); } else if (!strcmp(name, PASSWORD_NAME)) passwords++; else if (!strcmp(name, PREVIEW_NAME)) previews++; else assert(0); return 1; }
+static int ui_widget_port_open(struct widget_instance *w, char const *name, boolean *deleted) { (void)w; *deleted=1; if (!strcmp(name, JOIN_BIG_NAME)) { warnings++; lobby_browser_end(); } else if (!strcmp(name, PASSWORD_NAME)) passwords++; else if (!strcmp(name, PREVIEW_NAME)) previews++; else if (!strcmp(name, JOIN_GAME_SCREEN)) direct_links++; else assert(0); return 1; }
 static void ui_widget_port_go_back(struct widget_instance *w) { boolean deleted=0; backs++; browser_initialize(w,NULL,&deleted); }
 static struct widget_instance *ui_widget_port_active_screen(short p) { (void)p; return &join_button; }
 static struct widget_instance *named(struct widget_instance *w, char const *name, int n) { (void)w; (void)n; return !strcmp(name,"join_game_button_join") ? &join_button : NULL; }
@@ -88,6 +90,8 @@ static int lobby_browser_join(struct p2p_listing const *g, short c) { joined=*g;
 void p2p_lobby_refresh(void) { }
 static unsigned long system_milliseconds(void) { return 0; }
 #define SOUND_FORWARD 0
+static short player_spawn_count;
+static void player_ui_reset_single_player_local_player_controllers(void) { }
 static void ui_play_audio_feedback_sound(int s) { (void)s; }
 /* PRODUCTION */
 static void reset(int mode)
@@ -116,7 +120,9 @@ int main(void)
         assert(warnings==1 && !joins && !passwords && browser_join_big.active && !stops);
         assert(browser_join_big_finish(&join_button,&deleted,TRUE));
         assert(joins==1 && controller_seen==2 && !browser_join_big.active && !begins);
-        assert(!browser_join_big_finish(&join_button,&deleted,TRUE)); assert(joins==1);
+        /* a second confirm joins nothing (it only leaves the warning, if that is up again) */
+        assert(browser_join_big_finish(&join_button,&deleted,TRUE)); assert(joins==1);
+        lobby_browser.count=1;
         if (mode==1) assert(!strcmp(joined.invite,"original invite"));
         browser_select(pick,NULL,2,&deleted); assert(warnings==2 && joins==1);
         reset(mode); multiplayer.game_count=1; multiplayer.games[0]=&lan;
@@ -158,6 +164,18 @@ int main(void)
     assert(!warnings && joins==1); lan.player_count=4;
     reset(2); multiplayer.game_count=1; multiplayer.games[0]=&lan; lan.live=0;
     browser_select(&row,NULL,1,&deleted); assert(!warnings && joins==1);
+    /* An invite taken over the warning opens Direct Link above it: browsing ends, and Back from Direct Link shows a
+    warning with nothing left to confirm, which both of its buttons leave without joining. */
+    for (int confirmed=0; confirmed<2; confirmed++)
+    {
+        reset(_multiplayer_mode_server_browser); direct_links=0;
+        browser_select(&row,NULL,1,&deleted); assert(warnings==1 && browser_join_big.active);
+        invite_jump(&join_button);
+        assert(direct_links==1 && stops==1 && !browser_join_big.active && multiplayer.mode==_multiplayer_mode_direct_link);
+        deleted=0;
+        assert(browser_join_big_finish(&join_button,&deleted,confirmed));
+        assert(deleted && backs==1 && !joins && !passwords);
+    }
     puts("join warning: row/Join, LAN/server, confirm once, cancel, capacity, password order, stale/reordered games, preview, Direct Link passed");
 }
 '''
