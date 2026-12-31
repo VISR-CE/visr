@@ -4227,22 +4227,24 @@ long object_new_by_name(
 {
 	long placement_tag_block_element_size;
 	struct scenario *scenario = global_scenario_get();
-
-
-	struct scenario_object_name* name = TAG_BLOCK_GET_ELEMENT(
-		&scenario->object_names,
-		name_index,
-		struct scenario_object_name);
-
+	struct scenario_object_name *name;
 	struct tag_block* datum;
 	struct tag_block *palette;
 	struct scenario_object_datum *object;
 
 	/* port: a name that names no placement (one past the names, or whose
 	type has no placements or whose placement is not there: a map's) makes
-	no object, rather than one of whatever its fields read as */
-	if (!VALID_INDEX(name_index, scenario->object_names.count) ||
-		!VALID_INDEX(name->runtime_object_type, NUMBER_OF_OBJECT_TYPES) ||
+	no object, rather than one of whatever its fields read as. The index is
+	tested before the name is read: reading one past the names halts */
+	if (!VALID_INDEX(name_index, scenario->object_names.count))
+		return NONE;
+
+	name = TAG_BLOCK_GET_ELEMENT(
+		&scenario->object_names,
+		name_index,
+		struct scenario_object_name);
+
+	if (!VALID_INDEX(name->runtime_object_type, NUMBER_OF_OBJECT_TYPES) ||
 		object_type_definition_get(name->runtime_object_type)->placement_tag_block_offset == NONE ||
 		object_type_definition_get(name->runtime_object_type)->palette_tag_block_offset == NONE)
 	{
