@@ -386,6 +386,21 @@ struct rasterizer_cinematic_screen_effect_parameters *rasterizer_screen_effect_g
 			parameters->filter_desaturation_intensity = 0.0f;
 		}
 
+		if (parameters->video_on && main_get_window_count() > 1)
+		{
+			/* port: the video effect is drawn with one window only, like the blur
+			above (the Xbox halted on it in rasterizer_xbox_screen_effect.c). A
+			host's effect state put in place on a client, or a script's effect left
+			on when the players' windows come back, reaches here in split screen:
+			it is drawn without the video effect, from a copy, so the effect is
+			back when one window is. */
+			static struct rasterizer_cinematic_screen_effect_parameters several_windows_parameters;
+
+			several_windows_parameters = *parameters;
+			several_windows_parameters.video_on = FALSE;
+			parameters = &several_windows_parameters;
+		}
+
 		return parameters;
 	}
 
