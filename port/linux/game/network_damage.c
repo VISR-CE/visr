@@ -1762,6 +1762,16 @@ static boolean distributed_report_paid(
 	return TRUE;
 }
 
+/* whether a report was made at a tick of the host's: not later than now nor
+long before (one held back is refused, as a burst after the network was lost
+is). No tick is negative (NONE neither): the age of one could wrap. */
+static boolean distributed_report_time_valid(
+	long host_time,
+	long now)
+{
+	return host_time >= 0 && host_time <= now && now - host_time <= REPORT_MAXIMUM_AGE_TICKS;
+}
+
 /* whether the host takes the report, which it makes the damage as the
 host deals it (the cheaper checks first, and the report paid for before the
 history is looked through: a flood of reports costs its sender no more than
@@ -1828,11 +1838,9 @@ static boolean distributed_report_valid(
 	{
 		return FALSE;
 	}
-	/* made at a tick of the host's not later than now nor long before (one
-	held back is refused, as a burst after the network was lost is), and
-	looked back over from then: however long it took to come (sent again,
-	reliably), where the shooter saw the target */
-	if (report->host_time == NONE || report->host_time > now || now - report->host_time > REPORT_MAXIMUM_AGE_TICKS)
+	/* looked back over from the tick it was made at: however long it took to
+	come (sent again, reliably), where the shooter saw the target */
+	if (!distributed_report_time_valid(report->host_time, now))
 		return FALSE;
 	ticks = MIN(now - report->host_time + TARGET_HISTORY_SLACK_TICKS, TARGET_HISTORY_TICKS - 1);
 	/* damage that player could deal, and how they deal it */
