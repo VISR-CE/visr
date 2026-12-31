@@ -1532,6 +1532,30 @@ static void test_deleted_while_a_pass_takes_the_notes(void)
 	device_end(&a); device_end(&b);
 }
 
+/* The state file cannot be written, as with full storage, while a deletion is noted, and the player makes the profile
+   anew: the note is about the profile that was there, and is not read again against the new one. */
+static void test_delete_noted_with_full_storage(void)
+{
+	struct device a, b;
+	char blocked[400];
+
+	two_in_step(&a, &b);
+	snprintf(blocked, sizeof(blocked), "%s.tmp", a.state_path);
+	CHECK(mkdir(blocked, 0755) == 0);
+	game_deletes(&a, SLOT);
+	running(&a);
+	put_profile(&a, SLOT, "Chief", 1, 7, 20);
+	CHECK(running(&a) == CLOUD_STATE_IDLE);
+	CHECK(!cloud_is_deleted("slot-" SLOT));
+	running(&a);
+	CHECK(rmdir(blocked) == 0);
+	running(&a);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE);
+	CHECK(has_file(&a, SLOT, "blam.sav") && file_variation(&a, SLOT, "blam.sav") == 7 && !cloud_is_deleted("slot-" SLOT));
+	CHECK(launch(&b) == CLOUD_STATE_IDLE && file_variation(&b, SLOT, "blam.sav") == 7);
+	device_end(&a); device_end(&b);
+}
+
 static void test_delete_loses_to_newer_progress(void)
 {
 	struct device a, b;
@@ -2548,6 +2572,7 @@ int main(int argc, char **argv)
 		{ "an older build uploads the writer's files", test_an_older_build_uploads_the_writers_files },
 		{ "updated with the writer's files there", test_updated_with_the_writers_files_there },
 		{ "deleted while a pass takes the notes", test_deleted_while_a_pass_takes_the_notes },
+		{ "a delete noted with full storage", test_delete_noted_with_full_storage },
 		{ "a copy that goes meanwhile", test_a_copy_that_goes_meanwhile },
 		{ "what cannot be read waits", test_what_cannot_be_read_waits },
 		{ "a deletion waits for a failed fetch", test_a_deletion_waits_for_a_failed_fetch },
