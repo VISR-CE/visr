@@ -518,6 +518,9 @@ void host_theater_network_game(int in_one)
 	atomic_store(&in_network_game, in_one != 0);
 }
 
+/* (the game's thread) the layer's pause was told to the gate and not yet taken back */
+static int layer_away;
+
 /* the game's thread, each frame the open layer doesn't run */
 static void layer_pause_tell(void)
 {
@@ -529,9 +532,20 @@ static void layer_pause_tell(void)
 		return;
 	told = now;
 	atomic_store(&layer_pause_holds, !atomic_load(&in_network_game));
-	/* the headset came off, or the system took the room: a local game is paused when it is back */
-	host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS);
+	/* the headset came off, or the system took the room: a local game is paused when it is back,
+	   and one that cannot pause yet is paused by its first frame that can while the layer is still paused */
+	layer_away = 1;
+	host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_LAYER, HOST_AUTO_PAUSE_STOPS);
 	host_lifecycle_layer_paused();
+}
+
+/* the game's thread, a frame the layer runs: one branch, nothing else, while the player is there */
+static inline void layer_pause_over(void)
+{
+	if (!layer_away)
+		return;
+	layer_away = 0;
+	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_LAYER);
 }
 
 static void window_adopt(UIWindowScene *scene)
@@ -1164,6 +1178,7 @@ int host_theater_frame_begin(int fresh)
 			layer_pause_tell();
 			return 0;
 		}
+		layer_pause_over();
 		/* waits for the Compositor's next frame, which paces the game to it */
 		frame_repeat_apply();
 		CFTimeInterval wait_began = CACurrentMediaTime();

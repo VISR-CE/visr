@@ -21,6 +21,15 @@
    press. A game held in the background draws no frames, so nothing that
    happens there presses Start twice.
 
+   A request that is refused is not forgotten while the player stays away. The
+   caller says who is away (host_auto_pause_away) and when they are back
+   (host_auto_pause_back); in between, the first frame that says enough grants
+   the request (a load or a cutscene that ended behind another window), and
+   one grant is all an absence gets: the player who closes the menu from the
+   couch is not paused again. Each cause of being away has its own bit, so one
+   coming back does not speak for another, and a player who is back is never
+   paused by a request made while they were gone.
+
    No UIKit here: port/ios/tests/auto_pause_probe.c runs it. The frame comes
    from the game's thread and a request from any thread. */
 #ifndef HOST_AUTO_PAUSE_H
@@ -37,17 +46,28 @@
 struct host_auto_pause {
     atomic_int allowed; /* the last frame's answer */
     atomic_int settle;  /* frames left for the granted press to be taken */
+    atomic_int away;    /* HOST_AUTO_PAUSE_AWAY_ bits: why the player is not at the game; 0 when they are */
+    atomic_int want;    /* the least the pause of this absence has to do */
+    atomic_int asked;   /* this absence has had its press, or one is being asked for */
 };
 
-static inline void host_auto_pause_frame(struct host_auto_pause *pause, int allow_pause)
+/* why the player is away */
+#define HOST_AUTO_PAUSE_AWAY_APP 1   /* the app or its scene is not the active one, or is out of view */
+#define HOST_AUTO_PAUSE_AWAY_LAYER 2 /* Vision Pro: the headset is off, or the system took the room */
+
+static inline int host_auto_pause_ask(struct host_auto_pause *pause);
+
+/* 1 if this frame granted the request of a player who is still away: the caller presses Start */
+static inline int host_auto_pause_frame(struct host_auto_pause *pause, int allow_pause)
 {
     int settle = atomic_load(&pause->settle);
     if (settle > 0) {
         atomic_store(&pause->settle, allow_pause ? settle - 1 : 0);
         atomic_store(&pause->allowed, 0);
-        return;
+        return 0;
     }
     atomic_store(&pause->allowed, allow_pause > 0 ? allow_pause : 0);
+    return host_auto_pause_ask(pause);
 }
 
 /* 1 when the caller is to press Start; at_least is the least a press has to do */
@@ -66,11 +86,47 @@ static inline int host_auto_pause_request(struct host_auto_pause *pause, int at_
     return 1;
 }
 
+/* the one press of an absence: asked for when the player leaves and on every frame until it is granted */
+static inline int host_auto_pause_ask(struct host_auto_pause *pause)
+{
+    int none = 0;
+    if (!atomic_load(&pause->away) || !atomic_compare_exchange_strong(&pause->asked, &none, 1))
+        return 0;
+    if (host_auto_pause_request(pause, atomic_load(&pause->want)))
+        return 1;
+    atomic_store(&pause->asked, 0); /* refused: a later frame asks again */
+    return 0;
+}
+
+/* (any thread) The player is away for the reason who, and a game where a press does at_least
+   as much is to pause. 1 when the caller is to press Start now; refused, it is asked again by
+   host_auto_pause_frame until host_auto_pause_back. More news of one absence changes nothing. */
+static inline int host_auto_pause_away(struct host_auto_pause *pause, int who, int at_least)
+{
+    if (!atomic_fetch_or(&pause->away, who))
+        atomic_store(&pause->want, at_least);
+    else if (atomic_load(&pause->want) > at_least)
+        atomic_store(&pause->want, at_least);
+    return host_auto_pause_ask(pause);
+}
+
+/* (any thread) The player is back from who. With nobody away, nothing is asked any more and
+   the next absence gets its own press; a press already granted stays, the pause of having left. */
+static inline void host_auto_pause_back(struct host_auto_pause *pause, int who)
+{
+    if (atomic_fetch_and(&pause->away, ~who) & ~who)
+        return;
+    atomic_store(&pause->asked, 0);
+}
+
 /* The one gate of the app and the Start it presses (host_auto_pause.c), on every platform.
 
    host_lifecycle_pause_frame: (the game's thread, each frame) what a Start press would do.
    host_lifecycle_pause_request: (any thread) presses Start once for a game in play where that
-   does at_least as much; 1 if it pressed. The press is the platform's (host_ios_touch_pause):
+   does at_least as much; 1 if it pressed. For news with no way back (a display that went away).
+   host_lifecycle_pause_away, host_lifecycle_pause_back: (any thread) the player left for the
+   reason who (a HOST_AUTO_PAUSE_AWAY_ bit), or came back from it; away is 1 if it pressed now,
+   and a refused one is pressed by the frame that first allows it. The press is the platform's (host_ios_touch_pause):
    the touch pad's on iPhone and iPad, host_auto_pause_press everywhere else.
 
    host_auto_pause_press holds Start for player one until one whole input frame of the game has
@@ -80,6 +136,8 @@ static inline int host_auto_pause_request(struct host_auto_pause *pause, int at_
    A replay owns the input (host_auto_pause_replay): under one, a press is refused and returns 0. */
 void host_lifecycle_pause_frame(int allow_pause);
 int host_lifecycle_pause_request(int at_least);
+int host_lifecycle_pause_away(int who, int at_least);
+void host_lifecycle_pause_back(int who);
 int host_auto_pause_press(void);
 void host_auto_pause_replay(int active);
 int host_auto_pause_start(void);

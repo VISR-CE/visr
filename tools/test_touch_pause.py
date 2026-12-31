@@ -51,7 +51,7 @@ def test_paused_touch_input_and_shared_hardware():
     primary_pad = next(line for line in source.splitlines() if line.startswith("static SDL_Gamepad *primary_pad("))
     pause = probe_source.inline("port/ios/host/host_touch.m", "host_ios_touch_pause")
     gate = "\n".join(probe_source.inline("port/ios/host/host_auto_pause.c", name)
-                     for name in ("host_lifecycle_pause_frame", "host_lifecycle_pause_request"))
+                     for name in ("granted_press", "host_lifecycle_pause_frame", "host_lifecycle_pause_request"))
     if not cc.available():
         raise SkipTest("A C compiler is required for the touch pause probe")
     harness = r'''

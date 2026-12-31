@@ -73,7 +73,18 @@ class PausePlatformsTests(unittest.TestCase):
     def test_a_paused_layer_asks_once_through_the_gate(self):
         """Vision Pro with the headset off: the scene may stay active, so the paused layer asks too."""
         names = probe_source.called_names(probe_source.body("port/ios/host/host_theater.m", "layer_pause_tell"))
-        self.assertIn("host_lifecycle_pause_request", names)
+        self.assertIn("host_lifecycle_pause_away", names)
+
+    def test_an_absence_is_told_and_taken_back(self):
+        """A refused pause is kept while the player is away (host_auto_pause.h), so whoever says "away"
+        also says "back": an absence that is never taken back pauses a player who has returned."""
+        for path, reason in (("port/ios/host/host_lifecycle.m", "HOST_AUTO_PAUSE_AWAY_APP"),
+                             ("port/ios/host/host_theater.m", "HOST_AUTO_PAUSE_AWAY_LAYER")):
+            text = masked(path)
+            self.assertEqual(len(re.findall(r"host_lifecycle_pause_away\(\s*%s\s*," % reason, text)), 1, path)
+            self.assertEqual(len(re.findall(r"host_lifecycle_pause_back\(\s*%s\s*\)" % reason, text)), 1, path)
+            # the one-time request forgets a refusal: only a cause with no "back" (a display going) uses it
+            self.assertNotIn("host_lifecycle_pause_request(", text, path)
 
     def test_the_mac_asks_for_each_event_through_one_policy(self):
         text = masked("port/macos/host_macos_services.m")

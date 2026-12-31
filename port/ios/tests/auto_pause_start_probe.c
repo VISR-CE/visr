@@ -75,6 +75,26 @@ int main(void)
 	assert(host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS));
 	assert(frame(HOST_AUTO_PAUSE_STOPS));
 
+	/* sent away during a load, where frames go on and nothing can pause: the request is kept, the first frame that
+	   could pause presses, and the game reads that press once */
+	settle(0);
+	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
+	assert(!host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP, HOST_AUTO_PAUSE_STOPS));
+	settle(0);
+	assert(!frame(HOST_AUTO_PAUSE_STOPS));
+	assert(frame(HOST_AUTO_PAUSE_STOPS));
+	assert(!frame(0));
+	settle(0);
+	/* still away when the player's menu closes (a controller did it): not reopened */
+	settle(HOST_AUTO_PAUSE_STOPS);
+	/* back before the load ends: a player who has returned is never paused */
+	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
+	settle(0);
+	assert(!host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP, HOST_AUTO_PAUSE_STOPS));
+	settle(0);
+	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
+	settle(HOST_AUTO_PAUSE_STOPS);
+
 	/* The Mac: out of sight always pauses; another app in front with the game in view pauses unless a controller
 	   could still play it, which needs input delivered in the background. */
 	for (int visible = 0; visible < 2; visible++)

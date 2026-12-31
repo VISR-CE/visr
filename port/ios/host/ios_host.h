@@ -118,9 +118,12 @@ backgrounds the app */
 void host_lifecycle_install(void);
 /* The pause for a player taken away from a game (host_auto_pause.h): the game reports each
    frame what Start would do (0, HOST_AUTO_PAUSE_MENU or HOST_AUTO_PAUSE_STOPS), and a request for at least
-   one of those presses Start at most once per pause; 1 if Start was pressed. */
+   one of those presses Start at most once per pause; 1 if Start was pressed. A player who is away
+   (who: a HOST_AUTO_PAUSE_AWAY_ bit) keeps a refused request until a frame grants it or they are back. */
 void host_lifecycle_pause_frame(int allow_pause);
 int host_lifecycle_pause_request(int at_least);
+int host_lifecycle_pause_away(int who, int at_least);
+void host_lifecycle_pause_back(int who);
 /* before_waiting (may be NULL): runs once when the hold is about to wait (with the encode thread, the queue's drain,
 so the frame's records reach the GPU before the wait and not during it) */
 void host_lifecycle_hold(void (*before_waiting)(void));

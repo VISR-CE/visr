@@ -10,16 +10,31 @@ static struct host_auto_pause auto_pause;
 static struct host_touch_latch start_latch;
 static atomic_int replay;
 
+/* the gate granted a pause: the one place the host presses Start */
+static int granted_press(int granted)
+{
+    return granted ? host_ios_touch_pause() : 0;
+}
+
 void host_lifecycle_pause_frame(int allow_pause)
 {
-    host_auto_pause_frame(&auto_pause, allow_pause);
+    /* the request of a player who is still away, granted by this frame */
+    granted_press(host_auto_pause_frame(&auto_pause, allow_pause));
 }
 
 int host_lifecycle_pause_request(int at_least)
 {
-    if (!host_auto_pause_request(&auto_pause, at_least))
-        return 0;
-    return host_ios_touch_pause();
+    return granted_press(host_auto_pause_request(&auto_pause, at_least));
+}
+
+int host_lifecycle_pause_away(int who, int at_least)
+{
+    return granted_press(host_auto_pause_away(&auto_pause, who, at_least));
+}
+
+void host_lifecycle_pause_back(int who)
+{
+    host_auto_pause_back(&auto_pause, who);
 }
 
 void host_auto_pause_replay(int active)

@@ -212,12 +212,18 @@ void host_lifecycle_install(void) {
         }];
     /* Control Center, the app switcher, a call or the lock button over a game that Start stops: the
        player comes back to the pause menu, not to a game that went on without them. A network game
-       cannot stop, so it is left alone. */
+       cannot stop, so it is left alone. A game that cannot pause yet (a load, a cutscene) pauses on
+       its first frame that can while the player is still away (host_auto_pause.h). */
     [center addObserverForName:UISceneWillDeactivateNotification object:nil queue:nil
         usingBlock:^(NSNotification *notification){
             if(host_scene_is_games((__bridge void *)notification.object) &&
-                    host_lifecycle_pause_request(HOST_AUTO_PAUSE_STOPS))
+                    host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_APP,HOST_AUTO_PAUSE_STOPS))
                 host_logf(HOST_LOG_INFO,"lifecycle: the game's scene is no longer active; paused");
+        }];
+    [center addObserverForName:UISceneDidActivateNotification object:nil queue:nil
+        usingBlock:^(NSNotification *notification){
+            if(host_scene_is_games((__bridge void *)notification.object))
+                host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
         }];
     for(NSNotificationName name in @[UISceneDidActivateNotification,UIApplicationDidBecomeActiveNotification,
         UIApplicationDidEnterBackgroundNotification])
