@@ -11231,7 +11231,7 @@ static void ui_widget_screen_fill_kind(
 {
 	boolean full_design = bounds->x0 <= 0 && bounds->y0 <= 0 &&
 		bounds->x1 >= 640 && bounds->y1 >= 480 && bitmap_width <= 16 &&
-		halo_screen_width() >= 640;
+		halo_ui_surface_width() >= 640;
 
 	*wide = full_design && (screen->x0 < 0 || screen->x1 > 640);
 	*tall = full_design && bitmap_height <= 16 && (screen->y0 < 0 || screen->y1 > 480);
@@ -11537,7 +11537,7 @@ static void widget_instance_render_recursive(
 				/* port: full-screen bitmaps (gradients, dims, loading art)
 				cover portrait by height; their children keep the menu's fit.
 				Clip in design space before the GPU crops the covered picture. */
-				boolean portrait_backdrop = halo_screen_width() < 640 &&
+				boolean portrait_backdrop = halo_ui_surface_width() < 640 &&
 					bounds.x0 <= 0 && bounds.y0 <= 0 &&
 					bounds.x1 >= 640 && bounds.y1 >= 480;
 				/* port: the menu band (gradient.bitmap) carries its two rules at
@@ -11990,7 +11990,7 @@ void render_ui_widgets(
 				bounds.x1 = window_bounds->x1 - window_bounds->x0;
 				bounds.y1 = window_bounds->y1 - window_bounds->y0;
 				/* port: portrait fits the entire design after widget clipping. */
-				if (halo_screen_width() < 640)
+				if (halo_ui_surface_width() < 640)
 				{
 					bounds.x1 = 640;
 					bounds.y1 = 480;
@@ -12083,14 +12083,14 @@ void render_ui_widgets(
 				widget_globals.fade_to_black = 1.0f;
 			alpha = widget_globals.fade_to_black * 255.0f;
 			/* port: a fade covers the portrait backdrop as well as the list. */
-			if (halo_screen_width() < 640)
+			if (halo_ui_surface_width() < 640)
 			{
 				bounds.x0 = 0;
 				bounds.x1 = 640;
 				halo_screen_ui_backdrop(TRUE);
 			}
 			draw_quad(&bounds, fast_ftol(alpha) << 24);
-			if (halo_screen_width() < 640)
+			if (halo_ui_surface_width() < 640)
 				halo_screen_ui_backdrop(FALSE);
 		}
 	}

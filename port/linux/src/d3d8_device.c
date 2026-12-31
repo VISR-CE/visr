@@ -794,7 +794,7 @@ void halo_screen_ui_backdrop(unsigned char cover)
 	{
 		ui_scale = 1.0f;
 		ui_y_offset = 0.0f;
-		ui_offset = (float)halo_ui_layout_margin(halo_ui_surface_width());
+		ui_offset = halo_ui_layout_margin(halo_ui_surface_width()) * ui_surface_scale();
 	}
 	else
 		halo_screen_ui_offset(TRUE);

@@ -50,10 +50,11 @@ struct bitmap_data { short width, height; };
 enum { _controller_glyph_blend_menu = 1 };
 static int height = 402, width = 1044;
 static float insets_now[4];
+static int frame_width;   /* the whole frame, when a view's own display is part of it; 0: the display is the frame */
 static int zoom_on = 1;
 int config_boolean(const char *name) { (void)name; return zoom_on; } /* fake: the probe switches the zoom setting */
 int halo_scene_class(void) { return CONFIG_SCENE_MENU; }
-long halo_screen_width(void) { return width; }
+long halo_screen_width(void) { return frame_width ? frame_width : width; }
 int halo_screen_ui_portrait(void) { return width < 640; }
 float halo_screen_pixel_scale(void) { return 3; }
 void platform_video_window_size(int *w, int *h) { *w = width; *h = height; }
@@ -245,6 +246,22 @@ int main(int argc, char **argv) {
             &insets_now[0], &insets_now[1], &insets_now[2], &insets_now[3]) == 6);
         /* ":fixed": the menu window keeps zoom one (debug.menu_min_scale off), so the cutout crosses the design */
         zoom_on = strstr(argv[i], ":fixed") == NULL;
+        /* ":frame=N": the display is one view's, in a frame N columns wide (two-screen play) */
+        const char *frame = strstr(argv[i], ":frame=");
+        if (frame) {
+            struct halo_ui_surface view = { .width = width, .height_points = (float)height, .lines = 480,
+                .columns = (float)width, .rows = 480 };
+            frame_width = atoi(frame + 7);
+            memcpy(view.insets, insets_now, sizeof(view.insets));
+            halo_ui_surface_set(&view);
+            halo_screen_menu_window(1);
+            printf("zoom %.3f\n", menu_drawn.zoom);
+            full_screen_fills();
+            halo_screen_menu_window(0);
+            halo_ui_surface_set(NULL);
+            frame_width = 0;
+            continue;
+        }
         halo_screen_menu_window(1);
         printf("%s zoom %.3f\n", argv[i], menu_drawn.zoom);
         if (width >= 640) {
@@ -355,6 +372,35 @@ def test_cutout_over_the_design_moves_edge_controls(probe):
     edge controls start 52 columns into the design, not the inset times 640 (79) the old arithmetic gave."""
     output = subprocess.check_output([str(probe), DUO_OUTER_LANDSCAPE_FIXED], text=True)
     assert "safe left 53 " in output
+
+
+@pytest.mark.parametrize("frame", [338, 480, 639, 640, 1044])
+@pytest.mark.parametrize("display", [DUO_INNER_LANDSCAPE, DUO_OUTER_LANDSCAPE, DUO_OUTER_LANDSCAPE_RIGHT])
+def test_a_view_with_its_own_display_is_dimmed_to_its_edges(probe, display, frame):
+    """In two-screen play a pause menu's dim covers the display of the player who paused, whatever the width of the
+    whole frame: the same rectangles as when that display is the whole screen."""
+    def fills(argument):
+        result = subprocess.run([str(probe), argument], capture_output=True, text=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+        zoom = result.stdout.split("zoom ")[1].splitlines()[0]
+        return zoom, [line for line in result.stdout.splitlines() if line.startswith(("  dim", "  band", "  keyboard"))]
+
+    assert fills(f"{display}:frame={frame}") == fills(display)
+
+
+def test_widgets_are_laid_out_for_the_surface_not_the_frame():
+    """`ui_widget.c` decides portrait or landscape from `halo_ui_surface_width`, which is the screen's width when no
+    view has a display of its own. The frame's width gave a view on its own display the other orientation's fills."""
+    source = (ROOT / "source/interface/ui_widget.c").read_text(errors="replace")
+    assert not re.findall(r"halo_screen_width\(\)\s*(?:<|>)=?\s*640", source)
+    assert re.search(r"halo_ui_surface_width\(\)\s*<\s*640", source)
+
+
+def test_a_portrait_backdrop_is_centered_at_the_views_scale():
+    """The backdrop's margin is in frame pixels, like `halo_screen_ui_offset`'s: a view smaller than the frame
+    scales it."""
+    body = probe_source.function("port/linux/src/d3d8_device.c", "halo_screen_ui_backdrop")
+    assert "halo_ui_layout_margin(halo_ui_surface_width()) * ui_surface_scale()" in body
 
 
 def test_one_margin_formula():
