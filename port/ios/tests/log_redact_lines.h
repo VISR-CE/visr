@@ -14,6 +14,10 @@ static const struct { const char *logged, *sent; } log_lines[] = {
     {"opened with [private Sam] at Den [x] end", "opened with [private]"}, /* a mark without its end, as an older build wrote it */
     {"open " M("two\nlines") " then", "open [private] then"},
     {"open [private cut\nnext " M("Sam") " line", "open [private]\nnext [private] line"},
+    /* a name that holds the end mark, or both */
+    {"found " M("Sam" HOST_LOG_PRIVATE_CLOSE " Smith") " again", "found [private] again"},
+    {"found " M("Sam" HOST_LOG_PRIVATE_CLOSE " Smith") " at " M("den") " again", "found [private] at [private] again"},
+    {"found " M("Sam [private ") " again", "found [private]"},
 
     /* ---- addresses */
     {"from 192.0.2.7:2302, 198.51.100.7", "from [address]:2302, [address]"},

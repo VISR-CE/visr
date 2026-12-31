@@ -84,6 +84,18 @@ static int can_start(cursor c) {
 
 /* each of these returns the length of the private text at the cursor, or 0 */
 
+/* the end of a marked value whose first end mark is at the cursor: a name can hold the same bytes, and then a later one
+   without a start of its own ends it */
+static size_t mark_end(cursor c, const char *at) {
+    const char *stop = line_end((cursor){at, c.start, c.end}), *end = at + strlen(HOST_LOG_PRIVATE_CLOSE);
+    for (at = end; at < stop; at++) {
+        cursor here = {at, c.start, c.end};
+        if (begins(here, HOST_LOG_PRIVATE_OPEN)) break;
+        if (begins(here, HOST_LOG_PRIVATE_CLOSE)) end = at + strlen(HOST_LOG_PRIVATE_CLOSE);
+    }
+    return (size_t)(end - c.at);
+}
+
 /* from the mark's start to its own end; the text itself may hold brackets, or another mark */
 static size_t marked(cursor c) {
     const char *stop, *at;
@@ -93,13 +105,13 @@ static size_t marked(cursor c) {
     for (at = c.at; at < stop; at++) {
         cursor here = {at, c.start, c.end};
         if (begins(here, HOST_LOG_PRIVATE_OPEN)) depth++;
-        else if (begins(here, HOST_LOG_PRIVATE_CLOSE) && !--depth) return (size_t)(at - c.at) + strlen(HOST_LOG_PRIVATE_CLOSE);
+        else if (begins(here, HOST_LOG_PRIVATE_CLOSE) && !--depth) return mark_end(c, at);
     }
     /* cut off, or from a build that did not write an end: the rest of the line, or up to an end on the next ones */
     for (; at < c.end && at - stop < MARK_SEARCH_BYTES; at++) {
         cursor here = {at, c.start, c.end};
         if (begins(here, HOST_LOG_PRIVATE_OPEN)) break;
-        if (begins(here, HOST_LOG_PRIVATE_CLOSE)) return (size_t)(at - c.at) + strlen(HOST_LOG_PRIVATE_CLOSE);
+        if (begins(here, HOST_LOG_PRIVATE_CLOSE)) return mark_end(c, at);
     }
     return (size_t)(stop - c.at);
 }
