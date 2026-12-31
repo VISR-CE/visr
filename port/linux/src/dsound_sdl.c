@@ -154,7 +154,8 @@ static float master_volume = 1.0f;
 
 /* a map picture render (launch refresh, disc import, debug.map_pictures_render) holds all output silent while it loads
 maps: mix() applies it to the finished output, so no voice, buffer or future source can bypass it. master_volume itself is
-reread from config, so the hold is a separate switch */
+reread from config, so the hold is a separate switch. DirectSoundDoWork also closes the device while the hold lasts: an open
+one keeps the platform's audio session active, which stops another app's music for a render nobody hears */
 static volatile int capture_mute = 0;
 static float capture_gain = 1.0f;
 
@@ -1039,7 +1040,7 @@ static void audio_start(void)
 	resampler_initialize();
 	resampler_phases_initialize();
 
-	if (config_boolean("audio.enabled") && platform_sdl_initialize())
+	if (!capture_mute && config_boolean("audio.enabled") && platform_sdl_initialize())
 		audio_set_device(TRUE);
 	else
 		audio_set_device(FALSE);
@@ -1314,23 +1315,27 @@ ULONG WINAPI IDirectSound_Release(LPDIRECTSOUND sound)
 VOID WINAPI DirectSoundDoWork(void)
 {
 	static unsigned long volume_read_at = (unsigned long)-1;
+	static int held = 0;
+	int hold = capture_mute;
 
 	/* (audio.volume read again when Settings changes it: on the game's
 	thread, not the mixer's, whose lock the config's file I/O would hold) */
-	if (volume_read_at != config_changes())
+	if (volume_read_at != config_changes() || held != hold)
 	{
 		volume_read_at = config_changes();
+		held = hold;
 		master_volume = (float)config_real("audio.volume");
 		fast_filter = config_boolean("audio.fast_filter");
 		rate_bus = config_boolean("audio.rate_bus");
 		/* audio.enabled applies live: off closes the device (other apps get
-		the output back), on opens it again, with the clock covering the swap */
+		the output back), on opens it again, with the clock covering the swap. A
+		silent render (capture_mute) counts as off until it ends */
 		if (audio_started)
 		{
 			/* a music change reopens the device so the category applies */
 			if (audio_driver == AUDIO_DRIVER_SDL && config_boolean("audio.music_enabled") != audio_music_open)
 				audio_set_device(FALSE);
-			audio_set_device(config_boolean("audio.enabled") && platform_sdl_initialize());
+			audio_set_device(!hold && config_boolean("audio.enabled") && platform_sdl_initialize());
 		}
 	}
 	streams_complete_finished();

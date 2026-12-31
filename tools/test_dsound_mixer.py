@@ -24,6 +24,8 @@ BROKEN = {
     "clock": ("> SILENT_CLOCK_MAXIMUM_LATE_MS)", "< 0)"),
     # a launch with the music off opens the device for the music first
     "open": ('\t\t\taudio_music_open = config_boolean("audio.music_enabled");\n', ""),
+    # a silent render leaves the device, and the platform's audio session with it, open
+    "hold": ("int hold = capture_mute;", "int hold = 0;"),
 }
 
 

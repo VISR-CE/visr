@@ -492,9 +492,11 @@ static void open_check(const char *when, BOOL enabled, BOOL music, unsigned long
 	unsigned long was_open = device_opens, was_closed = device_closes;
 	int pass;
 
+	/* (a hold changes no setting, so it has to be noticed by itself) */
+	if (config_enabled != enabled || config_music != music || !strcmp(when, "another setting"))
+		config_changed++;
 	config_enabled = enabled;
 	config_music = music;
-	config_changed++;
 	for (pass = 0; pass < 3; pass++)
 	{
 		if (!audio_started)
@@ -503,8 +505,8 @@ static void open_check(const char *when, BOOL enabled, BOOL music, unsigned long
 	}
 	CHECK(device_opens - was_open == opens && device_closes - was_closed == closes, "%s: %lu opens and %lu closes, not %lu and %lu",
 		when, device_opens - was_open, device_closes - was_closed, opens, closes);
-	CHECK(!enabled || device_music == music, "%s: the device has the other category", when);
-	CHECK((audio_driver == AUDIO_DRIVER_SDL) == enabled, "%s: driver %d", when, audio_driver);
+	CHECK(!enabled || capture_mute || device_music == music, "%s: the device has the other category", when);
+	CHECK((audio_driver == AUDIO_DRIVER_SDL) == (enabled && !capture_mute), "%s: driver %d", when, audio_driver);
 }
 
 static void case_open(void)
@@ -523,10 +525,33 @@ static void case_open(void)
 	/* the clock thread is left asleep: nothing after this reads the probe's clock */
 }
 
+/* a silent map picture render closes the device: an open one keeps the audio session, which stops other apps' music */
+static void case_hold(void)
+{
+	static const struct audio_backend devices = { probe_device_open, probe_device_close };
+
+	start_over();
+	audio_backend = devices;
+	audio_set_device(FALSE);
+	audio_started = FALSE;
+	dsound_set_capture_mute(1);
+	open_check("launch into a render", TRUE, TRUE, 0, 0);
+	dsound_set_capture_mute(0);
+	open_check("the render ends", TRUE, TRUE, 1, 0);
+	dsound_set_capture_mute(1);
+	open_check("another render", TRUE, TRUE, 0, 1);
+	open_check("music off in a render", TRUE, FALSE, 0, 0);
+	open_check("sound off in a render", FALSE, FALSE, 0, 0);
+	dsound_set_capture_mute(0);
+	open_check("a render ends with sound off", FALSE, FALSE, 0, 0);
+	open_check("sound on after a render", TRUE, FALSE, 1, 0);
+	/* (as case_open leaves it) */
+}
+
 static const struct { const char *name; void (*run)(void); } cases[] =
 {
 	{ "tail", case_tail }, { "reuse", case_reuse }, { "stop", case_stop }, { "bus", case_bus },
-	{ "clock", case_clock }, { "open", case_open },
+	{ "clock", case_clock }, { "open", case_open }, { "hold", case_hold },
 };
 
 int main(int count, char **arguments)
