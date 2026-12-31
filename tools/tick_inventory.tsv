@@ -11,6 +11,7 @@
 # Velocities stay per world tick at every rate (a fast step moves 1/N of one), so code that only turns such a
 # velocity into units per second is not fast.
 port/ios/tests/look_hold_probe.c	tooling	2	test probe
+port/ios/tests/pad_port_hold_probe.c	tooling	1	test probe
 port/ios/tests/replay_control_probe.c	tooling	1	test probe
 port/ios/tests/tick_rate_probe.c	tooling	1	test probe
 port/linux/game/controller_aim_game.c	present	6	aim logging in seconds
