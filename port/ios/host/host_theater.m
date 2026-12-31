@@ -28,6 +28,7 @@ to read the eyes' poses and presents it full view. */
 #include "host_main_thread.h"
 #include "host_game_thread.h"
 #include "host_renderer_latch.h"
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -471,6 +472,9 @@ UIWindow moves into it at its old size, with SDL's launch window hidden. */
 static UIWindow *parked_window;
 static CGSize parked_size;
 static BOOL window_restoring;
+/* how long a request for the window's scene may go unanswered, and the wait that counts (main thread only) */
+#define WINDOW_ANSWER_SECONDS 5.0
+static unsigned window_wait;
 static id scene_connect_observer;
 
 int host_theater_window_parked(void)
@@ -631,11 +635,81 @@ static void window_scene_arrived(UIWindowScene *scene)
 	});
 }
 
+/* the player has VR, or is about to: the window isn't needed until it closes or fails to open, and both call
+window_unpark again */
+static BOOL vr_open_or_opening(void)
+{
+	return atomic_load(&renderer_open) || atomic_load(&space_opening);
+}
+
+/* no scene for the game's window, by the system's answer or for want of one */
+static void window_refused(NSError *error)
+{
+	if (vr_open_or_opening())
+	{
+		window_restoring = NO;
+		host_logf(HOST_LOG_WARN, "theater: no window scene for the game's window, but VR is open again: "
+			HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
+		return;
+	}
+	/* no window to come back to: as when the player closes the game's
+	window (host_main.m), the game ends; it saves at checkpoints */
+	host_logf(HOST_LOG_WARN, "theater: no window scene for the game's window, quitting: " HOST_LOG_FAILURE,
+		HOST_LOG_FAILURE_OF(error));
+	host_exit(0);
+}
+
+static void window_request(BOOL last);
+
+/* the system may never answer a request, which would leave the player with neither VR nor a window: it is asked once
+more, and then that counts as a refusal. While VR is open the request stays out (its scene may still come, and
+window_scene_arrived closes it) and window_unpark starts a new wait. A wait that ends far too late means the app was
+suspended, not that the system had its time to answer: it starts over */
+static void window_wait_start(BOOL last)
+{
+	unsigned wait = ++window_wait;
+	CFAbsoluteTime due = CFAbsoluteTimeGetCurrent() + WINDOW_ANSWER_SECONDS;
+
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(WINDOW_ANSWER_SECONDS * NSEC_PER_SEC)),
+		dispatch_get_main_queue(), ^{
+			if (wait != window_wait || !window_restoring || vr_open_or_opening())
+				return;
+			if (CFAbsoluteTimeGetCurrent() > due + WINDOW_ANSWER_SECONDS)
+				window_wait_start(last);
+			else if (last)
+				window_refused([NSError errorWithDomain:NSPOSIXErrorDomain code:ETIMEDOUT userInfo:nil]);
+			else
+				window_request(YES);
+		});
+}
+
+static void window_request(BOOL last)
+{
+	unsigned wait;
+
+	host_logf(HOST_LOG_INFO, "theater: asking for a window scene for the game's window%s", last ? " once more" : "");
+	window_wait_start(last);
+	wait = window_wait;
+	[UIApplication.sharedApplication requestSceneSessionActivation:nil userActivity:nil options:nil
+		errorHandler:^(NSError *error) {
+			host_main_async(^{
+				/* (an answer to an earlier request, or one that comes after the window is back, says nothing) */
+				if (wait == window_wait && window_restoring)
+					window_refused(error);
+			});
+		}];
+}
+
 static void window_unpark(void)
 {
 	host_main_async(^{
-		if (!parked_window || window_restoring)
+		if (!parked_window)
 			return;
+		if (window_restoring)
+		{
+			window_wait_start(NO);
+			return;
+		}
 		window_restoring = YES;
 		if (!scene_connect_observer)
 			scene_connect_observer = [NSNotificationCenter.defaultCenter addObserverForName:UISceneWillConnectNotification
@@ -645,25 +719,7 @@ static void window_unpark(void)
 					if (window_restoring && scene_is_window(scene))
 						window_scene_arrived((UIWindowScene *)scene);
 				}];
-		host_logf(HOST_LOG_INFO, "theater: asking for a window scene for the game's window");
-		[UIApplication.sharedApplication requestSceneSessionActivation:nil userActivity:nil options:nil
-			errorHandler:^(NSError *error) {
-				host_main_async(^{
-					/* VR is open again: the window isn't needed until it closes, which asks again */
-					if (atomic_load(&renderer_open))
-					{
-						window_restoring = NO;
-						host_logf(HOST_LOG_WARN, "theater: no window scene for the game's window, but VR is open again: "
-							HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error));
-						return;
-					}
-					/* no window to come back to: as when the player closes the game's
-					window (host_main.m), the game ends; it saves at checkpoints */
-					host_logf(HOST_LOG_WARN, "theater: no window scene for the game's window, quitting: " HOST_LOG_FAILURE,
-						HOST_LOG_FAILURE_OF(error));
-					host_exit(0);
-				});
-			}];
+		window_request(NO);
 	});
 }
 
@@ -701,6 +757,8 @@ void host_theater_open_failed(void)
 	atomic_store(&space_opening, 0);
 	host_stereo_set_entered(0);
 	enter_ornament_shown(YES);
+	/* (the window is still away when VR was opened again before it came back) */
+	window_unpark();
 }
 
 static void scenes_close(BOOL (*which)(UIScene *), const char *what)
