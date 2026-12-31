@@ -2633,7 +2633,7 @@ pixel32 modulate_pixel32_by_real_alpha(
 {
 	real modulated_alpha = (argb >> 24) * alpha;
 
-	return (fast_ftol(modulated_alpha) << 24) | (argb & 0x00FFFFFF);
+	return ((unsigned long)fast_ftol(modulated_alpha) << 24) | (argb & 0x00FFFFFF);
 }
 
 void ui_set_next_level(
@@ -5107,7 +5107,7 @@ void draw_string_and_hack_in_icons(
 					icon->width_offset = -5;
 				}
 				draw_string_get_color(&text_color);
-				alpha = (long)(text_color.alpha * 255.0f) << 24;
+				alpha = (long)((unsigned long)(long)(text_color.alpha * 255.0f) << 24);
 				if (icon->color == 0 || ignore_icon_color)
 					icon_color = text_color;
 				icon_color.red *= text_color.alpha;
@@ -6881,7 +6881,7 @@ static void ui_dropdown_bitmap(struct widget_instance *widget, char const *name,
 	source.y1 = bounds->y1 - bounds->y0;
 	csmemset(&parameters, 0, sizeof(parameters));
 	draw_bitmap_in_rect(bitmap, bounds, &source, clip,
-		(fast_ftol(widget_instance_get_cumulative_alpha_modifier(widget) * 255.0f) << 24) | 0x00FFFFFF,
+		((unsigned long)fast_ftol(widget_instance_get_cumulative_alpha_modifier(widget) * 255.0f) << 24) | 0x00FFFFFF,
 		&parameters, TRUE);
 }
 
@@ -6914,7 +6914,7 @@ static void ui_widget_row_draw_toggle(struct widget_instance *widget,
 	source.x1 = MENU_SWITCH_WIDTH; source.y1 = MENU_SWITCH_HEIGHT;
 	csmemset(&parameters, 0, sizeof(parameters));
 	draw_bitmap_in_rect(bitmap, &bounds, &source, clip,
-		(fast_ftol(widget_instance_get_cumulative_alpha_modifier(widget) * 255.0f) << 24) | 0x00FFFFFF,
+		((unsigned long)fast_ftol(widget_instance_get_cumulative_alpha_modifier(widget) * 255.0f) << 24) | 0x00FFFFFF,
 		&parameters, TRUE);
 }
 
@@ -7025,7 +7025,7 @@ static void ui_list_arrow_draw(
 
 	csmemset(&parameters, 0, sizeof(parameters));
 	draw_bitmap_in_rect(bitmap, bounds, bounds, clip_rect,
-		(fast_ftol(alpha_modifier * 255.0f) << 24) | 0x00FFFFFF, &parameters, FALSE);
+		((unsigned long)fast_ftol(alpha_modifier * 255.0f) << 24) | 0x00FFFFFF, &parameters, FALSE);
 }
 
 /* which frame each large arrow shows: the pressed one for a few frames after a step toward it */
@@ -8451,7 +8451,7 @@ static void ui_widget_draw_touch_legend(rectangle2d const *bounds, rectangle2d c
 	long tag_index = tag_loaded(BITMAP_GROUP_TAG, "pc\\xbox\\bitmaps\\text_button_background");
 	struct bitmap_data *bitmap = tag_index == NONE ? NULL :
 		bitmap_group_get_bitmap_from_sequence(tag_index, 0, pressed ? 1 : 0);
-	pixel32 argb = (fast_ftol(alpha * 255.0f) << 24) | 0x00FFFFFF;
+	pixel32 argb = ((unsigned long)fast_ftol(alpha * 255.0f) << 24) | 0x00FFFFFF;
 	real x0, x1, y0, y1, cap, cap_u;
 
 	(void)clip;
@@ -9830,7 +9830,7 @@ static void ui_dropdown_draw(void)
 		bounds.y0 = ui_dropdown.y + 2 + slot * HALO_DROPDOWN_PITCH;
 		bounds.y1 = bounds.y0 + HALO_DROPDOWN_PITCH;
 		if (option == ui_dropdown.highlight)
-			draw_quad(&bounds, (fast_ftol(color.alpha * 255.0f) << 24) | 0x001F4FA3);
+			draw_quad(&bounds, ((unsigned long)fast_ftol(color.alpha * 255.0f) << 24) | 0x001F4FA3);
 		text = bounds;
 		/* (the clip runs to the row's edge: a label measured a little short must not lose its last letter; the popup is sized with room for the checkmark) */
 		text.x0 += 6; text.x1 -= 2;
@@ -11979,7 +11979,7 @@ void render_ui_widgets(
 				bounds.x1 = 640;
 				halo_screen_ui_backdrop(TRUE);
 			}
-			draw_quad(&bounds, fast_ftol(alpha) << 24);
+			draw_quad(&bounds, (unsigned long)fast_ftol(alpha) << 24);
 			if (halo_screen_width() < 640)
 				halo_screen_ui_backdrop(FALSE);
 		}
