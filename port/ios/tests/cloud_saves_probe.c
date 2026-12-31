@@ -1771,6 +1771,24 @@ static void test_delete_noted_before_a_crash(void)
 	device_end(&a); device_end(&b);
 }
 
+/* The profile is deleted in a run that does not sync: no engine, and only the note says so to the launch that does. */
+static void test_deleted_in_a_run_without_an_engine(void)
+{
+	struct device a, b;
+
+	two_in_step(&a, &b);
+	cloud_engine_destroy(a.engine);
+	a.engine = NULL;
+	game_deletes(&a, SLOT);
+	CHECK(!cloud_is_deleted("slot-" SLOT));
+	device_start(&a);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE);
+	CHECK(cloud_is_deleted("slot-" SLOT) && !has_file(&a, SLOT, "blam.sav"));
+	/* the other device takes it as the deletion it is */
+	CHECK(launch(&b) == CLOUD_STATE_IDLE && !has_file(&b, SLOT, "blam.sav"));
+	device_end(&a); device_end(&b);
+}
+
 /* the pass that runs while the game is in the middle of writing its note of a deletion */
 static struct device *pass_in_the_write;
 static pthread_t pass_thread;
@@ -2944,6 +2962,7 @@ int main(int argc, char **argv)
 		{ "a newer format", test_newer_format },
 		{ "a delete reaches the others", test_delete_reaches_the_others },
 		{ "a delete noted before a crash", test_delete_noted_before_a_crash },
+		{ "deleted in a run without an engine", test_deleted_in_a_run_without_an_engine },
 		{ "deleted behind a note an ended app had taken", test_deleted_behind_a_note_an_ended_app_had_taken },
 		{ "a delete loses to newer progress", test_delete_loses_to_newer_progress },
 		{ "deleted but played elsewhere", test_deleted_but_played_elsewhere },
