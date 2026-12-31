@@ -2379,6 +2379,13 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 			sense_gamepad_state(input.menus != FALSE, &activity);
 			glyph_pad_activity(&sense_use, &activity);
 		}
+		{
+			/* the host's Start for a player taken away from the game
+			(host_auto_pause.h): not a controller's, so it changes no glyphs */
+			int host_auto_pause_start(void);
+			if (host_auto_pause_start())
+				state->Gamepad.wButtons |= XINPUT_GAMEPAD_START;
+		}
 #endif
 		probe_policy = mp_benchmark_probe_or_test_gamepad(&state->Gamepad, port);
 		if (abs(state->Gamepad.sThumbRX) > STICK_AIMING_DEFLECTION ||
