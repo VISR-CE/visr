@@ -3762,8 +3762,10 @@ static void *upnp_thread(void *unused)
 	else
 	{
 		/* (the forwarding stays told to peers until its lease is over:
-		update_upnp) */
+		update_upnp; asked again well before that) */
 		platform_log("Internet play: %s: the router did not renew the forwarding: %s", upnp_method_name(), error);
+		p2p.upnp_renew_interval = p2p_lease_retry(p2p.upnp_time, p2p.upnp_lease_time, p2p.upnp_lease_seconds,
+			UPNP_RETRY_INTERVAL);
 	}
 	pthread_mutex_unlock(&p2p_lock);
 	return NULL;

@@ -37,6 +37,36 @@ int main(void)
 	assert(p2p_lease_over(60000 - 16, 0xFFFFFFF0ul, 60));
 	/* a clock wider than 32 bits counts the same */
 	assert(p2p_lease_over((unsigned long)0xFFFFFFF0u + 60016, 0xFFFFFFF0ul, 60));
+	/* a renewal that failed is asked again after the usual five minutes, or
+	half of what is left of the lease if that is sooner */
+	assert(p2p_lease_retry(0, 0, 7200, 300000) == 300000);
+	assert(p2p_lease_retry(6600000, 0, 7200, 300000) == 300000);
+	assert(p2p_lease_retry(6800000, 0, 7200, 300000) == 200000);
+	assert(p2p_lease_retry(60000, 0, 120, 300000) == 30000);
+	assert(p2p_lease_retry(90000, 0, 120, 300000) == 15000);
+	/* (counted from when the lease was made, across the clock's wrap) */
+	assert(p2p_lease_retry(60000 - 16, 0xFFFFFFF0ul, 120, 300000) == 30000);
+	/* never a fast loop, also at the end of the lease or past it */
+	assert(p2p_lease_retry(119000, 0, 120, 300000) == P2P_LEASE_RETRY_MINIMUM);
+	assert(p2p_lease_retry(120000, 0, 120, 300000) == P2P_LEASE_RETRY_MINIMUM);
+	assert(p2p_lease_retry(500000, 0, 120, 300000) == P2P_LEASE_RETRY_MINIMUM);
+	/* a lease of unknown length */
+	assert(p2p_lease_retry(1000, 0, 0, 300000) == 300000);
+	assert(p2p_lease_retry(1000, 0, -1, 300000) == 300000);
+	assert(p2p_lease_retry(1000, 0, P2P_LEASE_MAXIMUM_SECONDS + 1, 300000) == 300000);
+	/* every retry of a lease is before its end: the forwarding is dropped
+	only if the router stays silent all that time */
+	{
+		unsigned long now = 3600000, made = 0;
+		int retries = 0;
+
+		while (!p2p_lease_over(now, made, 7200))
+		{
+			now += p2p_lease_retry(now, made, 7200, 300000);
+			retries++;
+		}
+		assert(retries >= 12 && retries <= 24);
+	}
 	printf("lease_probe: PASS\n");
 	return 0;
 }

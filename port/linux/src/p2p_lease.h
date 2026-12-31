@@ -25,4 +25,27 @@ static inline int p2p_lease_over(unsigned long now, unsigned long made, long lea
 	return (unsigned int)(now - made) >= (unsigned int)lease_seconds * 1000u;
 }
 
+/* how long after a renewal that failed the router is asked again, in
+milliseconds: `usual` (how long p2p.c waits after any request that failed),
+or half of what is left of the lease if that is sooner, so that one lost
+answer does not cost the forwarding; never under P2P_LEASE_RETRY_MINIMUM, so
+that a router that stopped answering is not asked in a fast loop as the
+lease runs down. A lease of unknown length waits `usual`. */
+#define P2P_LEASE_RETRY_MINIMUM 5000u
+
+static inline unsigned long p2p_lease_retry(unsigned long now, unsigned long made, long lease_seconds,
+	unsigned long usual)
+{
+	unsigned int lease, spent, half;
+
+	if (lease_seconds <= 0 || lease_seconds > P2P_LEASE_MAXIMUM_SECONDS)
+		return usual;
+	lease = (unsigned int)lease_seconds * 1000u;
+	spent = (unsigned int)(now - made);
+	half = spent < lease ? (lease - spent) / 2 : 0;
+	if (half < P2P_LEASE_RETRY_MINIMUM)
+		half = P2P_LEASE_RETRY_MINIMUM;
+	return half < usual ? half : usual;
+}
+
 #endif
