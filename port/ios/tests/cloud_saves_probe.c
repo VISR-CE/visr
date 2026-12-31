@@ -2758,6 +2758,102 @@ static void test_copies_wait_for_the_answer(void)
 	device_end(&a); device_end(&b); device_end(&lost);
 }
 
+static int copies_for(const char *reason)
+{
+	char text[32];
+	int i, count = 0;
+
+	for (i = 0; i < cloud.count; i++)
+		count += cloud.records[i].record.copy && !strcmp(cloud.records[i].record.unit, "slot-" SLOT) &&
+			cloud_meta_get(cloud.records[i].record.meta, "reason", text, sizeof(text)) && !strcmp(text, reason);
+	return count;
+}
+
+static const char *put_and_hash(struct device *device, int levels, int variation)
+{
+	static char hash[CLOUD_HASH_SIZE];
+
+	put_profile(device, SLOT, "Chief", levels, variation, 50);
+	CHECK(running(device) == CLOUD_STATE_IDLE);
+	snprintf(hash, sizeof(hash), "%s", cloud_hash("slot-" SLOT));
+	return hash;
+}
+
+/* the ahead device gets further, and the other plays an earlier level again: the first sets its version aside without a word */
+static void replays_an_earlier_level(struct device *ahead, struct device *other, int variation)
+{
+	CHECK(launch(ahead) == CLOUD_STATE_IDLE);
+	put_and_hash(ahead, 5, variation);
+	CHECK(launch(other) == CLOUD_STATE_IDLE && file_variation(other, SLOT, "blam.sav") == variation);
+	put_and_hash(other, 2, 100 + variation);
+	CHECK(launch(ahead) == CLOUD_STATE_IDLE && file_variation(ahead, SLOT, "blam.sav") == 100 + variation);
+	clock_now += 100;
+}
+
+static int copy_held(const char *hash)
+{
+	int i;
+
+	for (i = 0; i < cloud.count; i++)
+		if (cloud.records[i].record.copy && !strcmp(cloud.records[i].record.hash, hash))
+			return 1;
+	return 0;
+}
+
+/* The class of bug: a copy nobody was told of taking the place of one the player answered a question about, or asked for */
+static void test_silent_copies_make_room_among_themselves(void)
+{
+	struct device a, b, old;
+	char answered[CLOUD_HASH_SIZE], silent[CLOUD_HASH_SIZE];
+	int round, told = 0;
+
+	two_in_step(&a, &b);
+	/* conflicts, each answered */
+	for (round = 1; round < CLOUD_MAX_COPIES; round++)
+	{
+		put_profile(&b, SLOT, "Chief", 1, 60 + round, 50);
+		put_and_hash(&a, 3, 80 + round);
+		CHECK(launch(&b) == CLOUD_STATE_IDLE && notices(&b, NULL) == 1 && copies_for("conflict") == round);
+		clock_now += 100;
+	}
+	snprintf(answered, sizeof(answered), "%s", cloud_hash("slot-" SLOT));
+	/* the version replaced by "Restore the last set-aside save" */
+	device_restart(&a);
+	CHECK(cloud_engine_restore_copy(a.engine, "slot-" SLOT) == CLOUD_OK && file_variation(&a, SLOT, "blam.sav") == 59 + CLOUD_MAX_COPIES);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && copies_for("swap") == 1 && copy_held(answered));
+	for (round = 0; round < CLOUD_MAX_COPIES + 3; round++)
+		replays_an_earlier_level(&a, &b, 10 + round);
+	/* the two newest are kept, and every other kind */
+	CHECK(copies_for("update") == CLOUD_MAX_UPDATE_COPIES && copies_for("swap") == 1 && copy_held(answered) &&
+		copies_for("conflict") == CLOUD_MAX_COPIES - 1);
+	/* one that a question is about after all is no longer silent, and stays as long as any other */
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && launch(&b) == CLOUD_STATE_IDLE);
+	snprintf(silent, sizeof(silent), "%s", put_and_hash(&a, 5, 70));
+	CHECK(launch(&b) == CLOUD_STATE_IDLE);
+	put_and_hash(&b, 2, 71);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && copy_held(silent) && copies_for("conflict") == CLOUD_MAX_COPIES - 1);
+	put_and_hash(&b, 7, 72);
+	put_profile(&a, SLOT, "Chief", 5, 70, 50);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && notices(&a, NULL) == 1 && copies_for("update") == 1 && copy_held(silent));
+	for (round = 0; round < CLOUD_MAX_UPDATE_COPIES + 1; round++)
+		replays_an_earlier_level(&a, &b, 20 + round);
+	CHECK(copies_for("update") == CLOUD_MAX_UPDATE_COPIES && copy_held(silent));
+	/* the newest of any kind is what a restore gives */
+	device_restart(&a);
+	CHECK(cloud_engine_restore_copy(a.engine, "slot-" SLOT) == CLOUD_OK &&
+		file_variation(&a, SLOT, "blam.sav") == 20 + CLOUD_MAX_UPDATE_COPIES);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && copies_for("update") == CLOUD_MAX_UPDATE_COPIES);
+	/* and a restore back makes it one that was asked for */
+	device_restart(&a);
+	CHECK(cloud_engine_restore_copy(a.engine, "slot-" SLOT) == CLOUD_OK && launch(&a) == CLOUD_STATE_IDLE &&
+		copies_for("update") == CLOUD_MAX_UPDATE_COPIES - 1);
+	/* the released build reads the records (it keeps five copies of any kind) */
+	device_make(&old, "iPad");
+	CHECK(released_launch(&old, &told) == CLOUD_STATE_IDLE && !told &&
+		cloud_copies("slot-" SLOT) >= CLOUD_MAX_COPIES && same_file(&a, &old, SLOT, "blam.sav"));
+	device_end(&a); device_end(&b); device_end(&old);
+}
+
 static void test_state_file_that_is_not_one(void)
 {
 	struct device a, b;
@@ -2852,6 +2948,7 @@ int main(int argc, char **argv)
 		{ "a deletion keeps a saved game it only saw listed", test_delete_keeps_a_saved_game_only_listed },
 		{ "damaged and hostile payloads", test_damaged_and_hostile_payloads },
 		{ "copies are pruned", test_copies_are_pruned },
+		{ "silent copies make room among themselves", test_silent_copies_make_room_among_themselves },
 		{ "a sixth copy with the clock set back", test_sixth_copy_with_the_clock_set_back },
 		{ "copies wait for the answer", test_copies_wait_for_the_answer },
 		{ "a state file that is not one", test_state_file_that_is_not_one },
