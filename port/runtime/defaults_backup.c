@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 #define ARCHIVE_MAGIC "VISRBAK1"
@@ -27,8 +28,10 @@
 #define META_FILE "SaveMeta.xbx"
 #if defined(__APPLE__)
 #define MODIFIED(st) ((st).st_mtimespec)
+#define CHANGED(st) ((st).st_ctimespec)
 #else
 #define MODIFIED(st) ((st).st_mtim)
+#define CHANGED(st) ((st).st_ctim)
 #endif
 
 /* settings first, then profiles, then game types */
@@ -309,7 +312,8 @@ int defaults_backup_removing(const char *data_root, const char *folder) {
 	int file = open(path, O_WRONLY | O_CREAT, 0644);
 	if (file < 0)
 		return -1;
-	int status = fsync(file);
+	/* (a note an earlier removal left is as old as this one from here on: see made_anew) */
+	int status = futimens(file, NULL) == 0 && fsync(file) == 0 ? 0 : -1;
 	close(file);
 	/* the note's name, and the notes folder's */
 	for (int i = 0; i < 2; i++) {
@@ -344,10 +348,24 @@ static int slot_complete(const char *data_root, const char *slot) {
 	return there[0] && (there[1] || there[2]);
 }
 
-/* Drops the notes that are done with. After a pass (`archive`, what is stored now): those of folders the archive does
-   not hold. At a launch (no `archive`), when nothing is being removed: those of folders that are whole, because the app
+static int earlier(struct timespec a, struct timespec b) {
+	return a.tv_sec != b.tv_sec ? a.tv_sec < b.tv_sec : a.tv_nsec < b.tv_nsec;
+}
+
+/* whether the noted folder is one the player made after the removal, all of it there before `began`. The change time is
+   the one no save, restore or cloud download sets back; a clock that was moved keeps the note. */
+static int made_anew(const char *data_root, const char *slot, const char *note, struct timespec began) {
+	char path[PATH_SIZE];
+	struct stat noted, meta;
+	int written = snprintf(path, sizeof(path), "%s/" UDATA "/%s/" META_FILE, data_root, slot);
+	return written > 0 && (size_t)written < sizeof(path) && slot_complete(data_root, slot) && stat(note, &noted) == 0 &&
+	       stat(path, &meta) == 0 && earlier(MODIFIED(noted), CHANGED(meta)) && earlier(CHANGED(meta), began);
+}
+
+/* Drops the notes that are done with. After a pass that began at `began` (`archive`, what is stored now): those of
+   folders the archive does not hold, and of folders the player made anew, whose new files it holds. At a launch (no `archive`), when nothing is being removed: those of folders that are whole, because the app
    ended before the first file went or the player made the folder anew. */
-static void drop_notes(const char *data_root, const unsigned char *archive, size_t size) {
+static void drop_notes(const char *data_root, const unsigned char *archive, size_t size, struct timespec began) {
 	char path[PATH_SIZE];
 	DIR *directory = full_path(path, sizeof(path), data_root, REMOVED_FOLDER) ? opendir(path) : NULL;
 	struct dirent *entry;
@@ -356,10 +374,12 @@ static void drop_notes(const char *data_root, const unsigned char *archive, size
 		if (entry->d_name[0] == '.')
 			continue;
 		int length = snprintf(prefix, sizeof(prefix), UDATA "/%s/", entry->d_name);
-		if (archive ? archive_names(archive, size, prefix, (size_t)length) == 0
+		if (!removed_note(path, sizeof(path), data_root, entry->d_name))
+			continue;
+		if (archive ? archive_names(archive, size, prefix, (size_t)length) == 0 ||
+		                  made_anew(data_root, entry->d_name, path, began)
 		            : slot_complete(data_root, entry->d_name))
-			if (removed_note(path, sizeof(path), data_root, entry->d_name))
-				unlink(path);
+			unlink(path);
 	}
 	if (directory)
 		closedir(directory);
@@ -385,6 +405,8 @@ int defaults_backup_save(const char *data_root, const defaults_backup_store *sto
 		}
 	}
 	int was_marked = mark(data_root);
+	struct timespec began;
+	clock_gettime(CLOCK_REALTIME, &began);
 	unit *units = collect_units(data_root, &count);
 	size_t count_at;
 	if (!units)
@@ -442,7 +464,7 @@ int defaults_backup_save(const char *data_root, const defaults_backup_store *sto
 			logf_store(store, "backup: the store refused %zu bytes", out.size);
 	}
 	if (status == 0 && !result.kept_previous)
-		drop_notes(data_root, out.data, out.size);
+		drop_notes(data_root, out.data, out.size, began);
 	free(stored);
 	free(out.data);
 	if (summary)
@@ -510,7 +532,7 @@ static int restore_file(const char *path, const unsigned char *data, size_t size
 
 int defaults_backup_restore(const char *data_root, const defaults_backup_store *store,
                             defaults_backup_summary *summary) {
-	drop_notes(data_root, NULL, 0);
+	drop_notes(data_root, NULL, 0, (struct timespec){0});
 	return restore_missing(data_root, store, summary);
 }
 

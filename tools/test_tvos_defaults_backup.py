@@ -357,6 +357,42 @@ def test_a_note_lasts_until_the_archive_forgets_the_folder(probe, backed_up):
     assert noted(root) == []
 
 
+def test_a_profile_made_again_under_a_removed_name_comes_back(probe, backed_up):
+    """Bug class: a note outlives what it is about. The player removes a profile and makes one with the same name before
+    the next pass; the pass stores the new one, and a purge of some of its files must not leave it without them."""
+    root, store, _ = backed_up
+    folder = root / UDATA / "0002"
+    shutil.rmtree(folder)
+    folder.mkdir()
+    new = {name: name.encode() * 40 for name in ("SaveMeta.xbx", "blam.sav")}
+    for name, data in new.items():
+        (folder / name).write_bytes(data)
+    assert run(probe, root, "save", store, 393216)[0]["stored"] == 1
+    assert noted(root) == []
+    (folder / "blam.sav").unlink()
+    assert run(probe, root, "restore", store)[0]["files"] == 1
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == new
+
+
+def test_a_pass_before_the_first_file_goes_keeps_the_note(probe, backed_up):
+    """The folder is still whole and the archive holds it: it is the one being removed, also when the note was there
+    from an earlier removal of a profile with that name."""
+    root, store, _ = backed_up
+    folder = root / UDATA / "0002"
+    for again in (False, True):
+        if again:
+            for path in list(folder.iterdir()):
+                data = path.read_bytes()
+                path.unlink()
+                path.write_bytes(data)
+            assert run(probe, root, "removing", f"{root}/{UDATA}/0002/")[0]["status"] == 0
+        run(probe, root, "save", store, 393216)
+        assert noted(root) == ["0002"]
+    shutil.rmtree(folder)
+    assert run(probe, root, "restore", store)[0]["files"] == 0
+    assert not folder.exists()
+
+
 def test_a_folder_that_was_not_removed_after_all_is_backed_up_again(probe, backed_up):
     """The app ended before the first file went: the folder is whole, so the next launch takes the note away."""
     root, store, files = backed_up

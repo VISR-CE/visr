@@ -65,7 +65,8 @@ int defaults_backup_save(const char *data_root, const defaults_backup_store *sto
 
 /* Called before the first file of a saved game's folder goes (a delete, a rename's last step, a removal that came from
    another device): notes the folder, given by its full path, so that a launch does not put its files back from the
-   archive when the app ends before the next pass. The pass drops the note once the archive does not hold the folder.
+   archive when the app ends before the next pass. The pass drops the note once the archive does not hold the folder,
+   or holds one the player made anew under the same name.
    Any other folder is ignored. Returns 0, or -1 when the note could not be written; the removal goes on without it. */
 int defaults_backup_removing(const char *data_root, const char *folder);
 
