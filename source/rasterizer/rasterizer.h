@@ -412,6 +412,7 @@ void rasterizer_widget_end(
 boolean rasterizer_initialize(void);
 
 void rasterizer_frame_begin(const struct rasterizer_frame_begin_parameters *parameters);
+void rasterizer_clip_distances_repair(real *z_near, real *z_far);
 void rasterizer_windows_begin(
 	void);
 void rasterizer_window_begin(

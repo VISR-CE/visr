@@ -1410,10 +1410,15 @@ reflected camera's axes itself, so one that is a little off reflects as any
 other. It halts only on a camera without three axes at right angles, which a
 normal gives that is not finite, whose length squared is within a two-hundredth of
 a half (looking along it then reflects to a direction too short to scale back
-up), or that is so long that the reflected forward and up come out alike. A normal of no length does not halt,
+up), or that is so long that the reflected forward and up come out alike, or
+that is as short as the nudge render_camera_build_frustum gives a clip plane
+the camera looks along (looking along it then leaves the nudged plane without
+a direction). A normal of no length does not halt,
 but there is no projecting onto its plane, and so no picture. */
 #define MIRROR_NORMAL_COLLAPSE_MARGIN 0.0052f
 #define MAXIMUM_MIRROR_NORMAL_LENGTH_SQUARED 10000.0f
+#define MIRROR_CLIP_PLANE_NUDGE 0.005859375f
+#define MIRROR_CLIP_PLANE_NUDGE_MARGIN 0.0002f
 
 static boolean mirror_plane_reflects(
 	real_plane3d const *plane)
@@ -1423,7 +1428,8 @@ static boolean mirror_plane_reflects(
 	return valid_real(plane->d) &&
 		length_squared > 0.0f &&
 		length_squared < MAXIMUM_MIRROR_NORMAL_LENGTH_SQUARED &&
-		fabs(length_squared - 0.5f) > MIRROR_NORMAL_COLLAPSE_MARGIN;
+		fabs(length_squared - 0.5f) > MIRROR_NORMAL_COLLAPSE_MARGIN &&
+		fabs(square_root(length_squared) - MIRROR_CLIP_PLANE_NUDGE) > MIRROR_CLIP_PLANE_NUDGE_MARGIN;
 }
 
 /* a mirror the camera sees reflects as its shader says

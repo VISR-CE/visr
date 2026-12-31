@@ -842,10 +842,27 @@ void hs_runtime_initialize_for_new_map(
 			}
 			else
 			{
+				/* port: an initializer that is stopped (hs_thread_stop: its
+				calls nest past the stack, or it reaches a damaged node)
+				never gives its value either. A list of objects would be
+				left as the handle 0, which is no list: the reference added
+				below, and every later use of the global, halted the game
+				on it. It starts as no list (NONE) instead */
+				if (global->type==_hs_type_object_list)
+				{
+					global_datum->value = hs_type_default_value(global->type);
+				}
 				hs_evaluate(
 					internal_thread_index,
 					global->initialization_expression_index,
 					&global_datum->value);
+				/* port: one stopped before it made a call (hs_thread_main,
+				which ends a stopped thread, isn't run for it) doesn't leave
+				the next global's initializer stopped too */
+				if (!TEST_FLAG(internal_thread->flags, _hs_thread_in_function_call_bit))
+				{
+					SET_FLAG(internal_thread->flags, _hs_thread_stack_overflow_bit, FALSE);
+				}
 			}
 
 			if (TEST_FLAG(internal_thread->flags, _hs_thread_in_function_call_bit))
