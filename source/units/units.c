@@ -10487,6 +10487,12 @@ short unit_update_animation(
 				break;
 
 			case _unit_state_entering_seat:
+				/* port: the seat can be gone before the animation of entering it ends */
+				if (unit->object.parent_object_index==NONE ||
+					unit->unit.parent_seat_index==NONE)
+				{
+					break;
+				}
 				parent_unit = unit_get(unit->object.parent_object_index);
 				parent_definition = unit_definition_get(parent_unit->definition_index);
 				seat = TAG_BLOCK_GET_ELEMENT(
