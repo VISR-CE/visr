@@ -7737,6 +7737,28 @@ static boolean ui_check_for_pause_game(
 	return pause_pressed;
 }
 
+/* port: whether the scores after a game may act on the pads' buttons. A menu over them (a dialog, the pause menu, the
+keyboard) takes the buttons, and the press that closed it is still down when the scores read the pads next, so they
+wait until every button is up again. input_hold.h is not this latch: it gives a button that was down before the screen
+back to the player's controls, and here that button would leave the scores. */
+static boolean ui_postgame_buttons_covered = FALSE;
+
+static void ui_widget_port_postgame_note_cover(
+	void)
+{
+	if (ui_widgets_active() || virtual_keyboard_active())
+		ui_postgame_buttons_covered = TRUE;
+}
+
+boolean ui_widget_port_postgame_takes_buttons(
+	boolean any_down)
+{
+	if (!any_down)
+		ui_postgame_buttons_covered = FALSE;
+	ui_widget_port_postgame_note_cover();
+	return !ui_postgame_buttons_covered;
+}
+
 void process_ui_widgets(
 	void)
 {
@@ -7752,6 +7774,8 @@ void process_ui_widgets(
 		644,
 		widget_globals.initialized);
 	widget_globals.current_system_milliseconds = system_milliseconds();
+	/* port: (before this frame's presses can close the menu) */
+	ui_widget_port_postgame_note_cover();
 	ui_widgets_process_mouse();
 	if (ui_widget_port_press_controller != NONE)
 	{

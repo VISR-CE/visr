@@ -858,6 +858,9 @@ static void game_engine_verify_current_map(
 void game_engine_post_rasterize_post_game(
 	void);
 
+/* port: whether the scores may act on the pads' buttons (source/interface/ui_widget.c) */
+boolean ui_widget_port_postgame_takes_buttons(boolean any_down);
+
 static boolean internal_rasterize_score(
 	long player_index,
 	long message,
@@ -4789,6 +4792,11 @@ void game_engine_update_non_deterministic(
 			game_engine_globals.postgame_progress += delta_seconds;
 			if (game_engine_globals.postgame_progress > 1.0f)
 				game_engine_globals.postgame_progress = 1.0f;
+
+			/* port: not the press that closed a menu over the scores */
+			if (!ui_widget_port_postgame_takes_buttons(test_any_gamepad_button(0) || test_any_gamepad_button(1) ||
+				test_any_gamepad_button(12) || test_any_gamepad_button(13)))
+				break;
 
 			if (test_any_gamepad_button(0) || test_any_gamepad_button(12))
 			{
