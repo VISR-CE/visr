@@ -18,7 +18,9 @@ enum {_ui_mouse_target_item,_ui_mouse_target_value,_ui_mouse_target_list_slot,_u
 enum {_ui_widget_type_text_box, _ui_widget_type_spinner_list, _widget_event_dpad_up=8, _widget_event_dpad_down};
 enum {_gamepad_analog_button_a,_gamepad_analog_button_b,_gamepad_analog_button_x,_gamepad_analog_button_y};
 struct string_list_ref {long index;};
-struct ui_widget_definition {rectangle2d bounds,list_header_bounds,list_footer_bounds;struct string_list_ref text_label_string_list;struct {long index;} text_font;short horizontal_offset,justification;};
+enum {_widget_pass_unhandled_events_to_children_bit=3};
+#define TEST_FLAG(flags,bit) ((flags)>>(bit)&1)
+struct ui_widget_definition {rectangle2d bounds,list_header_bounds,list_footer_bounds;struct string_list_ref text_label_string_list;struct {long index;} text_font;short horizontal_offset,justification;struct {int count;} event_handlers;unsigned long flags;};
 enum {_text_justification_left,_text_justification_right,_text_justification_center};
 struct widget_instance {
  struct widget_instance *parent,*child,*next;
@@ -90,6 +92,7 @@ static void rasterizer_psuedo_dynamic_screen_quad_draw(struct rasterizer_dynamic
 /* SLICE */
 /* DRAW */
 /* NOTE */
+/* GROUP */
 /* SEARCH */
 int main(void) {
  struct widget_instance parent={0};
