@@ -127,14 +127,14 @@ static void host_logf(int level, const char *format, ...) { }
 static void host_extra_scene_restore_watch(void) { }
 /* fake: no ornament */
 static void host_theater_ornament(void *controller, int shown) { }
-/* fake: records the stereo mode */
 static int stereo_entered;
+/* fake: records the stereo mode */
 static void host_stereo_set_entered(int entered) { stereo_entered = entered; }
-/* fake: counts the openings asked for, which nothing answers */
 static int openings;
+/* fake: counts the openings asked for, which nothing answers */
 static void host_theater_open(void) { openings++; }
-/* fake: counts the absences taken back, where the real one tells the pausing code */
 static int absences_over;
+/* fake: counts the absences taken back, where the real one tells the pausing code */
 int host_lifecycle_scene_inactive(int put_away) { absences_over += put_away; return put_away; }
 /* fake: records whether the Enter VR button is up */
 static void enter_ornament_shown(BOOL shown) { ornament_shown = shown; }
