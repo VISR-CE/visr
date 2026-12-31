@@ -703,6 +703,9 @@ long ui_redraw_touch_target_units(void);
 #include "halo_player_text.h"
 #include "halo_menu_screen.h"
 #include "halo_ui_surface.h" /* port: which display a view is on, and a closed Duo */
+#ifdef HALO_IOS
+#include "halo_view_display.h" /* port: halo_views_separate */
+#endif
 #include "hud_clear.h"
 #include "../../port/linux/include/halo_development_hooks.h"
 #include "../../port/runtime/include/halo_ui_carousel.h" /* shared with the host and probes; not on the guest include path */
@@ -1563,6 +1566,140 @@ static void widget_instance_process_one_event_recursive(
 	struct ui_widget_definition *definition,
 	struct event_record *event,
 	boolean *return_widget_deleted);
+
+/* port: halo_views_separate (halo_view_display.h), the one answer to whether each view has a display of its own; never
+on a build without the Duo */
+static boolean ui_views_separate(
+	void)
+{
+#ifdef HALO_IOS
+	return halo_views_separate();
+#else
+	return FALSE;
+#endif
+}
+
+/* port: each of two local players has a whole display: their own, or a closed Duo's one view */
+static boolean ui_widget_whole_display(
+	void)
+{
+	return ui_views_separate() || halo_duo_closed();
+}
+
+/* port: the players who share a screen with this one, itself included: one where each has a display of their own */
+static short ui_widget_sharing_count(
+	short local_player_count)
+{
+	return local_player_count == 2 && ui_widget_whole_display() ? 1 : local_player_count;
+}
+
+/* port: the pause menus: the campaign's, and a multiplayer game's (a multiplayer map played alone has that one too) */
+enum
+{
+	_ui_pause_menu_campaign,
+	_ui_pause_menu_multiplayer,
+	NUMBER_OF_UI_PAUSE_MENU_KINDS,
+	/* the most players one screen is shared by */
+	UI_PAUSE_MENU_MAXIMUM_SHARING = MAXIMUM_NUMBER_OF_LOCAL_PLAYERS
+};
+
+/* port: the pause menus' forms, in the one place that names them: a kind's menu laid out for that many players sharing a
+screen (a multiplayer game of three gives its first player half the screen). NULL: the game has none for that many */
+static char const *ui_pause_menu_form(
+	short kind,
+	short sharing,
+	boolean first)
+{
+	if (kind == _ui_pause_menu_campaign)
+	{
+		return sharing == 2 ? "ui\\shell\\solo_game\\pause_game\\pause_game_split_screen" :
+			"ui\\shell\\solo_game\\pause_game\\pause_game";
+	}
+	switch (sharing)
+	{
+	case 1:
+		return "ui\\shell\\multiplayer_game\\pause_game\\1p_pause_game";
+	case 2:
+		return "ui\\shell\\multiplayer_game\\pause_game\\2p_pause_game";
+	case 3:
+		return first ? "ui\\shell\\multiplayer_game\\pause_game\\2p_pause_game" :
+			"ui\\shell\\multiplayer_game\\pause_game\\4p_pause_game";
+	case 4:
+		return "ui\\shell\\multiplayer_game\\pause_game\\4p_pause_game";
+	}
+	return NULL;
+}
+
+/* port: which pause menu a game two or more play here has: a network game's own, or the campaign's (a campaign map played
+over the network has only that) */
+static short ui_pause_menu_kind(
+	void)
+{
+	return network_game_is_active() && !network_coop_active() ? _ui_pause_menu_multiplayer : _ui_pause_menu_campaign;
+}
+
+/* port: THE pause menu: for a kind of game with that many local players, the form that fits the share of a screen a
+player has now (ui_widget_sharing_count, as display_error's dialogs: one where each of two has a display, and a network
+game's co-op has one for both). Everything that opens a pause menu, checks for one or swaps an open one asks here
+(ui_check_for_pause_game, ui_closed_pauses, ui_widget_sharing_form). A map without the form for a display of a player's
+own keeps the shared screen's. NULL: none */
+static char const *ui_pause_menu_name(
+	short kind,
+	short local_player_count,
+	boolean first)
+{
+	short sharing = network_coop_active() ? 1 : ui_widget_sharing_count(local_player_count);
+	char const *name = ui_pause_menu_form(kind, sharing, first);
+
+	if (sharing != local_player_count && !network_coop_active() &&
+		(!name || tag_loaded(UI_WIDGET_DEFINITION_TAG, name) == NONE))
+	{
+		name = ui_pause_menu_form(kind, local_player_count, first);
+	}
+	return name;
+}
+
+/* port: a menu may be up that was opened while each of two players had a whole display (ui_widget_sharing_update). While
+it is FALSE a menu is the one asked for, always: with display.two_screens off, or turned off and the menus closed since,
+nothing here changes a screen */
+static boolean ui_whole_display_menus;
+
+/* port: a player's screen in the form that fits now: a pause menu, whichever of its forms is asked for by whatever opens
+it or goes back to it (a dialog, a page of it), is the one ui_pause_menu_name gives for its kind; any other screen is
+itself. A pause menu is known by being one of ui_pause_menu_form's, never by a list of its own */
+static long ui_widget_sharing_form(
+	long tag_index,
+	short local_player_index)
+{
+	short kind, sharing, first;
+	char const *asked;
+
+	if (tag_index == NONE || !ui_whole_display_menus)
+		return tag_index;
+	/* (by name, and a tag looked up only for a menu that does not fit yet: this is asked every frame of an open menu) */
+	asked = tag_get_name(tag_index);
+	for (kind = 0; kind < NUMBER_OF_UI_PAUSE_MENU_KINDS; kind++)
+	{
+		for (sharing = 1; sharing <= UI_PAUSE_MENU_MAXIMUM_SHARING; sharing++)
+		{
+			for (first = FALSE; first <= TRUE; first++)
+			{
+				char const *form_name = ui_pause_menu_form(kind, sharing, (boolean)first);
+
+				if (form_name && !csstrcmp(asked, form_name))
+				{
+					char const *name = ui_pause_menu_name(kind, local_player_count(),
+						local_player_index == local_player_get_next(NONE));
+					long form = name && csstrcmp(asked, name) ? tag_loaded(UI_WIDGET_DEFINITION_TAG, name) : NONE;
+
+					return form == NONE ? tag_index : form;
+				}
+			}
+		}
+	}
+	return tag_index;
+}
+
 static boolean ui_check_for_pause_game(
 	void);
 static long spinner_string_list_extra_count(
@@ -4816,6 +4953,9 @@ struct widget_instance *ui_widget_load_by_name_or_tag(
 		}
 		tag_index = screen_tag;
 	}
+	/* port: a player's screen in the form that fits their share of the display */
+	if (!parent && local_player_index != NONE)
+		tag_index = ui_widget_sharing_form(tag_index, local_player_index);
 	if (tag_index != NONE)
 	{
 		definition = ui_widget_definition_get(tag_index);
@@ -5399,6 +5539,8 @@ void display_error(
 		}
 		if (error_local_player_index == NONE && !we_are_at_the_main_menu)
 			local_player_index = NONE;
+		/* port: a dialog fits the share of the display too */
+		local_player_count = ui_widget_sharing_count(local_player_count);
 		switch (local_player_count)
 		{
 		case 0:
@@ -11185,7 +11327,7 @@ static void ui_widget_screen_fill_kind(
 {
 	boolean full_design = bounds->x0 <= 0 && bounds->y0 <= 0 &&
 		bounds->x1 >= 640 && bounds->y1 >= 480 && bitmap_width <= 16 &&
-		halo_screen_width() >= 640;
+		halo_ui_surface_width() >= 640;
 
 	*wide = full_design && (screen->x0 < 0 || screen->x1 > 640);
 	*tall = full_design && bitmap_height <= 16 && (screen->y0 < 0 || screen->y1 > 480);
@@ -11491,7 +11633,7 @@ static void widget_instance_render_recursive(
 				/* port: full-screen bitmaps (gradients, dims, loading art)
 				cover portrait by height; their children keep the menu's fit.
 				Clip in design space before the GPU crops the covered picture. */
-				boolean portrait_backdrop = halo_screen_width() < 640 &&
+				boolean portrait_backdrop = halo_ui_surface_width() < 640 &&
 					bounds.x0 <= 0 && bounds.y0 <= 0 &&
 					bounds.x1 >= 640 && bounds.y1 >= 480;
 				/* port: the menu band (gradient.bitmap) carries its two rules at
@@ -11820,37 +11962,6 @@ static void ui_view_notice_draw(
 	ui_widget_port_draw_text_fitted(&bounds, NULL, (wchar_t const *)player_text_wide((enum player_text_entry)line));
 }
 
-/* the pause menu of a campaign two play */
-#define UI_SPLIT_PAUSE_MENU "ui\\shell\\solo_game\\pause_game\\pause_game_split_screen"
-
-/* the pause menu of a network game, by how many play it here; NULL, an error, for a count there is no menu for */
-static char const *ui_network_pause_menu(
-	short local_player_count,
-	boolean pressed_by_first_local_player)
-{
-	/* port: a campaign map has only the campaign's pause screen */
-	if (network_coop_active())
-		return "ui\\shell\\solo_game\\pause_game\\pause_game";
-	switch (local_player_count)
-	{
-	case 1:
-		return "ui\\shell\\multiplayer_game\\pause_game\\1p_pause_game";
-	case 2:
-		return "ui\\shell\\multiplayer_game\\pause_game\\2p_pause_game";
-	case 3:
-		return pressed_by_first_local_player == TRUE
-			? "ui\\shell\\multiplayer_game\\pause_game\\2p_pause_game"
-			: "ui\\shell\\multiplayer_game\\pause_game\\4p_pause_game";
-	case 4:
-		return "ui\\shell\\multiplayer_game\\pause_game\\4p_pause_game";
-	default:
-		error(
-			_error_silent,
-			"invalid local player count for multiplayer game");
-		return NULL;
-	}
-}
-
 /* port: the closed Duo (halo_duo_closed), since the first frame of it: the message waits, so that a closing that
 passes does not flash it, and over a game that goes on it stays a few seconds */
 enum
@@ -11912,7 +12023,7 @@ static short ui_closed_pauses(
 		return NONE;
 	/* (only a game that has the pause menu ui_check_for_pause_game would load) */
 	if (tag_loaded(UI_WIDGET_DEFINITION_TAG,
-			network_game_is_active() ? ui_network_pause_menu(2, TRUE) : UI_SPLIT_PAUSE_MENU) == NONE)
+			ui_pause_menu_name(ui_pause_menu_kind(), 2, TRUE)) == NONE)
 		return NONE;
 	first = local_player_get_next(NONE);
 	return widget_globals.active_widgets[first] ? NONE : first;
@@ -11975,7 +12086,7 @@ void render_ui_widgets(
 				bounds.x1 = window_bounds->x1 - window_bounds->x0;
 				bounds.y1 = window_bounds->y1 - window_bounds->y0;
 				/* port: portrait fits the entire design after widget clipping. */
-				if (halo_screen_width() < 640)
+				if (halo_ui_surface_width() < 640)
 				{
 					bounds.x1 = 640;
 					bounds.y1 = 480;
@@ -12068,14 +12179,14 @@ void render_ui_widgets(
 				widget_globals.fade_to_black = 1.0f;
 			alpha = widget_globals.fade_to_black * 255.0f;
 			/* port: a fade covers the portrait backdrop as well as the list. */
-			if (halo_screen_width() < 640)
+			if (halo_ui_surface_width() < 640)
 			{
 				bounds.x0 = 0;
 				bounds.x1 = 640;
 				halo_screen_ui_backdrop(TRUE);
 			}
 			draw_quad(&bounds, fast_ftol(alpha) << 24);
-			if (halo_screen_width() < 640)
+			if (halo_ui_surface_width() < 640)
 				halo_screen_ui_backdrop(FALSE);
 		}
 	}
@@ -12876,6 +12987,94 @@ static void widget_instance_process_one_event_recursive(
 	return;
 }
 
+/* port: where a screen's focus is: which child has it, of the topmost widget and of each focused widget below it, and
+the kind of widget at the end */
+enum { UI_FOCUS_PATH_DEPTH = 8 };
+struct ui_focus_path { short depth, type, child[UI_FOCUS_PATH_DEPTH]; };
+
+static void ui_widget_focus_path(
+	struct widget_instance *widget,
+	struct ui_focus_path *path)
+{
+	path->depth = 0;
+	while (widget->focused_child && path->depth < UI_FOCUS_PATH_DEPTH)
+	{
+		struct widget_instance *child;
+		short index = 0;
+
+		for (child = widget->child; child && child != widget->focused_child; child = child->next)
+			index++;
+		if (!child)
+			break;
+		path->child[path->depth++] = index;
+		widget = child;
+	}
+	path->type = widget->type;
+}
+
+/* port: the focus put where it was in another form of the screen (the same row of the same list); left as the form
+opens where the form has no such place */
+static void ui_widget_focus_path_follow(
+	struct widget_instance *widget,
+	struct ui_focus_path const *path)
+{
+	struct widget_instance *focus = widget;
+	short level;
+
+	for (level = 0; focus && level < path->depth; level++)
+		focus = widget_instance_get_nth_child(focus, path->child[level]);
+	if (focus && focus != widget && focus->type == path->type && !focus->disabled)
+		widget_instance_give_focus_directly(widget, focus);
+}
+
+/* port: an open pause menu has the form that fits its player's share of the screen now (ui_widget_sharing_form), every
+frame: asked of the menu that is up and the displays as they are, never of a change seen (a menu opened where no change
+was looked for, a closed Duo's, kept the whole display's form on half a screen). The two forms are different screens
+(480 lines and 240, each with its own list and dialogs), so the other is loaded in its place, the focus where it was;
+a dialog or page over the menu stays as it is, and what it goes back to is loaded in the form that fits then
+(ui_widget_load_by_name_or_tag) */
+static void ui_widget_sharing_update(
+	void)
+{
+	extern void platform_log(char const *, ...);
+	static boolean separate = FALSE;
+	boolean now = ui_widget_whole_display();
+	short index;
+
+	if (now != separate)
+	{
+		separate = now;
+		platform_log("menus: %s", now ? "each player has a display" : "the players share a display");
+	}
+	if (now)
+		ui_whole_display_menus = TRUE;
+	else if (!ui_widgets_active())
+		ui_whole_display_menus = FALSE;
+	for (index = 0; index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; index++)
+	{
+		struct widget_instance *widget = widget_globals.active_widgets[index];
+		long form = widget && widget->local_player_index != NONE ?
+			ui_widget_sharing_form(widget->definition_tag_index, widget->local_player_index) : NONE;
+
+		if (form != NONE && form != widget->definition_tag_index)
+		{
+			struct ui_focus_path focus;
+			/* (a game the menu pauses stays paused between the two) */
+			boolean held = widget->pause_game_time == TRUE;
+
+			if (held)
+				ui_game_time_hold();
+			ui_widget_focus_path(widget, &focus);
+			ui_widget_delete(widget);
+			widget = ui_widget_load_by_name_or_tag(NULL, form, NULL, index, NONE, NONE, NONE);
+			if (widget)
+				ui_widget_focus_path_follow(widget, &focus);
+			if (held)
+				ui_game_time_release();
+		}
+	}
+}
+
 static boolean ui_check_for_pause_game(
 	void)
 {
@@ -12944,7 +13143,12 @@ static boolean ui_check_for_pause_game(
 						network_game_client_get_machine_index(client);
 					char const *widget_name;
 
-					widget_name = ui_network_pause_menu(local_player_count, pressed_by_first_local_player);
+					widget_name = ui_pause_menu_name(ui_pause_menu_kind(), local_player_count,
+						pressed_by_first_local_player);
+					if (!widget_name)
+						error(
+							_error_silent,
+							"invalid local player count for multiplayer game");
 					if (widget_name &&
 						!ui_widget_load_by_name_or_tag(
 							widget_name,
@@ -12978,17 +13182,17 @@ static boolean ui_check_for_pause_game(
 						ui_widgets_close_all();
 					/* port: (and a multiplayer map's own, below, which pauses
 					nothing, closes as in a multiplayer game) */
-					else if (tag_loaded(UI_WIDGET_DEFINITION_TAG, "ui\\shell\\solo_game\\pause_game\\pause_game") == NONE)
+					else if (tag_loaded(UI_WIDGET_DEFINITION_TAG, ui_pause_menu_form(_ui_pause_menu_campaign, 1, TRUE)) == NONE)
 						ui_widget_delete(widget_globals.active_widgets[controller_index]);
 				}
 				/* port: a multiplayer map played alone (New Game's MULTIPLAYER
 				maps) has no campaign pause screen, but its own (LEAVE GAME
 				goes to the main menu: network_game_remove_local_player) */
-				else if (tag_loaded(UI_WIDGET_DEFINITION_TAG, "ui\\shell\\solo_game\\pause_game\\pause_game") == NONE &&
-					tag_loaded(UI_WIDGET_DEFINITION_TAG, "ui\\shell\\multiplayer_game\\pause_game\\1p_pause_game") != NONE)
+				else if (tag_loaded(UI_WIDGET_DEFINITION_TAG, ui_pause_menu_form(_ui_pause_menu_campaign, 1, TRUE)) == NONE &&
+					tag_loaded(UI_WIDGET_DEFINITION_TAG, ui_pause_menu_form(_ui_pause_menu_multiplayer, 1, TRUE)) != NONE)
 				{
 					if (!ui_widget_load_by_name_or_tag(
-						"ui\\shell\\multiplayer_game\\pause_game\\1p_pause_game",
+						ui_pause_menu_form(_ui_pause_menu_multiplayer, 1, TRUE),
 						NONE,
 						NULL,
 						controller_index,
@@ -13002,7 +13206,7 @@ static boolean ui_check_for_pause_game(
 					}
 				}
 				else if (!ui_widget_load_by_name_or_tag(
-					"ui\\shell\\solo_game\\pause_game\\pause_game",
+					ui_pause_menu_form(_ui_pause_menu_campaign, 1, TRUE),
 					NONE,
 					NULL,
 					controller_index,
@@ -13024,7 +13228,7 @@ static boolean ui_check_for_pause_game(
 				else if (!game_time_get_paused())
 				{
 					if (!ui_widget_load_by_name_or_tag(
-						UI_SPLIT_PAUSE_MENU,
+						ui_pause_menu_name(ui_pause_menu_kind(), 2, pressed_by_first_local_player),
 						NONE,
 						NULL,
 						controller_index,
@@ -13045,7 +13249,7 @@ static boolean ui_check_for_pause_game(
 				if (!ui_widgets_active())
 				{
 					if (!ui_widget_load_by_name_or_tag(
-						"ui\\shell\\solo_game\\pause_game\\pause_game",
+						ui_pause_menu_form(_ui_pause_menu_campaign, 1, TRUE),
 						NONE,
 						NULL,
 						controller_index,
@@ -13144,6 +13348,7 @@ void process_ui_widgets(
 	/* port: nothing hears what nobody sees. (After the returns above it runs a frame or so later, on the same state:
 	nothing is lost) */
 	ui_closed_update();
+	ui_widget_sharing_update();
 	if (!halo_ui_menus_hear_input())
 	{
 		event_manager_flush();
