@@ -220,9 +220,9 @@ static void menu_fits(const char *shape, int players, int player, struct menu co
 
     /* the menu's box, or its form where that is larger */
     float body_top = 0, body_bottom = rows;
-    if (menu->rows && (menu->top < 0 || menu->top + PAUSE_BOX_HEIGHT(menu->rows) > rows)) {
-        body_top = menu->top;
-        body_bottom = menu->top + PAUSE_BOX_HEIGHT(menu->rows);
+    if (menu->rows) { /* the form, and what the box draws past it */
+        body_top = fminf(body_top, menu->top);
+        body_bottom = fmaxf(body_bottom, menu->top + PAUSE_BOX_HEIGHT(menu->rows));
     }
     drawn(0, body_top, &x0, &y0);
     drawn(columns, body_bottom, &x1, &y1);
@@ -246,7 +246,8 @@ static void menu_fits(const char *shape, int players, int player, struct menu co
     if (bare && columns * fit <= view.x1 - view.x0 + 0.01f && body_bottom - body_top <= room)
         EXPECT(zoom == 1, "%s fits but is scaled %.3f", where, zoom);
     if (body_bottom - body_top > room) {
-        EXPECT(y0 - view.y0 >= 3.9f * fit && view.y1 - y1 >= 3.9f * fit, "%s has no margin", where);
+        float margin = (fminf(4, (body_bottom - body_top - room) / 2) - 0.1f) * fit;
+        EXPECT(y0 - view.y0 >= margin && view.y1 - y1 >= margin, "%s has no margin", where);
         if (bare) EXPECT(fabsf((y0 - view.y0) - (view.y1 - y1)) < 0.05f, "%s off center", where);
     }
 
@@ -333,6 +334,33 @@ static void closed_menus(const char *shape, int players) {
     }
 }
 
+/* A menu drawn a little taller, or in a view a little shorter, is a little smaller and a little moved: no jump where it
+stops fitting. */
+static void sizes_without_a_jump(const char *shape) {
+    float last[3] = {0, 0, 0}, now[3], step;
+    int by_view, index;
+    for (by_view = 0; by_view < 2; by_view++)
+        for (index = 0; index <= 160; index++) {
+            /* No higher than half the design: above that a menu is laid out in the whole one. */
+            int y1 = by_view ? 240 - index / 2 : 240;
+            step = by_view ? 1.0f : 0.25f;
+            view = (rectangle2d){0, 0, (short)y1, (short)width};
+            halo_screen_menu_view(1, 2, 0, 0, width, y1);
+            halo_screen_menu_content(0, 0);
+            halo_screen_menu_extent(4, by_view ? 200.0f : 220.0f + 0.25f * (float)index, 0);
+            halo_screen_menu_window(1);
+            now[0] = zoom_of();
+            drawn(0, 0, &now[1], &now[2]);
+            halo_screen_menu_window(0);
+            halo_screen_menu_view(-1, 0, 0, 0, 0, 0);
+            if (index)
+                EXPECT(fabsf(now[0] - last[0]) <= step / 60 && fabsf(now[2] - last[2]) <= 1.5f * step,
+                    "%s: %s %d: zoom %.3f to %.3f, top %.1f to %.1f", shape, by_view ? "view" : "menu", index,
+                    last[0], now[0], last[2], now[2]);
+            memcpy(last, now, sizeof(last));
+        }
+}
+
 int main(int argc, char **argv) {
     int players, player, border, index;
     (void)argc;
@@ -359,6 +387,7 @@ int main(int argc, char **argv) {
     EXPECT(!memcmp(before, after, sizeof(before)), "%s: a lagging rectangle made one view a split", argv[1]);
     one_view_of(2, width, after);
     EXPECT(!memcmp(before, after, sizeof(before)), "%s: a view with its own display is fitted as a split", argv[1]);
+    sizes_without_a_jump(argv[1]);
     for (players = 2; players <= 4; players++)
         closed_menus(argv[1], players);
     return failures != 0;
