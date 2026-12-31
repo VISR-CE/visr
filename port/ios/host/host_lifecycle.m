@@ -187,20 +187,6 @@ static void lifecycle_event(enum host_lifecycle_event event) {
     atomic_store(&hold_suspect,suspect);
 }
 
-/* The pause for a player taken away from a game (host_auto_pause.h). */
-static struct host_auto_pause auto_pause;
-
-/* (the game's thread, each frame) what a Start press would do: 0, HOST_AUTO_PAUSE_MENU or HOST_AUTO_PAUSE_STOPS */
-void host_lifecycle_pause_frame(int allow_pause) {
-    host_auto_pause_frame(&auto_pause,allow_pause);
-}
-
-/* (any thread) Presses Start once for a game in play where that does at_least as much; 1 if it pressed. */
-int host_lifecycle_pause_request(int at_least) {
-    if(!host_auto_pause_request(&auto_pause,at_least))return 0;
-    return host_ios_touch_pause();
-}
-
 void host_lifecycle_install(void) {
     if(host_game_thread_enabled() && !host_on_main_thread()){
         host_main_sync(^{ host_lifecycle_install(); });

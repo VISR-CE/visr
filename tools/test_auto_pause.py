@@ -33,11 +33,11 @@ class AutoPauseTests(unittest.TestCase):
         for path in sorted(HOST.glob("*.m")) + sorted(HOST.glob("*.c")):
             if "host_ios_touch_pause()" in probe_source.mask(path.read_text()):
                 callers.append(path.name)
-        self.assertEqual(callers, ["host_lifecycle.m", "host_touch.m"])
+        self.assertEqual(sorted(callers), ["host_auto_pause.c", "host_touch.m"])
         touch = probe_source.mask((HOST / "host_touch.m").read_text())
         self.assertEqual(touch.count("host_ios_touch_pause()"), 1, "the player's button, and nothing else there")
-        lifecycle = probe_source.mask((HOST / "host_lifecycle.m").read_text())
-        self.assertEqual(lifecycle.count("host_ios_touch_pause()"), 1, "the gate's press (test_touch_pause.py runs it)")
+        gate = probe_source.mask((HOST / "host_auto_pause.c").read_text())
+        self.assertEqual(gate.count("host_ios_touch_pause()"), 1, "the gate's press (test_touch_pause.py runs it)")
 
     def test_what_the_game_reports(self):
         """The game's answer, run: nothing where Start would not open the pause menu (the scores of a finished
