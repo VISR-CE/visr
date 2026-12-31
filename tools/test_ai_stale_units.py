@@ -7,7 +7,8 @@ Each probe compiles the game's own functions with getters that end the program o
 
 A map's data is covered too, where a path reads it:
 
-- a collision edge with no surface on one side (an open edge), whose surface index names no pathfinding surface.
+- a collision edge with no surface on one side (an open edge), whose surface index names no pathfinding surface;
+- a bsp with fewer pathfinding surfaces than surfaces, where a line starts outside its surface.
 """
 from __future__ import annotations
 
@@ -294,3 +295,48 @@ OPEN_EDGES = {
 def test_an_open_collision_edge_leads_to_no_pathfinding_surface(path):
     name, probe = OPEN_EDGES[path]
     run_probe(BSP.replace("PRODUCTION", functions(path, name)).replace("PROBE", probe))
+
+
+LINE2D = r"""
+typedef struct { real x, y; } real_point2d;
+typedef struct { real i, j; } real_vector2d;
+enum { _z = 2 };
+struct path_collision_result { real_point3d point; long surface_index, edge_index; boolean collision; real t; };
+static real_point3d const origin_ = {0.f, 0.f, 0.f};
+static real_point3d const *global_origin3d = &origin_;
+static long breakable_flags[1];
+static void *breakable_surface_flags_get(void) { return breakable_flags; }
+static void vector_from_points2d(real_point2d const *a, real_point2d const *b, real_vector2d *v) { v->i = b->x - a->x; v->j = b->y - a->y; }
+static real cross_product2d(real_vector2d const *a, real_vector2d const *b) { return a->i * b->j - a->j * b->i; }
+static real magnitude2d(real_vector2d const *v) { return v->i * v->i + v->j * v->j; }
+static void point_from_line2d(real_point2d const *p, real_vector2d const *v, real t, real_point2d *out)
+{ out->x = p->x + v->i * t; out->y = p->y + v->j * t; }
+static real_point3d *collision_surface_project_point2d(struct collision_bsp const *bsp, long surface_index, short axis,
+	boolean positive, real_point2d const *point, real_point3d *out)
+{ (void)bsp; (void)axis; (void)positive; check(surface_index >= 0 && surface_index < SURFACES, "a surface", (int)surface_index);
+	out->x = point->x; out->y = point->y; out->z = 0.f; return out; }
+static boolean path_collision_edge_vertices_valid(struct collision_bsp const *bsp, long edge_index) { (void)bsp; (void)edge_index; return TRUE; }
+"""
+
+LINE2D_PROBE = r"""
+	static real const at[] = {-2.f, -0.75f, -0.25f, 0.25f, 0.75f, 2.f};
+	long a, b, c, d, surface, blocked = 0, clear = 0;
+	real_point2d const places[VERTICES] = {{0.f, 0.f}, {1.f, 0.f}, {0.f, 1.f}, {0.5f, -1.f}};
+	for (a = 0; a < VERTICES; a++) { vertices[a].point.x = places[a].x; vertices[a].point.y = places[a].y; }
+	/* a map with a pathfinding surface for the first surface only */
+	structure_.pathfinding_surfaces.count = 1;
+	for (surface = 0; surface < SURFACES; surface++)
+	for (a = 0; a < 6; a++) for (b = 0; b < 6; b++) for (c = 0; c < 6; c++) for (d = 0; d < 6; d++)
+	{
+		real_point2d p0 = {at[a], at[b]}, p1 = {at[c], at[d]};
+		struct path_collision_result result;
+		/* wherever the line starts and ends, it is blocked or clear: the game goes on */
+		if (structure_test_line2d(&structure_, FALSE, &p0, surface, &p1, NONE, &result)) blocked++; else clear++;
+	}
+	EXPECT(blocked > 0 && clear > 0);
+"""
+
+
+def test_a_line_on_a_surface_with_no_pathfinding_surface_is_blocked():
+    production = LINE2D + functions(STRUCTURE, "path_pathfinding_surface", "structure_test_line2d")
+    run_probe(BSP.replace("PRODUCTION", production).replace("PROBE", LINE2D_PROBE))
