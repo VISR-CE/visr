@@ -2250,7 +2250,8 @@ static boolean action_obey_command_begin(
 			break;
 
 		case _ai_atom_animate:
-			if (command->animation_reference_index != NONE)
+			if (command->animation_reference_index >= 0 &&
+				command->animation_reference_index < global_scenario_get()->ai_animation_references.count)
 			{
 				struct ai_animation_reference_definition *animation_reference = TAG_BLOCK_GET_ELEMENT(
 					&global_scenario_get()->ai_animation_references,
