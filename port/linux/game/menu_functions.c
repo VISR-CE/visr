@@ -566,6 +566,7 @@ boolean pc_menu_profile_edit_begin(void)
 {
 	struct player_profile profile;
 	long players = settings_player_profile();
+	short controller = player_ui_get_single_player_local_player_controller(0);
 
 	if (players != NONE)
 	{
@@ -574,7 +575,9 @@ boolean pc_menu_profile_edit_begin(void)
 			return TRUE;
 		platform_log("menus: the opening player's profile could not be read; editing player 1's");
 	}
-	if (!campaign_profile(0, &profile))
+	/* (on the controller the one player here plays on: a campaign begun on the second keeps it, where controller 0
+	here would take the game from it at the next checkpoint loaded) */
+	if (!campaign_profile(controller == NONE ? 0 : controller, &profile))
 		return FALSE;
 	player_ui_begin_editing_profile(player_ui_get_active_player_profile_index(0));
 	return TRUE;

@@ -84,10 +84,14 @@ int main(void)
     unreadable = 5; logs = 0;
     BEGINS(player_one);
     CHECK(logs == 1);
+    /* player 1's is put on the controller the game is played on, 0 when none is set */
+    settings_player = 0; unreadable = -1;
+    CHECK(pc_menu_profile_edit_begin() && profile_controller == 0);
+    single_controller = 1;
+    CHECK(pc_menu_profile_edit_begin() && profile_controller == 1);
     /* no profile at all: nothing to edit */
-    settings_player = 0; have_profile = 0;
+    have_profile = 0;
     CHECK(!pc_menu_profile_edit_begin());
-    /* MORE */
     return 0;
 }
 """
@@ -123,6 +127,8 @@ def test_settings_edit_the_opening_players_profile(tmp_path):
      'main_menu_is_active() ||\n\t\tplayer_spawn_count < 2)'),
     # settings opened with nothing to edit after a file that could not be read
     ('if (player_ui_get_edit_profile_index() == players)\n\t\t\treturn TRUE;', 'return TRUE;'),
+    # a campaign begun on the second controller moved to the first
+    ('controller == NONE ? 0 : controller, &profile)', 'controller == NONE ? 0 : 0, &profile)'),
 ))
 def test_negative_controls_fail(tmp_path, before, after):
     with source.mutating(MENU, before, after):
