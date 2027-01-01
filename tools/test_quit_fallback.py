@@ -68,8 +68,8 @@ int main(int count, char **arguments) {
 def test_a_quit_fallback_does_not_reenter_the_exit(tmp_path):
     text = probe_source.text(ROOT / HOST)
     parts = [PROBE]
-    if probe_source.defined_in(text, "exit_once"):
-        parts += ["static atomic_int exit_begun;", probe_source.function_in(text, "exit_once")]
+    if probe_source.defined_in(text, "host_exit_once"):
+        parts += ["static atomic_int exit_begun;", probe_source.function_in(text, "host_exit_once")]
     parts += [probe_source.function_in(text, name) for name in ("host_exit", "quit_request")]
     program = tmp_path / "quit.m"
     program.write_text("\n".join([*parts, MAIN]))

@@ -91,6 +91,7 @@ static void host_present_stall_install(void) { assert(!host_on_main_thread()); }
 /* host_thread.c holds the real one; the probe asserts the class it sets. */
 static int host_thread_interactive(void) { return pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0); }
 static void host_exit(int code);
+static void host_exit_once(int code);
 static void host_event_pump(void) { assert(host_on_main_thread()); atomic_fetch_add(&pumps, 1); }
 static uint32_t host_guest_on_stack(uintptr_t start, uint32_t boot, uintptr_t arena, void *stack) {
     assert(!host_on_main_thread());

@@ -148,7 +148,7 @@ static inline void host_auto_pause_back(struct host_auto_pause *pause, int who)
    host_lifecycle_scene_inactive: (any thread) the scene of the game's window is no longer the active one,
    the absence HOST_AUTO_PAUSE_AWAY_APP; 1 if it pressed now. put_away: the app took the window out of its scene
    itself (Vision Pro's VR, whose space the layer speaks for), which is nobody leaving: it presses nothing and
-   takes back an absence the scene told first. Called by the scene's observer and by the putting away, so
+   takes back an absence the scene told first, with the press it was granted if the game has not read it. Called by the scene's observer and by the putting away, so
    either order ends the same.
 
    host_auto_pause_press holds Start for player one until one whole input frame of the game has
@@ -157,8 +157,8 @@ static inline void host_auto_pause_back(struct host_auto_pause *pause, int who)
    (host_auto_pause_start_does, each input update): a granted press that would no longer do what it was
    granted for is dropped at the read, unread. host_auto_pause_read is that
    read for any latch a granted press may be in: the touch pad's reads its own through it (host_touch.m), where
-   the player's own press, which nothing granted, always stands. Nothing but the read clears a
-   press: not a touch reset, and not frames the game doesn't draw, so a press made with the headset off is
+   the player's own press, which nothing granted, always stands. Nothing else clears a
+   press but the putting away above: not a touch reset, and not frames the game doesn't draw, so a press made with the headset off is
    still there when it is worn again.
    A replay owns the input (host_auto_pause_replay): under one, a press is refused and returns 0. */
 void host_lifecycle_pause_frame(int allow_pause);

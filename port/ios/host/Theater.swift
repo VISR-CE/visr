@@ -154,10 +154,12 @@ public func host_theater_set_upper_limbs(_ visible: Int32) {
 public func host_theater_open() {
     guard #available(visionOS 26.0, *) else {
         host_theater_log("theater: display.immersive needs visionOS 26 or later; the game stays in its window")
+        host_theater_open_failed()
         return
     }
     guard let request = UISceneSessionActivationRequest(hostingDelegateClass: TheaterSceneDelegate.self, id: "theater") else {
         host_theater_log("theater: the immersive space can't be requested")
+        host_theater_open_failed()
         return
     }
     UIApplication.shared.activateSceneSession(for: request) { error in

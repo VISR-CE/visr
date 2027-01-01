@@ -41,6 +41,12 @@ void host_log_plain_format(const char *format, char *plain, size_t size);
 #define HOST_LOG_ERROR 6
 /* guest services also used inside the host (host_main.c) */
 void host_exit(int code) __attribute__((noreturn));
+/* the same from a block on the main queue or a notification, unless the app is leaving already: the exit's waits can run
+the main run loop, and the exit steps run once only (returns only when an exit is under way) */
+void host_exit_once(int code);
+/* ends the game as when the player closes its window: the game is asked to quit, and what a quit saves is saved (Mac and
+Vision Pro, any thread; `why` is for the log) */
+void host_game_quit(const char *why);
 int host_errno(void);
 
 /* logs, shows the message to the player and terminates: for a stop the player
