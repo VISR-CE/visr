@@ -25,7 +25,18 @@ PROBE = r"""
 #include "PLAYER_TEXT_H"
 #include "TRANSLATION_H"
 
-static void line(const char *text) { for (; *text; text++) printf(*text == '\n' ? "\\n" : "%c", *text); puts(""); }
+/* one line of output each, whatever line breaks the text has */
+static void line(const char *text)
+{
+	for (; *text; text++)
+	{
+		if (*text == '\n' || *text == '\r')
+			printf(*text == '\n' ? "\\n" : "\\r");
+		else
+			putchar(*text);
+	}
+	puts("");
+}
 
 int main(int count, char **arguments)
 {
@@ -69,7 +80,7 @@ ENTRIES = player_text.entries()
 
 def test_every_text_is_there_before_a_language_is_chosen(run):
     lines = run()
-    assert lines[:len(ENTRIES)] == [text.replace('\n', '\\n') for text in ENTRIES.values()]
+    assert lines[:len(ENTRIES)] == [text.replace('\r', '\\r').replace('\n', '\\n') for text in ENTRIES.values()]
     assert lines[len(ENTRIES):] == ['SDL initialization: no video', 'copied', 'missing', '7 mis']
 
 
