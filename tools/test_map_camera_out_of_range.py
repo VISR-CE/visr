@@ -29,13 +29,15 @@ typedef unsigned char boolean;
 #define CEILING(n, ceiling) ((n) > (ceiling) ? (ceiling) : (n))
 #define PIN(n, floor, ceiling) ((n) < (floor) ? (floor) : CEILING((n), (ceiling)))
 #define TICKS_PER_SECOND 30
-#define TAG_BLOCK_GET_ELEMENT(block, index, type) ((type *)(block) + (index))
+#define VALID_INDEX(index, count) ((index) >= 0 && (index) < (count))
+#define TAG_BLOCK_GET_ELEMENT(block, index, type) ((type *)(block)->address + (index))
 enum { FALSE, TRUE, NONE = -1, _camera_script_mode_point = 0, _motion_camera_event_script_set = 0 };
 typedef struct { real x, y, z; } real_point3d;
 typedef struct { real i, j, k; } real_vector3d;
 typedef struct { real yaw, pitch, roll; } real_euler_angles3d;
 struct scenario_cutscene_camera_point { real_point3d position; real_euler_angles3d orientation; real field_of_view; };
-static struct { struct scenario_cutscene_camera_point cutscene_camera_points[1]; } scenario;
+static struct scenario_cutscene_camera_point camera_points[1];
+static struct { struct { long count; struct scenario_cutscene_camera_point *address; } cutscene_camera_points; } scenario = { { 1, camera_points } };
 #define global_scenario_get() (&scenario)
 static struct { int mode; boolean first_update; short camera_point_index; real_point3d point; real_vector3d forward, up;
 	real field_of_view; long relative_object_index; real timer; } camera_script_globals;
@@ -73,7 +75,7 @@ static real weapon_get_field_of_view(long index, real field_of_view, short zoom_
 FUNCTIONS
 static real point(real x, real field_of_view, short time)
 {
-	scenario.cutscene_camera_points[0] =
+	camera_points[0] =
 		(struct scenario_cutscene_camera_point){ { x, 1.5f, -2.5f }, { 0 }, field_of_view };
 	scripted_camera_set(0, (word)time, NONE);
 	match_assert(camera_script_globals.point.y == 1.5f && camera_script_globals.point.z == -2.5f);
