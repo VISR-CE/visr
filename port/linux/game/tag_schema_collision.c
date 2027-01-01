@@ -1261,10 +1261,10 @@ static void collision_planes_check(
 	for (plane_index = 0; plane_index < bsp->bsp3d.planes.count; plane_index++)
 	{
 		real_plane3d *plane = &planes[plane_index];
-		boolean directed = isfinite(plane->n.i) && isfinite(plane->n.j) && isfinite(plane->n.k) &&
+		boolean directed = __builtin_isfinite(plane->n.i) && __builtin_isfinite(plane->n.j) && __builtin_isfinite(plane->n.k) &&
 			(plane->n.i != 0.0f || plane->n.j != 0.0f || plane->n.k != 0.0f);
 
-		if (directed && isfinite(plane->d))
+		if (directed && __builtin_isfinite(plane->d))
 			continue;
 		if (!directed)
 		{
@@ -1272,7 +1272,7 @@ static void collision_planes_check(
 			plane->n.j = 0.0f;
 			plane->n.k = 1.0f;
 		}
-		if (!isfinite(plane->d))
+		if (!__builtin_isfinite(plane->d))
 			plane->d = 0.0f;
 		if (!corrected_count++)
 			first_corrected_index = plane_index;
