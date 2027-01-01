@@ -403,3 +403,12 @@ def test_run_tests_fails_unless_every_test_passed(tmp_path, monkeypatch, capsys,
         sys.modules.pop(name, None)
     output = capsys.readouterr()
     assert said in output.out + output.err
+
+
+def test_a_skip_for_want_of_apples_tools_says_so():
+    """`unexpected_skips` knows such a skip only by its reason, and only a Linux run would show one that is not clear"""
+    call = re.compile(r'skipif\(\s*not cc\.available\(apple=True\),\s*reason=(["\'])(.*?)\1\s*\)', re.S)
+    reasons = [(path.name, found[2]) for path in sorted((ROOT / 'tools').glob('test_*.py'))
+               for found in call.finditer(path.read_text())]
+    assert len(reasons) > 3
+    assert not [row for row in reasons if not ci_test.NEEDS_A_MAC.search(row[1])]

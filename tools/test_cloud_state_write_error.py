@@ -93,7 +93,7 @@ int main(int count, char **arguments)
 '''
 
 
-@pytest.mark.skipif(not cc.available(apple=True), reason="needs funopen")
+@pytest.mark.skipif(not cc.available(apple=True), reason="needs funopen from Apple's C library")
 def test_a_state_file_with_a_hole_is_not_kept(tmp_path):
     path, binary = tmp_path / "probe.c", tmp_path / "probe"
     path.write_text(PROBE)
