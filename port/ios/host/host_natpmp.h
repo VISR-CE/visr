@@ -23,7 +23,9 @@ enum
 	/* a mapping's lifetime asked for, in seconds (p2p.c renews it after
 	half an hour) */
 	NATPMP_LIFETIME = 3600,
-	NATPMP_RENEW_FLOOR = 60,
+	/* the soonest a mapping is asked for again, in seconds: short enough that
+	a lease of under a minute is renewed before it ends */
+	NATPMP_RENEW_FLOOR = 15,
 	/* NAT-PMP's result codes (RFC 6886 3.5) */
 	NATPMP_SUCCESS = 0,
 	NATPMP_UNSUPPORTED_VERSION = 1,
@@ -84,9 +86,10 @@ link-local, multicast, reserved or none at all */
 int natpmp_address_is_private(uint32_t address);
 
 /* Seconds after which to ask again for a mapping the router gave for lifetime
-seconds: half of it, and no sooner than NATPMP_RENEW_FLOOR, so that a router
-answering with a lifetime of a second or two cannot have this machine ask it
-without pause; 0 (the caller's usual interval) for no lifetime at all or one of
+seconds: half of it, so that the mapping is renewed before it ends, and no
+sooner than NATPMP_RENEW_FLOOR, so that a router answering with a lifetime of a
+second or two cannot have this machine ask it without pause (such a mapping
+does lapse between renewals); 0 (the caller's usual interval) for no lifetime at all or one of
 an hour or longer. */
 int natpmp_renew_seconds(uint32_t lifetime);
 
@@ -101,10 +104,14 @@ first, then any) to port of this machine for NATPMP_LIFETIME seconds;
 blocks up to a few seconds. 1 on success, with the router's internet
 address, the port and the lifetime it gave; else 0 and why in error (a
 router whose internet address is a private one counts as a failure). Either
-way *method is how it was asked last: 1 NAT-PMP, 2 PCP, 3 both, unanswered */
-int natpmp_map_udp(uint16_t port, uint16_t external_port, uint32_t *external_address, uint16_t *mapped_port,
+way *method is how it was asked last: 1 NAT-PMP, 2 PCP, 3 both, unanswered.
+One forwarding is held at a time: asked again for the same port it is a
+renewal, and for another port the older port's mapping is removed first */
+int natpmp_forward_udp(uint16_t port, uint16_t external_port, uint32_t *external_address, uint16_t *mapped_port,
 	uint32_t *lifetime, int *method, char *error, int error_size);
-/* the mapping natpmp_map_udp made for port removed (lifetime 0) */
-void natpmp_unmap_udp(uint16_t port, uint16_t external_port);
+/* the forwarding held removed (lifetime 0), if external_port is the port the
+router gave it last; any other port names a mapping a renewal replaced, which
+the router has dropped already, and nothing is removed */
+void natpmp_stop_forwarding_udp(uint16_t external_port);
 
 #endif

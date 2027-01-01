@@ -98,13 +98,19 @@ int main(void)
 		assert(!strcmp(pcp_result_text(-1), "unknown result"));
 	}
 	{
-		/* a short lifetime is renewed after half of it, and no sooner than
-		a minute; none at all, or an hour or longer, leaves the usual interval */
+		/* a short lifetime is renewed after half of it, so that the mapping
+		never lapses between two requests, and no sooner than a quarter of a
+		minute; none at all, or an hour or longer, leaves the usual interval */
 		assert(natpmp_renew_seconds(0) == 0 && natpmp_renew_seconds(3600) == 0 && natpmp_renew_seconds(86400) == 0);
 		assert(natpmp_renew_seconds(0xFFFFFFFFu) == 0);
 		assert(natpmp_renew_seconds(3599) == 1799 && natpmp_renew_seconds(600) == 300);
 		assert(natpmp_renew_seconds(120) == 60 && natpmp_renew_seconds(121) == 60);
-		assert(natpmp_renew_seconds(119) == 60 && natpmp_renew_seconds(2) == 60 && natpmp_renew_seconds(1) == 60);
+		assert(natpmp_renew_seconds(119) == 59 && natpmp_renew_seconds(60) == 30 && natpmp_renew_seconds(45) == 22);
+		assert(natpmp_renew_seconds(31) == 15 && natpmp_renew_seconds(30) == 15);
+		assert(natpmp_renew_seconds(29) == 15 && natpmp_renew_seconds(2) == 15 && natpmp_renew_seconds(1) == 15);
+		/* every lifetime long enough to be renewed in time is */
+		for (uint32_t lifetime = 2 * NATPMP_RENEW_FLOOR; lifetime < NATPMP_LIFETIME; lifetime++)
+			assert((uint32_t)natpmp_renew_seconds(lifetime) < lifetime);
 	}
 	puts("PASS: NAT-PMP and PCP: requests as laid out, answers read and refused, result codes, renewal times");
 	return 0;

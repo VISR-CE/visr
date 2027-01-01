@@ -374,6 +374,8 @@ static long long cloud_now(void *context) { (void)context; return 0; }
 static const char *root;
 /* a launch of the app, to the end of what it does with iCloud */
 static void launch(void) {
+    /* the last launch's process is gone: nothing it left on its queue (cloud_stop) may run in this one */
+    if (cloud_queue) dispatch_sync(cloud_queue, ^{});
     atomic_store(&cloud_active, 0); atomic_store(&cloud_launch_done, 0);
     atomic_store(&cloud_shows_status, 0); cloud_delete_only = 0;
     cloud_state_path[0] = 0; cloud_queue = nil; cloud_engine = NULL;

@@ -160,6 +160,9 @@ enum
 };
 int posix_upnp_method(void);
 int posix_upnp_renew_seconds(void);
+/* How long the forwarding last made lasts without a renewal, in seconds; 0
+when that is not known. */
+int posix_upnp_lease_seconds(void);
 
 /* ---------- HTTPS (the Delta game list, p2p_delta.c; posix_update.c on Linux,
 win32_update.c on Windows, port/ios/host/host_https.m on Apple devices) */

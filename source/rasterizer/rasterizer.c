@@ -718,6 +718,22 @@ void rasterizer_reset_state(
 	return;
 }
 
+/* VISR: a map's scripts may set the clip distances (`rasterizer_near_clip_distance`, `rasterizer_far_clip_distance`,
+   `cinematic_set_near_clip_distance`) to any number, and the camera halts on a near distance below zero or a far
+   distance not beyond the near one. Such a pair, and only such a pair, goes back to the defaults. */
+void rasterizer_clip_distances_repair(
+	real *z_near,
+	real *z_far)
+{
+	if (!(*z_near >= 0.0f))
+		*z_near = rasterizer_global_defaults.near_clip_distance;
+	if (!(*z_far > *z_near))
+		*z_far = rasterizer_global_defaults.far_clip_distance;
+	if (!(*z_far > *z_near))
+		*z_near = rasterizer_global_defaults.near_clip_distance;
+	return;
+}
+
 void rasterizer_frame_begin(
 	struct rasterizer_frame_begin_parameters const *parameters)
 {
