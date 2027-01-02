@@ -331,3 +331,13 @@ def test_the_peer_to_peer_logs_show_the_invite_and_the_code_only_when_marked():
     assert not list(unmarked_in_guest(path, text))
     found = {entry.split(': ')[1] for entry in unmarked_in_guest(path, text.replace('HOST_LOG_PRIVATE', '"%s"'))}
     assert {'invite', 'shown', 'peer->name'} <= found
+
+
+def test_no_probe_defines_the_mark_itself():
+    """`probekit.cc` gives every probe the macros, and a second definition does not compile. The probes that need Apple's
+    tools build only on a Mac, so this finds one on any machine."""
+    header = ROOT / "port/runtime/include/host_log_private.h"
+    folders = (ROOT / "tools", ROOT / "port")
+    own = [str(path.relative_to(ROOT)) for folder in folders for suffix in ("*.py", "*.c", "*.m", "*.h") for path in folder.rglob(suffix)
+           if path != header and re.search(r"^[ \t]*#[ \t]*define[ \t]+HOST_LOG_PRIVATE\b", path.read_text(errors="replace"), re.MULTILINE)]
+    assert not own

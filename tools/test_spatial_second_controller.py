@@ -22,7 +22,6 @@ PRELUDE = r'''
 #include <stdio.h>
 #define HOST_LOG_INFO 0
 #define HOST_LOG_WARN 1
-#define HOST_LOG_PRIVATE "%s"
 enum { EVENT_LOADED };
 typedef enum { ar_accessory_chirality_unspecified, ar_accessory_chirality_left, ar_accessory_chirality_right } chirality_t;
 @protocol GCDevice
