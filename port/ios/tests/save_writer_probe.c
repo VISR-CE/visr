@@ -539,6 +539,47 @@ static int worker_priority(void)
 	return info.pth_priority;   /* (pth_curpri also moves with the machine's load) */
 }
 
+static int thread_priority(pthread_t thread)
+{
+	struct thread_extended_info info;
+	mach_msg_type_number_t count = THREAD_EXTENDED_INFO_COUNT;
+
+	CHECK(thread_info(pthread_mach_thread_np(thread), THREAD_EXTENDED_INFO, (thread_info_t)&info, &count) == KERN_SUCCESS);
+	return info.pth_priority;
+}
+
+static _Atomic int plain_ready, plain_done;
+
+static void *plain_utility_thread(void *unused)
+{
+	(void)unused;
+	pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+	atomic_store(&plain_ready, 1);
+	while (!atomic_load(&plain_done))
+		usleep(1000);
+	return NULL;
+}
+
+/* whether the system lets this process raise a thread at all: a process started under a priority cap (`taskpolicy
+   -c utility`, some CI runners) stays at the cap, and no raise shows. A thread of the probe's own, not the worker */
+static int raises_show(void)
+{
+	pthread_t thread;
+	pthread_override_t raised;
+	int before, shows;
+
+	CHECK(pthread_create(&thread, NULL, plain_utility_thread, NULL) == 0);
+	CHECK(TEST_WAIT_UNTIL(atomic_load(&plain_ready)));
+	before = thread_priority(thread);
+	raised = pthread_override_qos_class_start_np(thread, QOS_CLASS_USER_INITIATED, 0);
+	CHECK(raised);
+	shows = TEST_WAIT_UNTIL_FOR(thread_priority(thread) > before, 2.0);
+	pthread_override_qos_class_end_np(raised);
+	atomic_store(&plain_done, 1);
+	CHECK(pthread_join(thread, NULL) == 0);
+	return shows;
+}
+
 static void *wait_for_the_save(void *unused)
 {
 	(void)unused;
@@ -677,6 +718,9 @@ static void test_worker(void)
 #ifdef __APPLE__
 	/* The class of bug this guards: a thread that waits for the worker waiting behind everything the device puts
 	   before the worker's own low priority. The worker is raised while it is waited for, and only then. */
+	if (!raises_show())
+		printf("save writer probe: NOT CHECKED: the worker is raised while it is waited for (this process has a priority cap)\n");
+	else
 	{
 		pthread_t waiter;
 		int alone;
