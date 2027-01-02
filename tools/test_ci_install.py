@@ -61,7 +61,7 @@ def test_the_check_finds_an_unbounded_install():
     assert len(mistakes(job({"run": "sudo apt-get update\nsudo apt-get install --yes clang"}))) == 3
     assert len(mistakes(job({"run": "brew install ninja", "timeout-minutes": 5}))) == 2
     assert len(mistakes(job({"run": "python3 tools/ci_install.py apt clang", "timeout-minutes": 20}))) == 2
-    assert not mistakes(job({"run": "python3 tools/ci_install.py apt clang", "timeout-minutes": 9}))
+    assert not mistakes(job({"run": "python3 tools/ci_install.py apt clang", "timeout-minutes": 13}))
     assert sum(1 for path in WORKFLOWS.glob("*.yml") for _ in install_steps(path.read_text())) >= 9
 
 
@@ -108,6 +108,11 @@ def test_a_good_install_runs_once_and_a_failed_one_starts_over_clean():
 def test_the_cleanup_finishes_half_configured_packages():
     """dpkg's long name for `-a` is `--pending`; it refuses `--all`, and a cleanup that fails only says so in the log"""
     assert ci_install.clean_commands("apt", ["cmake"])[0] == ["dpkg", "--configure", "--pending"]
+
+
+def test_a_second_try_keeps_what_apt_downloaded():
+    """from a slow mirror the second try would otherwise run out of time as the first did"""
+    assert not any("clean" in command or "archives" in " ".join(command) for command in ci_install.clean_commands("apt", ["cmake"]))
 
 
 # A command that starts a child which ignores the polite signal, writes the child's process id, and waits.

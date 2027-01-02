@@ -15,13 +15,13 @@ import sys
 import time
 
 # How long one attempt may take, in seconds: apt's index and packages take well under a minute from a mirror that
-# answers; Homebrew's are several hundred megabytes.
-ATTEMPT_SECONDS = {"apt": 180, "brew": 900}
+# answers, and have taken over four from a slow one; Homebrew's are several hundred megabytes.
+ATTEMPT_SECONDS = {"apt": 300, "brew": 900}
 CLEAN_SECONDS = 30
 # How long a stopped command has to finish before it is killed.
 STOP_SECONDS = 15
 # The step's own limit, in minutes, for each manager.
-STEP_MINUTES = {"apt": 9, "brew": 35}
+STEP_MINUTES = {"apt": 13, "brew": 35}
 
 APT_OPTIONS = [
     "--option", "Acquire::Retries=3",
@@ -42,9 +42,10 @@ def install_commands(manager, packages):
 def clean_commands(manager, packages):
     """what puts the package manager back to a state a second attempt can start from. A stopped Homebrew
     install can leave a formula half installed, which the next one takes for installed; with `--force`, a formula that
-    is not there is no error."""
+    is not there is no error. The packages apt has downloaded stay: it checks each one's hash before it uses it, and a slow
+    mirror then has only the rest to send."""
     if manager == "apt":
-        return [["dpkg", "--configure", "--pending"], ["find", "/var/lib/apt/lists", "-type", "f", "-delete"], ["apt-get", "clean"]]
+        return [["dpkg", "--configure", "--pending"], ["find", "/var/lib/apt/lists", "-type", "f", "-delete"]]
     return [["brew", "uninstall", "--force", "--ignore-dependencies", *packages], ["brew", "cleanup", "--prune=all"]]
 
 
