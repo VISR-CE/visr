@@ -1136,7 +1136,7 @@ static void drop_peer(struct peer *peer, const char *reason)
 	struct retired_session *retired = &p2p.retired[p2p.retired_next++ % MAXIMUM_RETIRED_SESSIONS];
 	int ask_again = p2p.joining && peer->is_host && !memcmp(peer->identifier, p2p.join_host, P2P_IDENTIFIER_SIZE);
 
-	platform_log("Internet play: %s %s: %s", peer->is_host && !peer->is_player ? "host" : "player", peer->name,
+	platform_log("Internet play: %s " HOST_LOG_PRIVATE ": %s", peer->is_host && !peer->is_player ? "host" : "player", peer->name,
 		reason);
 	/* (the invite's story: a punch that failed, or the end of it) */
 	if (is_join_host(peer))
@@ -1291,7 +1291,7 @@ int p2p_peer_offered(const unsigned char *peer_identifier, const unsigned char *
 		p2p_key_hash(public_key, peer->key_hash);
 		peer->connection = -1;
 		peer->offered_time = p2p_now();
-		platform_log("Internet play: reaching %s %s%s", offered == _p2p_offered_host ? "host" : "player", peer->name,
+		platform_log("Internet play: reaching %s " HOST_LOG_PRIVATE "%s", offered == _p2p_offered_host ? "host" : "player", peer->name,
 			webrtc->kind == _p2p_webrtc_browser ? " (a browser)" : "");
 		if (is_join_host(peer) && !p2p.join_answered)
 		{
@@ -1373,7 +1373,7 @@ static void peer_heard(struct peer *peer, unsigned long address, unsigned short 
 		peer->endpoint.address = address;
 		peer->endpoint.port = port;
 		peer->endpoint_heard_time = now;
-		platform_log("Internet play: connected to %s %s at %s", peer->is_host && !peer->is_player ? "host" : "player",
+		platform_log("Internet play: connected to %s " HOST_LOG_PRIVATE " at %s", peer->is_host && !peer->is_player ? "host" : "player",
 			peer->name, address_text(address, port, text));
 		if (peer->is_host && !peer->is_player)
 		{
@@ -2238,7 +2238,7 @@ static void datagram_send(struct peer *peer, unsigned short source_port, unsigne
 	if (!peer->datagram_sent_logged)
 	{
 		peer->datagram_sent_logged = 1;
-		platform_log("Internet play: the game's first datagram to %s %s (from port %u to its port %u)",
+		platform_log("Internet play: the game's first datagram to %s " HOST_LOG_PRIVATE " (from port %u to its port %u)",
 			peer_kind(peer), peer->name, network_short(source_port), network_short(port));
 	}
 }
@@ -2280,7 +2280,7 @@ static void datagram_received(struct peer *peer, const unsigned char *inner, int
 		if (!peer->datagram_dropped_logged)
 		{
 			peer->datagram_dropped_logged = 1;
-			platform_log("Internet play: a datagram from %s %s to port %u, which is not the game's, is dropped "
+			platform_log("Internet play: a datagram from %s " HOST_LOG_PRIVATE " to port %u, which is not the game's, is dropped "
 				"(only the first is logged)", peer_kind(peer), peer->name, network_short(get_short(inner + 3)));
 		}
 		return;
@@ -2291,7 +2291,7 @@ static void datagram_received(struct peer *peer, const unsigned char *inner, int
 		if (!peer->datagram_dropped_logged)
 		{
 			peer->datagram_dropped_logged = 1;
-			platform_log("Internet play: a datagram from %s %s is dropped: no stand-in for its port %u "
+			platform_log("Internet play: a datagram from %s " HOST_LOG_PRIVATE " is dropped: no stand-in for its port %u "
 				"(only the first is logged)", peer_kind(peer), peer->name, network_short(get_short(inner + 1)));
 		}
 		return;
@@ -2301,7 +2301,7 @@ static void datagram_received(struct peer *peer, const unsigned char *inner, int
 	if (!peer->datagram_received_logged)
 	{
 		peer->datagram_received_logged = 1;
-		platform_log("Internet play: the first datagram from %s %s's game (from its port %u to the game's port %u)",
+		platform_log("Internet play: the first datagram from %s " HOST_LOG_PRIVATE "'s game (from its port %u to the game's port %u)",
 			peer_kind(peer), peer->name, network_short(get_short(inner + 1)), network_short(get_short(inner + 3)));
 	}
 }
@@ -2677,13 +2677,13 @@ static void tunnel_received(const unsigned char *packet, int size, const struct 
 
 			if (seconds && !peer->away)
 			{
-				platform_log("Internet play: %s %s: its app went to the background; it is waited for up to %d s",
+				platform_log("Internet play: %s " HOST_LOG_PRIVATE ": its app went to the background; it is waited for up to %d s",
 					peer_kind(peer), peer->name, seconds);
 				away_notice(peer, seconds);
 			}
 			else if (!seconds && peer->away)
 			{
-				platform_log("Internet play: %s %s: its app is back", peer_kind(peer), peer->name);
+				platform_log("Internet play: %s " HOST_LOG_PRIVATE ": its app is back", peer_kind(peer), peer->name);
 				away_notice(peer, 0);
 			}
 			peer->away = seconds != 0;
@@ -2986,7 +2986,7 @@ static void update_joining(void)
 		/* (the last game's players are not this one's) */
 		memset(p2p.reaching, 0, sizeof(p2p.reaching));
 		p2p_hex(p2p.join_host, P2P_IDENTIFIER_SIZE, name);
-		platform_log("Internet play: joining %s's game", name);
+		platform_log("Internet play: joining " HOST_LOG_PRIVATE "'s game", name);
 		p2p_signal_start();
 		p2p_signal_join(p2p.join_host_hash, p2p.join_token);
 	}
@@ -3366,7 +3366,7 @@ static void publish_code(int hosting)
 	}
 	p2p_signal_code_publish(p2p.code_topic, p2p.code_record, p2p.code_record_size);
 	p2p_code_display(p2p.code, shown);
-	platform_log("Internet play: join code %s (Join Game > Direct Link > ENTER CODE)", shown);
+	platform_log("Internet play: join code " HOST_LOG_PRIVATE " (Join Game > Direct Link > ENTER CODE)", shown);
 }
 
 /* (p2p_signal.c, with the lock held) a retained record heard on the topic
@@ -3479,7 +3479,7 @@ void p2p_new_invite_if_listed(void)
 	if (!p2p.has_token || !p2p.token_listed)
 		return;
 	make_invite();
-	platform_log("Internet play: a new invite, so that the one listed lets no one in (private, or a new password): %s",
+	platform_log("Internet play: a new invite, so that the one listed lets no one in (private, or a new password): " HOST_LOG_PRIVATE,
 		p2p.invite);
 	if (p2p.hosting)
 	{
@@ -3521,7 +3521,7 @@ static void update_hosting(void)
 		p2p_signal_start();
 		p2p_signal_host(p2p.token);
 		platform_log("Internet play: hosting. Invite players with this link (it only works while this "
-			"copy of the game runs): %s", p2p.invite);
+			"copy of the game runs): " HOST_LOG_PRIVATE, p2p.invite);
 		publish_code(1);
 		p2p_code_display(p2p.code, shown);
 		posix_update_invite(p2p.invite, shown);

@@ -226,8 +226,8 @@ static int announce_request(const char *path, const char *form, int form_size, i
 	{
 		const char *fields = form ? strchr(form, '&') : NULL;
 
-		platform_log("Internet play: Delta %s%s%s -> %d %.60s", path, fields ? " ?" : "", fields ? fields + 1 : "",
-			status, status == 200 ? reply : "");
+		platform_log("Internet play: Delta %s%s" HOST_LOG_PRIVATE " -> %d %.60s", path, fields ? " ?" : "",
+			fields ? fields + 1 : "", status, status == 200 ? reply : "");
 	}
 	if (!*ok && !delta.announce_failed)
 	{

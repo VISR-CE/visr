@@ -59,13 +59,17 @@ GUEST_FILE_NAMES = {
     'map_share_files.c': r'\b(?:name|base)\b',
     'menu_files.c': r'\b(?:full|candidate)\b',
     'network_test.c': r'(?<![\w.>])name\b',
+    'p2p.c': r'\bpeer->name\b|(?<![\w.>])name\b',
+    'p2p_delta.c': r'\bfields\b',
+    'p2p_webrtc.c': r'\bconnection->name\b',
     'sdl_platform.c': r'\b(?:image|destination)\b',
 }
-# a stock map's own picture file, and a route an actor walks
+# a stock map's own picture file, a route an actor walks, and an address on a list's own server
 GUEST_OWN_NAMES = re.compile(r'\bstock_map_with_picture\b')
-GUEST_OWN_PATHS = {('actor_moving.c', 'path')}
-# the peer-to-peer code marks its names in a change of its own
-GUEST_UNCHECKED = re.compile(r'p2p\w*\.c')
+GUEST_OWN_PATHS = {('actor_moving.c', 'path'), ('p2p_delta.c', 'path')}
+# what these files fill a text with is an invite link or a join code, whatever the text is called
+INVITE_TEXT = re.compile(r'\bp2p_code_display\s*\([^,;]+,\s*([\w.>-]+)\s*\)|'
+                         r'\bsn?printf\s*\(\s*([\w.>-]+)\s*,[^;"]*"halo://join/')
 BONJOUR_NAME = re.compile(r'\bname\b|->name\b|\.name\b')
 
 
@@ -148,14 +152,28 @@ def guest_name(path, value):
     return None if found and (path.name, found.group()) in GUEST_OWN_PATHS else found
 
 
+def invite_texts(text, line):
+    """What a file fills with an invite link or a join code: a member anywhere, a variable in the function at a line."""
+    lines = text.split('\n')
+    start = next((at for at in range(line - 1, 0, -1) if lines[at - 1] == '}'), 0)
+    end = next((at for at in range(line - 1, len(lines)) if lines[at] == '}'), len(lines))
+    found = {name for names in INVITE_TEXT.findall(text) for name in names if re.search(r'\W', name)}
+    return found | {name for names in INVITE_TEXT.findall('\n'.join(lines[start:end])) for name in names if name}
+
+
 def unmarked_in_guest(path, text):
     for line, call in calls(text, GUEST_CALL):
         if DEFINITION.match(call):
             continue
+        invites = invite_texts(text, line)
         for letter, value in unmarked_values(call):
-            named = guest_name(path, value) if letter in (None, 's') else None
-            if named:
-                yield f'{path}:{line}: {named.group()}'
+            if letter not in (None, 's'):
+                continue
+            named = guest_name(path, value)
+            found = named.group() if named else next((name for name in sorted(invites) if re.search(
+                rf'(?<![\w.>]){re.escape(name)}(?![\w.])', CONDITION.sub('', STRING.sub('""', value)))), None)
+            if found:
+                yield f'{path}:{line}: {found}'
 
 
 def unmarked(path, text):
@@ -178,7 +196,6 @@ def unmarked(path, text):
 def test_names_and_codes_are_logged_as_private():
     found = [entry for folders, check in ((HOST_FOLDERS, unmarked), (GUEST_FOLDERS, unmarked_in_guest))
              for folder in folders for path in sorted((ROOT / folder).rglob('*.[mch]'))
-             if check is unmarked or not GUEST_UNCHECKED.fullmatch(path.name)
              for entry in check(path.relative_to(ROOT), path.read_text(errors='replace'))]
     assert not found, 'log these with HOST_LOG_PRIVATE (host_log_private.h):\n' + '\n'.join(found)
 
@@ -286,3 +303,31 @@ def test_the_failure_format_marks_the_systems_words(tmp_path):
 
 def test_sent_logs_are_redacted():
     source.assert_reaches('port/ios/host/host_log_send.m', 'combined_logs', 'host_log_redact(')
+
+
+@pytest.mark.parametrize('fill, name', (
+    ('p2p_code_display(p2p.code, shown);', 'shown'),
+    ('p2p_code_display(code, row->text);', 'row->text'),
+    ('snprintf(link, sizeof(link), "halo://join/%s", digits);', 'link'),
+    ('snprintf(p2p.invite, sizeof(p2p.invite), "halo://join/%s", text);', 'p2p.invite'),
+))
+def test_an_invite_or_a_join_code_is_found_by_what_fills_it(fill, name):
+    call = f'{fill} platform_log("host: %s", {name});'
+    found = list(unmarked_in_guest(Path('a.c'), call))
+    assert found in ([f'a.c:1: {name}'], [f'a.c:1: {name.split(".")[-1]}'])
+    assert not list(unmarked_in_guest(Path('a.c'), call.replace('%s", ' + name, '" HOST_LOG_PRIVATE, ' + name)))
+    assert not list(unmarked_in_guest(Path('a.c'), f'{fill} platform_log("%d rows", {name});'))
+
+
+def test_a_variable_of_another_function_is_not_the_invite():
+    fill = 'void a(void)\n{\n\tp2p_code_display(code, %s);\n}\n\nvoid b(void)\n{\n\tplatform_log("%%s", %s);\n}\n'
+    assert not list(unmarked_in_guest(Path('a.c'), fill % ('text', 'text')))
+    assert list(unmarked_in_guest(Path('a.c'), fill % ('row->text', 'row->text'))) == ['a.c:8: row->text']
+
+
+def test_the_peer_to_peer_logs_show_the_invite_and_the_code_only_when_marked():
+    path = Path('port/linux/src/p2p.c')
+    text = (ROOT / path).read_text()
+    assert not list(unmarked_in_guest(path, text))
+    found = {entry.split(': ')[1] for entry in unmarked_in_guest(path, text.replace('HOST_LOG_PRIVATE', '"%s"'))}
+    assert {'invite', 'shown', 'peer->name'} <= found
