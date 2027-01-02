@@ -239,7 +239,7 @@ HBINK __stdcall BinkOpen(const char *name, unsigned long flags)
 	if (!host_bink_open(path, &movie.information))
 	{
 		/* (a host without the decoder has said so) */
-		platform_log("Bink: the decoder could not open \"%s\"", path);
+		platform_log("Bink: the decoder could not open \"" HOST_LOG_PRIVATE "\"", path);
 		return NULL;
 	}
 	if (!movie.information.frame_rate || !movie.information.frame_rate_divisor || !movie.information.frame_count)

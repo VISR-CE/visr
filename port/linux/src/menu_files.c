@@ -80,7 +80,7 @@ static long file_add(const char *path, const unsigned char *data, unsigned long 
 
 		if (!grown || !name)
 		{
-			platform_log("menus: out of memory for %s", path);
+			platform_log("menus: out of memory for " HOST_LOG_PRIVATE, path);
 			if (grown)
 				files = grown;
 			free(name);
@@ -162,7 +162,7 @@ static void files_gather(void)
 		data = file_read(path, &size);
 		if (data)
 		{
-			platform_log("menus: %s replaces the built-in one", path);
+			platform_log("menus: " HOST_LOG_PRIVATE " replaces the built-in one", path);
 			file_add(embedded->path, data, size, 1);
 		}
 		else
@@ -193,7 +193,7 @@ static void files_gather(void)
 			data = file_read(path, &size);
 			if (data)
 			{
-				platform_log("menus: adding %s", path);
+				platform_log("menus: adding " HOST_LOG_PRIVATE, path);
 				file_add(names[name], data, size, 1);
 			}
 		}
@@ -232,7 +232,7 @@ static const unsigned char *file_data(const char *path, unsigned long *size)
 
 	if (!path_inside_folder(path))
 	{
-		platform_log("menus: %s is not a path inside the menus folder", path);
+		platform_log("menus: " HOST_LOG_PRIVATE " is not a path inside the menus folder", path);
 		return NULL;
 	}
 	index = file_find(path);
@@ -316,7 +316,7 @@ static void reader_error(struct reader *reader, const char *format, ...)
 	va_end(arguments);
 	if (!reader->failed)
 	{
-		platform_log("menus: %s:%lu: %s", reader->file,
+		platform_log("menus: " HOST_LOG_PRIVATE ":%lu: %s", reader->file,
 			(unsigned long)XML_GetCurrentLineNumber(reader->parser), message);
 	}
 	reader->failed = 1;
@@ -557,10 +557,10 @@ static const char *ids_usable(struct reader *reader, const char *name, const cha
 	if (!ids)
 		return NULL;
 	if (!list)
-		platform_log("menus: %s:%lu: %s needs the attribute it names; using the inline text", reader->file,
+		platform_log("menus: " HOST_LOG_PRIVATE ":%lu: %s needs the attribute it names; using the inline text", reader->file,
 			(unsigned long)XML_GetCurrentLineNumber(reader->parser), name);
 	else if (pipe_count(ids) != pipe_count(list))
-		platform_log("menus: %s:%lu: %s has %lu IDs for %lu entries; using the inline text", reader->file,
+		platform_log("menus: " HOST_LOG_PRIVATE ":%lu: %s has %lu IDs for %lu entries; using the inline text", reader->file,
 			(unsigned long)XML_GetCurrentLineNumber(reader->parser), name, (unsigned long)pipe_count(ids),
 			(unsigned long)pipe_count(list));
 	else
@@ -1537,7 +1537,7 @@ static int read_file(struct reader *reader, const struct menu_file *file)
 	reader->parser = XML_ParserCreate("UTF-8");
 	if (!reader->parser)
 	{
-		platform_log("menus: %s: no XML parser (out of memory)", file->path);
+		platform_log("menus: " HOST_LOG_PRIVATE ": no XML parser (out of memory)", file->path);
 		reader->failed = 1;
 		return 0;
 	}
@@ -1547,7 +1547,7 @@ static int read_file(struct reader *reader, const struct menu_file *file)
 	if (XML_Parse(reader->parser, (const char *)file->data, (int)file->size, XML_TRUE) == XML_STATUS_ERROR &&
 		!reader->failed)
 	{
-		platform_log("menus: %s:%lu:%lu: %s", file->path, (unsigned long)XML_GetCurrentLineNumber(reader->parser),
+		platform_log("menus: " HOST_LOG_PRIVATE ":%lu:%lu: %s", file->path, (unsigned long)XML_GetCurrentLineNumber(reader->parser),
 			(unsigned long)XML_GetCurrentColumnNumber(reader->parser),
 			XML_ErrorString(XML_GetErrorCode(reader->parser)));
 		reader->failed = 1;
@@ -1633,7 +1633,7 @@ long halo_menus_utf16(char const *utf8, unsigned short *out, long capacity)
 
 void halo_menus_log(char const *file, long line, char const *message, char const *detail)
 {
-	platform_log("menus: %s:%ld: %s%s%s", file ? file : "?", line, message, detail ? " " : "", detail ? detail : "");
+	platform_log("menus: " HOST_LOG_PRIVATE ":%ld: %s%s%s", file ? file : "?", line, message, detail ? " " : "", detail ? detail : "");
 }
 
 /* ---------- the player's cache of the map's pictures (halo_menus.h) */
@@ -1813,7 +1813,7 @@ int halo_menus_cache_write_png(char const *path, unsigned char const *rgba, unsi
 	free(raw);
 	free(deflated);
 	if (!ok)
-		platform_log("menus: could not write %s", full);
+		platform_log("menus: could not write " HOST_LOG_PRIVATE, full);
 	return ok;
 }
 
@@ -1849,7 +1849,7 @@ void halo_menus_art_register(void const *texture, char const *png)
 	{
 		if (art_count == MAXIMUM_ART)
 		{
-			platform_log("menus: more than %d bitmaps; %s is not drawn", MAXIMUM_ART, png);
+			platform_log("menus: more than %d bitmaps; " HOST_LOG_PRIVATE " is not drawn", MAXIMUM_ART, png);
 			return;
 		}
 		art_count++;
@@ -1909,7 +1909,7 @@ static unsigned int art_first_texture(long index, unsigned long *levels)
 			if (texture)
 				return texture;
 			if (png)
-				platform_log("menus: could not draw %s", candidate);
+				platform_log("menus: could not draw " HOST_LOG_PRIVATE, candidate);
 		}
 		path += length;
 		if (*path == '|')
@@ -1936,7 +1936,7 @@ unsigned int menu_art_texture(unsigned long data, unsigned long *levels)
 		art[index].texture = art_first_texture(index, &art[index].levels);
 		if (!art[index].texture)
 		{
-			platform_log("menus: could not draw %s", art[index].png);
+			platform_log("menus: could not draw " HOST_LOG_PRIVATE, art[index].png);
 			art[index].failed = 1;
 			return 0;
 		}

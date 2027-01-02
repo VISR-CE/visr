@@ -1475,7 +1475,7 @@ static void download_file_close(
 		return;
 	if (globals->kept_part[0] && csstrcasecmp(globals->kept_part, file->part_path))
 	{
-		error(_error_silent, "map sharing: deleted %s (another download stopped since)", globals->kept_part);
+		error(_error_silent, "map sharing: deleted " HOST_LOG_PRIVATE " (another download stopped since)", globals->kept_part);
 		DeleteFileA(globals->kept_part);
 	}
 	csstrncpy(globals->kept_part, file->part_path, sizeof(globals->kept_part) - 1);
@@ -1550,10 +1550,10 @@ static void part_files_clean(
 	{
 		if (!DeleteFileA(path))
 		{
-			error(_error_silent, "map sharing: could not delete %s", path);
+			error(_error_silent, "map sharing: could not delete " HOST_LOG_PRIVATE, path);
 			return;
 		}
-		error(_error_silent, "map sharing: deleted %s (a download stopped %ld days ago)", path,
+		error(_error_silent, "map sharing: deleted " HOST_LOG_PRIVATE " (a download stopped %ld days ago)", path,
 			(long)(age / (24 * 60 * 60)));
 	}
 }
@@ -1615,7 +1615,7 @@ static void download_fail(
 	struct download *download = &map_share_globals.download;
 	char message[512];
 
-	error(_error_silent, "map sharing: the download of %s failed: %s", download->level_name, reason);
+	error(_error_silent, "map sharing: the download of " HOST_LOG_PRIVATE " failed: %s", download->level_name, reason);
 	snprintf(message, sizeof(message), "%s\r\n\r\n%s", download->message, reason);
 	download_report(_progress_failed);
 	download_end(FALSE);
@@ -1727,7 +1727,7 @@ boolean map_share_download_begin(
 	download->wanted = wanted;
 	download->asked_at = system_milliseconds();
 	download->progress_at = download->asked_at;
-	error(_error_silent, "map sharing: asking the host for %s (files 0x%X)", level_name, (unsigned)wanted);
+	error(_error_silent, "map sharing: asking the host for " HOST_LOG_PRIVATE " (files 0x%X)", level_name, (unsigned)wanted);
 	download_ask();
 	return TRUE;
 }
@@ -1916,7 +1916,7 @@ static void download_offered(
 	download->state = _download_transferring;
 	download->progress_at = system_milliseconds();
 	download->offered_at = download->progress_at;
-	error(_error_silent, "map sharing: downloading %s, %d files, %lu bytes", download->level_name,
+	error(_error_silent, "map sharing: downloading " HOST_LOG_PRIVATE ", %d files, %lu bytes", download->level_name,
 		(int)download->file_count, download->total_bytes);
 }
 
@@ -2114,7 +2114,7 @@ static void download_unfinish(
 		if (!download->files[index].placed)
 			continue;
 		download->files[index].placed = FALSE;
-		error(_error_silent, "map sharing: deleted %s (the download cannot be played)",
+		error(_error_silent, "map sharing: deleted " HOST_LOG_PRIVATE " (the download cannot be played)",
 			download->files[index].final_path);
 		DeleteFileA(download->files[index].final_path);
 	}
@@ -2157,16 +2157,16 @@ static void download_place_free(
 			continue;
 		if (MoveFileA(file->final_path, path))
 		{
-			error(_error_silent, "map sharing: %s is not Custom Edition's: moved aside as %s", file->final_path, path);
+			error(_error_silent, "map sharing: " HOST_LOG_PRIVATE " is not Custom Edition's: moved aside as " HOST_LOG_PRIVATE, file->final_path, path);
 		}
 		else
 		{
-			error(_error_silent, "map sharing: %s is not Custom Edition's: could not be moved aside as %s",
+			error(_error_silent, "map sharing: " HOST_LOG_PRIVATE " is not Custom Edition's: could not be moved aside as " HOST_LOG_PRIVATE,
 				file->final_path, path);
 		}
 		return;
 	}
-	error(_error_silent, "map sharing: %s is not Custom Edition's: no name is free to move it aside", file->final_path);
+	error(_error_silent, "map sharing: " HOST_LOG_PRIVATE " is not Custom Edition's: no name is free to move it aside", file->final_path);
 }
 
 /* the download's files, all had: closed, renamed, the map checked (each
@@ -2204,7 +2204,7 @@ static void download_finish(
 		if (file->kind != _map_share_file_map && !download_place_held(file) &&
 			GetFileAttributesA(file->final_path) != (unsigned long)-1 && map_share_path_in_use(file->final_path))
 		{
-			error(_error_silent, "map sharing: %s is in use: not moved aside", file->final_path);
+			error(_error_silent, "map sharing: " HOST_LOG_PRIVATE " is in use: not moved aside", file->final_path);
 			download_fail("The downloaded map could not be put in custom_maps (a file of its name is there).");
 			return;
 		}
@@ -2215,7 +2215,7 @@ static void download_finish(
 
 		if (download_place_held(file))
 		{
-			error(_error_silent, "map sharing: %s came during the download, and is kept", file->final_path);
+			error(_error_silent, "map sharing: " HOST_LOG_PRIVATE " came during the download, and is kept", file->final_path);
 			DeleteFileA(file->part_path);
 			if (!csstrcasecmp(map_share_globals.kept_part, file->part_path))
 				map_share_globals.kept_part[0] = 0;
@@ -2250,7 +2250,7 @@ static void download_finish(
 		host_astc_map_arrived(download->files[index].final_path);
 	}
 #endif
-	error(_error_silent, "map sharing: downloaded %s (%lu bytes)", download->level_name, download->done_bytes);
+	error(_error_silent, "map sharing: downloaded " HOST_LOG_PRIVATE " (%lu bytes)", download->level_name, download->done_bytes);
 	download_report(_progress_done);
 	/* (sent on to the others from here, without hashing them again) */
 	for (index = 0; index < download->file_count; index++)
@@ -3222,7 +3222,7 @@ static void download_update(
 	/* (the game left, or its map changed) */
 	if (!game || csstrcmp(game->map.name, download->level_name))
 	{
-		error(_error_silent, "map sharing: the download of %s stopped: the game is on another map now",
+		error(_error_silent, "map sharing: the download of " HOST_LOG_PRIVATE " stopped: the game is on another map now",
 			download->level_name);
 		download_end(FALSE);
 		return;
@@ -3263,7 +3263,7 @@ static void download_update(
 			free(piece_hashes);
 			if (file->stream)
 			{
-				error(_error_silent, "map sharing: took up %s where it was (%ld of %ld pieces)", file->part_path,
+				error(_error_silent, "map sharing: took up " HOST_LOG_PRIVATE " where it was (%ld of %ld pieces)", file->part_path,
 					file->have_count, file->piece_count);
 				file->state = _file_transferring;
 			}
@@ -3411,7 +3411,7 @@ static void host_offer(
 	}
 	machine->offered = TRUE;
 	machine->asked = FALSE;
-	error(_error_silent, "map sharing: offered machine #%ld %s (%d files)%s", machine_index,
+	error(_error_silent, "map sharing: offered machine #%ld " HOST_LOG_PRIVATE " (%d files)%s", machine_index,
 		machine->request.level_name, (int)count, result == _offer_ok ? "" :
 		result == _offer_off ? ": not shared (network.map_share)" : ": unavailable");
 }
@@ -3545,7 +3545,7 @@ static void host_request(
 		use to it, so none is offered) */
 		if (machine->catalog_files[machine->file_count] == NONE)
 		{
-			error(_error_silent, "map sharing: machine #%ld asks for %s, whose %s%s this machine does not send",
+			error(_error_silent, "map sharing: machine #%ld asks for " HOST_LOG_PRIVATE ", whose %s%s this machine does not send",
 				machine_index, request->level_name, kind == _map_share_file_map ? "map" :
 				resource_map_type_describe((enum resource_map_type)kind), kind == _map_share_file_map ? "" : ".map");
 			machine->file_count = 0;
@@ -3562,7 +3562,7 @@ static void host_request(
 	}
 	machine->asked = TRUE;
 	machine->downloading = TRUE;
-	error(_error_silent, "map sharing: machine #%ld asks for %s (files 0x%X)", machine_index, request->level_name,
+	error(_error_silent, "map sharing: machine #%ld asks for " HOST_LOG_PRIVATE " (files 0x%X)", machine_index, request->level_name,
 		(unsigned)request->wanted);
 }
 
@@ -3639,7 +3639,7 @@ static void host_update(
 				if (machine->file_kinds[file_index] == _map_share_file_map &&
 					(!game || map_share_hash_version(file->hash) != (unsigned long)game->map.version))
 				{
-					error(_error_silent, "map sharing: %s is not the game's version of its map (%08lx): not shared",
+					error(_error_silent, "map sharing: " HOST_LOG_PRIVATE " is not the game's version of its map (%08lx): not shared",
 						file->path, game ? (unsigned long)game->map.version : 0UL);
 					failed = TRUE;
 				}
@@ -3686,7 +3686,7 @@ static void host_progress(
 	machine->downloaded = progress->state == _progress_done;
 	if (progress->state != _progress_downloading)
 	{
-		error(_error_silent, "map sharing: machine #%ld %s %s", machine_index,
+		error(_error_silent, "map sharing: machine #%ld %s " HOST_LOG_PRIVATE, machine_index,
 			progress->state == _progress_done ? "downloaded" : "could not download", machine->request.level_name);
 	}
 }

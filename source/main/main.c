@@ -1057,7 +1057,7 @@ void main_won_map_to_level(
 		main_next_mission.refusals++;
 		csstrncpy(main_next_mission.refused_name, map_name, sizeof(main_next_mission.refused_name) - 1);
 		main_next_mission.refused_name[sizeof(main_next_mission.refused_name) - 1] = 0;
-		error(_error_silent, "a script's map_name \"%s\" was ignored: %s", main_next_mission.refused_name, reason);
+		error(_error_silent, "a script's map_name \"" HOST_LOG_PRIVATE "\" was ignored: %s", main_next_mission.refused_name, reason);
 		return;
 	}
 	csstrcpy(main_next_mission.level_name, level_name);

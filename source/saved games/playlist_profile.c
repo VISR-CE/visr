@@ -585,7 +585,7 @@ static void playlist_profile_create_default_profiles_on_disk(
 			{
 				error(
 					_error_silent,
-					"failed to create default playlist profile file '%s' on disk",
+					"failed to create default playlist profile file '" HOST_LOG_PRIVATE "' on disk",
 					path);
 			}
 		}

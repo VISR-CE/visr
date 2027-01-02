@@ -588,10 +588,10 @@ enum map_share_policy_verdict map_share_file_judge(
 	verdict = map_share_policy_judge(kind, name, (uint32_t)map_share_name_base_length(name), header,
 		(uint32_t)MAX(header_bytes, 0), (uint32_t)size, content, (int32_t)campaign);
 	if (!map_share_policy_may_hash(verdict) || (content && campaign >= 0 && !map_share_policy_may_send(verdict)))
-		error(_error_silent, "map sharing: %s is not sent to other players: %s", path, map_share_policy_describe(verdict));
+		error(_error_silent, "map sharing: " HOST_LOG_PRIVATE " is not sent to other players: %s", path, map_share_policy_describe(verdict));
 	else if (content && campaign < 0)
 	{
-		error(_error_silent, "map sharing: %s is not sent to other players: a singleplayer map whose tags cannot be read",
+		error(_error_silent, "map sharing: " HOST_LOG_PRIVATE " is not sent to other players: a singleplayer map whose tags cannot be read",
 			path);
 	}
 	return verdict;
@@ -1183,7 +1183,7 @@ static void naming_finish(
 	naming_remember(naming_key(naming->folder, naming->name));
 	if (job->failed)
 	{
-		error(_error_silent, "map sharing: '%s' could not be read to give it its name back", path);
+		error(_error_silent, "map sharing: '" HOST_LOG_PRIVATE "' could not be read to give it its name back", path);
 		return;
 	}
 	map_share_hash_digits(job->hash, digits);
@@ -1196,7 +1196,7 @@ static void naming_finish(
 		return;
 	if (!rename_beside(naming->folder, naming->name, base, ".map"))
 	{
-		error(_error_silent, "map sharing: '%s' was not renamed %s.map (that file exists, or this one is in use)",
+		error(_error_silent, "map sharing: '" HOST_LOG_PRIVATE "' was not renamed " HOST_LOG_PRIVATE ".map (that file exists, or this one is in use)",
 			path, base);
 		return;
 	}
@@ -1204,7 +1204,7 @@ static void naming_finish(
 	rename_beside(naming->folder, naming->name, base, ".txt");
 	csprintf(path, "%s%s.map", naming->folder, base);
 	map_share_map_hash_remember(path, job->hash);
-	error(_error_silent, "map sharing: %s.map has its name back, %s.map", naming->name, base);
+	error(_error_silent, "map sharing: " HOST_LOG_PRIVATE ".map has its name back, " HOST_LOG_PRIVATE ".map", naming->name, base);
 	custom_edition_maps_look_again();
 }
 
@@ -1246,7 +1246,7 @@ void map_share_level_name_choose(
 	csprintf(level_name, "%s%.*s", CUSTOM_EDITION_LEVEL_NAME_PREFIX, (int)length, name);
 	csstrncpy(globals->chosen_level, level_name, sizeof(globals->chosen_level) - 1);
 	globals->chosen_version = map_share_hash_version(hash);
-	error(_error_silent, "map sharing: the game's map is %s (%s, version %08lx)", level_name, path,
+	error(_error_silent, "map sharing: the game's map is " HOST_LOG_PRIVATE " (" HOST_LOG_PRIVATE ", version %08lx)", level_name, path,
 		globals->chosen_version);
 }
 

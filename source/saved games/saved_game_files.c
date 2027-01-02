@@ -1603,7 +1603,7 @@ static long create_enumerated_saved_game_file_locked(
 					}
 					else
 					{
-						error(_error_silent, "failed to create empty saved game file '%s'", file.path);
+						error(_error_silent, "failed to create empty saved game file '" HOST_LOG_PRIVATE "'", file.path);
 					}
 				}
 
@@ -2072,12 +2072,12 @@ static void enumerate_memory_units(
 											}
 											else
 											{
-												error(_error_silent, "checksum validation failed for '%s'", file.path);
+												error(_error_silent, "checksum validation failed for '" HOST_LOG_PRIVATE "'", file.path);
 												crc_new(&old_style_crc);
 												crc_checksum_buffer(&old_style_crc, block, checksum_data_size);
 												if (!csmemcmp(&old_style_crc, block+checksum_data_size, sizeof(old_style_crc)))
 												{
-													error(_error_silent, "checksum validation matched old-style crc; updating saved game file '%s'", file.path);
+													error(_error_silent, "checksum validation matched old-style crc; updating saved game file '" HOST_LOG_PRIVATE "'", file.path);
 													csmemcpy(block+checksum_data_size, &checksum, sizeof(checksum));
 													/* port: replaced whole, not written into the open file */
 													if (saved_game_persist_replace_file(file.path, block, sizeof(block)))
@@ -2468,7 +2468,7 @@ static short enumerate_default_playlist_profiles(
 						}
 						else
 						{
-							error(_error_silent, "checksum validation failed for '%s'", entry.path);
+							error(_error_silent, "checksum validation failed for '" HOST_LOG_PRIVATE "'", entry.path);
 						}
 					}
 					else
@@ -2488,7 +2488,7 @@ static short enumerate_default_playlist_profiles(
 
 				if (!enumerate_saved_game_file(&entry))
 				{
-					error(_error_silent, "failed to enumerate default playlist file '%s'", path);
+					error(_error_silent, "failed to enumerate default playlist file '" HOST_LOG_PRIVATE "'", path);
 					break;
 				}
 			}
@@ -2545,7 +2545,7 @@ static short enumerate_default_player_profiles(
 						}
 						else
 						{
-							error(_error_silent, "checksum validation failed for '%s'", entry.path);
+							error(_error_silent, "checksum validation failed for '" HOST_LOG_PRIVATE "'", entry.path);
 						}
 					}
 					else
@@ -2565,7 +2565,7 @@ static short enumerate_default_player_profiles(
 
 				if (!enumerate_saved_game_file(&entry))
 				{
-					error(_error_silent, "failed to enumerate default player profile file '%s'", path);
+					error(_error_silent, "failed to enumerate default player profile file '" HOST_LOG_PRIVATE "'", path);
 					break;
 				}
 			}

@@ -487,7 +487,7 @@ int load_symbol_table(
 	map_file = fopen(filename, "r");
 	if (!map_file)
 	{
-		error(_error_silent, "Couldn't read map file '%s'", filename);
+		error(_error_silent, "Couldn't read map file '" HOST_LOG_PRIVATE "'", filename);
 		goto finished;
 	}
 

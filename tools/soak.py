@@ -51,6 +51,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "perf_compare"))
 import consolewin  # noqa: E402
 import guest_symbolicate  # noqa: E402
+import host_log  # noqa: E402
 import mac_run  # noqa: E402
 
 TICKS = consolewin.TICKS_PER_SECOND
@@ -348,7 +349,7 @@ ROUTE_LINE = re.compile(r"debug\.input_replay: route segment (\d+) tick \d+ at (
 
 def read_logs(out):
     """the text of each of the game's logs in a result folder; they repeat lines, so each is judged alone"""
-    return [(out / name).read_text(errors="replace") for name in GAME_LOGS if (out / name).is_file()]
+    return [host_log.unmarked((out / name).read_text(errors="replace")) for name in GAME_LOGS if (out / name).is_file()]
 
 
 def route_moves(log, level):

@@ -550,8 +550,8 @@ static void volume_dump(const char *key)
 		}
 		_mkdir("d:\\map-volumes");
 		written = photo_volume_write(path,key,bsp_index,bounds,plane_count,planes,node_count,nodes);
-		error(_error_silent, written ? "photo mode: wrote the map volume (%d planes, %d nodes) to %s" :
-			"photo mode: could not write the map volume (%d planes, %d nodes) to %s", plane_count, node_count, host_path);
+		error(_error_silent, written ? "photo mode: wrote the map volume (%d planes, %d nodes) to " HOST_LOG_PRIVATE :
+			"photo mode: could not write the map volume (%d planes, %d nodes) to " HOST_LOG_PRIVATE, plane_count, node_count, host_path);
 	}
 	free(planes); free(nodes);
 }
@@ -587,12 +587,12 @@ static int landmark_action(struct flying_camera *camera)
 		const char *why = index == PHOTO_LANDMARK_FOREIGN ? "it is not this map's landmark file; move it aside to start a new one" :
 			index == PHOTO_LANDMARK_FULL ? "it already holds the most landmarks a file takes; start a new one" :
 			index == PHOTO_LANDMARK_UNWRITABLE ? "it cannot be written" : "the point or the map key is not valid";
-		error(_error_silent, "photo mode: landmark not recorded in %s: %s", host_path, why);
+		error(_error_silent, "photo mode: landmark not recorded in " HOST_LOG_PRIVATE ": %s", host_path, why);
 		return 0;
 	}
 	landmark_count = index;
 	volume_dump(key);
-	error(_error_silent, "photo mode: landmark %d at (%.4f, %.4f, %.4f) appended to %s",index,point[0],point[1],point[2],host_path);
+	error(_error_silent, "photo mode: landmark %d at (%.4f, %.4f, %.4f) appended to " HOST_LOG_PRIVATE,index,point[0],point[1],point[2],host_path);
 	return 1;
 }
 
@@ -627,15 +627,15 @@ static int file_action(int action, struct flying_camera *camera)
 		strftime(stamp,sizeof(stamp),"%Y%m%d-%H%M%S",localtime(&now));
 		if (!photo_fragment_backup(path,key,stamp))
 		{
-			error(_error_silent, "photo mode: cannot back up the framing at %s; save refused", host_path);
+			error(_error_silent, "photo mode: cannot back up the framing at " HOST_LOG_PRIVATE "; save refused", host_path);
 			show_notice(PHOTO_NOTICE_BACKUP_FAILED); return 0;
 		}
 		/* a first save over a bundled framing continues its revision, so the menu picture is remade */
 		{ struct photo_shot bundled; if (photo_framing_lookup(NULL,bundle_path,key,&bundled,&revision) != PHOTO_FRAMING_BUNDLED) revision = 0; }
-		if (!photo_fragment_write_from(path,key,&shot,revision)) { error(_error_silent, "photo mode: fragment save failed: %s", host_path); return 0; }
+		if (!photo_fragment_write_from(path,key,&shot,revision)) { error(_error_silent, "photo mode: fragment save failed: " HOST_LOG_PRIVATE, host_path); return 0; }
 		director_save_camera();
 		FILE *written = fopen(camera_path,"r");
-		error(_error_silent, "photo mode: saved framing %s; camera.txt %s %s", host_path, written ? "written" : "MISSING", host_camera_path);
+		error(_error_silent, "photo mode: saved framing " HOST_LOG_PRIVATE "; camera.txt %s " HOST_LOG_PRIVATE, host_path, written ? "written" : "MISSING", host_camera_path);
 		if (written) fclose(written);
 		return 1;
 	}
@@ -649,7 +649,7 @@ static int file_action(int action, struct flying_camera *camera)
 		shot.has_mp=0; shot.moved_vehicle_count=0;
 		/* Debug-only: J loads framings/<map>.solved.json, the candidate a tool wrote beside the active framing. Tools never
 		write the active <map>.json; choosing a candidate is J, then the save key. */
-		if (action == PHOTO_LOAD_CANDIDATE && !exists) { error(_error_silent, "photo mode: no solved framing %s", host_path); return 0; }
+		if (action == PHOTO_LOAD_CANDIDATE && !exists) { error(_error_silent, "photo mode: no solved framing " HOST_LOG_PRIVATE, host_path); return 0; }
 		/* a damaged fragment, or one outside the map, is skipped (and reported) for the bundled framing */
 		source = photo_framing_lookup_checked(path,action == PHOTO_LOAD_CANDIDATE ? NULL : bundle_path,key,&shot,&revision,framing_inside,&previous_bsp);
 		/* A scripted capture uses only the map's own framing, never the last camera.txt. */
@@ -657,7 +657,7 @@ static int file_action(int action, struct flying_camera *camera)
 		if (!(source != PHOTO_FRAMING_NONE || (!exists && photo_camera_read(camera_path,&shot))) ||
 			shot.bsp >= global_scenario->structure_bsp_references.count || shot.bsp > 32767)
 		{
-			error(_error_silent, "photo mode: invalid framing or BSP index; load refused (%s)", exists || source != PHOTO_FRAMING_NONE ? host_path : host_camera_path); return 0;
+			error(_error_silent, "photo mode: invalid framing or BSP index; load refused (" HOST_LOG_PRIVATE ")", exists || source != PHOTO_FRAMING_NONE ? host_path : host_camera_path); return 0;
 		}
 		if (shot.bsp != global_structure_bsp_index_get() && !scenario_switch_structure_bsp((short)shot.bsp))
 		{ error(_error_silent, "photo mode: BSP switch failed; load refused"); return 0; }
@@ -958,14 +958,14 @@ static int auto_camera(struct flying_camera *camera)
 		f = auto_near_fraction(&candidates[i]);
 		fractions[valid_count] = f;
 		valid[valid_count++] = i;
-		error(_error_silent, "photo capture: %s auto candidate %d (%s) at (%.2f,%.2f,%.2f) near %.2f %s", map, i, candidates[i].what,
+		error(_error_silent, "photo capture: " HOST_LOG_PRIVATE " auto candidate %d (%s) at (%.2f,%.2f,%.2f) near %.2f %s", map, i, candidates[i].what,
 			candidates[i].position[0], candidates[i].position[1], candidates[i].position[2], f,
 			map_pictures_view_blocked(f) ? "rejected" : "accepted");
 	}
 	chosen = map_pictures_pick_view(fractions, valid_count, &all_rejected);
 	if (chosen < 0) return 0;
 	if (all_rejected)
-		error(_error_silent, "photo capture: %s every auto candidate was blocked; keeping the least blocked, %d (near %.2f)", map, valid[chosen], fractions[chosen]);
+		error(_error_silent, "photo capture: " HOST_LOG_PRIVATE " every auto candidate was blocked; keeping the least blocked, %d (near %.2f)", map, valid[chosen], fractions[chosen]);
 	{
 		const struct auto_candidate *pick = &candidates[valid[chosen]];
 		real_vector3d v;

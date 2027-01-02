@@ -411,7 +411,7 @@ boolean file_create(
 	{
 		struct file_reference_info *error_info = file_reference_get_info(file);
 
-		error(_error_silent, "%s('%s') error 0x%08x", "file_create",
+		error(_error_silent, "%s('" HOST_LOG_PRIVATE "') error 0x%08x", "file_create",
 			error_info->path, GetLastError());
 		SetLastError(0);
 	}
@@ -444,7 +444,7 @@ boolean file_delete(
 	{
 		struct file_reference_info *error_info = file_reference_get_info(file);
 
-		error(_error_silent, "%s('%s') error 0x%08x", "file_delete",
+		error(_error_silent, "%s('" HOST_LOG_PRIVATE "') error 0x%08x", "file_delete",
 			error_info->path, GetLastError());
 		SetLastError(0);
 	}
@@ -546,7 +546,7 @@ boolean file_get_last_modification_date(
 	{
 		struct file_reference_info *error_info = file_reference_get_info(file);
 
-		error(_error_silent, "%s('%s') error 0x%08x", "file_get_last_modification_date",
+		error(_error_silent, "%s('" HOST_LOG_PRIVATE "') error 0x%08x", "file_get_last_modification_date",
 			error_info->path, GetLastError());
 		SetLastError(0);
 	}
@@ -749,7 +749,7 @@ boolean file_close(
 	{
 		struct file_reference_info *error_info = file_reference_get_info(file);
 
-		error(_error_silent, "%s('%s') error 0x%08x", "file_close",
+		error(_error_silent, "%s('" HOST_LOG_PRIVATE "') error 0x%08x", "file_close",
 			error_info->path, GetLastError());
 		SetLastError(0);
 	}
@@ -769,7 +769,7 @@ unsigned long file_get_position(
 		struct file_reference_info const *info =
 			file_reference_get_const_info(file);
 
-		error(_error_silent, "%s('%s') error 0x%08x", "file_get_position",
+		error(_error_silent, "%s('" HOST_LOG_PRIVATE "') error 0x%08x", "file_get_position",
 			info->path, GetLastError());
 		SetLastError(0);
 	}
@@ -791,7 +791,7 @@ boolean file_set_position(
 		struct file_reference_info const *error_info =
 			file_reference_get_const_info(file);
 
-		error(_error_silent, "%s('%s') error 0x%08x", "file_set_position",
+		error(_error_silent, "%s('" HOST_LOG_PRIVATE "') error 0x%08x", "file_set_position",
 			error_info->path, GetLastError());
 		SetLastError(0);
 	}
@@ -811,7 +811,7 @@ unsigned long file_get_eof(
 		struct file_reference_info const *info =
 			file_reference_get_const_info(file);
 
-		error(_error_silent, "%s('%s') error 0x%08x", "file_get_eof",
+		error(_error_silent, "%s('" HOST_LOG_PRIVATE "') error 0x%08x", "file_get_eof",
 			info->path, GetLastError());
 		SetLastError(0);
 	}
@@ -837,7 +837,7 @@ boolean file_set_eof(
 
 		result = FALSE;
 		error_info = file_reference_get_const_info(file);
-		error(_error_silent, "%s('%s') error 0x%08x", "file_set_eof",
+		error(_error_silent, "%s('" HOST_LOG_PRIVATE "') error 0x%08x", "file_set_eof",
 			error_info->path, GetLastError());
 		SetLastError(0);
 	}
@@ -936,7 +936,7 @@ static void file_error(
 		file_reference_get_const_info(file);
 	unsigned long error_code = GetLastError();
 
-	error(_error_silent, "%s('%s') error 0x%08x", function_name,
+	error(_error_silent, "%s('" HOST_LOG_PRIVATE "') error 0x%08x", function_name,
 		info->path, error_code);
 	SetLastError(0);
 

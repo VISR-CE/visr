@@ -758,7 +758,7 @@ static void network_test_log_devices(
 		long object_index = object_index_from_name_index(name_index);
 
 		if (object_index != NONE && TEST_FLAG(_object_mask_device, object_get(object_index)->object.type))
-			platform_log("network test: device tick %ld name %.32s position %.3f power %.3f",
+			platform_log("network test: device tick %ld name " HOST_LOG_PRIVATE_OPEN "%.32s" HOST_LOG_PRIVATE_CLOSE " position %.3f power %.3f",
 				game_time_get(), name->name, device_get_position(object_index), device_get_power(object_index));
 	}
 }
@@ -796,7 +796,7 @@ static void network_test_log_players(
 			for (index = 0; index < 12 && player->name[index]; index++)
 				name[index] = player->name[index] >= 32 && player->name[index] < 127 ? (char)player->name[index] : '?';
 			name[index] = 0;
-			platform_log("network test: player %ld is named %s", absolute_index, name);
+			platform_log("network test: player %ld is named " HOST_LOG_PRIVATE, absolute_index, name);
 		}
 	}
 	data_iterator_new(&iterator, player_data);
@@ -1432,7 +1432,7 @@ static void network_test_browse_observe(void)
 	{
 		const struct p2p_listing *game = &games[index];
 
-		platform_log("network test: browser game source=%s name=%s region=%s players=%u/%u version=%d dedicated=%u",
+		platform_log("network test: browser game source=%s name=" HOST_LOG_PRIVATE " region=%s players=%u/%u version=%d dedicated=%u",
 			game->from_master ? "master" : game->from_delta ? "delta" : "broker", game->name,
 			game->region, (unsigned)game->player_count, (unsigned)game->maximum_player_count,
 			(int)game->network_version, (unsigned)game->dedicated);
@@ -1686,7 +1686,7 @@ void network_test_update(
 		if (index < count && p2p_join_invite(games[index].invite))
 		{
 			p2p_lobby_browse(FALSE);
-			platform_log("network test: joining %s's game (%s, %u/%u players, %s) from the server browser",
+			platform_log("network test: joining " HOST_LOG_PRIVATE "'s game (" HOST_LOG_PRIVATE ", %u/%u players, %s) from the server browser",
 				games[index].name, games[index].map, (unsigned)games[index].player_count,
 				(unsigned)games[index].maximum_player_count, games[index].from_master ? "master-listed" : "broker");
 			network_test.mode = _network_test_join;
@@ -1709,7 +1709,7 @@ void network_test_update(
 			main_set_multiplayer_map_name(network_test.map_name);
 			network_test_pin_random_numbers();
 			player_ui_fast_setup_network_server();
-			platform_log("network test: hosting %s", network_test.map_name);
+			platform_log("network test: hosting " HOST_LOG_PRIVATE, network_test.map_name);
 			/* (in the server browser, as Create Game > Internet's PUBLIC) */
 			if (network_test.public_game)
 				p2p_set_hosting_public(TRUE);
@@ -1737,7 +1737,7 @@ void network_test_update(
 					extern boolean ui_widget_port_cooperative_level_choose(char const *map_name, short difficulty);
 
 					if (!ui_widget_port_cooperative_level_choose(path, _game_difficulty_level_normal))
-						platform_log("network test: %s is not a campaign level, for co-op", path);
+						platform_log("network test: " HOST_LOG_PRIVATE " is not a campaign level, for co-op", path);
 					platform_log("network test: game %d, co-op", network_test.variant_index + 1);
 				}
 				else
@@ -1745,7 +1745,7 @@ void network_test_update(
 					network_game_server_change_map_name(global_network_game_server_get(), path);
 					/* the variant, as picking the game settings does */
 					variant = *game_engine_get_variant_by_name(&variant, variant_name);
-					platform_log("network test: game %d, %s", network_test.variant_index + 1, variant_name);
+					platform_log("network test: game %d, " HOST_LOG_PRIVATE, network_test.variant_index + 1, variant_name);
 					/* debug.network_test_score: a short game, to test the next */
 					if (network_test.score_to_win > 0)
 						variant.universal_variant.score_to_win = network_test.score_to_win;

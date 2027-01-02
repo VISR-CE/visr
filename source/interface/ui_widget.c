@@ -5848,7 +5848,7 @@ void display_scenario_help(
 			widget_name = "ui\\shell\\solo_game\\player_help\\player_help_screen_d40";
 		else
 		{
-			error(_error_silent, "can't display scenario help; unknown scenario is active '%s'", scenario_name);
+			error(_error_silent, "can't display scenario help; unknown scenario is active '" HOST_LOG_PRIVATE "'", scenario_name);
 
 			return;
 		}

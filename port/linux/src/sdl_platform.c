@@ -506,7 +506,7 @@ BOOL platform_offer_game_data(const char *destination)
 			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Halo", explanation, NULL);
 			exit(EXIT_SUCCESS);
 		}
-		platform_log("extracting the maps folder from %s to %s", image, destination);
+		platform_log("extracting the maps folder from " HOST_LOG_PRIVATE " to " HOST_LOG_PRIVATE, image, destination);
 		if (data_extract(image, destination, error, sizeof(error)))
 		{
 			platform_log("extracted the maps folder");
@@ -1465,7 +1465,7 @@ static void platform_link_consent(void)
 		if (size && strcmp(invite, told))
 		{
 			snprintf(told, sizeof(told), "%s", invite);
-			platform_log("link: %s opened with internet play off in a network game; asked after it", invite);
+			platform_log("link: " HOST_LOG_PRIVATE " opened with internet play off in a network game; asked after it", invite);
 			console_notice("Invite received: VISR will ask about it after this game");
 		}
 		return;
@@ -1484,7 +1484,7 @@ static void platform_link_consent(void)
 	if (!size)
 		return;
 	invite[size] = 0;
-	platform_log("link: %s opened with internet play off", invite);
+	platform_log("link: " HOST_LOG_PRIVATE " opened with internet play off", invite);
 	/* (the player is told here what internet play reaches: the first
 	internet screen's question, network.online_ask, is not owed after it) */
 	if (config_boolean("network.online_ask"))
@@ -1503,7 +1503,7 @@ static void platform_link_consent(void)
 	if (!p2p_running())
 	{
 		/* (p2p_initialize logged why: its socket, most often) */
-		platform_log("link: internet play did not start; %s is dropped", invite);
+		platform_log("link: internet play did not start; " HOST_LOG_PRIVATE " is dropped", invite);
 		console_notice("Internet play could not start, so VISR cannot join the invite");
 		return;
 	}

@@ -564,7 +564,7 @@ static boolean game_state_header_valid(
 	/* port: why a saved game is not loaded, for the log */
 	if (!valid)
 	{
-		error(_error_silent, "the saved game is not taken: its header is of map '%s' (this is '%s'), allocations %08lx (%08lx), %d players (%d), map checksum %08lx (%08lx)",
+		error(_error_silent, "the saved game is not taken: its header is of map '" HOST_LOG_PRIVATE "' (this is '%s'), allocations %08lx (%08lx), %d players (%d), map checksum %08lx (%08lx)",
 			header->map_name, tag_get_name(global_scenario_index),
 			(unsigned long)header->allocation_size_checksum, (unsigned long)game_state_globals.allocation_size_checksum,
 			header->player_count, player_spawn_count,
@@ -1006,7 +1006,7 @@ void game_state_check_data_arrays(
 		if (allocation->good_time == NONE || allocation->reported)
 			continue;
 		allocation->reported = TRUE;
-		platform_log("game state: %.31s went wrong between ticks %ld and %ld of %.255s: signature %08lx, %s, "
+		platform_log("game state: %.31s went wrong between ticks %ld and %ld of " HOST_LOG_PRIVATE_OPEN "%.255s" HOST_LOG_PRIVATE_CLOSE ": signature %08lx, %s, "
 			"next identifier %04x, count %d (%d used, first free %d) of %d; last rewritten by %s at tick %ld",
 			data->name, allocation->good_time, now, game_state_globals.header->map_name,
 			(unsigned long)data->signature, data->valid ? "valid" : "not valid",

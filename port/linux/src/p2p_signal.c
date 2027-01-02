@@ -1858,7 +1858,7 @@ static void brokers_list(char *text, size_t size)
 	file = config_file_read(path, &file_size);
 	if (!file)
 	{
-		platform_log("Internet play: the brokers' file %s cannot be read (network.brokers_file)", path);
+		platform_log("Internet play: the brokers' file " HOST_LOG_PRIVATE " cannot be read (network.brokers_file)", path);
 		return;
 	}
 	for (index = 0; index < file_size && length + 1 < size; index++)

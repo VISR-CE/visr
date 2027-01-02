@@ -4879,7 +4879,7 @@ static void shader_replay(const char *directory)
 
 	if (!listing)
 	{
-		platform_log("shader replay: cannot open %s", directory);
+		platform_log("shader replay: cannot open " HOST_LOG_PRIVATE, directory);
 		return;
 	}
 	snprintf(output, sizeof(output), "%s/replay", directory);
@@ -4933,7 +4933,7 @@ static void shader_replay(const char *directory)
 		free(data);
 		if (!source)
 		{
-			platform_log("shader replay: skipping %s (%lu bytes, malformed)", name, size);
+			platform_log("shader replay: skipping " HOST_LOG_PRIVATE " (%lu bytes, malformed)", name, size);
 			skipped++;
 			continue;
 		}
@@ -6813,7 +6813,7 @@ static void shader_list_note(const char *line, BOOL made)
 	/* (a pipeline drawn in a role its line lacks compiled nothing, and a list from before the roles lacks them on
 	every line: said only to a run that records) */
 	if (made)
-		platform_log("shader list %s: made while drawing: %s", shader_list.map, line);
+		platform_log("shader list " HOST_LOG_PRIVATE ": made while drawing: %s", shader_list.map, line);
 	if (!shader_list.record_checked)
 	{
 		shader_list.record_directory = *config_string("debug.shader_list_record") ?
@@ -6825,7 +6825,7 @@ static void shader_list_note(const char *line, BOOL made)
 	if (!shader_list.record_directory)
 		return;
 	if (!made)
-		platform_log("shader list %s: drawn in a role its line lacks: %s", shader_list.map, line);
+		platform_log("shader list " HOST_LOG_PRIVATE ": drawn in a role its line lacks: %s", shader_list.map, line);
 	snprintf(path, sizeof(path), "%s/%s.txt", shader_list.record_directory, shader_list.map);
 	shader_list_recorded_load(path);
 	hash = hash64(line, strlen(line));
@@ -7543,7 +7543,7 @@ static unsigned long shader_list_warm_lists(void)
 	waits for the compiles before the picture */
 	if (map_pictures_render_active())
 	{
-		platform_log("shader list %s: not warmed: map picture render", shader_list.map);
+		platform_log("shader list " HOST_LOG_PRIVATE ": not warmed: map picture render", shader_list.map);
 		return 0;
 	}
 #endif
@@ -7554,7 +7554,7 @@ static unsigned long shader_list_warm_lists(void)
 	which a check's scene never draws */
 	if (*config_string("debug.gpu_dump_shaders"))
 	{
-		platform_log("shader list %s: not warmed: debug.gpu_dump_shaders dumps the shaders this run draws", shader_list.map);
+		platform_log("shader list " HOST_LOG_PRIVATE ": not warmed: debug.gpu_dump_shaders dumps the shaders this run draws", shader_list.map);
 		return 0;
 	}
 	lit_wanted = shader_dialect.msl && config_boolean_in_graphics_mode("display.per_pixel_lighting", GRAPHICS_MODE_ENHANCED);
@@ -7584,7 +7584,7 @@ static unsigned long shader_list_warm_lists(void)
 				if (length <= SHADER_LIST_RECORD_MAXIMUM)
 					recorded_size = (uint32_t)length;
 				else
-					platform_log("shader list %s: %s is %ld bytes, more than a record holds; not warmed", shader_list.map,
+					platform_log("shader list " HOST_LOG_PRIVATE ": " HOST_LOG_PRIVATE " is %ld bytes, more than a record holds; not warmed", shader_list.map,
 						recorded_path, length);
 			}
 			rewind(recorded);
@@ -7616,7 +7616,7 @@ static unsigned long shader_list_warm_lists(void)
 	text_size = shared_size + size + 1 + recorded_size;
 	text[text_size] = 0;
 	if (recorded_size)
-		platform_log("shader list %s: with %u bytes recorded on this device (%s)", shader_list.map,
+		platform_log("shader list " HOST_LOG_PRIVATE ": with %u bytes recorded on this device (" HOST_LOG_PRIVATE ")", shader_list.map,
 			(unsigned int)recorded_size, recorded_path);
 	started = halo_frame_trace_milliseconds();
 	shader_list_warming = TRUE;
@@ -7848,10 +7848,10 @@ static unsigned long shader_list_warm_lists(void)
 	shader_list_warming = FALSE;
 	free(records);
 	free(text);
-	platform_log("shader list %s: %lu vertex shaders, %lu pixel shaders and %lu pipelines compiled at load in %.0f ms; "
+	platform_log("shader list " HOST_LOG_PRIVATE ": %lu vertex shaders, %lu pixel shaders and %lu pipelines compiled at load in %.0f ms; "
 		"%lu lines not used", shader_list.map, vertex_count, pixel_count, pipeline_count,
 		halo_frame_trace_milliseconds() - started, missing);
-	platform_log("shader list %s: derived %lu lit, %lu unlit, %lu soft pipelines, %lu for their lines' roles and %lu for "
+	platform_log("shader list " HOST_LOG_PRIVATE ": derived %lu lit, %lu unlit, %lu soft pipelines, %lu for their lines' roles and %lu for "
 		"HDR light sources; %lu skipped", shader_list.map, derived_lit, derived_unlit, derived_soft, derived_roles, derived_hdr,
 		derived_skipped);
 	return missing;
@@ -7896,12 +7896,12 @@ static void shader_list_warm_launch(void)
 	}
 	/* (asynchronous compiles: without them the warm-up itself waited for every compile, and a miss at a draw would
 	have waited too; with them a miss was a skipped draw, so this wait is time the launch did not have before) */
-	platform_log("shader list %s: the launch's warm-up took %.0f ms, %lu of them waiting for its compiles (display.async_shaders "
+	platform_log("shader list " HOST_LOG_PRIVATE ": the launch's warm-up took %.0f ms, %lu of them waiting for its compiles (display.async_shaders "
 		"%s)%s", shader_list.map, halo_frame_trace_milliseconds() - started, waited, config_string("display.async_shaders"),
 		outstanding ? "; some are still running and finish on the workers" : "");
 	/* (every shader a shared line names exists by the first draw: a line left out here is a list to fix) */
 	if (missing)
-		platform_log("shader list %s: %lu lines of the launch's warm-up named a shader that does not exist", shader_list.map,
+		platform_log("shader list " HOST_LOG_PRIVATE ": %lu lines of the launch's warm-up named a shader that does not exist", shader_list.map,
 			missing);
 }
 

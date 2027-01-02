@@ -4158,7 +4158,7 @@ static void distributed_write_player_record(
 	file = fopen(file_name, "a");
 	if (!file)
 	{
-		error(_error_log, "could not open %s to add a player to it", file_name);
+		error(_error_log, "could not open " HOST_LOG_PRIVATE " to add a player to it", file_name);
 		return;
 	}
 	/* (the Discord user as the machine told it, which it may say is anyone's:

@@ -903,7 +903,7 @@ static void loose_sounds_update(
 			file = file_read(path, &file_size, &missing);
 			if (!file && !missing)
 			{
-				error(_error_silent, "loose sounds: cannot read %s", path);
+				error(_error_silent, "loose sounds: cannot read " HOST_LOG_PRIVATE, path);
 				refused_count++;
 				continue;
 			}
@@ -931,7 +931,7 @@ static void loose_sounds_update(
 			if (!sound)
 			{
 				/* (one refused leaves what was played before) */
-				error(_error_silent, "loose sounds: %s left out: %s", path, reason);
+				error(_error_silent, "loose sounds: " HOST_LOG_PRIVATE " left out: %s", path, reason);
 				console_warning("loose sounds: %s left out: %s", tag_get_name(tag_index), reason);
 				free(file);
 				refused_count++;

@@ -368,7 +368,7 @@ static void custom_edition_map_add(
 	{
 		if (globals->campaign_count == MAXIMUM_CUSTOM_EDITION_CAMPAIGNS || csstrlen(name) > MAXIMUM_MAP_NAME_LENGTH)
 		{
-			error(_error_silent, "custom edition: the campaign map '%s' is not listed (too many, or too long a name)",
+			error(_error_silent, "custom edition: the campaign map '" HOST_LOG_PRIVATE "' is not listed (too many, or too long a name)",
 				name);
 			return;
 		}
@@ -378,7 +378,7 @@ static void custom_edition_map_add(
 	{
 		error(
 			_error_silent,
-			"custom edition: the map '%s' is not in the level list: its name is longer than %d characters",
+			"custom edition: the map '" HOST_LOG_PRIVATE "' is not in the level list: its name is longer than %d characters",
 			name,
 			MAXIMUM_MAP_NAME_LENGTH);
 		return;
@@ -387,7 +387,7 @@ static void custom_edition_map_add(
 	{
 		error(
 			_error_silent,
-			"custom edition: the map '%s' is not in the level list, which holds %d of them",
+			"custom edition: the map '" HOST_LOG_PRIVATE "' is not in the level list, which holds %d of them",
 			name,
 			CUSTOM_EDITION_MAPS_MAXIMUM);
 		return;
@@ -552,7 +552,7 @@ static struct bitmap_data *custom_edition_picture_new(
 
 	if (status != _bmp_file_status_ok)
 	{
-		error(_error_silent, "custom edition: the picture '%s' cannot be shown: %s", label, bmp_file_status_describe(status));
+		error(_error_silent, "custom edition: the picture '" HOST_LOG_PRIVATE "' cannot be shown: %s", label, bmp_file_status_describe(status));
 		return NULL;
 	}
 	/* (the browser's: the whole picture's own shape, from the middle of a file of another one) */
@@ -620,7 +620,7 @@ static struct bitmap_data *custom_edition_map_picture_read(
 	fclose(stream);
 	if (!file)
 	{
-		error(_error_silent, "custom edition: the picture '%s' could not be read", path);
+		error(_error_silent, "custom edition: the picture '" HOST_LOG_PRIVATE "' could not be read", path);
 		return NULL;
 	}
 

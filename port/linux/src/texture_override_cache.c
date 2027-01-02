@@ -8,6 +8,7 @@ texture_replacement_cache.h's budget. See texture_override_cache.h.
 #include "texture_override_cache.h"
 #include "texture_override.h"
 #include "texture_record.h"
+#include "../../runtime/include/host_log_private.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -295,7 +296,7 @@ static int load_listed_record(struct texture_replacement *record, const struct r
 		problem = "larger than the device's textures";
 	if (problem)
 	{
-		platform_log("texture cache %016llx: %s is %s; not drawn", (unsigned long long)record->hash, path, problem);
+		platform_log("texture cache %016llx: " HOST_LOG_PRIVATE " is %s; not drawn", (unsigned long long)record->hash, path, problem);
 		fclose(file);
 		return 0;
 	}
@@ -309,7 +310,7 @@ static int load_listed_record(struct texture_replacement *record, const struct r
 	if (!bytes || fread(bytes, 1, (size_t)layout.payload_size, file) != (size_t)layout.payload_size ||
 		(problem = texture_record_check_payload(&layout, bytes)) != NULL)
 	{
-		platform_log("texture cache %016llx: could not read %s%s%s", (unsigned long long)record->hash, path,
+		platform_log("texture cache %016llx: could not read " HOST_LOG_PRIVATE "%s%s", (unsigned long long)record->hash, path,
 			problem ? ": " : "", problem ? problem : "");
 		fclose(file);
 		free(bytes);
@@ -343,7 +344,7 @@ static int load_listed_record(struct texture_replacement *record, const struct r
 			(unsigned long)record->height, entry->source ? "repaired" : "upscaled");
 	else
 	{
-		platform_log("texture cache %016llx: the device made no texture for %s", (unsigned long long)record->hash, path);
+		platform_log("texture cache %016llx: the device made no texture for " HOST_LOG_PRIVATE, (unsigned long long)record->hash, path);
 		return 0;
 	}
 	record->recipe_key = layout.recipe_key;
@@ -410,7 +411,7 @@ static void load(struct texture_replacement *record)
 		problem = "larger than the device's textures";
 	if (problem)
 	{
-		platform_log("texture override %016llx: %s is %s; not drawn", (unsigned long long)record->hash, path, problem);
+		platform_log("texture override %016llx: " HOST_LOG_PRIVATE " is %s; not drawn", (unsigned long long)record->hash, path, problem);
 		fclose(file);
 		texture_replacement_loaded(&cache, record, 0, 0);
 		return;
@@ -425,7 +426,7 @@ static void load(struct texture_replacement *record)
 	bytes = malloc(pixels);
 	if (!bytes || fread(bytes, 1, pixels, file) != pixels)
 	{
-		platform_log("texture override %016llx: could not read %s", (unsigned long long)record->hash, path);
+		platform_log("texture override %016llx: could not read " HOST_LOG_PRIVATE, (unsigned long long)record->hash, path);
 		fclose(file);
 		free(bytes);
 		texture_replacement_loaded(&cache, record, 0, 0);
@@ -452,7 +453,7 @@ static void load(struct texture_replacement *record)
 		platform_log("texture override %016llx: %ux%u, %u levels, in place of %lux%lu", (unsigned long long)record->hash,
 			layout.width, layout.height, layout.levels, (unsigned long)record->width, (unsigned long)record->height);
 	else
-		platform_log("texture override %016llx: the device made no texture for %s", (unsigned long long)record->hash, path);
+		platform_log("texture override %016llx: the device made no texture for " HOST_LOG_PRIVATE, (unsigned long long)record->hash, path);
 	texture_replacement_loaded(&cache, record, texture, layout.levels);
 	read_milliseconds += now_milliseconds() - began;
 	reads++;

@@ -298,7 +298,54 @@ static int is_join_code(span text) {
         else letters++;
         if (c >= 'A' && c <= 'Z') capitals++;
     }
-    return letters && (capitals == letters || digits);
+    return letters && (capitals == letters || digits || (text.length == 9 && !capitals));
+}
+
+static int only_letters_of(span text, const char *letters) {
+    for (size_t i = 0; i < text.length; i++)
+        if (isalpha((unsigned char)text.at[i]) && !strchr(letters, text.at[i])) return 0;
+    return 1;
+}
+
+/* the cursor is where a log line puts a join code: after a word that announces one, in a room's topic, or alone in
+   brackets */
+static int is_code_place(cursor c, size_t length) {
+    static const char *const places[] = {"code", "invite", "join", "joining", "joined", "lobby", "room"};
+    int joined;
+    return is_one_of(label(c, &joined), places, COUNT(places)) || follows(c, c.at, "visr/") ||
+        (before(c) == '[' && c.at + length < c.end && c.at[length] == ']');
+}
+
+/* a join code at the cursor, however it is written. Away from the places above, eight characters are one only when
+   they cannot be a word (capitals and digits), a hash (ABCDEF) or a pixel format (A8R8G8B8). */
+static size_t join_code(cursor c) {
+    const char *at = c.at;
+    int digits = 0, capitals = 1;
+    span value;
+    while (at < c.end && (is_word(*at) || *at == '-') && at - c.at < 10) at++;
+    value = (span){c.at, (size_t)(at - c.at)};
+    /* its halves with a space between them: ABCD 2345 */
+    if (value.length == 4 && c.end - at > 4 && *at == ' ' && is_code_place(c, 9) &&
+        (at + 5 == c.end || !(is_word(at[5]) || at[5] == '-'))) {
+        char whole[8];
+        int capital = 0;
+        memcpy(whole, c.at, 4);
+        memcpy(whole + 4, at + 1, 4);
+        for (size_t i = 0; i < sizeof(whole); i++) {
+            if (whole[i] >= 'a' && whole[i] <= 'z') return 0;
+            if (is_digit(whole[i])) digits = 1;
+            else capital = 1;
+        }
+        return capital && digits && is_join_code((span){whole, sizeof(whole)}) ? 9 : 0;
+    }
+    if (!is_join_code(value) || (at + 1 < c.end && *at == '.' && is_word(at[1]))) return 0;
+    for (size_t i = 0; i < value.length; i++) {
+        capitals &= !(value.at[i] >= 'a' && value.at[i] <= 'z');
+        digits |= is_digit(value.at[i]);
+    }
+    if (is_code_place(c, value.length) || (value.length == 9 && capitals)) return value.length;
+    return digits && (capitals || value.length == 9) && !only_letters_of(value, "ABCDEFabcdef") &&
+        !only_letters_of(value, "ABGRX") ? value.length : 0;
 }
 
 static size_t code(cursor c) {
@@ -312,15 +359,7 @@ static size_t code(cursor c) {
         while (at < c.end && (is_word(*at) || *at == '-')) at++;
         return (size_t)(at - c.at);
     }
-    while (at < c.end && (is_word(*at) || *at == '-') && at - c.at < 10) at++;
-    value = (span){c.at, (size_t)(at - c.at)};
-    if (is_join_code(value) && !(at + 1 < c.end && *at == '.' && is_word(at[1]))) {
-        int capitals = 1;
-        for (size_t i = 0; i < value.length; i++) capitals &= !(value.at[i] >= 'a' && value.at[i] <= 'z');
-        if (value.length == 9 && capitals) return value.length;
-        name = label(c, &joined);
-        if (name.length == 4 && !strncasecmp(name.at, "code", 4)) return value.length;
-    }
+    if (join_code(c)) return join_code(c);
     if (!strchr(" =:'\"", before(c))) return 0;
     name = label(c, &joined);
     if (!is_one_of(name, secrets, COUNT(secrets))) return 0;

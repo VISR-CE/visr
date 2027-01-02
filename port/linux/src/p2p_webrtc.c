@@ -31,6 +31,7 @@ Everything runs on the p2p thread, under p2p_lock.
 
 #include "posix.h"
 #include "p2p_internal.h"
+#include "../../runtime/include/host_log_private.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -457,7 +458,7 @@ static void dtls_flush(struct connection *connection)
 static void connection_fail(struct connection *connection, const char *reason)
 {
 	if (!connection->failed)
-		platform_log("Internet play: WebRTC with %s %s: %s", connection->is_host ? "host" : "player", connection->name,
+		platform_log("Internet play: WebRTC with %s " HOST_LOG_PRIVATE ": %s", connection->is_host ? "host" : "player", connection->name,
 			reason);
 	connection->failed = 1;
 	connection->state = _sctp_closed;
@@ -823,7 +824,7 @@ static void cookie_echo_received(struct connection *connection, const unsigned c
 		return;
 	}
 	if (connection->state != _sctp_established)
-		platform_log("Internet play: WebRTC connected to %s %s's browser", connection->is_host ? "host" : "player",
+		platform_log("Internet play: WebRTC connected to %s " HOST_LOG_PRIVATE "'s browser", connection->is_host ? "host" : "player",
 			connection->name);
 	connection->state = _sctp_established;
 	sctp_send_chunk(connection, _chunk_cookie_ack, 0, NULL, 0);

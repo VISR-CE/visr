@@ -461,7 +461,7 @@ static boolean cache_file_tag_header_verify(
 
 	if (problem)
 	{
-		error(_error_silent, "the cache file '%s' is damaged: its tag header's %s is wrong", scenario_name, problem);
+		error(_error_silent, "the cache file '" HOST_LOG_PRIVATE "' is damaged: its tag header's %s is wrong", scenario_name, problem);
 
 		return FALSE;
 	}
@@ -891,7 +891,7 @@ boolean cache_file_header_verify(
 		loaded is refused too, not stopped on: every caller reads FALSE */
 		if (fatal)
 		{
-			error(_error_silent, "'%.96s' does not appear to be a cache file", scenario_name);
+			error(_error_silent, "'" HOST_LOG_PRIVATE_OPEN "%.96s" HOST_LOG_PRIVATE_CLOSE "' does not appear to be a cache file", scenario_name);
 		}
 
 		return FALSE;
@@ -904,7 +904,7 @@ boolean cache_file_header_verify(
 	{
 		if (fatal)
 		{
-			error(_error_silent, "'%.96s' is a cache of version %ld, which this build cannot run (it runs Xbox caches, 5, and Custom Edition caches, 609)",
+			error(_error_silent, "'" HOST_LOG_PRIVATE_OPEN "%.96s" HOST_LOG_PRIVATE_CLOSE "' is a cache of version %ld, which this build cannot run (it runs Xbox caches, 5, and Custom Edition caches, 609)",
 				scenario_name, (long)header->version);
 		}
 
@@ -923,7 +923,7 @@ boolean cache_file_header_verify(
 	{
 		error(
 			_error_silent,
-			"the cache file '%s' is damaged: %08x bytes of tag data at %08x, in %08x bytes",
+			"the cache file '" HOST_LOG_PRIVATE "' is damaged: %08x bytes of tag data at %08x, in %08x bytes",
 			scenario_name,
 			header->tag_data_size,
 			header->tag_data_offset,
@@ -1069,7 +1069,7 @@ void cache_files_show_multiplayer_unavailable(
 
 	if (map_name)
 	{
-		platform_log("multiplayer is unavailable: the map %s is of build %s, which is not supported", map_name, build);
+		platform_log("multiplayer is unavailable: the map " HOST_LOG_PRIVATE " is of build %s, which is not supported", map_name, build);
 		player_text_fill(message, sizeof(message), _text_multiplayer_map_unsupported,
 			PLAYER_TEXT_STRING("map", tag_name_strip_path(map_name)), PLAYER_TEXT_STRING("build", build));
 	}
@@ -1138,7 +1138,7 @@ boolean cache_files_map_present(
 		has other contents (a modded bloodgulch.map): a version given is
 		logged, so that what other builds send is known */
 		if (version)
-			platform_log("map %s: the host gives it the version %08lx, which the game's own maps do not have",
+			platform_log("map " HOST_LOG_PRIVATE ": the host gives it the version %08lx, which the game's own maps do not have",
 				name, version);
 		if (cache_files_precache_map_loaded(map_name))
 			return TRUE;
@@ -1313,7 +1313,7 @@ long scenario_tags_load(
 			is wrong is, and closed for the next to open */
 			if (read_complete != TRUE)
 			{
-				error(_error_silent, "the cache file '%s' could not be read", scenario_name);
+				error(_error_silent, "the cache file '" HOST_LOG_PRIVATE "' could not be read", scenario_name);
 				cache_file_close();
 
 				return NONE;

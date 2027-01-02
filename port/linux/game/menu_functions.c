@@ -48,6 +48,7 @@ their handlers open opens.
 
 #include "cseries.h"
 #include "cseries_windows.h"
+#include "../../runtime/include/host_log_private.h"
 #include "input/input.h"
 #include "interface/event_manager.h"
 #include "interface/player_ui.h"
@@ -7143,7 +7144,7 @@ static void lobby_browser_tick(struct widget_instance *list)
 			csmemcpy(lobby_browser.failed_name, lobby_browser.name, sizeof(lobby_browser.failed_name));
 			lobby_browser.failed_nat_strict = p2p_nat_strict();
 			lobby_browser.joining = FALSE;
-			platform_log("menus: could not reach the server browser's game %s", lobby_browser.name);
+			platform_log("menus: could not reach the server browser's game " HOST_LOG_PRIVATE, lobby_browser.name);
 			/* (a failed join says so and why, in a dialog, not a line that a moved selection hides) */
 			{
 				wchar_t message[ROW_TEXT_LENGTH * 3], failed[P2P_LISTING_NAME_SIZE + 1];
@@ -8246,7 +8247,7 @@ static void lobby_map_show(struct widget_instance *description, char const *map_
 		{
 			logged_map = map;
 			snprintf(logged_name, sizeof(logged_name), "%s", map_name ? map_name : "");
-			platform_log("menus: lobby map '%s' -> picture and name index %d (campaign level %d, %d listed maps)",
+			platform_log("menus: lobby map '" HOST_LOG_PRIVATE "' -> picture and name index %d (campaign level %d, %d listed maps)",
 				logged_name, map, level, count);
 		}
 	}

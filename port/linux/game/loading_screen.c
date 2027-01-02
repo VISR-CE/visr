@@ -96,6 +96,7 @@ game.loading_screen = "on" and display.async_shaders = "on".
 #include "input/input.h"
 #include "custom_edition_cache.h"
 #include "../src/halo_stereo.h"
+#include "../../runtime/include/host_log_private.h"
 #include "../src/compile_drain.h"
 #include "../src/halo_loading_progress.h"
 
@@ -355,7 +356,7 @@ static void loading_screen_start(char const *map_name, boolean network)
 	loading_screen.minimum = (unsigned long)(seconds * 1000.0);
 	/* Register jobs before the map's warmup can dispatch or finish them. */
 	gpu_compile_progress(GPU_COMPILE_PROGRESS_BEGIN, &compiles);
-	platform_log("loading screen: %s%s, at least %.1f s", network ? "network game " : "", map_name, seconds);
+	platform_log("loading screen: %s" HOST_LOG_PRIVATE ", at least %.1f s", network ? "network game " : "", map_name, seconds);
 	/* over the last frame (a map is loaded: the menu's or the level left) */
 	progress_bar_begin(global_scenario_index != NONE);
 	loading_screen_frame();

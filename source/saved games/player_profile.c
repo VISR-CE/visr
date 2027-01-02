@@ -979,7 +979,7 @@ static void player_profile_create_default_profiles_on_disk(
 		{
 			error(
 				_error_silent,
-				"failed to create/update default player profile file '%s' on disk",
+				"failed to create/update default player profile file '" HOST_LOG_PRIVATE "' on disk",
 				full_path);
 		}
 	}

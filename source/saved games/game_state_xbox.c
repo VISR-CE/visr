@@ -488,11 +488,11 @@ static boolean move_persistent_storage_aside(
 	/* the slot keeps only the newest set-aside save, replaced in one step: an app ended here has either */
 	if (!MoveFileExA(path, old_path, MOVEFILE_REPLACE_EXISTING))
 	{
-		error(_error_silent, "couldn't move persistent storage \"%s\" aside (#%lu)",
+		error(_error_silent, "couldn't move persistent storage \"" HOST_LOG_PRIVATE "\" aside (#%lu)",
 			path, GetLastError());
 		return FALSE;
 	}
-	error(_error_silent, "persistent storage \"%s\" moved aside as \"%s\"",
+	error(_error_silent, "persistent storage \"" HOST_LOG_PRIVATE "\" moved aside as \"" HOST_LOG_PRIVATE "\"",
 		path, old_path);
 
 	return TRUE;
@@ -516,7 +516,7 @@ void game_state_set_persistent_storage_aside(
 	strcat(old_path, SAVED_GAME_ASIDE_SUFFIX);
 	if (damaged && GetFileAttributesA(old_path) != (unsigned long)-1)
 	{
-		error(_error_silent, "persistent storage \"%s\" is damaged; \"%s\" is kept in its stead", path, old_path);
+		error(_error_silent, "persistent storage \"" HOST_LOG_PRIVATE "\" is damaged; \"" HOST_LOG_PRIVATE "\" is kept in its stead", path, old_path);
 		return;
 	}
 	/* (Save and Quit's own move, below, has its own dialog) */
@@ -563,7 +563,7 @@ static void *open_persistent_storage(
 	}
 	if (file == INVALID_HANDLE_VALUE)
 	{
-		error(_error_silent, "couldn't open or create persistent storage \"%s\" (#%lu)",
+		error(_error_silent, "couldn't open or create persistent storage \"" HOST_LOG_PRIVATE "\" (#%lu)",
 			path, GetLastError());
 		return INVALID_HANDLE_VALUE;
 	}
@@ -573,7 +573,7 @@ static void *open_persistent_storage(
 		size = GetFileSize(file, &size_high);
 		if (size == INVALID_FILE_SIZE && GetLastError() != 0)
 		{
-			error(_error_silent, "couldn't read persistent storage size \"%s\" (#%lu)",
+			error(_error_silent, "couldn't read persistent storage size \"" HOST_LOG_PRIVATE "\" (#%lu)",
 				path, GetLastError());
 		}
 		else if (move_aside && !size_high && size == 0)
@@ -582,7 +582,7 @@ static void *open_persistent_storage(
 		}
 		else if (size_high || size != GAME_STATE_FILE_SIZE)
 		{
-			error(_error_silent, "persistent storage \"%s\" has size 0x%08lx%08lx (expected 0x%08lx)%s",
+			error(_error_silent, "persistent storage \"" HOST_LOG_PRIVATE "\" has size 0x%08lx%08lx (expected 0x%08lx)%s",
 				path, size_high, size, (unsigned long)GAME_STATE_FILE_SIZE,
 				move_aside ? "" : "; leaving it unchanged");
 			CloseHandle(file);
@@ -591,7 +591,7 @@ static void *open_persistent_storage(
 			file = CreateFileA(path, GENERIC_READ|GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
 			if (file == INVALID_HANDLE_VALUE)
 			{
-				error(_error_silent, "couldn't create persistent storage \"%s\" (#%lu)",
+				error(_error_silent, "couldn't create persistent storage \"" HOST_LOG_PRIVATE "\" (#%lu)",
 					path, GetLastError());
 				return INVALID_HANDLE_VALUE;
 			}
@@ -617,7 +617,7 @@ static void *open_persistent_storage(
 		SetFilePointer(file, GAME_STATE_FILE_SIZE, NULL, FILE_BEGIN) == INVALID_SET_FILE_POINTER ||
 		!SetEndOfFile(file))
 	{
-		error(_error_silent, "couldn't initialize persistent storage \"%s\" (#%lu)",
+		error(_error_silent, "couldn't initialize persistent storage \"" HOST_LOG_PRIVATE "\" (#%lu)",
 			path, GetLastError());
 		/* Do not delete by path: it may no longer name the file we created. */
 		CloseHandle(file);

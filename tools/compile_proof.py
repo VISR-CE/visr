@@ -28,6 +28,7 @@ from typing import NamedTuple, Optional
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import compile_ledger  # noqa: E402
+import host_log  # noqa: E402
 
 RECORDINGS = ROOT / "port/benchmark/recordings"
 # name: (level, difficulty, recording or None, seconds of game time)
@@ -122,7 +123,7 @@ def ordering_problem(variant, log_text):
     """for a variant that needs VR open before the map's list is written: why the log does not show it, else None"""
     if not VARIANTS[variant].vr_before_map:
         return None
-    lines = log_text.splitlines()
+    lines = host_log.unmarked(log_text).splitlines()
     entered = next((n for n, line in enumerate(lines) if "stereo: entered VR" in line), None)
     listed = next((n for n, line in enumerate(lines) if "shader list " in line and "shader list shared" not in line), None)
     if entered is None or listed is None or entered > listed:

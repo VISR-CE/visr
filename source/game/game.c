@@ -981,7 +981,7 @@ static void game_precache_refused_storage_full(
 {
 	struct game_runtime_globals_prefix *globals = game_globals;
 
-	error(_error_silent, "not enough free storage to prepare the map '%s'", map_name);
+	error(_error_silent, "not enough free storage to prepare the map '" HOST_LOG_PRIVATE "'", map_name);
 	globals->map_load_in_progress = FALSE;
 	globals->loading_progress = 1.0f;
 	main_queue_map_name(NULL);
@@ -1034,7 +1034,7 @@ boolean game_precache_new_map(
 			}
 			error(
 				_error_silent,
-				"shouldn't be here... map '%s' doesn't exist",
+				"shouldn't be here... map '" HOST_LOG_PRIVATE "' doesn't exist",
 				map_name);
 			if (blocking)
 			{

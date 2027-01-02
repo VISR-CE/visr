@@ -195,12 +195,12 @@ long text_hires_font(char const *tag_name, float cap_height, float oversample, c
 		if (!stbtt_InitFont(&fonts[font].info, data, stbtt_GetFontOffsetForIndex(data, 0)) ||
 			!stbtt_GetCodepointBox(&fonts[font].info, 'H', &x0, &y0, &x1, &y1) || y1 <= y0)
 		{
-			platform_log("high-res text: could not read %s for %s", chosen->file, tag_name);
+			platform_log("high-res text: could not read " HOST_LOG_PRIVATE " for %s", chosen->file, tag_name);
 			return -1;
 		}
 		fonts[font].scale = cap_height / (float)(y1 - y0);
 		fonts[font].redraw = chosen->variant && !strcmp(chosen->variant, "redraw");
-		platform_log("high-res text: %s drawn with %s", tag_name, chosen->file);
+		platform_log("high-res text: %s drawn with " HOST_LOG_PRIVATE, tag_name, chosen->file);
 	}
 	return fonts[font].scale > 0.0f ? font : -1;
 }

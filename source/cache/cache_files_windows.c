@@ -639,7 +639,7 @@ boolean cache_files_precache_map_begin(
 	its file name (port/linux/game/custom_edition_cache.c) */
 	if (custom_edition_level_name(map_name) && !custom_edition_cache_playable(map_name))
 	{
-		error(_error_silent, "couldn't find the Custom Edition map '%s' in custom_maps", map_name);
+		error(_error_silent, "couldn't find the Custom Edition map '" HOST_LOG_PRIVATE "' in custom_maps", map_name);
 		if (copy_map)
 		{
 			display_error_damaged_media();
@@ -667,8 +667,8 @@ boolean cache_files_precache_map_begin(
 			ever */
 			if (_stricmp(header.name, cache_map_name) != 0)
 			{
-				error(_error_silent, "map '%s' names itself '%s' in its header: refused", cache_map_name, header.name);
-				platform_log("map %s.map names itself '%s' in its header; a map's name must be its file's",
+				error(_error_silent, "map '" HOST_LOG_PRIVATE "' names itself '" HOST_LOG_PRIVATE "' in its header: refused", cache_map_name, header.name);
+				platform_log("map " HOST_LOG_PRIVATE ".map names itself '" HOST_LOG_PRIVATE "' in its header; a map's name must be its file's",
 					cache_map_name, header.name);
 				if (copy_map)
 				{
@@ -683,7 +683,7 @@ boolean cache_files_precache_map_begin(
 			cache's memory is taken only once one does */
 			if (map_file_index == NONE)
 			{
-				error(_error_silent, "no cache file can hold map '%s' (%08x bytes, type %d)",
+				error(_error_silent, "no cache file can hold map '" HOST_LOG_PRIVATE "' (%08x bytes, type %d)",
 					cache_map_name, header.file_length, header.scenario_type);
 				if (copy_map)
 				{
@@ -700,7 +700,7 @@ boolean cache_files_precache_map_begin(
 
 				if (!cached_map_file_open(map_file_index, &stale_files_deleted))
 				{
-					error(_error_silent, "no room to make the cache file for map '%s'", cache_map_name);
+					error(_error_silent, "no room to make the cache file for map '" HOST_LOG_PRIVATE "'", cache_map_name);
 					cache_file_globals.storage_full = TRUE;
 
 					return FALSE;
@@ -727,7 +727,7 @@ boolean cache_files_precache_map_begin(
 			cache_file_globals.copying_to_map_file_name[
 				sizeof(cache_file_globals.copying_to_map_file_name) - 1] = 0;
 			cache_file_get_map_path(cache_map_name, path);
-			error(_error_silent, "starting precaching of map '%s'", cache_map_name);
+			error(_error_silent, "starting precaching of map '" HOST_LOG_PRIVATE "'", cache_map_name);
 			cache_copy_begin(
 				buffer,
 				buffer_size,
@@ -737,8 +737,8 @@ boolean cache_files_precache_map_begin(
 		}
 		else
 		{
-			error(_error_silent, "couldn't find map '%s' on the DVD", cache_map_name);
-			error(_error_silent, "full path name '%s'", map_name);
+			error(_error_silent, "couldn't find map '" HOST_LOG_PRIVATE "' on the DVD", cache_map_name);
+			error(_error_silent, "full path name '" HOST_LOG_PRIVATE "'", map_name);
 			if (copy_map)
 			{
 				display_error_damaged_media();
@@ -904,7 +904,7 @@ boolean cache_file_open(
 	NONE's, before the cache files) */
 	if (map_file_index == NONE)
 	{
-		error(_error_silent, "the map '%s' is in no cache file", scenario_name);
+		error(_error_silent, "the map '" HOST_LOG_PRIVATE "' is in no cache file", scenario_name);
 
 		return FALSE;
 	}
@@ -1342,7 +1342,7 @@ static void cache_file_get_map_path(
 
 	if (length < 0 || length >= MAXIMUM_MAP_PATH_LENGTH)
 	{
-		error(_error_silent, "map path for '%.64s' is too long", map_name);
+		error(_error_silent, "map path for '" HOST_LOG_PRIVATE_OPEN "%.64s" HOST_LOG_PRIVATE_CLOSE "' is too long", map_name);
 		path[0] = 0;
 	}
 
