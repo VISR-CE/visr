@@ -809,6 +809,15 @@ static void space_open(BOOL entering)
 		host_theater_open();
 	});
 }
+
+void host_theater_enter(void)
+{
+	if (atomic_load(&renderer_open))
+		return;
+	host_logf(HOST_LOG_INFO, "theater: entering VR from the window");
+	space_open(YES);
+}
+
 void host_theater_open_failed(void)
 {
 	atomic_store(&opening_enters, 0);
