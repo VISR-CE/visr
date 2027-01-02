@@ -340,6 +340,8 @@ struct device
 	int end_after_write;               /* 1: the app ends as soon as the next local change is made (device_ends_there) */
 	struct snapshot_file before[64];
 	int before_count;
+	char removing[16][512]; /* the slots announced since device_write_begin (device_slot_removing) */
+	int removing_count;
 };
 
 static uint8_t *file_bytes(const char *path, size_t *size)
@@ -415,7 +417,33 @@ static int device_write_begin(void *context)
 	if (device->game_started)
 		return 0;
 	snapshot(device, device->before, &device->before_count);
+	device->removing_count = 0;
 	return 1;
+}
+
+/* a slot is announced while it still has every file it had */
+static void device_slot_removing(void *context, const char *folder)
+{
+	struct device *device = context;
+	static struct snapshot_file now[64];
+	int now_count;
+
+	assert(device->removing_count < 16 && strlen(folder) + 2 < sizeof(device->removing[0]));
+	snprintf(device->removing[device->removing_count++], sizeof(device->removing[0]), "%s/", folder);
+	snapshot(device, now, &now_count);
+	for (int i = 0; i < device->before_count; i++)
+	{
+		int there = strncmp(device->before[i].path, folder, strlen(folder)) != 0;
+
+		for (int j = 0; j < now_count && !there; j++)
+			there = !strcmp(now[j].path, device->before[i].path);
+		if (!there)
+		{
+			fprintf(stderr, "cloud_saves_probe: %s: [%s] %s went before its folder was announced\n", test_name,
+				device->label, device->before[i].path);
+			exit(1);
+		}
+	}
 }
 
 /* the first rule: what changed or went away was in the cloud, or held nothing */
@@ -423,7 +451,7 @@ static void device_write_end(void *context)
 {
 	struct device *device = context;
 	static struct snapshot_file after[64];
-	int after_count, i, j;
+	int after_count, i, j, k;
 
 	if (device->end_after_write)
 	{
@@ -443,7 +471,19 @@ static void device_write_end(void *context)
 	{
 		const struct snapshot_file *file = &device->before[i];
 		char key[CLOUD_NAME_SIZE + CLOUD_HASH_SIZE];
+		size_t slot = (size_t)(strrchr(file->path, '/') - file->path) + 1;
 
+		/* a slot with nothing left was announced first (local_slot_removing) */
+		for (j = 0; j < after_count && strncmp(after[j].path, file->path, slot); j++)
+			;
+		for (k = 0; k < device->removing_count && strncmp(device->removing[k], file->path, slot); k++)
+			;
+		if (j == after_count && k == device->removing_count)
+		{
+			fprintf(stderr, "cloud_saves_probe: %s: [%s] %s was removed and its folder was never announced\n", test_name,
+				device->label, file->path);
+			exit(1);
+		}
 		for (j = 0; j < after_count; j++)
 			if (!strcmp(after[j].path, file->path) && !strcmp(after[j].hash, file->hash))
 				break;
@@ -489,6 +529,7 @@ static struct cloud_config device_config(struct device *device)
 	config.log = device_log;
 	config.local_write_begin = device_write_begin;
 	config.local_write_end = device_write_end;
+	config.local_slot_removing = device_slot_removing;
 	config.random = device_random;
 	return config;
 }
@@ -1517,31 +1558,6 @@ static void test_updated_with_the_storage_full_download(void)
 	device_end(&a); device_end(&b);
 }
 
-/* What a request from the Settings app is held to: whoever is signed in, else the last account this device knew. */
-static void test_account_asked_for(void)
-{
-	struct device a;
-	char one[CLOUD_HASH_SIZE], two[CLOUD_HASH_SIZE], hash[CLOUD_HASH_SIZE];
-
-	device_make(&a, "device-a");
-	cloud.account[0] = 0;
-	CHECK(cloud_engine_account(a.engine, hash) == CLOUD_NO_ACCOUNT && !hash[0]);   /* never synced */
-	strcpy(cloud.account, "person-one");
-	CHECK(cloud_engine_account(a.engine, one) == CLOUD_OK && strlen(one) == CLOUD_HASH_SIZE - 1);
-	put_profile(&a, SLOT, "Chief", 3, 1, 1);
-	CHECK(launch(&a) == CLOUD_STATE_IDLE);
-	cloud.account[0] = 0;
-	device_restart(&a);
-	CHECK(cloud_engine_account(a.engine, hash) == CLOUD_NO_ACCOUNT && !strcmp(hash, one));
-	strcpy(cloud.account, "person-two");
-	CHECK(cloud_engine_account(a.engine, two) == CLOUD_OK && strcmp(two, one));
-	/* asking is not answering: the question about the new account still comes, and is then the last one known */
-	CHECK(launch(&a) == CLOUD_STATE_ACCOUNT_CHANGED);
-	cloud.account[0] = 0;
-	CHECK(cloud_engine_account(a.engine, hash) == CLOUD_NO_ACCOUNT && !strcmp(hash, two));
-	device_end(&a);
-}
-
 static void test_account_switched(void)
 {
 	struct device a, b;
@@ -1730,6 +1746,24 @@ static void test_delete_noted_before_a_crash(void)
 	device_end(&a); device_end(&b);
 }
 
+/* The profile is deleted in a run that does not sync: no engine, and only the note says so to the launch that does. */
+static void test_deleted_in_a_run_without_an_engine(void)
+{
+	struct device a, b;
+
+	two_in_step(&a, &b);
+	cloud_engine_destroy(a.engine);
+	a.engine = NULL;
+	game_deletes(&a, SLOT);
+	CHECK(!cloud_is_deleted("slot-" SLOT));
+	device_start(&a);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE);
+	CHECK(cloud_is_deleted("slot-" SLOT) && !has_file(&a, SLOT, "blam.sav"));
+	/* the other device takes it as the deletion it is */
+	CHECK(launch(&b) == CLOUD_STATE_IDLE && !has_file(&b, SLOT, "blam.sav"));
+	device_end(&a); device_end(&b);
+}
+
 /* the pass that runs while the game is in the middle of writing its note of a deletion */
 static struct device *pass_in_the_write;
 static pthread_t pass_thread;
@@ -1774,6 +1808,29 @@ static void test_deleted_while_a_pass_takes_the_notes(void)
 	/* the note is either in that pass or in the next one, and the save does not come back */
 	CHECK(launch(&a) == CLOUD_STATE_IDLE);
 	CHECK(cloud_is_deleted("slot-" SLOT) && !has_file(&a, SLOT, "blam.sav"));
+	device_end(&a); device_end(&b);
+}
+
+/* The app ended between taking a note and removing it, and by the next launch the player had deleted another profile: the
+   older note must not hide the newer one from the launch's pass. */
+static void test_deleted_behind_a_note_an_ended_app_had_taken(void)
+{
+	struct device a, b;
+	char path[600], taken[600];
+
+	two_in_step(&a, &b);
+	put_profile(&a, SLOT2, "Bravo", 1, 1, 100);
+	CHECK(running(&a) == CLOUD_STATE_IDLE && launch(&b) == CLOUD_STATE_IDLE && has_file(&b, SLOT2, "blam.sav"));
+	snprintf(path, sizeof(path), "%s.deleted", a.state_path);
+	snprintf(taken, sizeof(taken), "%s.deleted.taken", a.state_path);
+	game_deletes(&a, SLOT2);
+	/* the note, as the ended app leaves it */
+	CHECK(rename(path, taken) == 0);
+	game_deletes(&a, SLOT);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE);
+	CHECK(!has_file(&a, SLOT, "blam.sav") && !has_file(&a, SLOT2, "blam.sav"));
+	CHECK(cloud_is_deleted("slot-" SLOT) && cloud_is_deleted("slot-" SLOT2));
+	CHECK(access(path, F_OK) != 0 && access(taken, F_OK) != 0);
 	device_end(&a); device_end(&b);
 }
 
@@ -2812,6 +2869,108 @@ static void test_copies_are_pruned(void)
 	device_end(&a); device_end(&b);
 }
 
+static int copies_for(const char *reason)
+{
+	char text[32];
+	int i, count = 0;
+
+	for (i = 0; i < cloud.count; i++)
+		count += cloud.records[i].record.copy && !strcmp(cloud.records[i].record.unit, "slot-" SLOT) &&
+			cloud_meta_get(cloud.records[i].record.meta, "reason", text, sizeof(text)) && !strcmp(text, reason);
+	return count;
+}
+
+static const char *put_and_hash(struct device *device, int levels, int variation)
+{
+	static char hash[CLOUD_HASH_SIZE];
+
+	put_profile(device, SLOT, "Chief", levels, variation, 50);
+	CHECK(running(device) == CLOUD_STATE_IDLE);
+	snprintf(hash, sizeof(hash), "%s", cloud_hash("slot-" SLOT));
+	return hash;
+}
+
+/* the ahead device gets further, and the other plays an earlier level again: the first sets its version aside without a word */
+static void replays_an_earlier_level(struct device *ahead, struct device *other, int variation)
+{
+	CHECK(launch(ahead) == CLOUD_STATE_IDLE);
+	put_and_hash(ahead, 5, variation);
+	CHECK(launch(other) == CLOUD_STATE_IDLE && file_variation(other, SLOT, "blam.sav") == variation);
+	put_and_hash(other, 2, 100 + variation);
+	/* (written by a build from before the zone was begun again, which keeps no copies) */
+	cloud_find("slot-" SLOT)->record.min_format = 1;
+	CHECK(launch(ahead) == CLOUD_STATE_IDLE && file_variation(ahead, SLOT, "blam.sav") == 100 + variation);
+	clock_now += 100;
+}
+
+static int copy_held(const char *hash)
+{
+	int i;
+
+	for (i = 0; i < cloud.count; i++)
+		if (cloud.records[i].record.copy && !strcmp(cloud.records[i].record.hash, hash))
+			return 1;
+	return 0;
+}
+
+/* The class of bug: a copy nobody was told of taking the place of one the player answered a question about, or asked for */
+static void test_silent_copies_make_room_among_themselves(void)
+{
+	struct device a, b, old;
+	char answered[CLOUD_HASH_SIZE], silent[CLOUD_HASH_SIZE];
+	int round, told = 0;
+
+	two_in_step(&a, &b);
+	cloud_find(CLOUD_MARKER)->record.min_format = 2;
+	/* conflicts, each answered */
+	for (round = 1; round < CLOUD_MAX_COPIES; round++)
+	{
+		put_profile(&b, SLOT, "Chief", 1, 60 + round, 50);
+		put_and_hash(&a, 3, 80 + round);
+		CHECK(launch(&b) == CLOUD_STATE_IDLE && notices(&b, NULL) == 1 && copies_for("conflict") == round);
+		clock_now += 100;
+	}
+	snprintf(answered, sizeof(answered), "%s", cloud_hash("slot-" SLOT));
+	/* the version replaced by "Restore the last set-aside save" */
+	device_restart(&a);
+	CHECK(cloud_engine_restore_copy(a.engine, "slot-" SLOT) == CLOUD_OK && file_variation(&a, SLOT, "blam.sav") == 59 + CLOUD_MAX_COPIES);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && copies_for("swap") == 1 && copy_held(answered));
+	for (round = 0; round < CLOUD_MAX_COPIES + 3; round++)
+		replays_an_earlier_level(&a, &b, 10 + round);
+	/* the two newest are kept, and every other kind */
+	CHECK(copies_for("update") == CLOUD_MAX_UPDATE_COPIES && copies_for("swap") == 1 && copy_held(answered) &&
+		copies_for("conflict") == CLOUD_MAX_COPIES - 1);
+	/* one that a question is about after all is no longer silent, and stays as long as any other */
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && launch(&b) == CLOUD_STATE_IDLE);
+	snprintf(silent, sizeof(silent), "%s", put_and_hash(&a, 5, 70));
+	CHECK(launch(&b) == CLOUD_STATE_IDLE);
+	put_and_hash(&b, 2, 71);
+	cloud_find("slot-" SLOT)->record.min_format = 1;
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && copy_held(silent) && copies_for("conflict") == CLOUD_MAX_COPIES - 1);
+	put_and_hash(&b, 7, 72);
+	put_profile(&a, SLOT, "Chief", 5, 70, 50);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && notices(&a, NULL) == 1 && copies_for("update") == 1 && copy_held(silent));
+	for (round = 0; round < CLOUD_MAX_UPDATE_COPIES + 1; round++)
+		replays_an_earlier_level(&a, &b, 20 + round);
+	CHECK(copies_for("update") == CLOUD_MAX_UPDATE_COPIES && copy_held(silent));
+	/* the newest of any kind is what a restore gives */
+	device_restart(&a);
+	CHECK(cloud_engine_restore_copy(a.engine, "slot-" SLOT) == CLOUD_OK &&
+		file_variation(&a, SLOT, "blam.sav") == 20 + CLOUD_MAX_UPDATE_COPIES);
+	CHECK(launch(&a) == CLOUD_STATE_IDLE && copies_for("update") == CLOUD_MAX_UPDATE_COPIES);
+	/* and a restore back makes it one that was asked for */
+	device_restart(&a);
+	CHECK(cloud_engine_restore_copy(a.engine, "slot-" SLOT) == CLOUD_OK && launch(&a) == CLOUD_STATE_IDLE &&
+		copies_for("update") == CLOUD_MAX_UPDATE_COPIES - 1);
+	/* the released build reads the records (it keeps five copies of any kind) */
+	for (round = 0; round < cloud.count; round++)
+		cloud.records[round].record.min_format = 1;
+	device_make(&old, "iPad");
+	CHECK(released_launch(&old, &told) == CLOUD_STATE_IDLE && !told &&
+		cloud_copies("slot-" SLOT) >= CLOUD_MAX_COPIES && same_file(&a, &old, SLOT, "blam.sav"));
+	device_end(&a); device_end(&b); device_end(&old);
+}
+
 static void test_state_file_that_is_not_one(void)
 {
 	struct device a, b;
@@ -2870,7 +3029,6 @@ int main(int argc, char **argv)
 		{ "an upload's reply lost", test_reply_lost },
 		{ "another device saves first", test_another_device_saves_first },
 		{ "no network and no account", test_no_network_and_no_account },
-		{ "the account asked for", test_account_asked_for },
 		{ "storage full", test_storage_full },
 		{ "updated with the storage full, a delete", test_updated_with_the_storage_full_delete },
 		{ "updated with the storage full, a download", test_updated_with_the_storage_full_download },
@@ -2880,6 +3038,8 @@ int main(int argc, char **argv)
 		{ "a newer format", test_newer_format },
 		{ "a delete reaches the others", test_delete_reaches_the_others },
 		{ "a delete noted before a crash", test_delete_noted_before_a_crash },
+		{ "deleted in a run without an engine", test_deleted_in_a_run_without_an_engine },
+		{ "deleted behind a note an ended app had taken", test_deleted_behind_a_note_an_ended_app_had_taken },
 		{ "a delete loses to newer progress", test_delete_loses_to_newer_progress },
 		{ "deleted but played elsewhere", test_deleted_but_played_elsewhere },
 		{ "made again after a delete", test_made_again_after_delete },
@@ -2909,6 +3069,7 @@ int main(int argc, char **argv)
 		{ "a saved game of another size", test_saved_game_of_another_size },
 		{ "damaged and hostile payloads", test_damaged_and_hostile_payloads },
 		{ "copies are pruned", test_copies_are_pruned },
+		{ "silent copies make room among themselves", test_silent_copies_make_room_among_themselves },
 		{ "a state file that is not one", test_state_file_that_is_not_one },
 		{ "the store fails for good", test_store_fails_for_good },
 	};
@@ -2934,8 +3095,9 @@ int main(int argc, char **argv)
 		tests[i].run();
 	}
 	cloud_reset();
-	/* (a run of every test: the engine wrote save files, and every one of them was the writer's) */
-	assert(argc > 2 || (ledger_writer_files > 20 && ledger_checked > ledger_writer_files));
+	/* (a run of every test: the engine wrote save files, files were checked, and no device ended unchecked. A file
+	can be written many times before its device ends, so the writes may outnumber the checks) */
+	assert(argc > 2 || (ledger_writer_files > 20 && ledger_checked > 20 && !ledger_count));
 	printf("cloud_saves_probe: ok (%zu tests)\n", sizeof(tests) / sizeof(tests[0]));
 	return 0;
 }

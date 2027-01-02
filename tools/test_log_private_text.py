@@ -22,7 +22,8 @@ DEFINITION = re.compile(r'\w+\s*\(\s*(?:const\s+)?(?:char|enum|int|void)\b')
 CONVERSION = re.compile(r'%[-+ #0]*[\d*]*(?:\.[\d*]+)?(?:[hlqjzt]*[a-zA-Z@]|$)')
 # identifiers that hold free text about somebody; patterns in host_log_redact.c cover addresses, links, and paths
 PRIVATE = re.compile(r'\b(?:self_name|peer_name|portName|hostName|host_name|displayName|localizedName|player_name|gamertag|'
-                     r'invite|invite_code|join_code|password|UIDevice)\b|\bUIDevice\.currentDevice\.name\b|\bport_name\(\)')
+                     r'invite|invite_code|join_code|password|UIDevice|vendorName|controller_name|SDL_GetGamepadName|'
+                     r'SDL_GetGamepadNameForID|ar_accessory_get_name)\b|\bUIDevice\.currentDevice\.name\b|\bport_name\(\)')
 # a custom map's file name is the player's own text, and so are the game's messages and the paths that quote it
 MAP_NAME = re.compile(r'\b(?:map_name|level_name|loading_name|messages|lastPathComponent)\b')
 MAP_FILES = {'host_crash.c', 'host_texture_upscale.m', 'host_texture_repair.m', 'host_astc_store.m', 'host_tv_import.m'}
@@ -31,11 +32,12 @@ MAP_FILE_TEXT = re.compile(r'\b(?:name|path|reason|error|fileSystemRepresentatio
 TEXTURE_ERROR = re.compile(r'\bd->hash\b|the loading picture could not be made')
 # the system's own words for a failure can quote a file, a disk, or an account; Metal's name shaders and pipelines
 SYSTEM_TEXT = re.compile(r'\b(?:localizedDescription|localizedFailureReason|exception\.reason)\b')
-# the sent copy leaves out everything from a line's first mark to its last bracket, so a failure's code comes first
-HIDDEN_FAILURE = re.compile(r'\bHOST_LOG_PRIVATE\b.*\b(HOST_LOG_FAILURE)\b', re.DOTALL)
+# a whole error quotes the same words, but Metal's own errors are about shaders and pipelines
+ERROR_TEXT = re.compile(r'\b\w*[eE]rror\.(?:debugDescription|description)\b')
 # these arguments belong to HOST_LOG_FAILURE, which marks the words
 FAILURE_ARGUMENTS = re.compile(r'\bHOST_LOG_FAILURE_OF\b')
 METAL_FILES = {'gpu_metal.m'}
+METAL_ERROR_FILES = METAL_FILES | {'host_stereo.m', 'host_theater.m', 'host_turn_warp.m'}
 # a file's or folder's path can hold an account's name
 FILE_PATH = re.compile(r'\bfileSystemRepresentation\b|\bpath\.UTF8String|getenv\("(?:HOME|TMPDIR)"\)|'
                        r'(?<!\w)(?:\w+_)?path\b(?!\s*[(\[])')
@@ -95,9 +97,6 @@ def unmarked(path, text, pattern=CALL):
         if at is None:
             printed = arguments
         else:
-            hidden = HIDDEN_FAILURE.search(arguments[at])
-            if hidden:
-                yield f'{path}:{line}: {hidden.group(1)} after another mark'
             marks = is_marked(arguments[at])
             values = arguments[at + 1:]
             printed = values if len(marks) != len(values) else [
@@ -108,6 +107,7 @@ def unmarked(path, text, pattern=CALL):
             named = (folder or PRIVATE.search(argument) or MAP_NAME.search(argument)
                      or FAILURE_ARGUMENTS.search(argument)
                      or (path.name not in METAL_FILES and SYSTEM_TEXT.search(argument))
+                     or (path.name not in METAL_ERROR_FILES and ERROR_TEXT.search(argument))
                      or (path.name in MAP_FILES and not TEXTURE_ERROR.search(call) and MAP_FILE_TEXT.search(argument))
                      or (path.name == 'host_bonjour.m' and BONJOUR_NAME.search(argument)))
             if named:
@@ -146,6 +146,7 @@ def test_a_fatal_error_is_logged_too():
     'host_abort(player_name);',
     'host_log_file_line(map_name);',
     'host_logf(HOST_LOG_WARN, "raised %s", exception.reason.UTF8String);',
+    'host_logf(HOST_LOG_WARN, "scene: %s", error.description.UTF8String);',
     'host_logf(HOST_LOG_WARN, "not saved: %s %ld %s", HOST_LOG_FAILURE_OF(error));',
 ))
 def test_each_way_into_the_log_is_checked(call):
@@ -158,13 +159,6 @@ def test_each_way_into_the_log_is_checked(call):
 def test_a_marked_failure_does_not_hide_an_unmarked_name():
     call = 'host_logf(HOST_LOG_WARN, "%s: " HOST_LOG_FAILURE, map_name, HOST_LOG_FAILURE_OF(error));'
     assert list(unmarked(Path('a.m'), call)) == ['a.m:1: map_name']
-
-
-def test_a_failure_after_another_mark_is_found():
-    call = 'platform_log("folder " HOST_LOG_PRIVATE ": " HOST_LOG_FAILURE, path, HOST_LOG_FAILURE_OF(error));'
-    assert list(unmarked(Path('a.m'), call)) == ['a.m:1: HOST_LOG_FAILURE after another mark']
-    call = 'platform_log("failed: " HOST_LOG_FAILURE ", " HOST_LOG_PRIVATE, HOST_LOG_FAILURE_OF(error), path);'
-    assert not list(unmarked(Path('a.m'), call))
 
 
 def test_a_condition_is_not_printed():
@@ -201,7 +195,8 @@ def test_the_failure_format_marks_the_systems_words(tmp_path):
              includes=[ROOT / 'port/ios/host', ROOT / 'port/runtime/include'],
              options=['-fobjc-arc', '-framework', 'Foundation'], apple=True)
     lines = subprocess.run([tmp_path / 'driver'], check=True, capture_output=True, text=True).stdout.splitlines()
-    assert lines == ["not saved: a.domain -7 [private Sam's Disk is full]", 'not saved: no error given 0 [private ]']
+    assert lines == ["not saved: a.domain -7 [private Sam's Disk is full\x1f]",
+                     'not saved: no error given 0 [private \x1f]']
 
 
 def test_sent_logs_are_redacted():

@@ -431,13 +431,19 @@ static BOOL graphics_key_allowed(NSString *name)
 static BOOL graphics_snapshot_valid(NSDictionary *snapshot)
 {
     if (![snapshot isKindOfClass:NSDictionary.class]) return NO;
-    BOOL extended = [snapshot[@"schema"] isKindOfClass:NSNumber.class] && [snapshot[@"schema"] doubleValue] == 2;
-    NSSet *keys = [NSSet setWithArray:extended ?
-        @[@"schema",@"scene",@"configuration_revision",@"external_output",@"values",@"applied_overrides",@"renderer_state"] :
-        @[@"schema",@"scene",@"configuration_revision",@"external_output",@"values"]];
+#define GRAPHICS_KEY(key) @key,
+#define GRAPHICS_FLAG_KEY(key,getter) @key,
+    NSSet *keys = [NSSet setWithArray:@[ GRAPHICS_CAPTURE_SNAPSHOT_KEYS(GRAPHICS_KEY) ]];
+    NSArray *override_numbers = @[ GRAPHICS_CAPTURE_OVERRIDE_NUMBERS(GRAPHICS_KEY) ];
+    NSArray *override_details = @[ GRAPHICS_CAPTURE_OVERRIDE_DETAILS(GRAPHICS_KEY) ];
+    NSSet *override_keys = [NSSet setWithArray:[override_numbers arrayByAddingObjectsFromArray:override_details]];
+    NSSet *renderer_keys = [NSSet setWithArray:@[ GRAPHICS_CAPTURE_RENDERER_STATE_KEYS(GRAPHICS_KEY)
+        GRAPHICS_CAPTURE_DRAWN_FLAGS(GRAPHICS_FLAG_KEY) GRAPHICS_CAPTURE_DRAWN_CHOICES(GRAPHICS_FLAG_KEY) ]];
+#undef GRAPHICS_FLAG_KEY
+#undef GRAPHICS_KEY
     if (![[NSSet setWithArray:snapshot.allKeys] isEqual:keys] ||
         ![snapshot[@"schema"] isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)snapshot[@"schema"]) == CFBooleanGetTypeID() ||
-        ![@[@1,@2] containsObject:snapshot[@"schema"]] || ![@[@"gameplay",@"menu",@"cutscene"] containsObject:snapshot[@"scene"]] ||
+        ![snapshot[@"schema"] isEqual:@2] || ![@[@"gameplay",@"menu",@"cutscene"] containsObject:snapshot[@"scene"]] ||
         ![snapshot[@"configuration_revision"] isKindOfClass:NSNumber.class] ||
         CFGetTypeID((__bridge CFTypeRef)snapshot[@"configuration_revision"]) == CFBooleanGetTypeID() ||
         CFNumberIsFloatType((__bridge CFNumberRef)snapshot[@"configuration_revision"]) ||
@@ -453,45 +459,39 @@ static BOOL graphics_snapshot_valid(NSDictionary *snapshot)
             if ([value lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > CONFIG_GRAPHICS_MAXIMUM_STRING_BYTES) return NO;
         } else if (![value isKindOfClass:NSNumber.class] || !isfinite([value doubleValue])) return NO;
     }
-    if (extended) {
-        NSDictionary *overrides = snapshot[@"applied_overrides"], *renderer = snapshot[@"renderer_state"];
-        if (![overrides isKindOfClass:NSDictionary.class] || ![renderer isKindOfClass:NSDictionary.class] ||
-            ![[NSSet setWithArray:overrides.allKeys] isEqual:[NSSet setWithArray:
-                @[@"render_lines",@"shadow_map_size",@"anisotropic_filtering",@"model_lod"]]] ||
-            ![[NSSet setWithArray:renderer.allKeys] isEqual:[NSSet setWithArray:
-                @[
-#define GRAPHICS_RENDERER_KEY(key) @key,
-#define GRAPHICS_RENDERER_FLAG(key,getter) @key,
-                    GRAPHICS_CAPTURE_RENDERER_STATE_KEYS(GRAPHICS_RENDERER_KEY)
-                    GRAPHICS_CAPTURE_DRAWN_FLAGS(GRAPHICS_RENDERER_FLAG)
-#undef GRAPHICS_RENDERER_FLAG
-#undef GRAPHICS_RENDERER_KEY
-                ]]]) return NO;
+    NSDictionary *overrides = snapshot[@"applied_overrides"], *renderer = snapshot[@"renderer_state"];
+    if (![overrides isKindOfClass:NSDictionary.class] || ![renderer isKindOfClass:NSDictionary.class] ||
+        ![[NSSet setWithArray:overrides.allKeys] isEqual:override_keys] ||
+        ![[NSSet setWithArray:renderer.allKeys] isEqual:renderer_keys]) return NO;
 #define GRAPHICS_RENDERER_BOOLEAN(key,getter) \
-        if (![renderer[@key] isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)renderer[@key]) != CFBooleanGetTypeID()) return NO;
-        GRAPHICS_CAPTURE_DRAWN_FLAGS(GRAPHICS_RENDERER_BOOLEAN)
+    if (![renderer[@key] isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)renderer[@key]) != CFBooleanGetTypeID()) return NO;
+    GRAPHICS_CAPTURE_DRAWN_FLAGS(GRAPHICS_RENDERER_BOOLEAN)
 #undef GRAPHICS_RENDERER_BOOLEAN
-        for (NSString *key in @[@"render_lines",@"shadow_map_size",@"anisotropic_filtering"]) {
-            id value = overrides[key];
-            if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID() ||
-                CFNumberIsFloatType((__bridge CFNumberRef)value) || [value longLongValue] < 0 || [value longLongValue] > 8192) return NO;
-        }
-        if (![@[@"auto",@"max"] containsObject:overrides[@"model_lod"]] ||
-            ![@[@"auto",@"max",@"unavailable"] containsObject:renderer[@"model_lod"]]) return NO;
-        for (NSString *key in @[@"shadow_target_size",@"anisotropic_sampler_max"]) {
-            id value = renderer[key];
-            if (value == NSNull.null) continue;
-            if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID() ||
-                CFNumberIsFloatType((__bridge CFNumberRef)value) || [value longLongValue] < 1 || [value longLongValue] > 8192) return NO;
-        }
-        id selections = renderer[@"texture_replacement_selections"];
-        if (![selections isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)selections) == CFBooleanGetTypeID() ||
-            CFNumberIsFloatType((__bridge CFNumberRef)selections) || [selections longLongValue] < 0 ||
-            [selections doubleValue] > 9007199254740991.0 ||
-            ![@[@"debug_directory",@"unavailable"] containsObject:renderer[@"texture_replacement_source"]] ||
-            ![renderer[@"upscaled_texture_assets"] isEqual:@"unavailable"] ||
-            ([selections longLongValue] > 0) != [renderer[@"texture_replacement_source"] isEqual:@"debug_directory"]) return NO;
+#define GRAPHICS_RENDERER_CHOICE(key,getter) \
+    if (![renderer[@key] isKindOfClass:NSString.class] || ![renderer[@key] length]) return NO;
+    GRAPHICS_CAPTURE_DRAWN_CHOICES(GRAPHICS_RENDERER_CHOICE)
+#undef GRAPHICS_RENDERER_CHOICE
+    for (NSString *key in override_numbers) {
+        id value = overrides[key];
+        if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID() ||
+            CFNumberIsFloatType((__bridge CFNumberRef)value) || [value longLongValue] < 0 || [value longLongValue] > 8192) return NO;
     }
+    for (NSString *key in override_details)
+        if (![@[@"auto",@"max"] containsObject:overrides[key]]) return NO;
+    if (![@[@"auto",@"max",@"unavailable"] containsObject:renderer[@"model_lod"]]) return NO;
+    for (NSString *key in @[@"shadow_target_size",@"anisotropic_sampler_max"]) {
+        id value = renderer[key];
+        if (value == NSNull.null) continue;
+        if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID() ||
+            CFNumberIsFloatType((__bridge CFNumberRef)value) || [value longLongValue] < 1 || [value longLongValue] > 8192) return NO;
+    }
+    id selections = renderer[@"texture_replacement_selections"];
+    if (![selections isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)selections) == CFBooleanGetTypeID() ||
+        CFNumberIsFloatType((__bridge CFNumberRef)selections) || [selections longLongValue] < 0 ||
+        [selections doubleValue] > 9007199254740991.0 ||
+        ![@[@"debug_directory",@"unavailable"] containsObject:renderer[@"texture_replacement_source"]] ||
+        ![renderer[@"upscaled_texture_assets"] isEqual:@"unavailable"] ||
+        ([selections longLongValue] > 0) != [renderer[@"texture_replacement_source"] isEqual:@"debug_directory"]) return NO;
     return YES;
 }
 /* probe-region-end: graphics-validator */

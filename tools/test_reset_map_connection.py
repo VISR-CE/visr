@@ -84,10 +84,10 @@ int main(void) {
     }
 
     /* a co-op host that has no readable checkpoint says so, so that its caller brings the players back another way;
-       what was set aside for the load is still put back */
+       the clients are not told of a revert that did not happen */
     start(_game_connection_network_server, FALSE, TRUE); assert(!main_coop_host_revert() && !reverting && !reads);
     start(_game_connection_network_server, TRUE, FALSE); assert(!main_coop_host_revert());
-    assert(untouched() && reverting == 1 && reverted == 1 && unpaused == 1);
+    assert(untouched() && reverting == 1 && !reverted && unpaused == 1);
     assert(!main_coop_host_revert() && reads == 1); /* and the second time does not read it again */
     start(_game_connection_network_server, TRUE, TRUE); assert(main_coop_host_revert());
     assert(untouched() && reverted == 1 && !logged);

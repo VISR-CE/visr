@@ -45,7 +45,9 @@ static BOOL pictures_try_mark_pending(NSString *root,NSError **error) {
 static void pictures_mark_pending(NSString *root) {
     NSError *error=nil;
     if (!pictures_try_mark_pending(root,&error))
-        host_fatal("Could not save map preparation progress: " HOST_LOG_PRIVATE, error.localizedDescription.UTF8String);
+        host_fatal_text(host_player_text_filled(_text_fatal_save_progress,
+            PLAYER_TEXT_STRING("error", error.localizedDescription.UTF8String)).UTF8String,
+            "Could not save map preparation progress: " HOST_LOG_PRIVATE, error.localizedDescription.UTF8String);
 }
 
 @interface HaloImportController : HaloLandscapeController <UIDocumentPickerDelegate>
@@ -88,7 +90,7 @@ static int import_progress(void *context, const char *file, uint64_t done, uint6
         controller.progress.hidden=NO;
         [controller.spinner stopAnimating];
         controller.progress.progress=host_import_bar_fraction(HOST_IMPORT_BAR_EXTRACT,fraction,1);
-        controller.statusLabel.text=[NSString stringWithFormat:@"Importing %@",name];
+        controller.statusLabel.text=host_player_text_filled(_text_import_importing_file,PLAYER_TEXT_STRING("file",name.UTF8String));
     });
     return 1;
 }
@@ -163,7 +165,8 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
         /* (rounded down: 100% only when every texture is made) */
         else controller.statusLabel.text=host_player_text_filled(_text_import_upscaling_percent, PLAYER_TEXT_NUMBER("percent", (int)floor(fraction*100)));
         /* (the button keeps its place while it waits, so nothing on the screen moves when it appears) */
-        if(!controller.cancelButton.configuration||![controller.cancelButton.configuration.title isEqual:host_player_text(_text_import_start_playing)])start_playing_style(controller.cancelButton);
+        /* (only `start_playing_style` gives this button a configuration) */
+        if(!controller.cancelButton.configuration)start_playing_style(controller.cancelButton);
         controller.cancelButton.hidden=NO;controller.cancelButton.alpha=menu_phase?0:1;
         controller.cancelButton.enabled=!menu_phase&&!controller.cancelled;controller.cancelButton.accessibilityElementsHidden=menu_phase;
         controller.retryButton.hidden=message==nil;
@@ -397,7 +400,7 @@ static int upscale_progress(void *context,const struct host_texture_upscale_impo
             NSFileManager *files=NSFileManager.defaultManager;
             NSString *staging=[self.documents stringByAppendingPathComponent:[@".halo-import-" stringByAppendingString:NSUUID.UUID.UUIDString]];
             NSError *folderError=nil;__block NSString *failure=nil;__block BOOL imported=NO;
-            if (![files createDirectoryAtPath:staging withIntermediateDirectories:NO attributes:nil error:&folderError]) failure=@"Could not create the import folder. Check available storage.";
+            if (![files createDirectoryAtPath:staging withIntermediateDirectories:NO attributes:nil error:&folderError]) failure=host_player_text(_text_disc_image_import_folder_failed);
             if (!failure) {
                 [@"Halo XISO import v1" writeToFile:[staging stringByAppendingPathComponent:@"owner.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
                 [[NSURL fileURLWithPath:staging] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
@@ -515,7 +518,7 @@ void host_ios_prepare_assets(const char *root) {
         UIWindowScene *scene=nil;
         for (UIScene *candidate in UIApplication.sharedApplication.connectedScenes)
             if ([candidate isKindOfClass:UIWindowScene.class]) {scene=(UIWindowScene *)candidate;break;}
-        if (!scene) host_fatal("Could not open the game import screen.");
+        if (!scene) host_fatal_text(player_text(_text_fatal_import_screen), "Could not open the game import screen.");
         controller=[HaloImportController new];controller.documents=documents;
         /* Dropping an XISO into the app with Finder/Files also works. Only choose
            automatically when exactly one image is present; cleanup follows verified import. */

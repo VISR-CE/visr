@@ -109,6 +109,7 @@ cycles by zoom, off, default and strong. */
 #include "aim_assist_strength.h"
 #include "controller_aim.h"
 #include "first_person_arms.h"
+#include "halo_player_text.h"
 #include "../src/halo_spatial.h"
 #include "../src/halo_stereo.h"
 
@@ -1307,10 +1308,14 @@ static int action_aim(long unit_index, float look_yaw, float look_pitch, unsigne
 	changes say nothing) */
 	if (hand_loss_told(&aim.screened, ui_widgets_hold_player_input(0), aim.track.lost) && aim.gate > 0.0f)
 	{
-		if (track.message == 1)
-			show_message(network_controller_aim() ? "Holding gameplay aim" : "Aiming with your head");
-		else if (track.message == 2)
-			show_message("Aiming with the controller");
+		if (track.message)
+		{
+			enum player_text_entry told = track.message == 2 ? _text_aim_controller :
+				network_controller_aim() ? _text_aim_holding : _text_aim_head;
+
+			hud_print_message(0, (wchar_t const *)player_text_wide(told));
+			platform_log("controller aim: message \"%s\"", player_text(told));
+		}
 		if (track.buzz)
 			aim.buzz_serial++;
 	}

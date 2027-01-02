@@ -43,7 +43,7 @@ typedef float real;
 enum { _error_silent };
 struct data_array { long count; long size; void *data; };
 struct tag_block { long count; void *address; };
-struct scenario { struct tag_block hs_scripts; };
+struct scenario { struct tag_block hs_scripts; struct tag_block hs_globals; };
 static struct scenario scenario;
 static struct scenario *global_scenario_get(void) { return &scenario; }
 static int messages;
@@ -68,7 +68,7 @@ static boolean game_in_progress(void) { return clock_exists; }
 '''
 
 STORE = r'''
-enum { NODE_COUNT = 16, CALL_SLEEP = 0, CALL_SLEEP_UNTIL, CALL_TIME, CALL_COUNT };
+enum { NODE_COUNT = 512, CALL_SLEEP = 0, CALL_SLEEP_UNTIL, CALL_TIME, CALL_COUNT };
 static struct hs_runtime_globals hs_runtime_globals = { TRUE, NONE };
 static struct hs_thread_datum threads[2];
 static struct data_array thread_array = { 2, sizeof(struct hs_thread_datum), threads };
@@ -84,7 +84,7 @@ static boolean hs_type_valid(short type) { return type >= 0; }
 static long hs_cast(long thread_index, short actual, short desired, long value)
 { (void)thread_index; (void)actual; (void)desired; return value; }
 static short hs_global_get_type(short designator) { (void)designator; return 0; }
-static long hs_global_evaluate(short designator) { (void)designator; return 0; }
+static long hs_global_evaluate(short designator);
 static boolean hs_scenario_script_disabled(short script_index) { (void)script_index; return FALSE; }
 static void hs_script_evaluate(short index, long thread_index, boolean initialize)
 { (void)index; (void)thread_index; (void)initialize; abort(); }
@@ -95,6 +95,45 @@ static void hs_evaluate(long thread_index, long expression_index, long *destinat
 static void *hs_stack_allocate(long thread_index, long size);
 static boolean hs_stack_push(long thread_index);
 void hs_return(long thread_index, long value);
+
+/* what hs_runtime_initialize_for_new_map needs: a scenario's globals, their values, and the thread that initializes them */
+typedef unsigned short word;
+enum { _error_immediate = 1, _hs_type_object_list = 9, GLOBAL_COUNT = 2, GLOBAL_CAPACITY = 3, DEFAULT_VALUE = 77,
+    MAXIMUM_TRIGGER_VOLUMES_PER_SCENARIO = 256 };
+#define BIT_VECTOR_SIZE_IN_BYTES(bits) (((bits)+7)/8)
+#define DATUM_INDEX_NEW(index, salt) (index)
+#define csmemset memset
+static const long global_scenario_index = 0;
+static const short hs_external_global_count = 0;
+static struct hs_global_datum global_values[GLOBAL_CAPACITY];
+static long hs_global_evaluate(short designator) { return global_values[designator & 0x7fff].value; }
+static struct data_array global_array = { GLOBAL_CAPACITY, sizeof(struct hs_global_datum), global_values };
+static struct data_array *hs_global_data = &global_array;
+static unsigned char hs_debug_data[BIT_VECTOR_SIZE_IN_BYTES(MAXIMUM_TRIGGER_VOLUMES_PER_SCENARIO)];
+static long object_list_references;
+static void data_make_valid(struct data_array *data) { (void)data; }
+static void datum_new_at_index(struct data_array *data, long index) { (void)data; (void)index; }
+static void *datum_get(struct data_array *data, long index) { return (char *)data->data+index*data->size; }
+static long hs_thread_new(short type, long script_index)
+{
+    struct hs_thread_datum *thread = &threads[0];
+
+    memset(thread, 0, sizeof(*thread));
+    thread->stack = (struct hs_stack_frame *)thread->stack_data;
+    thread->stack->expression_index = NONE;
+    thread->type = type;
+    thread->script_index = (short)script_index;
+    return 0;
+}
+static boolean hs_scenario_global_initializer_disabled(short global_index) { (void)global_index; return FALSE; }
+static long hs_type_default_value(short type) { (void)type; return DEFAULT_VALUE; }
+/* as the game's: no list (NONE) is passed over, and the handle 0 is no list (the game halts on it) */
+static void object_list_add_reference(long list_index)
+{
+    assert(list_index != 0);
+    if (list_index != NONE) object_list_references++;
+}
+static void hs_global_reconcile_write(word designator) { (void)designator; }
 '''
 
 TESTS = r'''
@@ -140,6 +179,61 @@ static struct hs_thread_datum *run(long expression)
     return thread;
 }
 
+/* a level's globals: the first one's initializer sleeps, the second's reads the clock */
+static int global_initializers(void)
+{
+    static struct hs_global globals[GLOBAL_COUNT];
+
+    globals[0].type = _hs_type_object_list;
+    globals[0].initialization_expression_index = call(CALL_SLEEP, constant(30), NONE);
+    globals[1].initialization_expression_index = call(CALL_TIME, NONE, NONE);
+    scenario.hs_globals.count = GLOBAL_COUNT;
+    scenario.hs_globals.address = globals;
+    messages = 0;
+    hs_runtime_initialize_for_new_map();
+    /* the one that slept has its type's default, and no list was referenced through a value never written */
+    assert(messages == 1);
+    assert(global_values[0].value == DEFAULT_VALUE);
+    assert(object_list_references == 0);
+    /* the next one was evaluated on an empty stack */
+    assert(global_values[1].value == clock_time);
+    assert(thread_deleted);
+    assert(threads[0].stack == (struct hs_stack_frame *)threads[0].stack_data);
+    assert(threads[0].flags == 0 && threads[0].sleep_until == 0);
+    return 0;
+}
+
+/* a level's globals: the first two are lists of objects whose initializers are stopped (one nests past the thread's
+stack, one is a node a damaged map has wrong), the third's reads the clock */
+static int stopped_global_initializers(void)
+{
+    static struct hs_global globals[GLOBAL_CAPACITY];
+    long depth;
+    long expression = call(CALL_TIME, NONE, NONE);
+    long damaged = constant(0);
+
+    for (depth = 0; depth < 200; depth++)
+        expression = call(CALL_SLEEP, expression, NONE);
+    nodes[damaged].type = -1;
+    globals[0].type = _hs_type_object_list;
+    globals[0].initialization_expression_index = expression;
+    globals[1].type = _hs_type_object_list;
+    globals[1].initialization_expression_index = damaged;
+    globals[2].initialization_expression_index = call(CALL_TIME, NONE, NONE);
+    scenario.hs_globals.count = GLOBAL_CAPACITY;
+    scenario.hs_globals.address = globals;
+    memset(global_values, 0, sizeof(global_values));
+    messages = 0;
+    hs_runtime_initialize_for_new_map();
+    /* each stopped one says so, is no list, and no reference was added through the handle 0 (the stand-in asserts) */
+    assert(messages == 2);
+    assert(global_values[0].value == DEFAULT_VALUE && global_values[1].value == DEFAULT_VALUE);
+    /* the next one was evaluated, on a thread that is no longer stopped */
+    assert(global_values[2].value == clock_time);
+    assert(thread_deleted);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     long expression;
@@ -152,6 +246,10 @@ int main(int argc, char **argv)
     functions[CALL_SLEEP].evaluate = hs_evaluate_sleep;
     functions[CALL_SLEEP_UNTIL].evaluate = hs_evaluate_sleep_until;
     functions[CALL_TIME].evaluate = game_time_get_evaluate;
+    if (!strcmp(argv[1], "globals-stopped"))
+        return stopped_global_initializers();
+    if (!strcmp(argv[1], "globals"))
+        return global_initializers();
     waits = !strncmp(argv[1], "sleep_until", 11);
     if (!strcmp(argv[1], "sleep"))
         expression = call(CALL_SLEEP, constant(30), NONE);
@@ -166,6 +264,15 @@ int main(int argc, char **argv)
     }
     else if (!strcmp(argv[1], "game_time"))
         expression = call(CALL_TIME, NONE, NONE);
+    else if (!strcmp(argv[1], "deep"))
+    {
+        /* calls nested further than a thread's stack holds, as a map's scripts may be */
+        long depth;
+
+        expression = call(CALL_TIME, NONE, NONE);
+        for (depth = 0; depth < 200; depth++)
+            expression = call(CALL_SLEEP, expression, NONE);
+    }
     else
     {
         /* the call is another's argument, so its caller's frame waits on it */
@@ -174,6 +281,14 @@ int main(int argc, char **argv)
     }
 
     thread = run(expression);
+    if (!strcmp(argv[1], "deep"))
+    {
+        /* the thread is ended and its frames let go; nothing is written past its stack and the game goes on */
+        assert(thread_deleted && messages == 1);
+        assert(thread->stack == (struct hs_stack_frame *)thread->stack_data && !thread->flags);
+        assert(!thread->sleep_until);
+        return 0;
+    }
     if (!clock_exists)
     {
         assert(thread_deleted && messages == 1);
@@ -199,7 +314,7 @@ int main(int argc, char **argv)
 '''
 
 DEFINED = ("hs_stack_push", "hs_stack_allocate", "hs_stack_overflow", "hs_syntax_error", "hs_return", "hs_evaluate",
-           "hs_evaluate_sleep_until", "hs_evaluate_sleep", "hs_thread_main")
+           "hs_evaluate_sleep_until", "hs_evaluate_sleep", "hs_thread_main", "hs_runtime_initialize_for_new_map")
 
 
 def probe() -> str:
@@ -219,6 +334,8 @@ def probe() -> str:
         "_hs_script_static, _hs_script_stub }",
         probe_source.structure(NODES, "hs_syntax_node"),
         probe_source.structure(NODES, "hs_script"),
+        probe_source.structure(NODES, "hs_global"),
+        probe_source.structure(RUNTIME, "hs_global_datum"),
         probe_source.structure(HS_HEADER, "hs_function_definition"),
         probe_source.structure(RUNTIME, "hs_runtime_globals"),
         probe_source.structure(RUNTIME, "hs_stack_frame"),
@@ -227,7 +344,9 @@ def probe() -> str:
     functions = "\n".join(probe_source.function(RUNTIME, name) for name in (*shared, *DEFINED))
     prototypes = "static void hs_stack_overflow(long thread_index);\nstatic void hs_syntax_error(long thread_index);\n" \
         "boolean hs_thread_has_game_time(long thread_index);\n"
-    return "\n".join((PRELUDE, definitions, probe_source.macro(RUNTIME, "valid_thread"), STORE, prototypes, functions,
+    macros = "\n".join(probe_source.macro(RUNTIME, name) for name in (
+        "valid_thread", "HS_GLOBAL_DESIGNATOR_IS_EXTERNAL", "HS_GLOBAL_DESIGNATOR_TO_INDEX"))
+    return "\n".join((PRELUDE, definitions, macros, STORE, prototypes, functions,
                       time_evaluator, TESTS))
 
 
@@ -247,4 +366,27 @@ def binary():
 @pytest.mark.parametrize("script", ("sleep", "sleep_until", "sleep_until-options", "game_time", "nested"))
 def test_script_that_reads_the_clock(binary, script, clock):
     result = subprocess.run([str(binary), script, clock], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_script_nested_past_its_stack_ends(binary):
+    """Calls nested deeper than a thread's stack end the thread; the original halted the game ("stack overflow.")."""
+    result = subprocess.run([str(binary), "deep", "level"], capture_output=True, text=True, timeout=PROBE_RUN_SECONDS)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_global_whose_initializer_sleeps_gets_its_default(binary):
+    """A global's initializer that sleeps leaves the global at its type's default and the next global is evaluated; the
+    original halted the game ("a global initialization attempted to sleep.")."""
+    result = subprocess.run([str(binary), "globals", "level"], capture_output=True, text=True,
+                            timeout=PROBE_RUN_SECONDS)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_list_global_whose_initializer_is_stopped_is_no_list(binary):
+    """A list-of-objects global whose initializer is stopped (calls nested past the stack, or a damaged node) starts as
+    no list, and the next global is still evaluated. It was left as the handle 0, which is no list: the game halted
+    adding a reference to it."""
+    result = subprocess.run([str(binary), "globals-stopped", "level"], capture_output=True, text=True,
+                            timeout=PROBE_RUN_SECONDS)
     assert result.returncode == 0, result.stdout + result.stderr

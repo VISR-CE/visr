@@ -880,6 +880,15 @@ void scenario_location_from_line(
 	return;
 }
 
+/* port: whether the current structure has this cluster. NONE is not one. */
+boolean scenario_cluster_index_valid(
+	short cluster_index)
+{
+	struct structure_bsp *structure_bsp = global_structure_bsp_get();
+
+	return cluster_index >= 0 && cluster_index < structure_bsp->clusters.count;
+}
+
 boolean scenario_test_pvs(
 	short cluster_index0,
 	short cluster_index1)
@@ -887,28 +896,28 @@ boolean scenario_test_pvs(
 	struct structure_bsp *structure_bsp = global_structure_bsp_get();
 	unsigned long *pvs = structure_bsp_get_cluster_pvs(structure_bsp, cluster_index0);
 
-	match_assert("c:\\halo\\SOURCE\\scenario\\scenario.c", 468,
-		cluster_index1>=0 && cluster_index1<structure_bsp->clusters.count);
-
-	return BIT_VECTOR_TEST_FLAG(pvs, cluster_index1);
+	/* port: the game halted on a cluster the structure does not have (assert
+	468); it is not visible from anywhere */
+	return scenario_cluster_index_valid(cluster_index1) &&
+		BIT_VECTOR_TEST_FLAG(pvs, cluster_index1);
 }
 
 boolean scenario_location_potentially_visible_local(
 	const struct location *location)
 {
-	match_assert("c:\\halo\\SOURCE\\scenario\\scenario.c", 487,
-		location->cluster_index>=0 && location->cluster_index<global_structure_bsp_get()->clusters.count);
-
-	return BIT_VECTOR_TEST_FLAG(players_get_combined_pvs_local(), location->cluster_index);
+	/* port: the game halted on a cluster the structure does not have (assert
+	487) */
+	return scenario_cluster_index_valid(location->cluster_index) &&
+		BIT_VECTOR_TEST_FLAG(players_get_combined_pvs_local(), location->cluster_index);
 }
 
 boolean scenario_location_potentially_visible(
 	const struct location *location)
 {
-	match_assert("c:\\halo\\SOURCE\\scenario\\scenario.c", 495,
-		location->cluster_index>=0 && location->cluster_index<global_structure_bsp_get()->clusters.count);
-
-	return BIT_VECTOR_TEST_FLAG(players_get_combined_pvs(), location->cluster_index);
+	/* port: the game halted on a cluster the structure does not have (assert
+	495) */
+	return scenario_cluster_index_valid(location->cluster_index) &&
+		BIT_VECTOR_TEST_FLAG(players_get_combined_pvs(), location->cluster_index);
 }
 
 boolean scenario_trigger_volume_test_object(

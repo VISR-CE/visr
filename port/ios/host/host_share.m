@@ -9,6 +9,7 @@ theater mode hides the game's window for the immersive space
 #include <TargetConditionals.h>
 #include <SDL3/SDL.h>
 #import "host_text.h"
+#include "../../linux/include/halo_player_text.h"
 #include "ios_host.h"
 #include "host_modal_wait.h"
 #include "host_alert_wait.h"
@@ -187,7 +188,7 @@ int host_alert(const char *title, const char *message, const char *first, const 
 		host_logf(HOST_LOG_INFO, "alert: \"%s\" up", title ? title : "");
 		alert = [HostAlert alertControllerWithTitle:host_text(title) message:host_text(message)
 			preferredStyle:UIAlertControllerStyleAlert];
-		UIAlertAction *preferred = [UIAlertAction actionWithTitle:@(first ? first : "OK") style:UIAlertActionStyleDefault
+		UIAlertAction *preferred = [UIAlertAction actionWithTitle:@(first ? first : player_text(_text_common_ok)) style:UIAlertActionStyleDefault
 			handler:^(UIAlertAction *action) { (void)action; answer = 0; }];
 		[alert addAction:preferred];
 		if (second)

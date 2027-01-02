@@ -346,23 +346,20 @@ static void half_renamed(const struct operation *operation, const char *before, 
 	}
 }
 
-/* Known and open, on Apple TV: an app that ends after the old folder's file is deleted and before the backup is told
-   (host_save_folder_removed) finds that file in the backup at the next launch and puts it back, as it was before the
-   rename. Nothing is lost; the old name is there once more, with no saved game. */
-static int backup_brought_back(const char *lines, const char *before, const char *after)
+/* the profiles and game types whose own file is in the folder, listed or not */
+static int own_files;
+static int count_own_file(const char *path, const struct stat *status, int type, struct FTW *where)
 {
-#ifdef SAVE_ATOMIC_HOST_WRITER
-	const char *line;
-
-	for (line = lines; *line; line = strchr(line, '\n') + 1)
-		if (!has_line(after, line, line_length(line)) &&
-			!(has_line(before, line, line_length(line)) && !strncmp(strchr(line, '|'), "|blam.", 6)))
-			return 0;
-	return all_lines(after, lines, NULL, NULL);
-#else
-	(void)lines; (void)before; (void)after;
+	(void)status;
+	if (type == FTW_F && (!strcmp(path + where->base, "blam.sav") || !strcmp(path + where->base, "blam.lst")))
+		own_files++;
 	return 0;
-#endif
+}
+static int count_own_files(void)
+{
+	own_files = 0;
+	nftw(case_folder, count_own_file, 8, FTW_PHYS);
+	return own_files;
 }
 
 /* ---- the run */
@@ -500,18 +497,21 @@ static const char *judge(const struct operation *operation, int start, const cha
 	const char *after)
 {
 	static char lines[MODEL_TEXT], half[MODEL_TEXT];
-	int ended, told;
+	int ended, told, own_files_left;
 
 	begin_case(operation, start);
 	ended = in_child(operation->run, kind, at);
+	own_files_left = count_own_files();
 	told = !ended && shared->told;
 	launch_and_take_lines();
 	strcpy(lines, shared->lines);
+	/* (after a purge the launch is what brings the files back) */
+	if (!(operation->flags & OPERATION_LAUNCH) && count_own_files() > own_files_left)
+		return "is deleted, and the next launch brings it back";
 	if (operation->becomes)
 	{
 		half_renamed(operation, before, after, half);
-		if (strcmp(lines, before) && strcmp(lines, after) && strcmp(lines, half) &&
-			!(ended && backup_brought_back(lines, before, after)))
+		if (strcmp(lines, before) && strcmp(lines, after) && strcmp(lines, half))
 			return "leaves neither the one nor the other";
 	}
 	else if (!all_lines(lines, before, after, NULL))

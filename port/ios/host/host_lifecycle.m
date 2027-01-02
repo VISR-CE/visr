@@ -12,6 +12,7 @@ loop until the scene returns; the game resumes where it was. With
 #include "host_socket_revival.h"
 #include "host_config.h"
 #include "host_game_thread.h"
+#include "host_auto_pause.h"
 #include "host_main_thread.h"
 #include "host_lifecycle_state.h"
 #include "host_lifecycle_wait.h"
@@ -209,6 +210,25 @@ void host_lifecycle_install(void) {
             lifecycle_event(host_scene_is_games((__bridge void *)notification.object)?
                 HOST_LIFECYCLE_GAME_FOREGROUND:HOST_LIFECYCLE_RECHECK);
         }];
+    /* Control Center, the app switcher, a call or the lock button over a game that Start stops: the
+       player comes back to the pause menu, not to a game that went on without them. A network game
+       cannot stop, so it is left alone. A game that cannot pause yet (a load, a cutscene) pauses on
+       its first frame that can while the player is still away (host_auto_pause.h). */
+    [center addObserverForName:UISceneWillDeactivateNotification object:nil queue:nil
+        usingBlock:^(NSNotification *notification){
+            /* (not the scene of a window the app put away itself: Vision Pro's VR, host_theater.m) */
+            if(host_scene_is_games((__bridge void *)notification.object) &&
+                    host_lifecycle_scene_inactive(host_theater_window_parked()))
+                host_logf(HOST_LOG_INFO,"lifecycle: the game's scene is no longer active; paused");
+        }];
+    /* back when the scene is active again, and when it is gone: a scene that closed while its player was
+       away never says it is active, and the scene the game shows in next was never the one that left */
+    for(NSNotificationName name in @[UISceneDidActivateNotification,UISceneDidDisconnectNotification])
+        [center addObserverForName:name object:nil queue:nil
+            usingBlock:^(NSNotification *notification){
+                if(host_scene_is_games((__bridge void *)notification.object))
+                    host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_APP);
+            }];
     for(NSNotificationName name in @[UISceneDidActivateNotification,UIApplicationDidBecomeActiveNotification,
         UIApplicationDidEnterBackgroundNotification])
         [center addObserverForName:name object:nil queue:nil

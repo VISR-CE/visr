@@ -1079,7 +1079,10 @@ void render_camera_mirror(
 		real refracted_sine = mirror->index_of_refraction * sine_of_incidence;
 		real refraction_offset;
 
-		if (sine_of_incidence != 0.0f)
+		/* past the critical angle nothing is refracted, and the square root below
+		has no answer, and a depth that is not a number moves the view nowhere:
+		the view stays where it is */
+		if (sine_of_incidence != 0.0f && fabs(refracted_sine) < 1.0f && __builtin_isfinite(mirror->depth))
 		{
 			real cosine_of_incidence =
 				dot_product3d(&plane.n, &camera->forward) * inverse_forward_magnitude;

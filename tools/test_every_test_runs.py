@@ -7,7 +7,9 @@ own tests at the end, and a test that needs a Mac skips itself on Linux. The har
 import ast
 import functools
 import re
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 import yaml
@@ -28,7 +30,7 @@ SKIP_CALLS = {'skip', 'skipif', 'skipIf', 'skipUnless', 'skipTest', 'SkipTest'}
 APPLE_OPTIONS = {'apple', 'darwin_only'}
 # ...except these, which only put a command line together.
 COMMAND_BUILDERS = {'command', 'choose_compiler'}
-APPLE_WORDS = re.compile(r'darwin|xcrun|ditto|apple|macos|foundation|xcode', re.IGNORECASE)
+APPLE_WORDS = re.compile(r'darwin|xcrun|ditto|apple|macos|foundation|xcode|llvm|sdl3', re.IGNORECASE)
 # Files whose skip only sounds Mac-only, with the reason they need no Mac.
 RUNS_ON_LINUX = {'tools/test_ios_guest_build.py': 'the condition is `os.name != "posix"`, so the Linux job runs it',
                  'tools/test_probekit_cc.py': 'its Apple builds run a stand-in for xcrun'}
@@ -201,6 +203,74 @@ def test_the_apple_list_has_only_files_that_need_it():
     assert not empty, f'pytest collects nothing from these, so listing them runs nothing; see STANDALONE: {empty}'
 
 
+def linux_run(monkeypatch, skipped, *arguments):
+    """The exit status of a Linux job whose tests all pass or skip, with these skips in its report."""
+    monkeypatch.setattr(ci_test, 'run', lambda *arguments, **_: None)
+    monkeypatch.setattr(ci_test, 'skipped_tests', lambda report: skipped)
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setattr(sys, 'argv', ['ci_test.py', *(arguments or ['--linux'])])
+    return ci_test.main()
+
+
+def test_a_skip_nobody_explained_fails_the_linux_jobs(monkeypatch, capsys):
+    skipped = {'test_new.py::test_a': 'no release tag'}
+    assert linux_run(monkeypatch, skipped) == 1
+    assert 'test_new.py::test_a was skipped, so no job runs it: no release tag' in capsys.readouterr().err
+    assert linux_run(monkeypatch, skipped, '--linux', '--shard', '2/4') == 1
+    assert linux_run(monkeypatch, skipped, '--shard', '2/4') == 0, 'a run by hand may lack a tool'
+
+
+def test_a_skip_another_job_makes_up_for_or_the_list_explains_passes_on_linux(monkeypatch):
+    explained = [f'{ci_test.APPLE_FILES[0]}::test_a', f'{ci_test.OTHER_APPLE_RUNS[0]}::Cases::test_a',
+                 *ci_test.GUEST_BUILD_TESTS, *ci_test.ALLOWED_SKIPS, f'{next(iter(ci_test.ALLOWED_SKIPS))}[one.two]']
+    for reason in ('needs macOS', 'no LLVM clang at /opt/homebrew/opt/llvm/bin/clang'):
+        assert linux_run(monkeypatch, {test: reason for test in explained}) == 0
+
+
+def test_an_apple_file_that_skips_for_something_else_fails_on_linux(monkeypatch, capsys):
+    """The Apple job makes up for a missing Mac. Any other reason means the Linux job lost a tool it should have."""
+    for file in (ci_test.APPLE_FILES[0], ci_test.OTHER_APPLE_RUNS[0]):
+        for reason in ('no C compiler', 'tools/test_a.py:12: A C compiler is required', 'no guest compile commands', ''):
+            assert linux_run(monkeypatch, {f'{file}::test_a': reason}) == 1
+            assert f'{file}::test_a was skipped' in capsys.readouterr().err
+
+
+def test_the_other_apple_runs_are_run_by_the_apple_job():
+    listed = [f'tools/{name}' for name in ci_test.OTHER_APPLE_RUNS]
+    assert listed == sorted(set(listed)) and set(listed) <= run_by_the_apple_job()
+
+
+def test_every_test_named_for_its_skip_exists_and_runs_nowhere_else():
+    """A renamed test leaves its entry behind, and an entry for a file the Apple job runs hides nothing."""
+    names = [*ci_test.ALLOWED_SKIPS, *ci_test.GUEST_BUILD_TESTS]
+    assert len(names) == len(set(names))
+    wrong = []
+    for name in names:
+        file, *_, test = name.split('::')
+        if not re.search(rf'^\s*def {test}\(', (ROOT / 'tools' / file).read_text(), re.MULTILINE):
+            wrong.append(name)
+    assert not wrong, f'no such test: {wrong}'
+    elsewhere = {*ci_test.APPLE_FILES, *ci_test.OTHER_APPLE_RUNS}
+    assert not [name for name in ci_test.ALLOWED_SKIPS if name.split('::')[0] in elsewhere]
+    assert all(reason.strip() for reason in ci_test.ALLOWED_SKIPS.values())
+
+
+def test_the_guest_build_run_fails_on_a_skip_and_the_apple_run_leaves_its_tests_out(monkeypatch, capsys):
+    commands = []
+    monkeypatch.setattr(ci_test, 'run', lambda *arguments, **options: commands.append((arguments, options.get('env'))))
+    monkeypatch.setattr(ci_test, 'guest_build_environment', lambda: {'PATH': 'llvm'})
+    monkeypatch.setattr(ci_test, 'skipped_tests', lambda report: {})
+    assert ci_test.run_guest_build([], None) == 0
+    (words, environment), = commands
+    assert {f'tools/{test}' for test in ci_test.GUEST_BUILD_TESTS} <= set(words) and environment == {'PATH': 'llvm'}
+    commands.clear()
+    assert ci_test.run_apple([], None) == 0
+    assert {f'--deselect=tools/{test}' for test in ci_test.GUEST_BUILD_TESTS} <= set(commands[0][0])
+    monkeypatch.setattr(ci_test, 'skipped_tests', lambda report: {'test_array_bounds.py::test_a': 'no build.ninja'})
+    assert ci_test.run_guest_build([], None) == 1
+    assert 'no build.ninja' in capsys.readouterr().err
+
+
 def test_each_standalone_program_runs_on_the_systems_it_can(monkeypatch):
     assert ci_test.LINUX_ONLY | ci_test.MAC_ONLY < ci_test.STANDALONE and not ci_test.LINUX_ONLY & ci_test.MAC_ONLY
     assert not ci_test.STANDALONE & set(ci_test.test_files())
@@ -217,10 +287,33 @@ def test_each_standalone_program_runs_on_the_systems_it_can(monkeypatch):
     assert commands[-len(expected):] == expected and not {(f'tools/{name}',) for name in ci_test.MAC_ONLY} & set(commands)
 
 
+@pytest.mark.parametrize('platform, arguments', [('linux', ['--linux']), ('linux', []), ('darwin', []), ('darwin', ['--apple']),
+                                                 ('darwin', ['--guest-build'])])
+def test_a_passing_run_names_every_file_it_left_out(monkeypatch, capsys, platform, arguments):
+    ran = set()
+    monkeypatch.setattr(ci_test, 'run', lambda *command, **_: ran.update(Path(part).name for part in command))
+    monkeypatch.setattr(ci_test, 'skipped_tests', lambda report: {})
+    monkeypatch.setattr(ci_test, 'guest_build_environment', dict)
+    monkeypatch.setattr(sys, 'platform', platform)
+    monkeypatch.setattr(sys, 'argv', ['ci_test.py', *arguments])
+    assert ci_test.main() == 0
+    said = capsys.readouterr().out
+    pytest_files = {Path(name).name for name in ci_test.test_files()}
+    for name in sorted(ci_test.APPLE_PROBES | ci_test.STANDALONE):
+        assert (name in ran) != (name in said), f'{name}: ran {name in ran}, named as left out {name in said}'
+    left = pytest_files - ran
+    assert not left or f'did not run {len(left)} test files' in said
+
+
+def test_a_part_says_there_are_other_parts():
+    assert 'part 2 of 4' in '\n'.join(ci_test.not_run(linux=True, part=(2, 4)))
+
+
 def test_the_jobs_run_the_lists():
     assert always_run('ci.yml', 'tools/ci_test.py --linux --shard')
     assert always_run('ios.yml', 'python3 tools/ios_test.py')
     assert always_run('ios.yml', 'tools/ci_test.py --apple')
+    assert always_run('ios.yml', 'tools/ci_test.py --guest-build')
     assert ['tools/macos_test.py'] in native_runs() or always_run('ios.yml', 'python3 tools/macos_test.py')
 
 
@@ -250,13 +343,41 @@ def test_another_skip_is_not_a_mac_only_one(source):
     assert not mac_only_skips(source)
 
 
-def test_a_skip_in_the_apple_report_is_found_and_an_expected_failure_is_not(tmp_path):
+def test_the_jobs_that_need_release_tags_fetch_them_first():
+    """A checkout is one commit deep and has no tags, and the tests that read a release skip without its tag."""
+    jobs = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())['jobs'].values()
+    commands = [[step.get('run', '') for step in job['steps']] for job in jobs]
+    linux = [steps for steps in commands if any('tools/ci_test.py --linux' in text for text in steps)]
+    assert linux
+    for steps in linux:
+        fetch = [at for at, text in enumerate(steps) if text.startswith('git fetch ') and 'refs/tags/visr-v*' in text]
+        assert fetch and fetch[0] < next(at for at, text in enumerate(steps) if 'tools/ci_test.py --linux' in text)
+
+
+def test_a_skip_in_a_report_is_found_and_an_expected_failure_is_not(tmp_path):
     report = tmp_path / 'report.xml'
     report.write_text('<testsuites><testsuite><testcase classname="tools.test_a" name="test_x">'
                       '<skipped type="pytest.skip" message="needs a tool"/></testcase>'
                       '<testcase classname="tools.test_a" name="test_y"><skipped type="pytest.xfail" message="known"/>'
                       '</testcase><testcase classname="tools.test_a" name="test_z"/></testsuite></testsuites>')
-    assert ci_test.skipped_tests(report) == {'tools.test_a::test_x': 'needs a tool'}
+    assert ci_test.skipped_tests(report) == {'test_a.py::test_x': 'needs a tool'}
+
+
+@pytest.mark.parametrize('body, name', [
+    ("import pytest\ndef test_x():\n    pytest.skip('no tool')\n", 'test_x'),
+    ("import pytest\n@pytest.mark.parametrize('n', ['a.b'])\ndef test_x(n):\n    pytest.skip('no tool')\n", 'test_x[a.b]'),
+    ("import unittest\nclass Cases(unittest.TestCase):\n    def test_x(self):\n        self.skipTest('no tool')\n",
+     'Cases::test_x'),
+    ("import pytest\npytest.skip('no tool', allow_module_level=True)\n", None)])
+def test_a_skipped_test_is_named_by_its_file(tmp_path, body, name):
+    folder = tmp_path / 'tools'
+    folder.mkdir()
+    (folder / 'test_case.py').write_text(body)
+    report = tmp_path / 'report.xml'
+    subprocess.run([sys.executable, '-m', 'pytest', '--quiet', f'--rootdir={tmp_path}', f'--junitxml={report}',
+                    'tools/test_case.py'], cwd=tmp_path, capture_output=True)
+    (found, reason), = ci_test.skipped_tests(report).items()
+    assert found == '::'.join(filter(None, ['test_case.py', name])) and 'no tool' in reason
 
 
 @pytest.mark.parametrize('body, status, said', [
@@ -282,3 +403,12 @@ def test_run_tests_fails_unless_every_test_passed(tmp_path, monkeypatch, capsys,
         sys.modules.pop(name, None)
     output = capsys.readouterr()
     assert said in output.out + output.err
+
+
+def test_a_skip_for_want_of_apples_tools_says_so():
+    """`unexpected_skips` knows such a skip only by its reason, and only a Linux run would show one that is not clear"""
+    call = re.compile(r'skipif\(\s*not cc\.available\(apple=True\),\s*reason=(["\'])(.*?)\1\s*\)', re.S)
+    reasons = [(path.name, found[2]) for path in sorted((ROOT / 'tools').glob('test_*.py'))
+               for found in call.finditer(path.read_text())]
+    assert len(reasons) > 3
+    assert not [row for row in reasons if not ci_test.NEEDS_A_MAC.search(row[1])]

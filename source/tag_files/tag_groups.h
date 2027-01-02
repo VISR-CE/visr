@@ -130,6 +130,8 @@ void *tag_block_get_element_with_size(struct tag_block const *block, long index,
 long tag_loaded(long group_tag, const char *name);
 
 void *tag_get(long group_tag, long tag_index);
+/* port: whether tag_get would find the tag, for an index the game did not make */
+boolean tag_index_is_group(long tag_index, long group_tag);
 
 /* port: avoid an out-of-line call for a valid element; all failed checks
 still reach tag_groups.c's assertions and empty-data fallback. */

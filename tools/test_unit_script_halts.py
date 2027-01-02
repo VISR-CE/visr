@@ -235,6 +235,9 @@ static void *object_get_and_verify_type(long index, unsigned long mask)
 UNIT_SCRIPTING_MISSING
 static struct unit_definition *unit_definition_get(long index) { (void)index; return &unit_definition; }
 static struct weapon_definition *weapon_definition_get(long index) { static struct weapon_definition d; (void)index; return &d; }
+enum { ANIMATION_GRAPH_TAG = 0x616e7472 }; /* 'antr' */
+/* fake: the two graphs are the only tags */
+static boolean tag_index_is_group(long index, long group) { return group == ANIMATION_GRAPH_TAG && index >= 0 && index < 2; }
 static struct animation_graph *animation_graph_definition_get(long index) { check(index >= 0 && index < 2, "graph", (int)index); return &graphs[index]; }
 
 /* the list a script passes: every handle, the deleted ones too */

@@ -60,6 +60,8 @@ only look up and create stand-ins.
 #include "p2p_internal.h"
 #include "p2p_code.h"
 #include "p2p_away.h"
+#include "p2p_lease.h"
+#include "p2p_reach.h"
 #include "halo_internet.h"
 #include "halo_port_limits.h"
 #include "ikcp.h"
@@ -216,6 +218,9 @@ struct peer
 	int connection;
 	struct p2p_candidate candidates[P2P_MAXIMUM_CANDIDATES];
 	int candidate_count;
+	/* the packets sent to each of them before it answered (p2p_reach.h); a
+	candidate that replaces another takes over its count */
+	struct p2p_probe_candidate probes[P2P_MAXIMUM_CANDIDATES];
 	struct p2p_candidate endpoint;
 	/* its UDP stand-ins (indices in p2p.proxies) */
 	short proxies[MAXIMUM_PEER_PROXIES];
@@ -318,6 +323,8 @@ struct stun_server
 	unsigned long sent_time;
 	int has_mapped;
 	struct p2p_candidate mapped;
+	/* its answer was refused once already (said once in the log) */
+	int reported_unusable;
 };
 
 pthread_mutex_t p2p_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -380,6 +387,9 @@ static struct
 	/* from the first time a game is hosted or joined */
 	int stun_started;
 	int reported_symmetric;
+	/* how many packets may still go to each address a player gave that has
+	not answered (p2p_reach.h) */
+	struct p2p_probe_budget probes;
 
 	/* hosting: while the game listens on hosting_socket, and its game may be
 	joined from the internet (p2p_set_hosting_allowed) */
@@ -482,6 +492,15 @@ static struct
 	struct p2p_candidate upnp_candidate;
 	unsigned long upnp_time;
 	unsigned long upnp_renew_interval;
+	/* when the router last made or renewed the forwarding, and the seconds it
+	lasts from then (0: not known), after which upnp_candidate is dropped */
+	unsigned long upnp_lease_time;
+	int upnp_lease_seconds;
+	/* the external port of a forwarding dropped because its lease ran out
+	(network order, as upnp_candidate.port; 0: none): the router may still
+	have it, so it is released like one in use, unless a newer one took its
+	place */
+	unsigned short upnp_lapsed_port;
 	int upnp_renew_now;
 	int upnp_stop_wanted;
 	/* this app in the background (posix_app_in_background): its peers told,
@@ -1154,9 +1173,7 @@ multicast, reserved or broadcast (224.0.0.0 up), nor port 0. Loopback and
 LAN addresses stay: two copies on one machine or network use them */
 static int candidate_usable(const struct p2p_candidate *candidate)
 {
-	unsigned long first = network_long(candidate->address) >> 24;
-
-	return first != 0 && first < 224 && candidate->port != 0;
+	return p2p_reach_candidate(network_long(candidate->address), candidate->port);
 }
 
 static void add_candidates(struct peer *peer, const struct p2p_candidate *candidates, int count)
@@ -1352,6 +1369,7 @@ static void peer_heard(struct peer *peer, unsigned long address, unsigned short 
 		char text[32];
 
 		peer->connected = 1;
+		p2p_probe_answered(&p2p.probes, address, now);
 		peer->endpoint.address = address;
 		peer->endpoint.port = port;
 		peer->endpoint_heard_time = now;
@@ -1420,11 +1438,16 @@ static void update_peers(void)
 			/* (every address it gave, until a packet sealed by it arrives
 			from one: then only that one, above. The addresses are anyone's
 			who has the invite to give, so they are sent to no longer than
-			this. A browser's go over its WebRTC connection, once it is open) */
+			this, and all players together send an address that has not
+			answered only so many. A browser's go over its WebRTC
+			connection, once it is open) */
 			if (peer->connection >= 0)
 				peer_ping(peer, &peer->endpoint);
 			for (candidate = 0; candidate < peer->candidate_count && peer->connection < 0; candidate++)
-				peer_ping(peer, &peer->candidates[candidate]);
+			{
+				if (p2p_probe_allowed(&p2p.probes, &peer->probes[candidate], peer->candidates[candidate].address, p2p_now()))
+					peer_ping(peer, &peer->candidates[candidate]);
+			}
 			peer->sent_time = p2p_now();
 		}
 	}
@@ -1534,6 +1557,28 @@ static void stun_update(void)
 	}
 }
 
+/* whether this network's NAT gives each destination its own port, from the
+newest answer of every server (so the mark also goes when they agree again,
+as after a move to another network) */
+static void stun_judge_strict(void)
+{
+	unsigned short ports[MAXIMUM_STUN_SERVERS];
+	int index, count = 0, strict;
+
+	for (index = 0; index < p2p.stun_count && count < MAXIMUM_STUN_SERVERS; index++)
+	{
+		if (p2p.stun[index].has_mapped)
+			ports[count++] = p2p.stun[index].mapped.port;
+	}
+	strict = p2p_reach_strict(p2p.reported_symmetric, ports, count);
+	if (strict && !p2p.reported_symmetric)
+	{
+		platform_log("Internet play: this network's NAT gives each destination its own "
+			"port, so it can only connect to machines behind more lenient ones");
+	}
+	p2p.reported_symmetric = strict;
+}
+
 static void stun_received(const unsigned char *packet, int size, const struct sockaddr_in *from)
 {
 	int index;
@@ -1578,32 +1623,33 @@ static void stun_received(const unsigned char *packet, int size, const struct so
 				for (byte = 0; byte < 4; byte++)
 					ip[byte] ^= packet[4 + byte];
 			}
+			/* (an answer naming an address nothing can be reached at is
+			not this machine's: it is neither kept nor given to players) */
+			if (!p2p_reach_mapped(((unsigned long)ip[0] << 24) | ((unsigned long)ip[1] << 16) |
+				((unsigned long)ip[2] << 8) | ip[3], ((unsigned int)port[0] << 8) | port[1]))
+			{
+				if (!server->reported_unusable)
+					platform_log("Internet play: %s answered with an address that cannot be this "
+						"machine's, so its answer is not used", server->host);
+				server->reported_unusable = 1;
+				break;
+			}
 			if (!server->has_mapped)
 			{
 				char text[32];
-				int other;
 
 				memcpy(&server->mapped.address, ip, 4);
 				memcpy(&server->mapped.port, port, 2);
 				server->has_mapped = 1;
 				platform_log("Internet play: this machine's public address is %s (from %s)",
 					address_text(server->mapped.address, server->mapped.port, text), server->host);
-				for (other = 0; other < p2p.stun_count; other++)
-				{
-					if (other != index && p2p.stun[other].has_mapped &&
-						p2p.stun[other].mapped.port != server->mapped.port && !p2p.reported_symmetric)
-					{
-						platform_log("Internet play: this network's NAT gives each destination its own "
-							"port, so it can only connect to machines behind more lenient ones");
-						p2p.reported_symmetric = 1;
-					}
-				}
 			}
 			else
 			{
 				memcpy(&server->mapped.address, ip, 4);
 				memcpy(&server->mapped.port, port, 2);
 			}
+			stun_judge_strict();
 			break;
 		}
 		offset += 4 + ((length + 3) & ~3);
@@ -1694,6 +1740,9 @@ static void network_resumed(unsigned long stopped)
 		p2p.stun[index].has_mapped = 0;
 		p2p.stun[index].attempts = 0;
 	}
+	/* (the network may be another one now: whether its NAT is strict is
+	found again from the new answers) */
+	p2p.reported_symmetric = 0;
 	/* (and the router's forwarding asked for again, for the socket opened
 	again and in case its lease lapsed during the stop) */
 	p2p.upnp_renew_now = 1;
@@ -3679,11 +3728,10 @@ static void *upnp_thread(void *unused)
 	(void)unused;
 	pthread_mutex_lock(&p2p_lock);
 	port = p2p.tunnel_port;
-	if (p2p.upnp_forwarded)
-		previous_port = p2p.upnp_candidate.port;
+	previous_port = p2p_lease_release_port(p2p.upnp_forwarded, p2p.upnp_candidate.port, p2p.upnp_lapsed_port);
 	pthread_mutex_unlock(&p2p_lock);
-	/* a renewal asks for the port the router gave before; if it gives
-	another, the old forwarding goes */
+	/* a renewal asks for the port the router gave before (also one whose
+	lease ran out); if it gives another, the old forwarding goes */
 	forwarded = posix_upnp_forward_udp(port, previous_port ? previous_port : port, &address, &external_port,
 		error, sizeof(error));
 	if (forwarded && previous_port && previous_port != external_port)
@@ -3703,37 +3751,53 @@ static void *upnp_thread(void *unused)
 				address_text(address, external_port, text), upnp_method_name());
 		}
 		p2p.upnp_forwarded = 1;
+		p2p.upnp_lapsed_port = 0;
 		p2p.upnp_candidate.address = address;
 		p2p.upnp_candidate.port = external_port;
 		/* (sooner than usual where the router gave a shorter lease) */
 		p2p.upnp_renew_interval = renew_seconds > 0 && (unsigned long)renew_seconds * 1000 < UPNP_RENEW_INTERVAL ?
 			(unsigned long)renew_seconds * 1000 : UPNP_RENEW_INTERVAL;
+		p2p.upnp_lease_time = p2p.upnp_time;
+		p2p.upnp_lease_seconds = posix_upnp_lease_seconds();
 	}
 	else if (!p2p.upnp_forwarded)
 	{
 		platform_log("Internet play: %s: %s", upnp_method_name(), error);
 	}
+	else
+	{
+		/* (the forwarding stays told to peers until its lease is over:
+		update_upnp; asked again well before that) */
+		platform_log("Internet play: %s: the router did not renew the forwarding: %s", upnp_method_name(), error);
+		p2p.upnp_renew_interval = p2p_lease_retry(p2p.upnp_time, p2p.upnp_lease_time, p2p.upnp_lease_seconds,
+			UPNP_RETRY_INTERVAL);
+	}
 	pthread_mutex_unlock(&p2p_lock);
 	return NULL;
 }
 
-/* hosting stopped (and no join under way): the router forwards the port
-no longer, on a thread of its own (it takes a moment) */
+/* hosting stopped (and no join under way), or the forwarding's lease ran
+out and it is not wanted anew: the router forwards the port no longer, on a
+thread of its own (it takes a moment) */
 static void *upnp_stop_thread(void *unused)
 {
 	unsigned short external_port;
+	int forwarded;
 
 	(void)unused;
 	pthread_mutex_lock(&p2p_lock);
-	external_port = p2p.upnp_candidate.port;
+	forwarded = p2p.upnp_forwarded;
+	external_port = p2p_lease_release_port(forwarded, p2p.upnp_candidate.port, p2p.upnp_lapsed_port);
 	pthread_mutex_unlock(&p2p_lock);
 	posix_upnp_stop_forwarding_udp(external_port);
 	pthread_mutex_lock(&p2p_lock);
 	p2p.upnp_forwarded = 0;
+	p2p.upnp_lapsed_port = 0;
 	p2p.upnp_asked = 0;
 	p2p.upnp_working = 0;
 	p2p.upnp_time = p2p_now();
-	platform_log("Internet play: the router forwards the port no longer (hosting stopped)");
+	platform_log(forwarded ? "Internet play: the router forwards the port no longer (hosting stopped)" :
+		"Internet play: the router was asked to end the forwarding that ran out");
 	pthread_mutex_unlock(&p2p_lock);
 	return NULL;
 }
@@ -3766,10 +3830,11 @@ static void upnp_release(void)
 		pthread_mutex_lock(&p2p_lock);
 	}
 	/* (still under way: posix_upnp.c takes one caller at a time) */
-	if (p2p.upnp_forwarded && !p2p.upnp_working)
+	if (!p2p.upnp_working)
 	{
-		external_port = p2p.upnp_candidate.port;
+		external_port = p2p_lease_release_port(p2p.upnp_forwarded, p2p.upnp_candidate.port, p2p.upnp_lapsed_port);
 		p2p.upnp_forwarded = 0;
+		p2p.upnp_lapsed_port = 0;
 	}
 	pthread_mutex_unlock(&p2p_lock);
 	if (external_port)
@@ -3819,7 +3884,7 @@ static void update_upnp(void)
 	if (p2p.upnp_stop_wanted)
 	{
 		p2p.upnp_stop_wanted = 0;
-		if (p2p.upnp_forwarded && !p2p.hosting && !p2p.joining && !p2p.join_requested)
+		if ((p2p.upnp_forwarded || p2p.upnp_lapsed_port) && !p2p.hosting && !p2p.joining && !p2p.join_requested)
 		{
 			p2p.upnp_working = 1;
 			if (pthread_create(&thread, NULL, upnp_stop_thread, NULL) != 0)
@@ -3829,6 +3894,15 @@ static void update_upnp(void)
 			return;
 		}
 	}
+	if (p2p.upnp_forwarded && p2p_lease_over(p2p_now(), p2p.upnp_lease_time, p2p.upnp_lease_seconds))
+	{
+		/* no renewal came through in the time the router gave the
+		forwarding, so it no longer leads here: it is not told to peers
+		anymore, and is asked for anew like one never made */
+		platform_log("Internet play: %s: the forwarding ran out without a renewal", upnp_method_name());
+		p2p.upnp_forwarded = 0;
+		p2p.upnp_lapsed_port = p2p.upnp_candidate.port;
+	}
 	if (p2p.upnp_forwarded)
 		ask = p2p.upnp_renew_now || elapsed(p2p.upnp_time, p2p.upnp_renew_interval ? p2p.upnp_renew_interval :
 			UPNP_RENEW_INTERVAL);
@@ -3836,7 +3910,22 @@ static void update_upnp(void)
 		ask = upnp_needed() && (!p2p.upnp_asked || p2p.upnp_renew_now || elapsed(p2p.upnp_time, UPNP_RETRY_INTERVAL));
 	p2p.upnp_renew_now = 0;
 	if (!ask)
+	{
+		/* a forwarding that ran out and is not wanted anew: the router
+		is told once, in case it still has it */
+		if (p2p.upnp_lapsed_port && !p2p.upnp_forwarded && !upnp_needed())
+		{
+			p2p.upnp_working = 1;
+			if (pthread_create(&thread, NULL, upnp_stop_thread, NULL) != 0)
+			{
+				p2p.upnp_working = 0;
+				p2p.upnp_lapsed_port = 0;
+			}
+			else
+				pthread_detach(thread);
+		}
 		return;
+	}
 	p2p.upnp_working = 1;
 	p2p.upnp_asked = 1;
 	if (!p2p.upnp_release_registered)

@@ -624,10 +624,31 @@ void hud_messaging_dispose(
 	return;
 }
 
+/* whether a script may show this message: scripted_hud_set_state_message and
+scripted_hud_set_objective read it from the scenario's messages (a scenario
+with none reads nothing, so every index is harmless there) */
+static boolean scripted_hud_message_index_valid(
+	struct scenario const *scenario,
+	short message_index)
+{
+	struct hud_message_text_definition *hud_messages;
+
+	if (scenario->hud_messages.index == NONE)
+		return TRUE;
+	hud_messages = HUD_MESSAGE_TEXT_DEFINITION_GET(scenario->hud_messages.index);
+
+	return message_index >= 0 && message_index < hud_messages->messages.count;
+}
+
 void scripted_hud_set_state_message(
 	short message_index)
 {
 	struct scenario *scenario = global_scenario_get();
+
+	/* (the index is a script's own number: a map's script can hold one the
+	scenario's messages do not have, and reading that message would halt) */
+	if (!scripted_hud_message_index_valid(scenario, message_index))
+		return;
 
 	network_coop_note_hud(_coop_hud_help_text, message_index);
 	if (hud_scripted_globals->show_hud_help_text &&
@@ -681,6 +702,10 @@ void scripted_hud_set_objective(
 {
 	struct scenario *scenario = global_scenario_get();
 
+	/* (as in scripted_hud_set_state_message) */
+	if (!scripted_hud_message_index_valid(scenario, message_index))
+		return;
+
 	network_coop_note_hud(_coop_hud_objective, message_index);
 	if (scenario->hud_messages.index != NONE)
 	{
@@ -690,12 +715,18 @@ void scripted_hud_set_objective(
 			&hud_messages->messages,
 			message_index,
 			struct hud_state_message_definition);
-		struct hud_state_message_element *element = TAG_BLOCK_GET_ELEMENT(
-			&hud_messages->elements,
-			message->element_start_index,
-			struct hud_state_message_element);
+		/* port: a message's elements are checked against the tag's when it
+		loads, so only a message that has one has a first one to read. The
+		original read it before asking, and a message with no elements can
+		name any. */
+		struct hud_state_message_element *element = message->element_count == 1 ?
+			TAG_BLOCK_GET_ELEMENT(
+				&hud_messages->elements,
+				message->element_start_index,
+				struct hud_state_message_element) :
+			NULL;
 
-		if (message->element_count == 1 && element->type == _hud_message_type_text)
+		if (element && element->type == _hud_message_type_text)
 		{
 			struct hud_color_definition *objective_color = &hud_globals->messaging.objective_color;
 
@@ -1342,7 +1373,8 @@ void hud_print_message(
 			NONE,
 			0);
 
-		ustrncpy(message->text, message_text, NUMBEROF(message->text));
+		/* text of 63 characters or more would have no end: the drawing would read on into the next fields */
+		ustrncpy_terminated(message->text, message_text, NUMBEROF(message->text));
 		message->item_definition_index = NONE;
 		message->time = game_time_get();
 		message->valid = TRUE;

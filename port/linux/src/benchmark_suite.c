@@ -96,6 +96,7 @@ int halo_model_lod_effective(void);
 int halo_ambient_occlusion_effective(void);
 int halo_soft_particles_effective(void);
 int halo_traced_shadows_effective(void);
+const char *halo_anti_aliasing_effective(void);
 /* sdl_platform.c */
 void platform_video_drawable_size(int *width, int *height);
 /* xbox_kernel.c: milliseconds of real time */
@@ -537,12 +538,12 @@ static int benchmark_graphics_snapshot_json(int scene, char *json, size_t size)
 		"\"renderer_state\":{\"shadow_target_size\":%s,\"anisotropic_sampler_max\":%s,\"model_lod\":\"%s\","
 		"\"texture_replacement_selections\":%llu,\"texture_replacement_source\":\"%s\","
 		"\"upscaled_texture_assets\":\"unavailable\",\"ambient_occlusion\":%s,\"soft_particles\":%s,"
-		"\"traced_shadows\":%s}}",
+		"\"traced_shadows\":%s,\"anti_aliasing\":\"%s\"}}",
 		render_lines,shadow_override,anisotropy_override,lod_override ? "max" : "auto",
 		shadow_text,sampler_text,halo_model_lod_effective() ? "max" : "auto",texture_replacement_selections,
 		texture_replacement_selections ? "debug_directory" : "unavailable",
 		halo_ambient_occlusion_effective() ? "true" : "false", halo_soft_particles_effective() ? "true" : "false",
-		halo_traced_shadows_effective() ? "true" : "false");
+		halo_traced_shadows_effective() ? "true" : "false", halo_anti_aliasing_effective());
 	if (written < 0 || (size_t)written >= size-length+1) goto invalid;
 	return 1;
 invalid:
@@ -629,7 +630,7 @@ static int start_suite_for_output(void)
     long base=scale>=0.25 && scale<1.0 ? lround(height*scale) : height;
     if(limit>0 && base>limit)base=limit;
     return host_benchmark_start(config_string("debug.benchmark_suite"),height,(int)base,
-        (int)config_integer("display.anisotropic_filtering"),(int)config_integer("display.shadow_map_size"),
+        (int)config_integer("display.anisotropic_filtering"),(int)config_scene_integer("display.shadow_map_size", CONFIG_SCENE_GAMEPLAY),
         strcmp(config_string("display.model_lod"),"auto")!=0);
 }
 
@@ -893,7 +894,7 @@ void benchmark_suite_frame(long width, long height)
 				height = limit;
 		}
 		if (!host_benchmark_start(mode, drawable_height, (int)height, (int)config_integer("display.anisotropic_filtering"),
-			(int)config_integer("display.shadow_map_size"), strcmp(config_string("display.model_lod"), "auto") != 0))
+			(int)config_scene_integer("display.shadow_map_size", CONFIG_SCENE_GAMEPLAY), strcmp(config_string("display.model_lod"), "auto") != 0))
 		{
 			platform_log("benchmark suite: the app refused to start it; quitting");
 			input_replay_suite_restore();
@@ -1226,3 +1227,12 @@ int benchmark_suite_running(void)
 }
 
 #endif
+
+/* xnet.c and network_server_message_handler.c: a benchmark's or a replay's game is this machine's own, so the network
+is not told of it. A network test beside one (debug.network_test) names a game another machine is meant to find, which
+only a suite overrides. The settings are asked, not the replay's state: the game is hosted before the replay starts */
+int benchmark_game_is_private(void)
+{
+	return benchmark_suite_running() || ((config_boolean("debug.benchmark") || *config_string("debug.input_replay")) &&
+		!*config_string("debug.network_test"));
+}

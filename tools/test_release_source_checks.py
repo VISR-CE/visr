@@ -25,7 +25,7 @@ SOURCE_CONSTANTS = (
     "packs.data_pack", "profile_revision", "PROFILE_FEED", "DEVICE_PROFILE_DOMAINS", "benchmark_catalog",
     "ENVELOPE_LIMITS", "XCODE_BUILDS", "SDK_VERSION", "DATA_PACK_PUBLIC_KEY", "data_pack_definitions",
 )
-CONTROLLER_MODULES = ("release_validation.py", "release.py", "release_unsigned.py", "release_macos.py")
+CONTROLLER_MODULES = tuple(sorted(path.name for path in TOOLS.glob("release*.py")))
 # Every controller function that reads one of them, with why the controller's copy is the right one. A new reader fails
 # the test until it is judged: run it through `run_in_source` (add it to SOURCE_BOUND_CHECKS) or give its reason here.
 JUDGED = {
@@ -42,7 +42,7 @@ JUDGED = {
     },
     "release.py": {"archive_identity": "the controller owns the accepted Xcode builds"},
     "release_unsigned.py": {},
-    "release_macos.py": {},
+    "release_signing.py": {},
 }
 HELPERS = ("profile_feed_domain", "verify_feed", "_verify_feed")
 # Functions that call a source-bound check or helper without reading a constant themselves. The controller must not
@@ -60,14 +60,15 @@ def functions(path: Path) -> dict[str, str]:
 
 @pytest.mark.parametrize("module", CONTROLLER_MODULES)
 def test_every_controller_function_reading_a_source_constant_has_been_judged(module: str) -> None:
-    path = TOOLS / module
-    if not path.exists():
-        pytest.skip(f"{module} does not exist")
-    reading = {name for name, text in functions(path).items() if any(c in text for c in SOURCE_CONSTANTS)}
+    reading = {name for name, text in functions(TOOLS / module).items() if any(c in text for c in SOURCE_CONSTANTS)}
     judged = set(JUDGED[module])
     assert reading == judged, (
         f"unjudged readers {sorted(reading - judged)}; stale entries {sorted(judged - reading)}; "
         "route a new reader through run_in_source or give its reason in JUDGED")
+
+
+def test_every_judged_module_exists() -> None:
+    assert set(JUDGED) == set(CONTROLLER_MODULES)
 
 
 def test_every_function_calling_a_source_bound_check_is_a_judged_caller() -> None:

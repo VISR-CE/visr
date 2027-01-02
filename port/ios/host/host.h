@@ -24,12 +24,13 @@ void host_logf(int priority, const char *format, ...) __attribute__((format(prin
 /* one line (no newline) into ios-runtime.log alone: host_log_file.c, which bounds the file */
 void host_log_file_line(const char *text);
 /* around a name, a join code or a link in host_logf's format ("found " HOST_LOG_PRIVATE): the copy of the log
-that SEND LOG uploads leaves it out (host_log_redact.c) */
+that SEND LOG uploads leaves it out (host_log_redact.c), and keeps the rest of the line. The control character
+tells the mark's end from a bracket in the text; a mark without its end takes the rest of its line along */
 #define HOST_LOG_PRIVATE_OPEN "[private "
-#define HOST_LOG_PRIVATE HOST_LOG_PRIVATE_OPEN "%s]"
+#define HOST_LOG_PRIVATE_CLOSE "\x1f]"
+#define HOST_LOG_PRIVATE HOST_LOG_PRIVATE_OPEN "%s" HOST_LOG_PRIVATE_CLOSE
 /* a failure: the domain and the code, which the sent copy keeps, then the system's own words, which can quote a file, a
-disk or an account: host_logf(HOST_LOG_WARN, "not saved: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error)). Any other mark
-on the line goes after it: the sent copy loses everything from the first mark on */
+disk or an account: host_logf(HOST_LOG_WARN, "not saved: " HOST_LOG_FAILURE, HOST_LOG_FAILURE_OF(error)) */
 #define HOST_LOG_FAILURE "%s %ld " HOST_LOG_PRIVATE
 #define HOST_LOG_FAILURE_OF(error) \
 	(error).domain.UTF8String ?: "no error given", (long)(error).code, (error).localizedDescription.UTF8String ?: ""
@@ -40,11 +41,21 @@ void host_log_plain_format(const char *format, char *plain, size_t size);
 #define HOST_LOG_ERROR 6
 /* guest services also used inside the host (host_main.c) */
 void host_exit(int code) __attribute__((noreturn));
+/* the same from a block on the main queue or a notification, unless the app is leaving already: the exit's waits can run
+the main run loop, and the exit steps run once only (returns only when an exit is under way) */
+void host_exit_once(int code);
+/* ends the game as when the player closes its window: the game is asked to quit, and what a quit saves is saved (Mac and
+Vision Pro, any thread; `why` is for the log) */
+void host_game_quit(const char *why);
 int host_errno(void);
 
 /* logs, shows the message to the player and terminates: for a stop the player
 should read (no game data, a device that cannot run the game) */
 void host_fatal(const char *format, ...) __attribute__((format(printf, 1, 2), noreturn));
+/* host_fatal with the catalog's text in the box (halo_player_text.h), and what happened in English, printf's way, in
+the log: the text comes with what it was filled with, so the log's copy of the box is private */
+#define host_fatal_text(shown, ...) \
+	(host_logf(HOST_LOG_ERROR, __VA_ARGS__), host_fatal(HOST_LOG_PRIVATE, shown))
 /* a bug: logs the message and the stack, its guest frames named, then crashes
 natively, the message packed into the crash report's registers (host_crash.c) */
 void host_crash(const char *format, ...) __attribute__((format(printf, 1, 2), noreturn));

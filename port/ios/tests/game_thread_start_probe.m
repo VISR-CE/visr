@@ -13,14 +13,17 @@
 #include <unistd.h>
 #include "host_main_thread.h"
 #include "host_quit_signals.h"
+#include "host_save_writer.h"
 
 #ifndef HALO_NATIVE_MAC
 #define HALO_NATIVE_MAC 1
 #endif
 /* Compile the UIKit control flow against Foundation on the Mac. */
+#undef TARGET_OS_OSX
 #undef TARGET_OS_IOS
 #undef TARGET_OS_MACCATALYST
 #undef TARGET_OS_VISION
+#define TARGET_OS_OSX HALO_NATIVE_MAC
 #define TARGET_OS_IOS (!HALO_NATIVE_MAC && !GAME_THREAD_PROBE_TV)
 #define TARGET_OS_MACCATALYST 0
 #define TARGET_OS_VISION 0
@@ -61,10 +64,24 @@ static void host_logf(int priority, const char *format, ...) { (void)priority; (
 static void host_spatial_rumble_hold(int held) { assert(host_on_main_thread() && held); }
 /* fake: a clean quit stops the presenter first, on the main thread */
 static void host_turn_warp_leaving(void) { assert(host_on_main_thread()); }
-static void host_save_writer_wait(double seconds) { assert(host_on_main_thread() && seconds == 2); }
-static void host_cloud_saves_leaving(int seconds) { assert(host_on_main_thread() && seconds == 3); }
+/* fake: the exit's clock, moved only by the waits below, each of which takes all the time it is given */
+static double leaving_clock = 1000.0;
+static uint64_t leaving_nanoseconds(clockid_t clock) { assert(clock == CLOCK_MONOTONIC); return (uint64_t)(leaving_clock * 1e9); }
+#define clock_gettime_nsec_np leaving_nanoseconds
+static void leaving_wait(double seconds, double most) {
+    assert(host_on_main_thread() && seconds >= 0 && seconds <= most);
+    leaving_clock += seconds;
+    /* a phone, an Apple TV or a headset ends an app whose main thread is held for ten seconds */
+    assert(leaving_clock - 1000.0 < (HALO_NATIVE_MAC ? 13.001 : 9.5));
+}
+int host_save_writer_wait(double seconds) {
+    assert(leaving_clock == 1000.0 && seconds >= 9);
+    leaving_wait(seconds, HOST_SAVE_WRITER_LEAVING_SECONDS);
+    return 0;
+}
+static void host_cloud_saves_leaving(double seconds) { leaving_wait(seconds, 3); }
 #if TARGET_OS_TV
-static void host_defaults_backup_leaving(void) { assert(host_on_main_thread()); }
+static void host_defaults_backup_leaving(double seconds) { leaving_wait(seconds, 9); }
 #endif
 static void host_shader_upload_suspend(void) { assert(host_on_main_thread()); }
 static void host_perf_reports_finish(int failed) { assert(host_on_main_thread() && failed == (quit_mode != 2)); }
@@ -74,6 +91,7 @@ static void host_present_stall_install(void) { assert(!host_on_main_thread()); }
 /* host_thread.c holds the real one; the probe asserts the class it sets. */
 static int host_thread_interactive(void) { return pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0); }
 static void host_exit(int code);
+static void host_exit_once(int code);
 static void host_event_pump(void) { assert(host_on_main_thread()); atomic_fetch_add(&pumps, 1); }
 static uint32_t host_guest_on_stack(uintptr_t start, uint32_t boot, uintptr_t arena, void *stack) {
     assert(!host_on_main_thread());

@@ -123,8 +123,10 @@ static uint64_t rng_next(uint64_t *state)
 /* ---------- the schedule */
 
 enum action { A_LAUNCH, A_LEVEL, A_CHECKPOINT, A_SETTING_CHANGE, A_GAME_TYPE, A_DELETE, A_RENAME, A_PASS, A_LEAVE, A_KILL,
-	A_CLOCK, A_SKEW, A_NETWORK, A_ACCOUNT, A_QUOTA, A_USER_DELETES, A_ROW, A_PURGE, A_DISK, A_UPDATE, A_ASIDE, A_COUNT };
-static const int action_weights[A_COUNT] = { 14, 12, 8, 4, 3, 3, 2, 12, 8, 3, 6, 1, 3, 2, 1, 1, 2, 1, 1, 1, 1 };
+	A_CLOCK, A_SKEW, A_NETWORK, A_ACCOUNT, A_QUOTA, A_USER_DELETES, A_ROW, A_PURGE, A_DISK, A_UPDATE, A_ASIDE,
+	A_CUT_RENAME, A_COUNT };
+static const int action_weights[A_COUNT] = { 14, 12, 8, 4, 3, 3, 2, 12, 8, 3, 6, 1, 3, 2, 1, 1, 2, 1, 1, 1, 1,
+	0 /* A_CUT_RENAME: the written scenarios only, so a seed keeps its schedule */ };
 
 /* an engine step's arg: who ends it where, what the cloud does meanwhile, what the player answers */
 #define ARG_KILL(arg) (((arg) & 0xff) < 80 ? 1 + (long)(((arg) >> 8) & 63) : 0)
@@ -218,6 +220,7 @@ struct device
 	int in_write, snap_body[SLOTS], snap_save[SLOTS], snap_aside[SLOTS];
 	int pass_kind;          /* of the pass being made, -1 when none */
 	int start_after, store_calls;
+	int cut_rename, cut_from, cut_to, cut_body, cut_copy; /* a rename the app's end cut short: the slots, and the two bodies then */
 	uint64_t rng;           /* the faults and interleavings of the engine call being made */
 	uint64_t random_rng;    /* what the engine asks random bytes of: never the same twice */
 	int fault_rate, interleave_rate;
@@ -1167,13 +1170,20 @@ static enum cloud_status fake_save(void *context, const struct cloud_record *rec
 	return CLOUD_OK;
 }
 
+static int set_aside_silently(const struct cloud_record *copy)
+{
+	char reason[32];
+
+	return cloud_meta_get(copy->meta, "reason", reason, sizeof(reason)) && !strcmp(reason, "update");
+}
+
 static enum cloud_status fake_remove(void *context, const char *name)
 {
 	struct device *device = context;
 	struct account *account;
 	struct fake_record *found;
 	enum cloud_status status;
-	int copies = 0, i;
+	int copies = 0, by_kind, silent, i;
 
 	if (store_begin(device, 1, &status))
 		return status;
@@ -1183,11 +1193,15 @@ static enum cloud_status fake_remove(void *context, const char *name)
 	found = cloud_find(account, name);
 	if (!found)
 		return CLOUD_NOT_FOUND;
-	/* a copy beyond the five kept is the policy; fewer left behind is a loss the checks should see */
+	/* a copy beyond the five kept is the policy; fewer left behind is a loss the checks should see. The copies set aside
+	   without a word count among themselves (an older release counts every kind together) */
+	by_kind = device->app == &current_engine;
+	silent = set_aside_silently(&found->record);
 	for (i = 0; i < account->count; i++)
-		copies += account->records[i].record.copy && !strcmp(account->records[i].record.unit, found->record.unit);
+		copies += account->records[i].record.copy && !strcmp(account->records[i].record.unit, found->record.unit) &&
+			(!by_kind || set_aside_silently(&account->records[i].record) == silent);
 	/* (nor is it the policy to remove one this very pass set aside, or one the player has still to choose about) */
-	if (copies > CLOUD_MAX_COPIES && !(device->app == &current_engine &&
+	if (copies > (by_kind && silent ? CLOUD_MAX_UPDATE_COPIES : CLOUD_MAX_COPIES) && !(device->app == &current_engine &&
 		((found->aside_by == device->index + 1 && found->aside_pass == pass_serial) || found->asks)))
 		coverage_before();
 	else
@@ -1619,6 +1633,8 @@ static void run_pass(struct device *device, enum cloud_pass kind, long kill_at, 
 	device->interleave_rate = interleave_rate;
 }
 
+static void finish_cut_rename(struct device *device);
+
 static void launch(struct device *device, long kill_at, uint32_t arg)
 {
 	if (device->running)
@@ -1626,6 +1642,8 @@ static void launch(struct device *device, long kill_at, uint32_t arg)
 	set_faults(device, arg);
 	engine_run(device, kill_at, piece_launch, arg);
 	device->fault_rate = device->interleave_rate = 0;
+	if (device->running && device->game_started)
+		finish_cut_rename(device);
 }
 
 /* ---------- the game */
@@ -1791,6 +1809,43 @@ static void game_rename(struct device *device, int from, int to)
 	game_delete(device, from);
 }
 
+/* the same rename, and the app ends before the old folder is deleted (copied: after the last file was copied; else after
+   the first). The old folder's file has the new name already. */
+static void game_rename_cut_short(struct device *device, int from, int to, int copied)
+{
+	int body, save, to_body, to_save;
+
+	local_units(device, from, &body, &save);
+	local_units(device, to, &to_body, &to_save);
+	if (from == to || body <= 0 || to_body != 0 || save < 0)
+		return;
+	trace("    the app ends while the player renames %s to %s on the %s", slots[from].name, slots[to].name, device_names[device->index]);
+	device->cut_rename = 1;
+	device->cut_from = from;
+	device->cut_to = to;
+	device->cut_body = write_body(device, from, body, versions[body].levels);
+	device->cut_copy = write_body(device, to, device->cut_body, versions[body].levels);
+	if (save > 0 && copied)
+		write_saved_game(device, to, save, versions[save].levels);
+	app_dies(device);
+}
+
+/* finish_rename_cut_short, in the first listing of the next launch, which comes after that launch's pass: the old folder
+   goes when the new one has all of its files, else the new one when it has nothing of its own */
+static void finish_cut_rename(struct device *device)
+{
+	int body, save, to_body, to_save;
+
+	if (!device->cut_rename)
+		return;
+	device->cut_rename = 0;
+	local_units(device, device->cut_from, &body, &save);
+	local_units(device, device->cut_to, &to_body, &to_save);
+	if (body != device->cut_body || to_body != device->cut_copy)
+		return;
+	game_delete(device, save <= 0 || to_save > 0 ? device->cut_from : device->cut_to);
+}
+
 /* tvOS empties the app's storage */
 static void purge(struct device *device)
 {
@@ -1868,6 +1923,13 @@ static void run_step(int index)
 		break;
 	case A_RENAME:
 		if (playing) { trace("%3d %s: rename a profile", index, name); game_rename(device, slot, (int)((arg >> 4) % PROFILE_SLOTS)); }
+		break;
+	case A_CUT_RENAME:
+		if (playing)
+		{
+			trace("%3d %s: a rename is cut short", index, name);
+			game_rename_cut_short(device, (int)((arg & 15) % PROFILE_SLOTS), (int)((arg >> 4 & 15) % PROFILE_SLOTS), (int)(arg >> 8 & 1));
+		}
 		break;
 	case A_PASS:
 		if (device->running && device->engine)
@@ -2216,7 +2278,7 @@ enum { PHONE, TV, PAD, ALPHA = 0, BRAVO = 1, CHIEF = 2 };
 
 static const char *const scenario_names[] = { "reseed", "checkpoint-delete", "stuck-dismiss", "stuck-off-on", "cut-download",
 	"cut-download-reseed", "older-reseed", "older-delete", "other-layout-delete", "full-delete", "full-delete-cut", "sixth-copy", "older-swap", "long-game",
-	NULL };
+	"cut-rename", "cut-rename-copying", NULL };
 
 static int make_scenario(struct schedule *out, const char *name)
 {
@@ -2417,6 +2479,25 @@ static int make_scenario(struct schedule *out, const char *name)
 		add_step(out, A_LEAVE, PAD, ARG_THEN_EXIT);
 		add_step(out, A_LAUNCH, TV, ARG_PLAIN);
 		add_step(out, A_LEAVE, TV, ARG_THEN_EXIT);
+	}
+	else if (!strcmp(name, "cut-rename") || !strcmp(name, "cut-rename-copying"))
+	{
+		/* the iPhone's app ends between a rename's copy and its delete; the next launch uploads both profiles, the iPad gets
+		   them, and only then does the iPhone's note of the spare one's deletion arrive */
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+		add_step(out, A_LEVEL, PHONE, ALPHA);
+		add_step(out, A_CHECKPOINT, PHONE, ALPHA);
+		add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
+		add_step(out, A_LAUNCH, PAD, ARG_PLAIN);
+		add_step(out, A_LEAVE, PAD, ARG_THEN_EXIT);
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+		add_step(out, A_CUT_RENAME, PHONE, ALPHA | BRAVO << 4 | (uint32_t)!strcmp(name, "cut-rename") << 8);
+		add_step(out, A_LAUNCH, PHONE, ARG_PLAIN);
+		add_step(out, A_LAUNCH, PAD, ARG_PLAIN);
+		add_step(out, A_LEAVE, PAD, ARG_THEN_EXIT);
+		add_step(out, A_LEAVE, PHONE, ARG_THEN_EXIT);
+		add_step(out, A_LAUNCH, PAD, ARG_PLAIN);
+		add_step(out, A_LAUNCH, TV, ARG_PLAIN);
 	}
 	else if (!strcmp(name, "long-game"))
 	{

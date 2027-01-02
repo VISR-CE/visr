@@ -125,8 +125,8 @@ def test_the_game_takes_the_taps_and_skips_its_own_prompt_on_touch():
     engine = (ROOT / 'source/game/game_engine.c').read_text()
     raster = block(engine, 'void game_engine_post_rasterize_post_game(\n\tvoid)\n{')
     assert raster.index('ui_widget_port_postgame_legend(') < raster.index('draw_string_and_hack_in_icons(')
-    assert engine.count('ui_widget_port_postgame_pressed(0)') == 1
-    assert engine.count('ui_widget_port_postgame_pressed(1)') == 1
+    assert engine.count('ui_widget_port_postgame_pressed(_gamepad_analog_button_a)') == 1
+    assert engine.count('ui_widget_port_postgame_pressed(_gamepad_analog_button_b)') == 1
 
 
 def test_the_press_that_closes_a_menu_over_the_scores_does_not_also_leave_them(tmp_path):
@@ -137,20 +137,24 @@ def test_the_press_that_closes_a_menu_over_the_scores_does_not_also_leave_them(t
     frame (the scores' update before the menus' and after)."""
     widget = ROOT / 'source/interface/ui_widget.c'
     engine = ROOT / 'source/game/game_engine.c'
-    names = ('ui_widget_port_postgame_note_cover', 'ui_widget_port_postgame_takes_buttons')
-    latch = '__attribute__((unused)) static boolean ui_postgame_buttons_covered;\n' + ''.join(
-        source.function(widget, name) + '\n' for name in names if source.defined(widget, name))
+    names = ('ui_widget_port_postgame_covered', 'ui_widget_port_postgame_note_cover',
+             'ui_widget_port_postgame_takes_buttons')
+    latch = 'static struct input_hold ui_postgame_hold;\n' + ''.join(
+        source.function(widget, name) + '\n' for name in names)
     # the menus' pass notes a menu before the frame's presses can close it
-    noted = names[0] + '();'
+    noted = names[1] + '();'
     note = noted if source.calls_in_order(source.function(widget, 'process_ui_widgets'), noted,
                                           'ui_widgets_process_mouse();') else ''
     program = r'''
 #include <assert.h>
 #include <stddef.h>
+#include "input_hold.h"
 typedef unsigned char boolean; typedef float real;
 #define TRUE 1
 #define FALSE 0
-struct gamepad_state { unsigned char buttons[16]; };
+enum { _gamepad_analog_button_a = 0, _gamepad_analog_button_b, _gamepad_binary_button_start = 12,
+    _gamepad_binary_button_back, NUMBER_OF_GAMEPAD_BUTTONS = 16 };
+struct gamepad_state { unsigned char buttons[NUMBER_OF_GAMEPAD_BUTTONS]; };
 static struct gamepad_state pads[4];
 static struct gamepad_state const *input_get_gamepad_state(short index) { return index == 3 ? NULL : &pads[index]; }
 static int menu, keyboard, server = 1, next_games, aborts, tap = -1;
@@ -197,6 +201,9 @@ int main(void)
         for (i = 0; i < 6; i++) frame(1, button, 1);
         assert(!menu && !next_games && !aborts);
         /* another player's pad does not get around it while the press is held */
+        frame(0, button, 1);
+        assert(!next_games && !aborts);
+        frame(0, button, 0);
         frame(1, button, 0);
         assert(!next_games && !aborts);
         /* the next press leaves the scores, as with no dialog */
@@ -214,6 +221,12 @@ int main(void)
             assert(!next_games && !aborts);
             frame(0, button, 0);
         }
+        /* a button down since before the menu stays with neither: it does not leave the scores once the menu is gone */
+        next_games = aborts = 0; menu = 1;
+        pads[1].buttons[button] = 1;
+        frame(1, button, 1); menu = 0; frame(1, button, 1); frame(1, button, 1);
+        assert(!next_games && !aborts);
+        frame(1, button, 0);
         /* the keyboard is a menu too */
         next_games = aborts = 0; keyboard = 1;
         frame(2, button, 1); keyboard = 0; frame(2, button, 1);
@@ -228,5 +241,6 @@ int main(void)
 '''
     probe, binary = tmp_path / 'leave.c', tmp_path / 'leave'
     probe.write_text(program)
-    cc.build([probe], output=binary, std='gnu11', sanitize=True, port_stubs=True)
+    cc.build([probe], output=binary, std='gnu11', sanitize=True, port_stubs=True,
+             options=['-iquote', str(ROOT / 'port/linux/include')])
     subprocess.run([str(binary)], check=True)

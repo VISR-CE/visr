@@ -27,6 +27,8 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import menu_catalog
+
 ROOT = Path(__file__).resolve().parent.parent
 HEADER = ROOT / 'port/linux/include/halo_code_text.h'
 LIST = 'xbox/strings/code_text'
@@ -68,7 +70,14 @@ def c_string(text):
     return '"' + text.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
+def catalog_ids():
+    """{English: catalog ID} of the list, from the generated menu XML (`tools/menu_catalog.py --write` enters a new one)."""
+    table = 'xbox.multiplayer_shared.xbox_strings_code_text.'
+    return {text: key for key, text in menu_catalog.extract().items() if key.startswith(table)}
+
+
 def header():
+    ids = catalog_ids()
     names = [name for name, _ in ENTRIES]
     texts = [text for _, text in ENTRIES]
     assert len(set(names)) == len(names) and len(set(texts)) == len(texts), 'a name or a text is entered twice'
@@ -103,6 +112,19 @@ def header():
         '\t};',
         '',
         '\treturn entry >= 0 && entry < HALO_CODE_TEXT_COUNT ? english[entry] : NULL;',
+        '}',
+        '',
+        '/* the catalog ID of an entry, or NULL: what player_text_copy shows it by where no menu is up */',
+        'static inline char const *halo_code_text_id(int entry)',
+        '{',
+        '\tstatic char const *const ids[HALO_CODE_TEXT_COUNT] =',
+        '\t{',
+    ]
+    lines += [f'\t\t{c_string(ids[text])},' for text in texts]
+    lines += [
+        '\t};',
+        '',
+        '\treturn entry >= 0 && entry < HALO_CODE_TEXT_COUNT ? ids[entry] : NULL;',
         '}',
         '',
         "/* the entry whose English this is (the string itself or a copy of it), or -1: text that is not the catalog's */",

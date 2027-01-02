@@ -571,12 +571,32 @@ static struct tag_schema_field const mass_point_fields[] =
 static struct tag_schema_definition const mass_point_schema =
 	TAG_SCHEMA_DEFINITION(mass_point, struct mass_point_definition, mass_point_fields);
 
+/* A physics without a radius is run by its mass points (physics_update_new),
+which divides the total force by the mass and halts on a mass that is not above
+zero; nothing sensible moves with no mass, and the weight and the forces both
+scale with it, so 1 lets the object fall and rest. A physics with a radius
+(physics_update_old) skips a zero mass itself and is left alone. */
+static boolean physics_mass_check(
+	struct tag_validation *validation,
+	void *base)
+{
+	struct physics_definition *physics = base;
+
+	if (!(physics->radius > 0.0f) && !(physics->mass > 0.0f))
+	{
+		tag_validate_correct(validation, "the physics has no radius and a mass of %g: mass 1", (double)physics->mass);
+		physics->mass = 1.0f;
+	}
+	return TRUE;
+}
+
 static struct tag_schema_field const physics_fields[] =
 {
 	TAG_SCHEMA_BLOCK(struct physics_definition, inertial_matrix, inertial_matrix_schema, NUMBER_OF_INERTIAL_MATRICES),
 	TAG_SCHEMA_BLOCK(struct physics_definition, powered_mass_points, powered_mass_point_schema,
 		MAXIMUM_POWERED_MASS_POINTS_PER_PHYSICS),
 	TAG_SCHEMA_BLOCK(struct physics_definition, mass_points, mass_point_schema, MAXIMUM_MASS_POINTS_PER_PHYSICS),
+	TAG_SCHEMA_CHECK(physics_mass_check),
 	TAG_SCHEMA_END
 };
 
@@ -1219,6 +1239,49 @@ static boolean collision_surfaces_check(
 	return TRUE;
 }
 
+/* A plane of a collision bsp reaches the collision test as it is in the map
+(collision_features.c copies it into the prism it builds), and the test halts
+on a plane whose normal is not a unit vector or whose distance is not a number
+(collisions.c). Only a plane nothing can be made of is changed here: a normal
+that is not a number or has no direction faces up, a distance that is not a
+number is zero. A plane with a direction stays bit for bit as the map has it
+however far its normal is from unit length, because the bsp tests in every
+build read the same numbers and a change would split a co-op game between
+builds; collision_plane_make_unit in collisions.c scales the copy the collision
+test works on instead. */
+static void collision_planes_check(
+	struct tag_validation *validation,
+	struct collision_bsp *bsp)
+{
+	real_plane3d *planes = bsp->bsp3d.planes.address;
+	long plane_index;
+	long corrected_count = 0;
+	long first_corrected_index = NONE;
+
+	for (plane_index = 0; plane_index < bsp->bsp3d.planes.count; plane_index++)
+	{
+		real_plane3d *plane = &planes[plane_index];
+		boolean directed = __builtin_isfinite(plane->n.i) && __builtin_isfinite(plane->n.j) && __builtin_isfinite(plane->n.k) &&
+			(plane->n.i != 0.0f || plane->n.j != 0.0f || plane->n.k != 0.0f);
+
+		if (directed && __builtin_isfinite(plane->d))
+			continue;
+		if (!directed)
+		{
+			plane->n.i = 0.0f;
+			plane->n.j = 0.0f;
+			plane->n.k = 1.0f;
+		}
+		if (!__builtin_isfinite(plane->d))
+			plane->d = 0.0f;
+		if (!corrected_count++)
+			first_corrected_index = plane_index;
+	}
+	if (corrected_count)
+		tag_validate_correct(validation, "%ld planes have no direction or are not numbers (the first is #%ld): made level planes",
+			corrected_count, first_corrected_index);
+}
+
 static boolean collision_bsp_graph_check(
 	struct tag_validation *validation,
 	struct collision_bsp *bsp,
@@ -1234,6 +1297,7 @@ static boolean collision_bsp_graph_check(
 			bsp->bsp3d.nodes.count, bsp->surfaces.count, bsp->bsp2d_references.count);
 		return FALSE;
 	}
+	collision_planes_check(validation, bsp);
 	bsp3d_check(validation, bsp);
 	bsp2d_check(validation, bsp);
 	collision_leaves_check(validation, bsp);
@@ -1311,6 +1375,101 @@ static void structure_vertex_buffer_check(
 	return;
 }
 
+/* a material's surfaces are the bsp's: a range that is not is cut to the
+part of it that is, and not emptied to the bsp's start, because a lightmap's
+materials are searched by their surfaces, in order
+(structure_bsp_find_material_for_surface), and a material moved to the
+start would hide the ones after it. (A material with no shader keeps its
+surfaces for the same reason: structure_material_shader_try_and_get.)
+Returns whether the range changed. */
+static boolean structure_material_surfaces_clamp(
+	struct structure_material *material,
+	long surface_total)
+{
+	/* (both ends are cut, so a range that starts before the bsp's surfaces
+	still ends where it did; the sum is taken wide, the two being any
+	numbers) */
+	long long first = material->first_surface_index;
+	long long end = first + MAX(0, material->surface_count);
+
+	first = MAX(0, MIN(first, surface_total));
+	end = MAX(first, MIN(end, surface_total));
+	if (first == material->first_surface_index && end - first == material->surface_count)
+	{
+		return FALSE;
+	}
+	material->first_surface_index = (long)first;
+	material->surface_count = (long)(end - first);
+
+	return TRUE;
+}
+
+/* whether the camera can be reflected about a plane (render_camera_mirror).
+Its normal need not be of length one: render_camera_build_frustum scales the
+reflected camera's axes itself, so one that is a little off reflects as any
+other. It halts only on a camera without three axes at right angles, which a
+normal gives that is not finite, whose length squared is within a two-hundredth of
+a half (looking along it then reflects to a direction too short to scale back
+up), or that is so long that the reflected forward and up come out alike, or
+that is as short as the nudge render_camera_build_frustum gives a clip plane
+the camera looks along (looking along it then leaves the nudged plane without
+a direction). A normal of no length does not halt,
+but there is no projecting onto its plane, and so no picture. */
+#define MIRROR_NORMAL_COLLAPSE_MARGIN 0.0052f
+#define MAXIMUM_MIRROR_NORMAL_LENGTH_SQUARED 10000.0f
+#define MIRROR_CLIP_PLANE_NUDGE 0.005859375f
+#define MIRROR_CLIP_PLANE_NUDGE_MARGIN 0.0002f
+
+static boolean mirror_plane_reflects(
+	real_plane3d const *plane)
+{
+	real length_squared = dot_product3d(&plane->n, &plane->n);
+
+	return valid_real(plane->d) &&
+		length_squared > 0.0f &&
+		length_squared < MAXIMUM_MIRROR_NORMAL_LENGTH_SQUARED &&
+		fabs(length_squared - 0.5f) > MIRROR_NORMAL_COLLAPSE_MARGIN &&
+		fabs(square_root(length_squared) - MIRROR_CLIP_PLANE_NUDGE) > MIRROR_CLIP_PLANE_NUDGE_MARGIN;
+}
+
+/* a mirror the camera sees reflects as its shader says
+(structure_visibility.c), and there is no reflecting with none, nor about a
+plane that is none (above). A mirror without either is no mirror of its
+cluster's. */
+static void structure_cluster_mirrors_check(
+	struct tag_validation *validation,
+	struct structure_cluster_schema *cluster,
+	short cluster_index)
+{
+	struct structure_mirror *mirrors = cluster->mirrors.address;
+	long kept_count = 0;
+	long index;
+
+	for (index = 0; index < cluster->mirrors.count; index++)
+	{
+		if (mirrors[index].shader.index == NONE)
+		{
+			tag_validate_correct(validation, "cluster %d's mirror %ld has no shader: no mirror",
+				cluster_index, index);
+			continue;
+		}
+		if (!mirror_plane_reflects(&mirrors[index].plane))
+		{
+			tag_validate_correct(validation, "cluster %d's mirror %ld has no plane: no mirror",
+				cluster_index, index);
+			continue;
+		}
+		if (kept_count != index)
+		{
+			mirrors[kept_count] = mirrors[index];
+		}
+		kept_count++;
+	}
+	cluster->mirrors.count = kept_count;
+
+	return;
+}
+
 /* a material's surfaces and vertices: its surfaces the bsp's, its vertices
 in its compressed data (each vertex, then each lightmap vertex: structures.c,
 object_lights.c, structure_visibility.c read them there) and its buffers,
@@ -1339,14 +1498,17 @@ static void structure_material_check(
 	long surface_index;
 	long end;
 
-	if (material->first_surface_index < 0 || material->surface_count < 0 ||
-		material->first_surface_index > structure_bsp->surfaces.count - material->surface_count)
 	{
-		tag_validate_correct(validation, "lightmap %d's material %d's %ld surfaces from %ld are not the bsp's %ld: none",
-			lightmap_index, material_index, material->surface_count, material->first_surface_index,
-			structure_bsp->surfaces.count);
-		material->first_surface_index = 0;
-		material->surface_count = 0;
+		long surface_count = material->surface_count;
+		long first_surface_index = material->first_surface_index;
+
+		if (structure_material_surfaces_clamp(material, structure_bsp->surfaces.count))
+		{
+			tag_validate_correct(validation,
+				"lightmap %d's material %d's %ld surfaces from %ld are not the bsp's %ld: %ld from %ld",
+				lightmap_index, material_index, surface_count, first_surface_index, structure_bsp->surfaces.count,
+				material->surface_count, material->first_surface_index);
+		}
 	}
 	/* (a Custom Edition map's tools leave a lightmap vertex type of 0 or 2
 	whatever its vertices are; its vertices are uncompressed, and their types
@@ -1411,12 +1573,17 @@ static void structure_material_check(
 	}
 	end = material->first_surface_index + material->surface_count;
 	/* (a material with no vertices draws no surfaces: none of their indices
-	could name one) */
-	if (!vertex_count && material->surface_count)
+	could name one. It starts where the materials before it end, or the pass
+	would draw the surfaces between with it) */
+	if (!vertex_count)
 	{
-		tag_validate_correct(validation, "lightmap %d's material %d has %ld surfaces and no vertices: none",
-			lightmap_index, material_index, material->surface_count);
-		material->surface_count = 0;
+		if (material->surface_count || material->first_surface_index > *previous_surface_end)
+		{
+			tag_validate_correct(validation, "lightmap %d's material %d has %ld surfaces from %ld and no vertices: none",
+				lightmap_index, material_index, material->surface_count, material->first_surface_index);
+			material->surface_count = 0;
+			material->first_surface_index = MIN(*previous_surface_end, end);
+		}
 		return;
 	}
 	for (surface_index = MIN(*previous_surface_end, material->first_surface_index); surface_index < end; surface_index++)
@@ -1440,6 +1607,37 @@ static void structure_material_check(
 	return;
 }
 
+/* a lightmap's materials, after the surfaces that the lightmaps before it
+end at */
+static void structure_lightmap_materials_check(
+	struct tag_validation *validation,
+	struct structure_bsp *structure_bsp,
+	short lightmap_index,
+	long *previous_surface_end)
+{
+	struct structure_lightmap *lightmap = (struct structure_lightmap *)structure_bsp->lightmaps.address + lightmap_index;
+	struct structure_material *materials = lightmap->materials.address;
+	long first_surface_end = *previous_surface_end;
+	long material_index;
+
+	for (material_index = 0; material_index < lightmap->materials.count; material_index++)
+	{
+		structure_material_check(validation, structure_bsp, &materials[material_index], lightmap_index,
+			(short)material_index, previous_surface_end);
+	}
+	/* (structure_render_pass leaves a lightmap at its last material's end,
+	whatever the others' are: a later lightmap may draw the rest) */
+	if (lightmap->materials.count > 0)
+	{
+		struct structure_material const *last_material = &materials[lightmap->materials.count - 1];
+
+		*previous_surface_end = MAX(first_surface_end,
+			last_material->first_surface_index + last_material->surface_count);
+	}
+
+	return;
+}
+
 /* a cluster's fog, decals, lens flare markers and surface lists */
 static void structure_cluster_check(
 	struct tag_validation *validation,
@@ -1451,6 +1649,7 @@ static void structure_cluster_check(
 	long count = cluster->surface_indices.count;
 	long index;
 
+	structure_cluster_mirrors_check(validation, cluster, cluster_index);
 	/* (a fog plane's index and the sign bit, or a fog region's) */
 	if (cluster->fog_designator != NONE &&
 		(cluster->fog_designator & SHORT_MIN ?
@@ -1688,7 +1887,6 @@ static boolean structure_bsp_check(
 		for (index = 0; index < structure_bsp->lightmaps.count; index++)
 		{
 			struct structure_lightmap *lightmap = (struct structure_lightmap *)structure_bsp->lightmaps.address + index;
-			long material_index;
 
 			if (lightmap->bitmap_index != NONE && (lightmap->bitmap_index < 0 || lightmap->bitmap_index >= bitmap_count))
 			{
@@ -1696,12 +1894,7 @@ static boolean structure_bsp_check(
 					index, lightmap->bitmap_index, bitmap_count);
 				lightmap->bitmap_index = NONE;
 			}
-			for (material_index = 0; material_index < lightmap->materials.count; material_index++)
-			{
-				structure_material_check(validation, structure_bsp,
-					(struct structure_material *)lightmap->materials.address + material_index,
-					(short)index, (short)material_index, &previous_surface_end);
-			}
+			structure_lightmap_materials_check(validation, structure_bsp, (short)index, &previous_surface_end);
 		}
 	}
 

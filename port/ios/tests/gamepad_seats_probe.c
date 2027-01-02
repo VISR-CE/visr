@@ -47,6 +47,132 @@ static void walk(struct world world, int steps) {
     }
 }
 
+/* The list the host passes: `connected` in SDL's order, `pressed` (0: none) the one used since the last update. */
+static struct host_gamepad_seats ports;
+static bool order(const struct host_gamepad_seat *connected, int count, uint32_t pressed, bool hold,
+    const uint32_t expected[3]) {
+    struct host_gamepad_seat pads[HOST_GAMEPAD_SEATS];
+    for (int i = 0; i < count; i++) {
+        pads[i] = connected[i];
+        pads[i].used = pads[i].id == pressed;
+    }
+    host_gamepad_seats_update(&ports, pads, count, hold, true);
+    return host_gamepad_seats_at(&ports, 0) == expected[0] && host_gamepad_seats_at(&ports, 1) == expected[1]
+        && host_gamepad_seats_at(&ports, 2) == expected[2];
+}
+#define PADS(...) (struct host_gamepad_seat[]){ __VA_ARGS__ }, \
+    (int)(sizeof((struct host_gamepad_seat[]){ __VA_ARGS__ }) / sizeof(struct host_gamepad_seat))
+#define ORDER(...) (const uint32_t[3]){ __VA_ARGS__ }
+
+/* One local player: the controller being used is player one's, whatever its type and whenever it connected. */
+static void who_is_player_one(void) {
+    /* two recognized controllers, and one that SDL has no type for */
+    struct host_gamepad_seat a = { .id = 1, .type = 3 }, b = { .id = 2, .type = 4 },
+        plain = { .id = 3, .type = 1, .generic = true };
+
+    for (int plain_first = 0; plain_first < 2; plain_first++) {
+        ports = (struct host_gamepad_seats){ 0 };
+        struct host_gamepad_seat one = plain_first ? plain : a, two = plain_first ? a : plain;
+        /* nobody has pressed anything: the generic one may be a key device */
+        CHECK(order(PADS(one, two), 0, false, ORDER(1, 3)));
+        CHECK(order(PADS(one, two), 3, false, ORDER(3, 1)));
+        /* still player one's once it is at rest, when another connects, and when another is used */
+        CHECK(order(PADS(one, two), 0, false, ORDER(3, 1)));
+        CHECK(order(PADS(one, two, b), 0, false, ORDER(3, 1, 2)));
+        CHECK(order(PADS(one, two, b), 2, false, ORDER(3, 2, 1)));
+        CHECK(order(PADS(one, two, b), 1, false, ORDER(3, 2, 1)));
+        CHECK(order(PADS(one, two, b), 0, false, ORDER(3, 2, 1)));
+    }
+
+    /* a recognized player one keeps the port the same way */
+    ports = (struct host_gamepad_seats){ 0 };
+    CHECK(order(PADS(plain, b, a), 1, false, ORDER(1, 2, 3)));
+    CHECK(order(PADS(plain, b, a), 3, false, ORDER(1, 3, 2)));
+
+    /* the first press comes with the connection */
+    ports = (struct host_gamepad_seats){ 0 };
+    CHECK(order(PADS(a), 0, false, ORDER(1)));
+    CHECK(order(PADS(a, plain), 3, false, ORDER(3, 1)));
+
+    /* player one's drops out, with another controller used before: that one is player one's from then on, also when
+       its player presses nothing new before the first one is back and used */
+    CHECK(order(PADS(a, plain), 1, false, ORDER(3, 1)));
+    CHECK(order(PADS(a), 0, false, ORDER(1)));
+    plain.id = 30;
+    CHECK(order(PADS(a, plain), 0, false, ORDER(1, 30)));
+    CHECK(order(PADS(a, plain), 30, false, ORDER(1, 30)));
+
+    /* the same with the types the other way around: the recognized one that wakes up stays behind */
+    ports = (struct host_gamepad_seats){ 0 };
+    CHECK(order(PADS(a, plain), 1, false, ORDER(1, 30)));
+    CHECK(order(PADS(a, plain), 30, false, ORDER(1, 30)));
+    CHECK(order(PADS(plain), 0, false, ORDER(30)));
+    a.id = 10;
+    CHECK(order(PADS(a, plain), 0, false, ORDER(30, 10)));
+    CHECK(order(PADS(a, plain), 10, false, ORDER(30, 10)));
+
+    /* player one's drops out for good and nobody used the others: the next one used takes over */
+    ports = (struct host_gamepad_seats){ 0 };
+    CHECK(order(PADS(plain, a, b), 30, false, ORDER(30, 10, 2)));
+    CHECK(order(PADS(a, b), 0, false, ORDER(10, 2)));
+    CHECK(order(PADS(a, b), 2, false, ORDER(2, 10)));
+}
+
+/* Three used controllers, and one of them leaves and returns: the two that stay keep their order, and the one that
+   returns is behind them, used or not. */
+static void one_of_three_leaves(void) {
+    const struct host_gamepad_seat three[3] = { { .id = 1, .type = 3 }, { .id = 2, .type = 1, .generic = true },
+        { .id = 3, .type = 4 } };
+
+    for (int gone = 0; gone < 3; gone++) {
+        struct host_gamepad_seat first = three[gone == 0], second = three[gone == 2 ? 1 : 2], back = three[gone];
+        ports = (struct host_gamepad_seats){ 0 };
+        for (uint32_t id = 1; id <= 3; id++) order(three, 3, id, false, ORDER(0));
+        CHECK(order(three, 3, 0, false, ORDER(1, 2, 3)));
+        CHECK(order(PADS(first, second), 0, false, ORDER(first.id, second.id)));
+        back.id = 40;
+        CHECK(order(PADS(back, first, second), 0, false, ORDER(first.id, second.id, 40)));
+        CHECK(order(PADS(back, first, second), 40, false, ORDER(first.id, second.id, 40)));
+        CHECK(order(PADS(back, first, second), second.id, false, ORDER(first.id, second.id, 40)));
+    }
+}
+
+/* Two or more: nobody moves, and a generic gamepad takes a player's kept seat only once it is used. */
+static void first_press_in_split_screen(void) {
+    struct host_gamepad_seat a = { .id = 1, .type = 3 }, b = { .id = 2, .type = 4 },
+        plain = { .id = 3, .type = 1, .generic = true };
+
+    ports = (struct host_gamepad_seats){ 0 };
+    CHECK(order(PADS(a, b), 2, true, ORDER(1, 2)));
+    CHECK(order(PADS(a, b), 1, true, ORDER(1, 2)));
+    CHECK(order(PADS(b, plain), 0, true, ORDER(0, 2, 3)));
+    CHECK(order(PADS(b, plain), 2, true, ORDER(0, 2, 3)));
+    CHECK(order(PADS(b, plain), 3, true, ORDER(3, 2)) && ports.count == 2);
+    /* used as it connects */
+    CHECK(order(PADS(b), 0, true, ORDER(0, 2)));
+    plain.id = 31;
+    CHECK(order(PADS(b, plain), 31, true, ORDER(31, 2)) && ports.count == 2);
+    /* player two's own controller, used again, stays while player one's is away */
+    CHECK(order(PADS(b), 2, true, ORDER(0, 2)));
+    /* player two's generic one drops out and comes back; with player one's away too, its press moves nobody */
+    ports = (struct host_gamepad_seats){ 0 };
+    CHECK(order(PADS(a, plain), 31, true, ORDER(1, 31)));
+    CHECK(order(PADS(a), 0, true, ORDER(1)) && ports.count == 2);
+    plain.id = 32;
+    CHECK(order(PADS(a, plain), 0, true, ORDER(1, 32)));
+    CHECK(order(PADS(plain), 0, true, ORDER(0, 32)));
+    CHECK(order(PADS(plain), 32, true, ORDER(0, 32)));
+    plain.id = 31;
+    /* its seat between two others is left empty, not closed up */
+    ports = (struct host_gamepad_seats){ 0 };
+    CHECK(order(PADS(a, plain, b), 0, true, ORDER(1, 31, 2)));
+    CHECK(order(PADS(plain, b), 31, true, ORDER(31, 0, 2)));
+    a.id = 10;
+    CHECK(order(PADS(plain, b, a), 0, true, ORDER(31, 10, 2)));
+    /* the shared game over: the ports keep their order */
+    CHECK(order(PADS(a, b, plain), 0, false, ORDER(31, 10, 2)));
+}
+
 int main(void) {
     /* controllers of different types: every order. (Of one type: one away at a time, below) */
     for (int players = 2; players <= PLAYERS; players++) {
@@ -102,6 +228,10 @@ int main(void) {
     CHECK(host_gamepad_seats_at(&seats, 0) == 102 && seats.count == 1);
     host_gamepad_seats_update(&seats, (struct host_gamepad_seat[]){ a, b }, 2, false, false);
     CHECK(host_gamepad_seats_at(&seats, 0) == 102 && host_gamepad_seats_at(&seats, 1) == 101);
+
+    who_is_player_one();
+    one_of_three_leaves();
+    first_press_in_split_screen();
 
     /* more devices than seats: no write past the end */
     struct host_gamepad_seat many[HOST_GAMEPAD_SEATS + 4];

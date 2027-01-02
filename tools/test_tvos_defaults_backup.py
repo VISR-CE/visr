@@ -302,6 +302,116 @@ def test_a_deleted_or_renamed_profile_stays_gone_after_the_app_ends(probe, tmp_p
     assert (root / UDATA / "0009" / "blam.sav").exists() == rename
 
 
+REMOVED_NOTES = "save/.defaults-backup-removed"
+
+
+def noted(root):
+    return sorted(path.name for path in (root / REMOVED_NOTES).iterdir()) if (root / REMOVED_NOTES).exists() else []
+
+
+@pytest.fixture
+def backed_up(probe, tmp_path):
+    """A player's files and the archive of them, with profile 0002 announced as being removed."""
+    root, store = tmp_path / "Halo", tmp_path / "defaults.bin"
+    files = player_files(root)
+    run(probe, root, "save", store, 393216)
+    assert run(probe, root, "removing", f"{root}/{UDATA}/0002/")[0]["status"] == 0
+    assert noted(root) == ["0002"]
+    return root, store, files
+
+
+@pytest.mark.parametrize("left", [(), ("blam.sav",), ("SaveMeta.xbx",)])
+def test_an_app_that_ends_before_the_pass_does_not_bring_a_removed_profile_back(probe, backed_up, left):
+    """Bug class: a restore brings back what the player removed. The app can end at any point between the first file
+    going and the pass that takes the folder out of the archive; the next launches put none of its files back."""
+    root, store, _ = backed_up
+    for path in list((root / UDATA / "0002").iterdir()):
+        if path.name not in left:
+            path.unlink()
+    if not left:
+        (root / UDATA / "0002").rmdir()
+    for _ in range(2):
+        assert run(probe, root, "restore", store)[0] == {"files": 0, "failed": 0, "status": 0}
+        folder = root / UDATA / "0002"
+        assert sorted(path.name for path in folder.iterdir()) == sorted(left) if left else not folder.exists()
+
+
+def test_a_purge_brings_a_profile_that_was_being_removed_back_with_the_rest(probe, backed_up):
+    """The notes are in the folder tvOS empties, so a purge cannot leave some files out."""
+    root, store, files = backed_up
+    before = snapshot(root, files)
+    shutil.rmtree(root)
+    assert run(probe, root, "restore", store)[0]["status"] == 0
+    assert snapshot(root, files) == before
+
+
+def test_a_note_lasts_until_the_archive_forgets_the_folder(probe, backed_up):
+    root, store, _ = backed_up
+    good = store.read_bytes()
+    shutil.rmtree(root / UDATA / "0002")
+    # a store that takes nothing keeps the archive that still holds the folder
+    limits = run(probe, root, "limit")[0]
+    assert run(probe, root, "save", store, 393216, limits["system_stored"])[0]["status"] == -1
+    assert store.read_bytes() == good and noted(root) == ["0002"]
+    assert run(probe, root, "save", store, 393216)[0]["stored"] == 1
+    assert noted(root) == []
+
+
+def test_a_profile_made_again_under_a_removed_name_comes_back(probe, backed_up):
+    """Bug class: a note outlives what it is about. The player removes a profile and makes one with the same name before
+    the next pass; the pass stores the new one, and a purge of some of its files must not leave it without them."""
+    root, store, _ = backed_up
+    folder = root / UDATA / "0002"
+    shutil.rmtree(folder)
+    folder.mkdir()
+    new = {name: name.encode() * 40 for name in ("SaveMeta.xbx", "blam.sav")}
+    for name, data in new.items():
+        (folder / name).write_bytes(data)
+    assert run(probe, root, "save", store, 393216)[0]["stored"] == 1
+    assert noted(root) == []
+    (folder / "blam.sav").unlink()
+    assert run(probe, root, "restore", store)[0]["files"] == 1
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == new
+
+
+def test_a_pass_before_the_first_file_goes_keeps_the_note(probe, backed_up):
+    """The folder is still whole and the archive holds it: it is the one being removed, also when the note was there
+    from an earlier removal of a profile with that name."""
+    root, store, _ = backed_up
+    folder = root / UDATA / "0002"
+    for again in (False, True):
+        if again:
+            for path in list(folder.iterdir()):
+                data = path.read_bytes()
+                path.unlink()
+                path.write_bytes(data)
+            assert run(probe, root, "removing", f"{root}/{UDATA}/0002/")[0]["status"] == 0
+        run(probe, root, "save", store, 393216)
+        assert noted(root) == ["0002"]
+    shutil.rmtree(folder)
+    assert run(probe, root, "restore", store)[0]["files"] == 0
+    assert not folder.exists()
+
+
+def test_a_folder_that_was_not_removed_after_all_is_backed_up_again(probe, backed_up):
+    """The app ended before the first file went: the folder is whole, so the next launch takes the note away."""
+    root, store, files = backed_up
+    before = snapshot(root, files)
+    assert run(probe, root, "restore", store)[0]["files"] == 0
+    assert noted(root) == []
+    shutil.rmtree(root)
+    run(probe, root, "restore", store)
+    assert snapshot(root, files) == before
+
+
+@pytest.mark.parametrize("folder", ["save/z", UDATA, f"{UDATA}/", f"{UDATA}/../x"])
+def test_only_a_folder_of_the_archive_gets_a_note(probe, tmp_path, folder):
+    root = tmp_path / "Halo"
+    player_files(root)
+    assert run(probe, root, "removing", root / folder if not folder.endswith("/") else f"{root}/{folder}")[0]["status"] == 0
+    assert noted(root) == []
+
+
 @pytest.mark.parametrize("rename", [False, True])
 def test_a_removed_profile_leaves_the_archive_when_the_store_has_no_more_room(probe, tmp_path, rename):
     """Bug class: a restore brings back what the player removed. With the app's other defaults grown past the system's
@@ -385,6 +495,12 @@ def test_removing_a_folder_brings_the_backup_up_to_date_at_once():
     for name in removers:
         assert probe_source.calls_in_order(probe_source.body_in(text, name), "config.local_write_begin(",
                                            "local_remove_slot(", "config.local_write_end(")
+    probe_source.assert_reaches(SOURCE_ROOT / "port/ios/host/host_cloud_saves.m", "cloud_slot_removing",
+                                "host_save_folder_removing(", depth=0)
+    probe_source.assert_reaches(SOURCE_ROOT / "port/ios/host/host_save_writer.c", "host_save_folder_removing",
+                                "host_defaults_backup_removing(", depth=0)
+    probe_source.assert_reaches(SOURCE_ROOT / HOST, "host_defaults_backup_removing", "defaults_backup_removing(",
+                                depth=0)
     probe_source.assert_reaches(SOURCE_ROOT / "port/ios/host/host_cloud_saves.m", "cloud_write_end",
                                 "host_save_folder_removed(", depth=0)
     probe_source.assert_reaches(SOURCE_ROOT / "port/linux/src/xbox_xapi.c", "XDeleteSaveGame",

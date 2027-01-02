@@ -305,7 +305,7 @@ probe('gamepad-seats-probe', ['port/ios/tests/gamepad_seats_probe.c'],
 # player one's merged pad (host_gamepad_merge.h) with real SDL virtual pads: its ports, and its shared
 # state read on other threads while enumerations change it, under the thread sanitizer too
 for sanitizer in ('thread', 'address,undefined'):
-    probe('gamepad-merge-probe', ['port/ios/tests/gamepad_merge_probe.c'],
+    probe('gamepad-merge-probe', ['port/ios/tests/gamepad_merge_probe.c', 'port/ios/host/host_pad_latch.c'],
         flags=['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', f'-fsanitize={sanitizer}', '-Iport/ios/host',
         *sdl_flags])
 # the Apple TV's merged pad (host_tv.m): the Siri Remote's latches and the text dialog's gate, extracted from the
@@ -327,7 +327,10 @@ for sanitizer in ('thread', 'address,undefined'):
         f'-I{BUILD}', *sdl_headers])
 probe('audio-probe', ['port/ios/tests/audio_probe.c'],
     flags=['-O2', '-DHALO_IOS=1', '-Iport/ios/host', '-Iport/ios/host', '-Iport/runtime/include', '-Wl,-dead_strip',
-    *sdl_flags])
+    *sdl_flags], run=False)
+# once with each audio.worker_priority
+for priority in ('interactive', 'realtime', 'default'):
+    execute([BUILD / 'audio-probe'], env={**os.environ, 'HALO_AUDIO_WORKER_PRIORITY': priority})
 # the stream table shared by the game thread and main (host_sdl.c, audio_life_lock), under the thread sanitizer
 probe('audio-life-probe', ['port/ios/tests/audio_life_probe.c'], includes=['port/ios/host', 'port/runtime/include', *sdl['includes']],
     defines=['HALO_IOS=1'], libs=sdl['libs'], options=['-O1', '-g', '-fsanitize=thread', '-Wl,-dead_strip', *sdl['options']])
@@ -612,7 +615,7 @@ run('python3', 'tools/run_tests.py', 'tools/test_chip_rows.py')
 probe('menu-gaze-probe', ['port/ios/tests/menu_gaze_probe.c'],
     flags=['-O2', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host', '-Iport/linux/src',
     '-Iport/runtime/include'])
-compile_step(['port/runtime/include/halo_host_pointer.h'], product='syntax', compiler=guest_compiler,
+compile_step(['port/runtime/include/halo_host_pointer.h', 'port/runtime/include/halo_text_field.h'], product='syntax', compiler=guest_compiler,
              flags=[*GUEST, '-fno-stack-protector', '-ffreestanding', '-Iport/runtime/include', '-x', 'c'])
 # a recorded route replays: tools/route_check.py's verdicts, and the suite's difficulty for the next map
 probe('input-replay-probe', ['port/ios/tests/input_replay_probe.c'],
@@ -654,9 +657,23 @@ probe('socket-revival-probe', ['port/ios/tests/socket_revival_probe.c', 'port/io
 # a router's forwarding on Apple devices (host_natpmp_packets.c): NAT-PMP's and PCP's requests and answers
 probe('natpmp-probe', ['port/ios/tests/natpmp_probe.c', 'port/ios/host/host_natpmp_packets.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host'])
+# a router's answers cut to every length and changed at random, read under the sanitizers (host_natpmp_packets.c)
+probe('natpmp-fuzz-probe', ['port/ios/tests/natpmp_fuzz_probe.c', 'port/ios/host/host_natpmp_packets.c'],
+    includes=['port/ios/host'], sanitize=True, options=['-O2'])
+# a forwarding asked of a stand-in router (host_natpmp.c): a private internet address is refused, its mapping removed
+probe('natpmp-router-probe', ['port/ios/tests/natpmp_router_probe.c', 'port/ios/host/host_natpmp_packets.c'],
+    includes=['port/ios/host'], sanitize=True, options=['-O2'])
 # internet play's away notice (p2p_away.h): the packet an app in the background sends its peers and when a wait is up
 probe('away-probe', ['port/ios/tests/away_probe.c'],
     flags=['-O2', '-Wall', '-Werror', '-fsanitize=address,undefined', '-Iport/linux/src'])
+# the router's forwarding of internet play (p2p_lease.h): one that was not renewed is over when the router's time is, and
+# p2p.c drops the address it told peers then, and logs a renewal that failed (the lines are required below)
+probe('lease-probe', ['port/ios/tests/lease_probe.c'],
+    includes=['port/linux/src'], sanitize=True, options=['-O2'])
+# which addresses internet play sends to or takes as its own, and how many packets an address that never answered gets
+# (p2p_reach.h)
+probe('reach-probe', ['port/ios/tests/reach_probe.c'],
+    includes=['port/linux/src'], sanitize=True, options=['-O2'])
 # the re-aim's one decision for a frame (turn_warp.h): nothing is left out of a frame a menu or the pause covers
 probe('turn-warp-frame-probe', ['port/ios/tests/turn_warp_frame_probe.c'],
     includes=['port/linux/src', 'port/runtime'], sanitize=True, options=['-O2'])
@@ -754,6 +771,24 @@ def required(path, *needles):
             raise SystemExit(f'{path}: missing `{needle}`')
 required('port/linux/src/p2p.c', '#include "p2p_away.h"', 'peer->away && p2p_away_wait_over(p2p_now(), peer->away_until)',
          '!peer->away && elapsed(peer->heard_time, PEER_TIMEOUT)', 'p2p_away_packet_make(inner, _packet_away, away, grace);')
+# the lease probe's call sites (lease-probe above)
+required('port/linux/src/p2p.c',
+    'if (p2p.upnp_forwarded && p2p_lease_over(p2p_now(), p2p.upnp_lease_time, p2p.upnp_lease_seconds))',
+    'p2p.upnp_lease_seconds = posix_upnp_lease_seconds();',
+    'the router did not renew the forwarding: %s',
+    'p2p.upnp_renew_interval = p2p_lease_retry(p2p.upnp_time, p2p.upnp_lease_time, p2p.upnp_lease_seconds,',
+    'p2p.upnp_lapsed_port = p2p.upnp_candidate.port;',
+    'previous_port = p2p_lease_release_port(p2p.upnp_forwarded, p2p.upnp_candidate.port, p2p.upnp_lapsed_port);',
+    'external_port = p2p_lease_release_port(forwarded, p2p.upnp_candidate.port, p2p.upnp_lapsed_port);',
+    'if (p2p.upnp_lapsed_port && !p2p.upnp_forwarded && !upnp_needed())')
+# the reach probe's call sites (reach-probe above)
+required('port/linux/src/p2p.c',
+    'return p2p_reach_candidate(network_long(candidate->address), candidate->port);',
+    'if (p2p_probe_allowed(&p2p.probes, &peer->probes[candidate], peer->candidates[candidate].address, p2p_now()))',
+    'p2p_probe_answered(&p2p.probes, address, now);',
+    'if (!p2p_reach_mapped(((unsigned long)ip[0] << 24)',
+    'strict = p2p_reach_strict(p2p.reported_symmetric, ports, count);',
+    "found again from the new answers) */\n\tp2p.reported_symmetric = 0;")
 required('source/networking/network_server_manager.c',
          'if (network_game_server_client_machine_away(machine))\n\t\treturn FALSE;')
 required('source/networking/network_connection.c', '!network_connection_peer_away(connection))\n\t\t\t{')
@@ -1224,6 +1259,10 @@ probe('projectile-offset-probe', ['port/ios/tests/projectile_offset_probe.c'],
 # fallback and each frame's reset (the probe includes port/linux/game/hud_group.c)
 probe('hud-group-probe', ['port/ios/tests/hud_group_probe.c'],
     flags=['-O2', '-fsanitize=address,undefined', '-Iport/linux/src'])
+# the session tick rate rule (setting, device cap, frame rate, host offer, recording rate, the
+# original look), this build's limit of 30 and the fast-step length (the probe includes
+# port/linux/game/tick_rate.c)
+probe('tick-rate-probe', ['port/ios/tests/tick_rate_probe.c'], sanitize=True)
 # and the call sites the probe can't see: every crosshair draw goes through the reticle's
 # redirect, and each group's drawing function opens its span
 weapon_source = (ROOT / 'source/interface/hud_weapon.c').read_text()
@@ -1351,7 +1390,7 @@ run('python3', 'tools/run_tests.py', 'tools/test_menu_builder_loads.py')
 run('python3', 'tools/run_tests.py', 'tools/test_menu_art_decode.py')
 
 # Imported images are removed only from private Documents after final map verification.
-probe('import-source-probe', ['port/ios/tests/import_source_probe.m', 'port/runtime/xiso.c'],
+probe('import-source-probe', ['port/ios/tests/import_source_probe.m', 'port/runtime/xiso.c', 'port/linux/src/player_text.c'],
     flags=['-O2', '-fobjc-arc', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-Iport/ios/host',
     '-Iport/runtime', '-framework', 'Foundation'])
 

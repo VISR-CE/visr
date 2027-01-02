@@ -44,12 +44,14 @@ static int soft_particles = 1;
 static int halo_soft_particles_effective(void) { return soft_particles; }
 static int traced_shadows = 0;
 static int halo_traced_shadows_effective(void) { return traced_shadows; }
+static const char *anti_aliasing = "off";
+static const char *halo_anti_aliasing_effective(void) { return anti_aliasing; }
 ''' + actual + r'''
 int main(void) {
     char json[CONFIG_GRAPHICS_MAXIMUM_BYTES];
     assert(benchmark_graphics_snapshot_json(0,json,sizeof(json)));
     puts(json);
-    shadow_target=512; sampler_max=8; texture_replacement_selections=3; ambient_occlusion=1; soft_particles=0; traced_shadows=1;
+    shadow_target=512; sampler_max=8; texture_replacement_selections=3; ambient_occlusion=1; soft_particles=0; traced_shadows=1; anti_aliasing="smaa";
     assert(benchmark_graphics_snapshot_json(0,json,sizeof(json)));
     puts(json);
     char tiny[32]="unsafe";
@@ -86,6 +88,9 @@ def test_renderer_observations_do_not_infer_assets_or_shadow_targets(tmp_path):
     # object shadows as drawn: traced only where the frame decided to (halo_traced_shadows_effective)
     assert first["renderer_state"]["traced_shadows"] is False
     assert last["renderer_state"]["traced_shadows"] is True
+    # antialiasing as drawn: what stands in for a method the GPU cannot run (halo_anti_aliasing_effective)
+    assert first["renderer_state"]["anti_aliasing"] == "off"
+    assert last["renderer_state"]["anti_aliasing"] == "smaa"
 
 
 def test_reports_record_ambient_occlusion_as_drawn():
@@ -110,10 +115,20 @@ def test_report_validator_accepts_exactly_what_the_suite_emits(tmp_path):
     # snapshot, so device reports carried no drawn state at all. The key list now lives once in graphics_capture.h;
     # this runs the validator on the real emitter output and fails when the two disagree again.
     header = (ROOT / "port/runtime/graphics_capture.h").read_text()
-    keys = set(re.findall(r'X\("(\w+)"', header[header.index("GRAPHICS_CAPTURE_RENDERER_STATE_KEYS(X)"):]))
+    def listed(*names):
+        # A list ends at its first line without a continuation.
+        return {key for name in names
+                for key in re.findall(r'X\("(\w+)"', re.search(rf"define {name}\(X\)((?:.*\\\n)+.*)", header)[1])}
+    keys = listed("GRAPHICS_CAPTURE_RENDERER_STATE_KEYS", "GRAPHICS_CAPTURE_DRAWN_FLAGS",
+                  "GRAPHICS_CAPTURE_DRAWN_CHOICES")
+    overrides = listed("GRAPHICS_CAPTURE_OVERRIDE_NUMBERS", "GRAPHICS_CAPTURE_OVERRIDE_DETAILS")
+    assert keys and overrides
     emitted = emitted_snapshots(tmp_path)
     for line in emitted:
-        assert set(json.loads(line)["renderer_state"]) == keys
+        snapshot = json.loads(line)
+        assert set(snapshot) == listed("GRAPHICS_CAPTURE_SNAPSHOT_KEYS")
+        assert set(snapshot["renderer_state"]) == keys
+        assert set(snapshot["applied_overrides"]) == overrides
     if sys.platform != "darwin" or not shutil.which("xcrun"):
         pytest.skip("The report validator requires Foundation")
     validator = source.region("port/ios/host/host_benchmark.m", "graphics-validator")
@@ -137,6 +152,23 @@ int main(int argc, char **argv) { @autoreleasepool {
         [renderer removeObjectForKey:@"traced_shadows"]; renderer[@"ambient_occlusion"] = @NO;
         broken[@"renderer_state"] = renderer;
         assert(!graphics_snapshot_valid(broken));
+        /* no key of any object may be missing, or hold a value of another type */
+        for (NSString *object in @[@"", @"applied_overrides", @"renderer_state"]) {
+            NSDictionary *whole = object.length ? snapshot[object] : snapshot;
+            for (NSString *key in whole) for (int missing = 0; missing < 2; missing++) {
+                NSMutableDictionary *part = [whole mutableCopy];
+                if (missing) [part removeObjectForKey:key]; else part[key] = @[];
+                broken = [snapshot mutableCopy];
+                if (object.length) broken[object] = part; else broken = part;
+                assert(!graphics_snapshot_valid(broken));
+            }
+        }
+        /* schema 1 had neither object; nothing writes it */
+        broken = [snapshot mutableCopy];
+        broken[@"schema"] = @1;
+        assert(!graphics_snapshot_valid(broken));
+        [broken removeObjectForKey:@"applied_overrides"]; [broken removeObjectForKey:@"renderer_state"];
+        assert(!graphics_snapshot_valid(broken));
     }
 } return 0; }
 ''')
@@ -146,21 +178,27 @@ int main(int argc, char **argv) { @autoreleasepool {
     subprocess.run([str(binary), *emitted], check=True)
 
 
-def test_performance_reports_record_every_drawn_flag_as_drawn():
-    # Same class as above, other path: a report must carry what was drawn for each flag in the header list, never
-    # the configured setting. The substitution is generated from the list, and each flag's display.* setting must
+def test_performance_reports_record_every_drawn_value_as_drawn():
+    # Same class as above, other path: a report must carry what was drawn for each value in the header's lists, never
+    # the configured setting. The substitution is generated from the lists, and each value's display.* setting must
     # reach the performance report (its allowed keys).
     header = (ROOT / "port/runtime/graphics_capture.h").read_text()
-    flags = re.findall(r'X\("(\w+)", (\w+)\)', header[header.index("GRAPHICS_CAPTURE_DRAWN_FLAGS(X)"):])
-    assert [name for name, _ in flags] == ["ambient_occlusion", "soft_particles", "traced_shadows"]
     device = (ROOT / "port/linux/src/d3d8_device.c").read_text()
     snapshot = device[device.index("config_graphics_settings_snapshot(scene, &perf_graphics)"):]
     snapshot = snapshot[:snapshot.index("host_perf_reports_graphics_snapshot(&perf_graphics)")]
-    assert "GRAPHICS_CAPTURE_DRAWN_FLAGS(GRAPHICS_DRAWN_FLAG)" in snapshot and '"display." key' in snapshot
+    assert '"display." key' in snapshot
     reports = (ROOT / "port/ios/host/host_perf_reports.m").read_text()
     suite = (ROOT / "port/linux/src/benchmark_suite.c").read_text()
-    for name, getter in flags:
-        assert f'@"display.{name}"' in reports, name
-        assert f"int {getter}(void);" in suite, getter
-        assert f'{getter}() ? "true" : "false"' in suite.replace("\n\t\t", " "), getter
-        assert source.defined("port/linux/src/d3d8_device.c", getter), getter
+    for kind, returns, expected in (
+            ("FLAG", "int ", ["ambient_occlusion", "soft_particles", "traced_shadows"]),
+            ("CHOICE", "const char *", ["anti_aliasing"])):
+        # A list ends at its first line without a continuation.
+        listed = re.search(rf"define GRAPHICS_CAPTURE_DRAWN_{kind}S\(X\)((?:.*\\\n)+.*)", header)[1]
+        drawn = re.findall(r'X\("(\w+)", (\w+)\)', listed)
+        assert [name for name, _ in drawn] == expected
+        assert f"GRAPHICS_CAPTURE_DRAWN_{kind}S(GRAPHICS_DRAWN_{kind})" in snapshot
+        for name, getter in drawn:
+            assert f'@"display.{name}"' in reports, name
+            assert f"{returns}{getter}(void);" in suite, getter
+            assert kind != "FLAG" or f'{getter}() ? "true" : "false"' in suite.replace("\n\t\t", " "), getter
+            assert source.defined("port/linux/src/d3d8_device.c", getter), getter

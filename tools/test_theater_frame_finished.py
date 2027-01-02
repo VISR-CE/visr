@@ -19,12 +19,13 @@ from probekit import cc, source  # noqa: E402
 THEATER = ROOT / 'port/ios/host/host_theater.m'
 FUNCTIONS = ('drawable_present_blank', 'frame_finish', 'host_theater_frame_end', 'host_theater_frame_end_if_owner',
              'host_theater_frame_end_for_hold', 'host_theater_frame_end_empty', 'host_theater_layer_state', 'host_theater_network_game',
-             'layer_pause_tell', 'host_theater_frame_ready')
+             'layer_pause_tell', 'layer_pause_over', 'host_theater_frame_ready')
 PRELUDE = r'''
 #import <Metal/Metal.h>
 #include <os/lock.h>
 #import <QuartzCore/QuartzCore.h>
 #include "host_lifecycle_state.h"
+#include "host_auto_pause.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -80,8 +81,14 @@ static os_unfair_lock layer_seen_lock = OS_UNFAIR_LOCK_INIT;
 static _Atomic int layer_pause_holds;
 static _Atomic int in_network_game;
 static int tellings;
+static int layer_away;
+static int away, returns;
 /* fake: counts how often the hold is told */
 static void host_lifecycle_layer_paused(void) { tellings++; }
+/* fake: records who is away, where the real one asks for the pause */
+int host_lifecycle_pause_away(int who) { away |= who; return 1; }
+/* fake: as above, and counts the returns */
+void host_lifecycle_pause_back(int who) { away &= ~who; returns++; }
 /* fake: the player is in the space, not at the window */
 static int host_theater_window_parked(void) { return 1; }
 /* fake: active is having the probe's layer */
@@ -202,7 +209,10 @@ int main(int count, char **arguments)
 	/* (told at a pace, not at each of the loop's turns) */
 	if (tellings < 1 || tellings > 1 + (CACurrentMediaTime() - began) * 1000.0 / HOST_LIFECYCLE_LAYER_RECHECK_MS) return 3;
 	if (host_theater_layer_state() != (network_game ? HOST_LIFECYCLE_LAYER_NONE : HOST_LIFECYCLE_LAYER_PAUSED)) return 4;
+	if (away != HOST_AUTO_PAUSE_AWAY_LAYER || returns) return 6;
 	space.state = cp_layer_renderer_state_running;
+	for (int frame = 0; frame < 3; frame++) layer_pause_over(); /* (as each frame that runs does) */
+	if (away || returns != 1) return 7;               /* (taken back once, not each frame) */
 	return host_theater_layer_state() == HOST_LIFECYCLE_LAYER_LIVE ? 0 : 5;
 }
 '''

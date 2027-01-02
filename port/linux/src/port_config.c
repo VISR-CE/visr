@@ -1090,10 +1090,6 @@ static const struct config_setting config_settings[] =
 		"Draw the menus' frames, rows and dialogs at the display's resolution,\n"
 		"rebuilt on this device from your copy of the game's menus, and their text\n"
 		"with Overpass. The main menu and the loading screens keep their look.", _tier_player },
-	{ "display.ui_redraw_pictures", _config_string, "\"original\"", "HALO_UI_REDRAW_PICTURES", _environment_value,
-		_platform_all,
-		"With display.ui_redraw, the console and controller pictures: \"original\"\n"
-		"(default) the game's own.", _tier_player },
 	{ "display.upscaled_textures", _config_boolean, "true", "HALO_UPSCALED_TEXTURES", _environment_value, _platform_all,
 		"Draw upscaled textures (made on this device from your copy of the game)\n"
 		"where they exist; false draws the maps' own. A device profile that sets\n"
@@ -1209,7 +1205,8 @@ static const struct config_setting config_settings[] =
 
 	{ "game.language", _config_string, "\"\"", "HALO_LANGUAGE", _environment_value, _platform_all,
 		"The language the game asks the Xbox for: \"ja\", \"de\", \"fr\", \"es\" or \"it\";\n"
-		"empty for English. The game data decides what is translated.", _tier_player, "|en|ja|de|fr|es|it" },
+		"empty for English. Only these two-letter codes are taken, not \"ja-JP\".\n"
+		"The game data decides what is translated.", _tier_player, "|en|ja|de|fr|es|it" },
 	{ "game.loading_screen", _config_string, "\"auto\"", "HALO_LOADING_SCREEN", _environment_value, _platform_all,
 		"The loading screen over a campaign level's load: the last frame blurring\n"
 		"away, the ring's picture lit from left to right as the load goes, and\n"
@@ -1690,7 +1687,7 @@ static const struct config_setting config_settings[] =
 		"\"quick\" or \"full\" runs the device benchmark and quits: the suite's\n"
 		"scenes, several times over at different settings, with a report in\n"
 		"the data folder's benchmark folder (port/linux/src/benchmark_suite.c);\n"
-		"empty for none.", _tier_derived },
+		"empty for none." },
 	{ "debug.benchmark_offscreen", _config_boolean, "false", "HALO_BENCHMARK_OFFSCREEN", _environment_set_is_true, _platform_ios,
 		"With debug.benchmark_suite set at launch: draw each frame of the suite\n"
 		"into a texture that is never shown, with no wait for the display, one\n"

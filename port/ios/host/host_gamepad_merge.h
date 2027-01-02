@@ -8,6 +8,7 @@
 #ifndef HALO_HOST_GAMEPAD_MERGE_H
 #define HALO_HOST_GAMEPAD_MERGE_H
 #include "host_gamepad_seats.h"
+#include "host_pad_latch.h"
 #include <SDL3/SDL.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -33,7 +34,7 @@ static inline bool host_gamepad_merge_at_rest(const struct host_gamepad_seat *pa
             if (SDL_GetGamepadButton(pad, (SDL_GamepadButton)button)) return false;
         for (int axis = 0; axis < SDL_GAMEPAD_AXIS_COUNT; axis++) {
             int value = SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)axis);
-            if (value > 8000 || value < -8000) return false;
+            if (value > HOST_PAD_AXIS_OVER || value < -HOST_PAD_AXIS_OVER) return false;
         }
     }
     return true;
@@ -59,7 +60,8 @@ static inline int host_gamepad_merge_enumerate(struct host_gamepad_merge *merge,
         if (ids[i] == merge->virtual_id) continue;
         SDL_GamepadType type = SDL_GetGamepadTypeForID(ids[i]);
         pads[connected++] = (struct host_gamepad_seat){ .id = ids[i], .type = (int)type,
-            .generic = type == SDL_GAMEPAD_TYPE_UNKNOWN || type == SDL_GAMEPAD_TYPE_STANDARD };
+            .generic = type == SDL_GAMEPAD_TYPE_UNKNOWN || type == SDL_GAMEPAD_TYPE_STANDARD,
+            .used = host_pad_used(ids[i]) };
     }
     SDL_free(ids);
     host_gamepad_seats_update(&merge->seats, pads, connected, hold,
@@ -88,5 +90,11 @@ static inline int host_gamepad_merge_is_virtual(struct host_gamepad_merge *merge
 static inline SDL_Gamepad *host_gamepad_merge_primary(struct host_gamepad_merge *merge) {
     SDL_JoystickID primary = atomic_load(&merge->primary);
     return primary ? SDL_GetGamepadFromID(primary) : NULL;
+}
+
+/* The hardware controller a pad stands for, so a controller keeps one id when it moves between the shared first
+ * port and a port of its own. 0 for the virtual pad alone. */
+static inline SDL_JoystickID host_gamepad_merge_hardware_id(struct host_gamepad_merge *merge, SDL_Gamepad *pad) {
+    return host_gamepad_merge_is_virtual(merge, pad) ? atomic_load(&merge->primary) : SDL_GetGamepadID(pad);
 }
 #endif

@@ -122,6 +122,9 @@ boolean network_coop_vote_skip(void);
 cinematic, or because the mission failed); now is the game time before the
 revert */
 void network_coop_reverted(long now);
+/* client: the host's load of a checkpoint reached this machine as a new epoch
+(network version 42 and later), which its reverted event may not have */
+void network_coop_client_checkpoint(void);
 /* before that load: who is playing is noted, which the checkpoint may not know */
 void network_coop_reverting(void);
 /* main.c: the skip vote is over once the skip has reverted */

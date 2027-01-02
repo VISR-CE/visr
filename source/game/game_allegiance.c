@@ -189,6 +189,13 @@ void game_allegiance_dispose_from_old_map(
 	return;
 }
 
+char const *game_team_get_name(
+	short team_index)
+{
+	if (team_index == NONE) return "none";
+	return VALID_INDEX(team_index, NUMBER_OF_GAME_TEAMS) ? global_game_team_names[team_index] : "<unknown>";
+}
+
 boolean game_team_is_enemy(
 	short our_team_index,
 	short other_team_index)
@@ -372,8 +379,9 @@ static void game_allegiance_broken(
 	}
 
 	allegiance->currently_broken = currently_broken;
-	if (allegiance->team1_index < NUMBER_OF_GAME_TEAMS &&
-		allegiance->team2_index < NUMBER_OF_GAME_TEAMS)
+	/* port: a script can name a team below the table too */
+	if (VALID_INDEX(allegiance->team1_index, NUMBER_OF_GAME_TEAMS) &&
+		VALID_INDEX(allegiance->team2_index, NUMBER_OF_GAME_TEAMS))
 	{
 		game_allegiance_globals_type *globals = game_allegiance_globals;
 

@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from probekit import cc
+from probekit import cc, source
 
 ROOT = Path(__file__).resolve().parents[1]
 MANAGER = (ROOT / "source/networking/network_client_manager.c").read_text()
@@ -158,11 +158,111 @@ int main(void)
     assert subprocess.run([str(executable)]).returncode == 0
 
 
-def test_reset_tears_down_a_join_under_way():
-    # a join under way has an open, unconnected connection: the back-out's reset must still
-    # tear it down, or the next join connects over a half-open one
-    start = MANAGER.index("void network_game_client_reset(")
-    body = MANAGER[start:MANAGER.index("\n}\n", start)]
-    assert "client->state == _network_game_client_state_joining" in body
-    state_set = body.index("client->state = _network_game_client_state_searching;")
-    assert body.index("join_under_way") < state_set < body.index("network_connection_disconnect(")
+def test_reset_tears_down_a_join_under_way(tmp_path):
+    # the production network_game_client_reset against a stub connection: a join under way has an
+    # open, unconnected connection, and the back-out's reset must still tear it down, or the next
+    # join connects over a half-open one
+    program = tmp_path / "reset.c"
+    program.write_text(r"""
+#include <stdio.h>
+#include <string.h>
+typedef int boolean;
+#define TRUE 1
+#define FALSE 0
+#define NONE (-1)
+#define FLAG(b) (1u << (b))
+#define SET_FLAG(f, b, v) ((v) ? ((f) |= FLAG(b)) : ((f) &= ~FLAG(b)))
+#define match_assert(file, line, expr) do { if (!(expr)) asserts++; } while (0)
+#define csmemset memset
+enum { _network_game_client_state_searching, _network_game_client_state_joining, _network_game_client_state_pregame };
+enum { _network_game_client_error_none, _network_game_client_error_unknown };
+enum { _network_game_client_connection_established_bit, _network_game_client_join_request_sent_bit, unrelated_bit };
+struct network_game { int valid; };
+struct network_connection { int connected, active; };
+struct network_game_client {
+	int state, error, machine_index, seconds_to_game_start;
+	unsigned flags;
+	struct network_game game;
+	struct network_connection *connection;
+	boolean join_in_progress, connection_silent;
+	unsigned long last_broadcast_search_time;
+	long next_update_number;
+};
+static int asserts, disconnects, disconnect_works, events, errors_set, delta_stops;
+static unsigned long network_game_client_late_join_time;
+static boolean network_game_client_late_join_clock_pending, network_game_client_start_pending;
+static boolean network_game_client_incompatibility_told, network_game_client_add_player_requested[4];
+static boolean network_connection_connected(struct network_connection *c) { return c->connected; }
+static boolean network_connection_active(struct network_connection *c) { return c->active; }
+static boolean network_connection_disconnect(struct network_connection *c)
+{
+	disconnects++;
+	if (disconnect_works) c->connected = 0;
+	return disconnect_works;
+}
+static void delta_peer_game_client_stop(void) { delta_stops++; }
+static void network_game_invalidate(struct network_game *game) { game->valid = 0; }
+static void network_event(char const *format, ...) { (void)format; events++; }
+static void network_game_client_set_error(struct network_game_client *c, int error) { c->error = error; errors_set++; }
+""" + source.function_in(MANAGER, "network_game_client_reset") + r"""
+int main(void)
+{
+	static struct { char const *what; int state, has, connected, active, teardown, works, disconnects; } const cases[] = {
+		{ "a join under way, its connection open and unconnected",
+			_network_game_client_state_joining, 1, 0, 1, 1, 1, 1 },
+		{ "a join under way whose connection will not disconnect",
+			_network_game_client_state_joining, 1, 0, 1, 1, 0, 1 },
+		{ "a join under way, the connection kept", _network_game_client_state_joining, 1, 0, 1, 0, 1, 0 },
+		{ "a join under way without a connection", _network_game_client_state_joining, 0, 0, 0, 1, 1, 0 },
+		{ "a connected client", _network_game_client_state_pregame, 1, 1, 1, 1, 1, 1 },
+		{ "a connected client, the connection kept", _network_game_client_state_pregame, 1, 1, 1, 0, 1, 0 },
+		{ "a lost connection", _network_game_client_state_pregame, 1, 0, 0, 1, 1, 1 },
+		{ "an idle client", _network_game_client_state_searching, 1, 0, 1, 1, 1, 0 },
+	};
+	int failures = 0;
+
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		struct network_connection connection = { cases[i].connected, cases[i].active };
+		struct network_game_client client = { .state = cases[i].state, .error = 7, .machine_index = 3,
+			.seconds_to_game_start = 5, .flags = ~0u, .game = { 1 }, .connection = cases[i].has ? &connection : NULL,
+			.join_in_progress = TRUE, .connection_silent = TRUE, .last_broadcast_search_time = 9, .next_update_number = 9 };
+		int torn_down = cases[i].disconnects && cases[i].works;
+		int refused = cases[i].disconnects && !cases[i].works;
+		unsigned flags = ~0u & ~FLAG(_network_game_client_join_request_sent_bit);
+
+		if (torn_down) flags &= ~FLAG(_network_game_client_connection_established_bit);
+		asserts = disconnects = events = errors_set = delta_stops = 0;
+		disconnect_works = cases[i].works;
+		network_game_client_late_join_time = 9;
+		network_game_client_late_join_clock_pending = network_game_client_start_pending = TRUE;
+		network_game_client_incompatibility_told = network_game_client_add_player_requested[3] = TRUE;
+		network_game_client_reset(&client, cases[i].teardown);
+		if (disconnects != cases[i].disconnects)
+		{
+			printf("%s: %d disconnects, not %d\n", cases[i].what, disconnects, cases[i].disconnects);
+			failures++;
+		}
+		if (client.flags != flags || events != refused || errors_set != refused)
+		{
+			printf("%s: flags %x not %x, %d events, %d errors\n", cases[i].what, client.flags, flags, events, errors_set);
+			failures++;
+		}
+		if (asserts || delta_stops != 1 || client.game.valid || client.machine_index != NONE ||
+			client.state != _network_game_client_state_searching || client.error != _network_game_client_error_none ||
+			client.join_in_progress || client.connection_silent || client.last_broadcast_search_time ||
+			client.next_update_number || client.seconds_to_game_start != NONE || network_game_client_late_join_time ||
+			network_game_client_late_join_clock_pending || network_game_client_start_pending ||
+			network_game_client_incompatibility_told || network_game_client_add_player_requested[3])
+		{
+			printf("%s: the client is not back to searching\n", cases[i].what);
+			failures++;
+		}
+	}
+	return failures != 0;
+}
+""")
+    executable = tmp_path / "reset"
+    cc.build([program], output=executable, std="c11", port_stubs=True)
+    result = subprocess.run([str(executable)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr

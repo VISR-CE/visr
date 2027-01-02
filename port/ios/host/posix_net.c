@@ -121,8 +121,8 @@ these from one thread at a time; ports are in network byte order here */
 #include "host_natpmp.h"
 
 static int forward_method = POSIX_UPNP_NAT_PMP, forward_renew_seconds;
-/* the internal port forwarded (a removal names it), 0 if none */
-static unsigned short forwarded_port;
+/* (the lifetime the router gave the mapping, in seconds; 0 when it gave none) */
+static int forward_lease_seconds;
 
 int posix_upnp_forward_udp(unsigned short port, unsigned short preferred_port, posix_ulong *external_address,
 	unsigned short *external_port, char *error, int error_size)
@@ -132,13 +132,7 @@ int posix_upnp_forward_udp(unsigned short port, unsigned short preferred_port, p
 	int method = 0;
 	char why[160] = "";
 
-	/* (the tunnel's socket on another port since: its old forwarding goes) */
-	if (forwarded_port && forwarded_port != port)
-	{
-		natpmp_unmap_udp(ntohs(forwarded_port), 0);
-		forwarded_port = 0;
-	}
-	if (!natpmp_map_udp(ntohs(port), ntohs(preferred_port), &address, &mapped, &lifetime, &method, why,
+	if (!natpmp_forward_udp(ntohs(port), ntohs(preferred_port), &address, &mapped, &lifetime, &method, why,
 		sizeof(why)))
 	{
 		forward_method = method == 2 ? POSIX_UPNP_PCP : method == 3 ? POSIX_UPNP_NAT_PMP_OR_PCP : POSIX_UPNP_NAT_PMP;
@@ -148,21 +142,18 @@ int posix_upnp_forward_udp(unsigned short port, unsigned short preferred_port, p
 	}
 	forward_method = method == 2 ? POSIX_UPNP_PCP : POSIX_UPNP_NAT_PMP;
 	/* (renewed after half of the lifetime the router gave, when that is
-	shorter than p2p.c's half hour) */
-	forward_renew_seconds = lifetime && lifetime < 3600 ? (int)(lifetime / 2) : 0;
-	forwarded_port = port;
+	shorter than p2p.c's half hour, and never sooner than NATPMP_RENEW_FLOOR) */
+	forward_renew_seconds = natpmp_renew_seconds(lifetime);
+	forward_lease_seconds = lifetime <= 0x7fffffff ? (int)lifetime : 0;
 	*external_address = address;
 	*external_port = htons(mapped);
 	return 1;
 }
 
+/* (a port a renewal replaced is not removed: host_natpmp.c's forwarding) */
 void posix_upnp_stop_forwarding_udp(unsigned short external_port)
 {
-	(void)external_port;
-	if (!forwarded_port)
-		return;
-	natpmp_unmap_udp(ntohs(forwarded_port), 0);
-	forwarded_port = 0;
+	natpmp_stop_forwarding_udp(ntohs(external_port));
 }
 
 /* ---------- the app in the background (host_lifecycle.m) */
@@ -188,6 +179,11 @@ int posix_upnp_method(void)
 int posix_upnp_renew_seconds(void)
 {
 	return forward_renew_seconds;
+}
+
+int posix_upnp_lease_seconds(void)
+{
+	return forward_lease_seconds;
 }
 
 /* Native Bonjour and the guest game use the same verified compatibility row. */

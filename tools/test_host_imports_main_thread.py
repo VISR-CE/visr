@@ -36,21 +36,22 @@ MODAL = re.compile(r"\bhost_alert\s*\(|\brunModal(Session)?\b|\bSDL_Show(Simple)
                    r"\bhost_modal_wait\s*\(")
 # the guest's message boxes arrive through these two; what may ask for one is the ledger below
 MODAL_BRIDGES = {"host_sdl_show_simple_message_box", "host_sdl_show_message_box"}
-# The guest's boxes that wait for OK (`platform_show_message`), by file. Each stops the game's thread while it is up.
+# The guest's boxes that wait for OK (`platform_show_message`, or `show_join_refusal`, which fills one from the
+# catalog), by file. Each stops the game's thread while it is up.
 # The three in ui_widget_event_handler_functions.c ("unsupported gametype") can be reached by a host in its lobby and
 # are recorded as open; the others refuse a join or a missing multiplayer map, with no game hosted. A new one belongs in
 # `console_notice` or the menus' dialog instead.
 GUEST_BOXES = {
     "source/cache/cache_files.c": 1,
     "source/interface/ui_widget_event_handler_functions.c": 3,
-    "source/networking/network_client_manager.c": 5,
+    "source/networking/network_client_manager.c": 6,  # the five callers, and the helper's own box
 }
 GUEST_FOLDERS = ("source", "port/linux/src", "port/linux/game")
 BOX_CALL = re.compile(r"(?<![\w ])\s*platform_show_message\s*\(|[=(,;{}]\s*platform_show_message\s*\(")
 
 
 def guest_boxes():
-    """How many times each guest source calls `platform_show_message` (declarations and its definition aside)."""
+    """How many times each guest source calls one of the two (declarations and definitions aside)."""
     counts = {}
     for folder in GUEST_FOLDERS:
         for path in sorted((ROOT / folder).rglob("*.c")):
@@ -58,7 +59,7 @@ def guest_boxes():
             if "platform_show_message" not in text:
                 continue
             masked = probe_source.mask(text)
-            calls = [match for match in re.finditer(r"\bplatform_show_message\s*\(", masked)
+            calls = [match for match in re.finditer(r"\b(?:platform_show_message|show_join_refusal)\s*\(", masked)
                      if not masked[:match.start()].rstrip().endswith("void")]
             if calls:
                 counts[str(path.relative_to(ROOT))] = len(calls)

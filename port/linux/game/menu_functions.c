@@ -69,6 +69,7 @@ their handlers open opens.
 #include "halo_player_text.h"
 #include "halo_ui_surface.h"
 #include "halo_menu_meta.h"
+#include "../../runtime/include/halo_text_field.h"
 #include "../../runtime/include/halo_ui_grid.h"
 #include "../../runtime/include/halo_ui_chip_row.h"
 #include "../../runtime/include/halo_ui_map_tabs.h"
@@ -121,6 +122,7 @@ char *strtok_r(char *string, char const *delimiters, char **rest);
 #include <xtl.h>
 #include "menu_geometry.h"
 #include "menu_filters.h"
+#include "ui_widget_kept.h"
 
 /* the platform layer's (port/linux/src) */
 void platform_log(char const *format, ...);
@@ -2530,7 +2532,7 @@ int platform_clipboard_get(char *text, int size);
 void platform_clipboard_set(char const *text);
 int platform_text_system(void);
 void platform_text_field_submit(void);
-void platform_text_field(int typing, char const *title, char const *text, int masked);
+void platform_text_field(int typing, char const *title, char const *text, int kind);
 int platform_text_field_result(char *text, int size);
 int config_boolean(char const *name);
 int config_variable_string(char const *name, char *text, size_t size);
@@ -2721,7 +2723,7 @@ static void text_field_grid_canceled(void)
 }
 
 static void text_field_start(struct widget_instance *row, char const *text, short maximum,
-	void (*done)(char const *text), boolean masked)
+	void (*done)(char const *text), short kind)
 {
 	struct key_stroke key;
 
@@ -2734,7 +2736,7 @@ static void text_field_start(struct widget_instance *row, char const *text, shor
 	snprintf(text_field.before, sizeof(text_field.before), "%s", text);
 	text_field.maximum = (short)MIN(maximum, TEXT_FIELD_LENGTH - 1);
 	text_field.done = done;
-	text_field.masked = masked;
+	text_field.masked = kind == HALO_TEXT_FIELD_PASSWORD;
 	text_field_shown_time = system_milliseconds();
 	text_field_passes_unshown = 0;
 	while (input_get_key(&key))
@@ -2744,7 +2746,7 @@ static void text_field_start(struct widget_instance *row, char const *text, shor
 	and mouse */
 	if (platform_text_system())
 	{
-		platform_text_field(TRUE, text_field_title(row), text_field.text, masked);
+		platform_text_field(TRUE, text_field_title(row), text_field.text, kind);
 		return;
 	}
 	{
@@ -2770,14 +2772,21 @@ static void text_field_start(struct widget_instance *row, char const *text, shor
 static void text_field_begin(struct widget_instance *row, char const *text, short maximum,
 	void (*done)(char const *text))
 {
-	text_field_start(row, text, maximum, done, FALSE);
+	text_field_start(row, text, maximum, done, HALO_TEXT_FIELD_PLAIN);
+}
+
+/* a number's field: as text_field_begin, the system keyboard open on its digits */
+static void text_field_begin_number(struct widget_instance *row, char const *text, short maximum,
+	void (*done)(char const *text))
+{
+	text_field_start(row, text, maximum, done, HALO_TEXT_FIELD_NUMBER);
 }
 
 /* a password's field: as text_field_begin, its text shown as stars */
 static void text_field_begin_masked(struct widget_instance *row, char const *text, short maximum,
 	void (*done)(char const *text))
 {
-	text_field_start(row, text, maximum, done, TRUE);
+	text_field_start(row, text, maximum, done, HALO_TEXT_FIELD_PASSWORD);
 }
 
 static void text_field_end(boolean keep)
@@ -4566,7 +4575,7 @@ static boolean server_settings_initialize(struct widget_instance *list)
 		struct player_profile profile;
 
 		player_ui_get_active_player_profile(0, &profile);
-		ustrncpy(multiplayer.game_name, profile.player_name, NUMBEROF(multiplayer.game_name) - 1);
+		ustrncpy_terminated(multiplayer.game_name, profile.player_name, NUMBEROF(multiplayer.game_name));
 	}
 	if (spinner)
 		spinner->parameters.list.selected_index = *server_settings_maximum_players_index();
@@ -5014,22 +5023,31 @@ static struct chip_binding *chip_binding_of(struct widget_instance const *row)
 	return NULL;
 }
 
+static void chip_binding_let_go(int index)
+{
+	memset(&chip_bindings[index], 0, sizeof(chip_bindings[index]));
+}
+
+/* (a screen closed under a field being typed in, as an invite or the host's start does: a widget later made at the
+same address must not be taken for the field, nor its text entry stay up over a game) */
+static void text_field_let_go(int index)
+{
+	(void)index;
+	text_field_end(FALSE);
+}
+
+/* every pointer this file keeps to a widget (ui_widget_kept.h); ui_widget.c calls this for each widget deleted */
 void ui_widget_port_widget_deleted(struct widget_instance *widget)
 {
-	short index;
-
-	for (index = 0; widget && index < NUMBEROF(chip_bindings); index++)
+	static struct ui_widget_kept const kept[] =
 	{
-		if (chip_bindings[index].row == widget)
-			memset(&chip_bindings[index], 0, sizeof(chip_bindings[index]));
-	}
-	/* (a screen closed under a field being typed in, as an invite or the host's start does: a widget later made at the
-	same address must not be taken for the field, nor its text entry stay up over a game) */
-	if (widget && text_field_editing(widget))
-		text_field_end(FALSE);
-	/* (the Map screen's list: its strip is looked up in it) */
-	if (widget && map_list.grid_list == widget)
-		map_list.grid_list = NULL;
+		UI_WIDGET_KEPT_IN(chip_bindings, chip_bindings[0].row, chip_binding_let_go),
+		UI_WIDGET_KEPT(text_field.row, text_field_let_go),
+		/* (the Map screen's list: its strip is looked up in it) */
+		UI_WIDGET_KEPT(map_list.grid_list, NULL),
+	};
+
+	ui_widget_kept_forget(kept, NUMBEROF(kept), widget);
 }
 
 /* a member's group (-1 for an action) and its place in it, counted over the row's members before it */
@@ -7382,7 +7400,8 @@ static boolean password_screen_initialize(struct widget_instance *list)
 	password_screen.hidden = FALSE;
 	if (row)
 	{
-		text_field_start(row, "", PASSWORD_LENGTH, password_screen_done, password_screen.hidden);
+		text_field_start(row, "", PASSWORD_LENGTH,
+			password_screen_done, password_screen.hidden ? HALO_TEXT_FIELD_PASSWORD : HALO_TEXT_FIELD_PLAIN);
 		/* (debug.menu_text_seed: text already held, the keyboard closed; a leading '*' starts it hidden) */
 		const char *seed = config_string("debug.menu_text_seed");
 		if (seed[0])
@@ -7430,7 +7449,8 @@ static boolean password_screen_join(struct widget_instance *widget, boolean *wid
 		password_screen.help = _password_help_wrong;
 		password_screen.text[0] = 0;
 		if (row)
-			text_field_start(row, "", PASSWORD_LENGTH, password_screen_done, password_screen.hidden);
+			text_field_start(row, "", PASSWORD_LENGTH,
+			password_screen_done, password_screen.hidden ? HALO_TEXT_FIELD_PASSWORD : HALO_TEXT_FIELD_PLAIN);
 		return campaign_fail();
 	}
 	if (!lobby_browser_join(&game, lobby_browser.controller))
@@ -7465,7 +7485,8 @@ static boolean password_screen_edit(struct widget_instance *row, boolean *widget
 	if (text_field_editing(row))
 		text_field_finish(FALSE);
 	else
-		text_field_start(row, password_screen.text, PASSWORD_LENGTH, password_screen_done, password_screen.hidden);
+		text_field_start(row, password_screen.text, PASSWORD_LENGTH,
+			password_screen_done, password_screen.hidden ? HALO_TEXT_FIELD_PASSWORD : HALO_TEXT_FIELD_PLAIN);
 	return TRUE;
 }
 
@@ -7783,9 +7804,8 @@ static boolean direct_ip_edit(struct widget_instance *widget)
 	if (!row) return FALSE;
 	direct_ip_cancel();
 	if (text_field_editing(row)) text_field_end(TRUE);
-	else text_field_begin(row, address ? direct_address : direct_port,
-		address ? sizeof(direct_address) - 1 : sizeof(direct_port) - 1,
-		address ? direct_address_done : direct_port_done);
+	else if (address) text_field_begin(row, direct_address, sizeof(direct_address) - 1, direct_address_done);
+	else text_field_begin_number(row, direct_port, sizeof(direct_port) - 1, direct_port_done);
 	return TRUE;
 }
 

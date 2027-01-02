@@ -456,6 +456,11 @@ static void structure_render_pass(
 			&structure_bsp->lightmaps,
 			lightmap_index,
 			struct structure_lightmap);
+		/* port: a lightmap (from the map) with no materials has no last one */
+		if (lightmap->materials.count <= 0)
+		{
+			continue;
+		}
 		last_material = TAG_BLOCK_GET_ELEMENT(
 			&lightmap->materials,
 			lightmap->materials.count - 1,
@@ -507,7 +512,9 @@ static void structure_render_pass(
 			}
 
 			chunk_start = surface_index_cursor;
-			shader = shader_definition_get(material->shader.index);
+			/* port: a material (from the map) with no shader is passed
+			over with its surfaces, undrawn */
+			shader = structure_material_shader_try_and_get(material);
 
 			do
 			{
@@ -518,7 +525,7 @@ static void structure_render_pass(
 
 			chunk_count = surface_index_cursor - chunk_start;
 
-			if (breakable_surface_extant(material->breakable_surface_index))
+			if (shader != NULL && breakable_surface_extant(material->breakable_surface_index))
 			{
 				if (!shader_type_is_transparent(shader->base.type))
 				{
@@ -564,11 +571,9 @@ static void structure_render_pass(
 		}
 	}
 
-	match_vassert(
-		"c:\\halo\\SOURCE\\structures\\structure_render.c",
-		599,
-		surface_index_cursor >= surface_index_end,
-		"there are more surfaces than materials that reference them, stupid.");
+	/* port: the original halted here on surfaces past the last material's
+	(599): they are undrawn. Those between two materials are drawn with the
+	next one, whose vertices structure_material_check fits them to */
 
 	return;
 }

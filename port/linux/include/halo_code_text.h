@@ -79,6 +79,34 @@ static inline char const *halo_code_text_english(int entry)
 	return entry >= 0 && entry < HALO_CODE_TEXT_COUNT ? english[entry] : NULL;
 }
 
+/* the catalog ID of an entry, or NULL: what player_text_copy shows it by where no menu is up */
+static inline char const *halo_code_text_id(int entry)
+{
+	static char const *const ids[HALO_CODE_TEXT_COUNT] =
+	{
+		"xbox.multiplayer_shared.xbox_strings_code_text.this_game_has_an_unknown_game_kind",
+		"xbox.multiplayer_shared.xbox_strings_code_text.hardcore_rules_are_not_supported_by_visr",
+		"xbox.multiplayer_shared.xbox_strings_code_text.swat_rules_are_not_supported_by_visr",
+		"xbox.multiplayer_shared.xbox_strings_code_text.infection_is_not_supported_by_visr",
+		"xbox.multiplayer_shared.xbox_strings_code_text.gun_game_is_not_supported_by_visr",
+		"xbox.multiplayer_shared.xbox_strings_code_text.this_game_uses_options_that_visr_2b950e",
+		"xbox.multiplayer_shared.xbox_strings_code_text.this_game_uses_a_gametype_that_v_f5e334",
+		"xbox.multiplayer_shared.xbox_strings_code_text.this_game_uses_an_mcc_map_which__144cb5",
+		"xbox.multiplayer_shared.xbox_strings_code_text.this_game_has_vehicle_riding_on__1a78b2",
+		"xbox.multiplayer_shared.xbox_strings_code_text.needs_enemy_vehicle_entry",
+		"xbox.multiplayer_shared.xbox_strings_code_text.this_game_uses_enemy_vehicle_ent_f72cfb",
+		"xbox.multiplayer_shared.xbox_strings_code_text.this_game_may_need_enemy_vehicle_97778c",
+		"xbox.multiplayer_shared.xbox_strings_code_text.this_server_requires_a_linked_di_1729a2",
+		"xbox.multiplayer_shared.xbox_strings_code_text.this_server_doesn_t_allow_vpn_co_93802b",
+		"xbox.multiplayer_shared.xbox_strings_code_text.this_server_rejected_your_discor_3b7167",
+		"xbox.multiplayer_shared.xbox_strings_code_text.too_many_players_from_your_addre_447327",
+		"xbox.multiplayer_shared.xbox_strings_code_text.the_server_refused_your_join_request",
+		"xbox.multiplayer_shared.xbox_strings_code_text.there_is_not_enough_free_storage_d518ac",
+	};
+
+	return entry >= 0 && entry < HALO_CODE_TEXT_COUNT ? ids[entry] : NULL;
+}
+
 /* the entry whose English this is (the string itself or a copy of it), or -1: text that is not the catalog's */
 static inline int halo_code_text_find(char const *english)
 {

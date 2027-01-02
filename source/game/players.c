@@ -1618,7 +1618,6 @@ void network_player_show_pickup(
 	short count)
 {
 	struct player_datum *player = player_get(player_index);
-	boolean tag_index_is_group(long tag_index, long group_tag);
 
 	if (player->local_player_index == NONE)
 		return;

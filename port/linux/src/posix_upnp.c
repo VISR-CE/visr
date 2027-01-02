@@ -243,6 +243,12 @@ int posix_upnp_renew_seconds(void)
 	return 0;
 }
 
+/* (the lease asked of the router: LEASE_SECONDS) */
+int posix_upnp_lease_seconds(void)
+{
+	return atoi(LEASE_SECONDS);
+}
+
 void posix_upnp_stop_forwarding_udp(unsigned short external_port)
 {
 	char external_text[8];

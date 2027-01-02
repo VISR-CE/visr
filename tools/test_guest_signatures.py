@@ -4,6 +4,7 @@ hand-written prototype both build and link silently. The glass shader's camoufla
 0.0; libtiff's `extern long lseek();` sent a negative 32-bit offset where musl reads a 64-bit one."""
 from collections import Counter
 import functools
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -168,6 +169,18 @@ def test_a_prototype_whose_function_nothing_defines_fails():
     undefined = guest_signatures.compare(units, "clang").undefined
     failures = guest_signatures.missing(units, undefined, {"host_log"})
     assert len(failures) == 1 and failures[0].startswith("port/linux/game/ui_surface.c uses network_game_is_shared,")
+
+
+def test_a_unit_with_its_own_clock_is_swept_like_any_other(tmp_path, monkeypatch):
+    """The build sets a unit's clock with `env SOURCE_DATE_EPOCH=...` before the compiler (tools/guest_epoch.py)."""
+    compile_words = "clang -target i386-pc-win32 -c source/main/main.c -o build/ios/guest/obj/main.o"
+    entries = [{"file": "source/main/main.c", "command": f"{clock}{compile_words} && true"}
+               for clock in ("", "env SOURCE_DATE_EPOCH=1 ", "env SOURCE_DATE_EPOCH=1 SOURCE_DATE_EPOCH=2 ")]
+    (tmp_path / "build.ninja").touch()
+    monkeypatch.setattr(guest_signatures.subprocess, "run",
+                        lambda command, **_: subprocess.CompletedProcess(command, 0, stdout=json.dumps(entries)))
+    swept = guest_signatures.guest_commands(tmp_path)
+    assert swept == [("source/main/main.c", compile_words.split())] * 3
 
 
 def test_undefined_names_are_left_out_and_reported_until_the_guest_is_built(tmp_path):

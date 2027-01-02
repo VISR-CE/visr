@@ -9,6 +9,7 @@
 #import "host_benchmark.h"
 #import "host_profile.h"
 #import "host_perf_hooks.h"
+#include "host_development_env.h"
 #import "host_map_identity.h"
 #import "host_perf_metal.h"
 #include "ios_host.h"
@@ -417,19 +418,52 @@ static NSString *finish_report(BOOL interrupted) {
     if(valid){[NSFileManager.defaultManager removeItemAtPath:working error:nil];[NSFileManager.defaultManager removeItemAtPath:[ROOT stringByAppendingPathComponent:@"working.json"] error:nil];}
     return valid?path:nil;
 }
+static NSDictionary *file_attributes(NSString *path) { return [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil]; }
+static uint64_t stored_size(NSString *path) { return file_attributes([path stringByAppendingPathExtension:@"gz"]).fileSize+file_attributes(path).fileSize; }
+static NSDate *stored_date(NSString *path) { return (file_attributes(path) ?: file_attributes([path stringByAppendingPathExtension:@"damaged"])).fileModificationDate; }
+static NSArray<NSString *> *oldest_first(NSArray<NSString *> *paths) {
+    return [paths sortedArrayUsingComparator:^NSComparisonResult(NSString *a,NSString *b){return [stored_date(a) compare:stored_date(b)];}];
+}
+/* Drops what is over a week old, then the oldest over the limits. Damaged reports share the size limit but go first, so
+   they never push out one that can still be sent. */
 static void trim(void) {
-    NSArray *paths=[host_typed_outbox_pending(OUTBOX,@"perf") sortedArrayUsingComparator:^NSComparisonResult(NSString *a,NSString *b){return [[NSFileManager.defaultManager attributesOfItemAtPath:a error:nil][NSFileModificationDate] compare:[NSFileManager.defaultManager attributesOfItemAtPath:b error:nil][NSFileModificationDate]];}];
-    uint64_t total=0;for(NSString *path in paths)total+=[[NSFileManager.defaultManager attributesOfItemAtPath:[path stringByAppendingPathExtension:@"gz"] error:nil][NSFileSize] unsignedLongLongValue]+[[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil][NSFileSize] unsignedLongLongValue];
-    NSUInteger remaining=paths.count;
-    for(NSString *path in paths){NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];if(remaining<=128 && total<=64*1024*1024 && [attrs[NSFileModificationDate] timeIntervalSinceNow]>-7*86400)continue;
-        NSString *asset=[path stringByAppendingPathExtension:@"gz"];uint64_t size=[[NSFileManager.defaultManager attributesOfItemAtPath:asset error:nil][NSFileSize] unsignedLongLongValue]+[attrs[NSFileSize] unsignedLongLongValue];
-        [NSFileManager.defaultManager removeItemAtPath:asset error:nil];[NSFileManager.defaultManager removeItemAtPath:path error:nil];total-=MIN(total,size);remaining--;[delivery[@"retries"] removeObjectForKey:path.lastPathComponent];delivery[@"evicted"]=@([delivery[@"evicted"] unsignedLongLongValue]+1);
+    NSArray *damaged=oldest_first(host_typed_outbox_damaged(OUTBOX,@"perf")),*pending=oldest_first(host_typed_outbox_pending(OUTBOX,@"perf"));
+    NSArray *paths=[damaged arrayByAddingObjectsFromArray:pending];
+    uint64_t total=0;for(NSString *path in paths)total+=stored_size(path);
+    NSUInteger remaining=pending.count,index=0;
+    for(NSString *path in paths){
+        BOOL is_damaged=index++<damaged.count;
+        if((is_damaged || remaining<=128) && total<=64*1024*1024 && [stored_date(path) timeIntervalSinceNow]>-7*86400)continue;
+        uint64_t size=stored_size(path);
+        /* the note goes last: without it, what is left of a damaged report would be pending again */
+        for(NSString *file in @[[path stringByAppendingPathExtension:@"gz"],path,[path stringByAppendingPathExtension:@"damaged"]])
+            [NSFileManager.defaultManager removeItemAtPath:file error:nil];
+        total-=MIN(total,size);if(!is_damaged)remaining--;
+        [delivery[@"retries"] removeObjectForKey:path.lastPathComponent];delivery[@"evicted"]=@([delivery[@"evicted"] unsignedLongLongValue]+1);
     }
     persist(delivery,[ROOT stringByAppendingPathComponent:@"delivery.json"]);
 }
+/* whether a saved report can never be sent as it stands. One that cannot be read now, or that another version of the
+   app wrote, is not damaged. */
+static BOOL report_damaged(NSString *path, NSString *asset) {
+    NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    if(!attrs)return NO;
+    if(attrs.fileSize>65536)return YES;
+    NSData *data=[NSData dataWithContentsOfFile:path];
+    if(!data)return NO;
+    NSDictionary *head=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if(![head isKindOfClass:NSDictionary.class])return YES;
+    if(![head[@"schema"] isEqual:@1])return NO;
+    if(![path.lastPathComponent isEqual:[NSString stringWithFormat:@"perf-%@.json",head[@"payloadSHA256"]]])return YES;
+    if(![NSFileManager.defaultManager fileExistsAtPath:asset])return YES;
+    NSFileHandle *readable=[NSFileHandle fileHandleForReadingAtPath:asset];
+    if(!readable)return NO;
+    [readable closeFile];
+    return !host_perf_validate_asset(asset,head,head[@"payloadSHA256"]);
+}
 static void deliver(void) {
 #if HALO_PERF_REPORTS_TESTING
-    if(getenv("HALO_PERF_REPORTS_TEST_OVERRIDE") && !strcmp(getenv("HALO_PERF_REPORTS_TEST_OVERRIDE"),"1"))return;
+    if(host_development_getenv("HALO_PERF_REPORTS_TEST_OVERRIDE") && !strcmp(host_development_getenv("HALO_PERF_REPORTS_TEST_OVERRIDE"),"1"))return;
 #endif
     if(!atomic_load(&menu) || atomic_load(&suspended) || !atomic_load(&enabled) || atomic_load(&runtime_suppressed) || host_benchmark_running())return;
     NSString *version=[NSString stringWithFormat:@"%@/%@",host_app_version_description(),[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]];
@@ -437,12 +471,18 @@ static void deliver(void) {
     long day=(long)(NSDate.date.timeIntervalSince1970/86400);if([delivery[@"day"] longValue]!=day){delivery[@"day"]=@(day);delivery[@"attempts"]=@0;delivery[@"bytes"]=@0;}
     if([delivery[@"attempts"] unsignedIntegerValue]>=20)return;
     for(NSString *path in host_typed_outbox_pending(OUTBOX,@"perf")) {@autoreleasepool {
-        NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];if([attrs[NSFileSize] unsignedLongLongValue]>65536)continue;
-        NSDictionary *head=bounded_json(path,65536);
-        NSString *asset=[path stringByAppendingPathExtension:@"gz"];NSNumber *size=[NSFileManager.defaultManager attributesOfItemAtPath:asset error:nil][NSFileSize];
+        NSString *asset=[path stringByAppendingPathExtension:@"gz"];
         NSDictionary *retry=delivery[@"retries"][path.lastPathComponent];if([retry[@"after"] doubleValue]>NSDate.date.timeIntervalSince1970)continue;
+        /* a damaged one is noted and kept: it is not checked again, and it does not take a waiting report's place */
+        if(report_damaged(path,asset)) {
+            BOOL noted=host_benchmark_outbox_set_aside(path,nil);
+            host_logf(HOST_LOG_INFO,"performance reports: a saved report is damaged and cannot be sent%s",noted ? "; it is set aside" : "");
+            continue;
+        }
+        NSDictionary *head=bounded_json(path,65536);
+        NSNumber *size=[NSFileManager.defaultManager attributesOfItemAtPath:asset error:nil][NSFileSize];
         if(![head isKindOfClass:NSDictionary.class] || ![head[@"schema"] isEqual:@1] || !size || size.unsignedLongLongValue>ASSET_LIMIT || size.unsignedLongLongValue+[delivery[@"bytes"] unsignedLongLongValue]>32*1024*1024)continue;
-        if(![path.lastPathComponent isEqual:[NSString stringWithFormat:@"perf-%@.json",head[@"payloadSHA256"]]] || !host_perf_validate_asset(asset,head,head[@"payloadSHA256"]))continue;
+        if(!host_perf_validate_asset(asset,head,head[@"payloadSHA256"]))continue;
         if(!host_report_delivery_acquire())return;
         delivery[@"attempts"]=@([delivery[@"attempts"] unsignedIntegerValue]+1);delivery[@"bytes"]=@([delivery[@"bytes"] unsignedLongLongValue]+size.unsignedLongLongValue);
         if(!persist(delivery,[ROOT stringByAppendingPathComponent:@"delivery.json"])){host_report_delivery_release();return;}
@@ -481,7 +521,7 @@ void host_perf_reports_start(const char *sha) {
 #endif
         if(getenv("HALO_RUNNER") || getenv("HALO_BENCHMARK_SUITE") || getenv("HALO_RENDER_REPLAY") || getenv("HALO_PROBE"))eligible=NO;
 #if HALO_PERF_REPORTS_TESTING
-        if(getenv("HALO_PERF_REPORTS_TEST_OVERRIDE") && !strcmp(getenv("HALO_PERF_REPORTS_TEST_OVERRIDE"),"1"))eligible=valid_guest;
+        if(host_development_getenv("HALO_PERF_REPORTS_TEST_OVERRIDE") && !strcmp(host_development_getenv("HALO_PERF_REPORTS_TEST_OVERRIDE"),"1"))eligible=valid_guest;
 #endif
         if(!eligible)return;
         host_map_identity_init();recorder=game_perf_create();if(!recorder)return;game_perf_set_enricher(recorder,enrich_frame,NULL);
@@ -517,7 +557,7 @@ void host_perf_reports_activate(const char *name,int suppressed) {
 #if HALO_PERF_REPORTS
     if(!worker)return;
 #if HALO_PERF_REPORTS_TESTING
-    if(getenv("HALO_PERF_REPORTS_TEST_OVERRIDE") && !strcmp(getenv("HALO_PERF_REPORTS_TEST_OVERRIDE"),"1"))suppressed=0;
+    if(host_development_getenv("HALO_PERF_REPORTS_TEST_OVERRIDE") && !strcmp(host_development_getenv("HALO_PERF_REPORTS_TEST_OVERRIDE"),"1"))suppressed=0;
 #endif
     if(host_benchmark_running())suppressed=1;
     atomic_store(&runtime_suppressed,suppressed!=0);

@@ -100,9 +100,9 @@ int platform_text_touch(void)
 	return halo_menu_text_touch();
 }
 
-void halo_host_text_input(int on, const char *title, const char *text, int masked, int touch)
+void halo_host_text_input(int on, const char *title, const char *text, int kind, int touch)
 {
-	host_sdl_text_input(on, title, text, masked, touch);
+	host_sdl_text_input(on, title, text, kind, touch);
 }
 
 int halo_host_text_result(char *buffer, unsigned int size)
@@ -264,6 +264,13 @@ bool SDL_GetGamepadButton(SDL_Gamepad *gamepad, SDL_GamepadButton button)
 SDL_GamepadType SDL_GetGamepadType(SDL_Gamepad *gamepad)
 {
 	return (SDL_GamepadType)host_sdl_gamepad_type((unsigned int)gamepad);
+}
+
+/* for the pad shared with touch or the remote, the id of the controller
+merged into it (0 with none) */
+SDL_JoystickID SDL_GetGamepadID(SDL_Gamepad *gamepad)
+{
+	return host_sdl_gamepad_id((unsigned int)gamepad);
 }
 
 bool SDL_RumbleGamepad(SDL_Gamepad *gamepad, Uint16 low, Uint16 high, Uint32 milliseconds)

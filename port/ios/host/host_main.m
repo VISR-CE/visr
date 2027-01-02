@@ -50,7 +50,7 @@
 /* host_defaults_backup.m: settings, profiles and game types kept in NSUserDefaults, since Caches can be emptied */
 void host_defaults_backup_restore(const char *data_root);
 void host_defaults_backup_start(void);
-void host_defaults_backup_leaving(void);
+void host_defaults_backup_leaving(double seconds);
 #endif
 /* The Mac Catalyst build is a test host (tools/mac_run.py, check-metal's GL records), never a
    player's app: the Mac app is the AppKit host (HALO_NATIVE_MAC). Only port/ios/CMakeLists.txt's HALO_MAC
@@ -156,28 +156,41 @@ void host_fatal(const char *format,...) {
     exit(1);
 }
 /* host_abort, the guest runtime's own fatal errors, is host_crash.c's */
+/* the exit is under way: its waits can run the main run loop, and with it another block that means to leave */
+static atomic_int exit_begun;
+/* leaves from a block on the main queue or a notification, unless the app is leaving already */
+void host_exit_once(int code) {
+    if (!atomic_load(&exit_begun)) host_exit(code);
+}
 void host_exit(int code) {
 #if HALO_NATIVE_MAC || TARGET_OS_TV || TARGET_OS_VISION || (TARGET_OS_IOS && !TARGET_OS_MACCATALYST)
     if (!host_on_main_thread() && host_game_thread_enabled()) {
 #if TARGET_OS_VISION
         host_theater_frame_end_if_owner();  /* an open Compositor frame is ended before the game parks */
 #endif
-        host_main_async(^{ host_exit(code); });
+        host_main_async(^{ host_exit_once(code); });
         /* Leave guest state parked while main finishes shutdown callbacks. */
         for (;;) pause();
     }
 #endif
+    atomic_store(&exit_begun,1);
     host_logf(HOST_LOG_INFO,"game exit %d",code);
+    /* each wait below gets at most its own limit and what the ones before it left of HOST_LEAVING_SECONDS */
+    uint64_t began = clock_gettime_nsec_np(CLOCK_MONOTONIC);
+    double (^left)(double) = ^(double most) {
+        double rest = HOST_LEAVING_SECONDS - (double)(clock_gettime_nsec_np(CLOCK_MONOTONIC) - began) / 1e9;
+        return rest < 0 ? 0 : rest < most ? rest : most;
+    };
     /* SMOOTH VIEW's presenter stops first, and says whether the run ended cleanly (its launch marker) */
     host_turn_warp_leaving();
     host_spatial_rumble_hold(1);
     /* a checkpoint being written to the saved game finishes first: the game has stopped, so this wait holds nothing up */
-    host_save_writer_wait(2);
+    host_save_writer_wait(left(HOST_SAVE_WRITER_LEAVING_SECONDS));
 #if TARGET_OS_TV
-    host_defaults_backup_leaving();
+    host_defaults_backup_leaving(left(HOST_LEAVING_SECONDS));
 #endif
     /* a save made just before the app is left still goes up (nothing without HALO_CLOUD_SAVES) */
-    host_cloud_saves_leaving(3);
+    host_cloud_saves_leaving(left(3));
     host_shader_upload_suspend();
     host_perf_reports_finish(code != 0);
     exit(code);
@@ -321,8 +334,8 @@ static BOOL close_extra_window_scenes(void) {
                 ![NSStringFromClass([(NSObject *)scene.delegate class]) isEqualToString:@"SDLUIKitSceneDelegate"])continue;
             host_logf(HOST_LOG_INFO,"closing an extra window scene (%s)",scene.session.role.UTF8String);
             [UIApplication.sharedApplication requestSceneSessionDestruction:scene.session options:nil
-                errorHandler:^(NSError *error){host_logf(HOST_LOG_WARN,"the extra window scene didn't close: %s",
-                    error.description.UTF8String);}];
+                errorHandler:^(NSError *error){host_logf(HOST_LOG_WARN,"the extra window scene didn't close: " HOST_LOG_FAILURE,
+                    HOST_LOG_FAILURE_OF(error));}];
         }
 #endif
         closed=YES;
@@ -411,7 +424,8 @@ void host_extra_scene_test(void) {
 #if !TARGET_OS_TV
     host_logf(HOST_LOG_INFO,"debug.test_extra_scene: asking for a second window scene");
     [UIApplication.sharedApplication requestSceneSessionActivation:nil userActivity:nil options:nil
-        errorHandler:^(NSError *error){host_logf(HOST_LOG_WARN,"debug.test_extra_scene: %s",error.description.UTF8String);}];
+        errorHandler:^(NSError *error){host_logf(HOST_LOG_WARN,"debug.test_extra_scene: " HOST_LOG_FAILURE,
+            HOST_LOG_FAILURE_OF(error));}];
 #endif
 }
 
@@ -424,7 +438,14 @@ void host_extra_scene_test(void) {
 static void quit_request(void) {
     SDL_Event event={.type=SDL_EVENT_QUIT};
     SDL_PushEvent(&event);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{host_exit(0);});
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(2*NSEC_PER_SEC)),dispatch_get_main_queue(),^{host_exit_once(0);});
+}
+/* with the game thread the app is not torn down here, under a Compositor frame that thread may hold open: the game is
+   asked to quit, as on the Mac */
+void host_game_quit(const char *why) {
+    host_logf(HOST_LOG_INFO,"quit: %s",why);
+    if(host_game_thread_enabled())quit_request();
+    else host_exit_once(0);
 }
 #endif
 #if TARGET_OS_MACCATALYST || HALO_NATIVE_MAC
@@ -638,14 +659,7 @@ int main(int argc,char **argv) {
                     host_logf(HOST_LOG_INFO,"a scene that isn't the game's window disconnected");
                     return;
                 }
-                /* with the game thread the app is not torn down here, under a Compositor frame that thread may
-                   hold open: the game is asked to quit, as on the Mac */
-                if(host_game_thread_enabled()){
-                    host_logf(HOST_LOG_INFO,"quit: the game's window scene closed");
-                    quit_request();
-                    return;
-                }
-                host_exit(0);}];
+                host_game_quit("the game's window scene closed");}];
 #endif
 #if !HALO_NATIVE_MAC
         host_main_sync(^{ UIApplication.sharedApplication.idleTimerDisabled=YES; });

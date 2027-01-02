@@ -70,6 +70,7 @@ host_sdl_gamepad_from_id
 host_sdl_gamepad_axis
 host_sdl_gamepad_button
 host_sdl_gamepad_type
+host_sdl_gamepad_id
 host_sdl_gamepad_glyph
 host_controller_glyph_raster
 host_sdl_rumble_gamepad
@@ -79,6 +80,7 @@ host_sdl_open_audio_stream
 host_sdl_put_audio_stream_data
 host_sdl_resume_audio_stream_device
 host_sdl_destroy_audio_stream
+host_sdl_audio_open_chances
 # GPU backend (gpu.h)
 host_gpu_texture_create
 host_gpu_texture_upload
@@ -187,6 +189,10 @@ host_display_supports_portrait
 host_external_active
 host_external_safe_insets
 host_external_commit
+# the host's Start for a player taken away from the game (host_auto_pause.c)
+host_auto_pause_start
+host_auto_pause_start_does
+# (external display, continued)
 host_external_cycle
 host_external_force
 host_external_mode_label
@@ -245,6 +251,7 @@ host_save_checkpoint_store
 host_save_checkpoint_load
 host_save_write_now
 host_save_folder_removed
+host_save_folder_removing
 host_save_checkpoint_failed
 host_save_withdraw_folder
 host_save_replace_file

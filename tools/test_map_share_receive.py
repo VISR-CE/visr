@@ -18,7 +18,7 @@ from probekit import cc  # noqa: E402
 
 GAME = ROOT / "port/linux/game"
 FIXTURE = ROOT / "tools/harness/tests/map_share_receive.c"
-CASES = ["names", "begin", "offered", "offered-resource-map", "named-back"]
+CASES = ["names", "begin", "offered", "offered-resource-map", "offered-without-map", "named-back"]
 FILES_FUNCTIONS = ("hex_digit", "map_share_name_hashed", "name_device", "map_share_name_safe",
                    "map_share_name_base_length", "map_share_name_receivable", "map_share_name_free",
                    "map_share_hash_digits", "map_share_piece_count", "map_share_hash_version", "naming_key",
@@ -29,6 +29,8 @@ SHARE_FUNCTIONS = ("level_name_copy", "map_share_download_begin", "download_offe
 NEGATIVE_CONTROLS = {
     "begins-with-any-name": ((" || !map_share_name_receivable(name))", ")"), "map_share_download_begin", "begin"),
     "stock-name-alone": (("!map_share_name_free(name) || ", ""), "download_offered", "offered"),
+    "offer-without-map": (("TEST_FLAG(download->wanted, _map_share_file_map) && !TEST_FLAG(offered, _map_share_file_map)",
+                           "FALSE"), "download_offered", "offered-without-map"),
     "any-name-back": (("\tif (!map_share_name_free(base))\n\t\treturn;\n", ""), "naming_finish", "named-back"),
     "one-hash-taken-off": (("\t\tif (!map_share_name_hashed(base))\n\t\t\treturn TRUE;\n"
                             "\t\tbase[map_share_name_base_length(base)] = 0;\n",
@@ -85,8 +87,10 @@ def build(work, fault=None, faulty_function=None):
     (work / "port/runtime/stock_maps.h").write_text(read("port/runtime/stock_maps.h"))
     executable = work / "map_share_receive"
     try:
-        cc.build([FIXTURE, work / "port/linux/game/map_share_policy.c", GAME / "cache_file_formats.c"],
-                 output=executable, std="gnu99", includes=[ROOT / "tools/harness/include", work, GAME],
+        cc.build([FIXTURE, work / "port/linux/game/map_share_policy.c", GAME / "cache_file_formats.c",
+                  ROOT / "port/linux/src/player_text.c"],
+                 output=executable, std="gnu99",
+                 includes=[ROOT / "tools/harness/include", work, GAME],
                  relaxed=["unused-function", "unused-variable"], options=["-O1", "-g"], port_stubs=True)
     except cc.BuildError as error:
         pytest.fail(f"map_share_receive.c does not compile:\n{error}")

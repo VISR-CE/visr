@@ -25,6 +25,7 @@ to read the eyes' poses and presents it full view. */
 #include "host_stereo_entry.h"
 #include "host.h"
 #include "ios_host.h"
+#include "host_auto_pause.h"
 #include "host_main_thread.h"
 #include "host_game_thread.h"
 #include "host_renderer_latch.h"
@@ -37,6 +38,7 @@ to read the eyes' poses and presents it full view. */
 #include <os/lock.h>
 #include "metal_compile_calls.h"
 #include "presenter_prepare.h"
+#include "host_development_env.h"
 
 /* about what the Vision Pro's displays resolve at the center of the view: a
 picture with more pixels per degree than this is wasted work (MetalFX's cost
@@ -423,6 +425,9 @@ static BOOL ornament_shown;
 /* the space was asked to open and hasn't attached (or failed) yet: set on the main thread, cleared where the
 renderer is taken up */
 static _Atomic int space_opening;
+/* the opening came from Enter VR: the stereo mode is entered, and is entered again if the space attaches after
+its opening was given up (space_open) */
+static _Atomic int opening_enters;
 /* host_theater_launch_settled: the first level is ready. Until then the guest
 may hold the main thread for seconds (a map's first load), and with the space
 open and the window put away visionOS kills the app for an unresponsive
@@ -470,6 +475,12 @@ UIWindow moves into it at its old size, with SDL's launch window hidden. */
 static UIWindow *parked_window;
 static CGSize parked_size;
 static BOOL window_restoring;
+/* how long a request for the window's scene and one for the space may go unanswered, in ticks of answer_wait, whose
+clock is the time the app is active; and the wait on each that counts (main thread only) */
+#define ANSWER_TICK_SECONDS 0.5
+#define WINDOW_ANSWER_TICKS 10
+#define SPACE_ANSWER_TICKS 20
+static unsigned window_wait, opening_wait;
 static id scene_connect_observer;
 
 int host_theater_window_parked(void)
@@ -517,6 +528,9 @@ void host_theater_network_game(int in_one)
 	atomic_store(&in_network_game, in_one != 0);
 }
 
+/* (the game's thread) the layer's pause was told to the gate and not yet taken back */
+static int layer_away;
+
 /* the game's thread, each frame the open layer doesn't run */
 static void layer_pause_tell(void)
 {
@@ -528,7 +542,20 @@ static void layer_pause_tell(void)
 		return;
 	told = now;
 	atomic_store(&layer_pause_holds, !atomic_load(&in_network_game));
+	/* the headset came off, or the system took the room: a local game is paused when it is back,
+	   and one that cannot pause yet is paused by its first frame that can while the layer is still paused */
+	layer_away = 1;
+	host_lifecycle_pause_away(HOST_AUTO_PAUSE_AWAY_LAYER);
 	host_lifecycle_layer_paused();
+}
+
+/* the game's thread, a frame the layer runs: one branch, nothing else, while the player is there */
+static inline void layer_pause_over(void)
+{
+	if (!layer_away)
+		return;
+	layer_away = 0;
+	host_lifecycle_pause_back(HOST_AUTO_PAUSE_AWAY_LAYER);
 }
 
 static void window_adopt(UIWindowScene *scene)
@@ -578,6 +605,50 @@ static BOOL launch_unsettled_defer(unsigned action, const char *what)
 /* The theater's UIKit work below runs on the main thread and nothing waits for it: host_main_async runs it at once
 when the caller is the main thread (the game on main, as it always ran), and queues it when the caller is the game
 thread, which may hold a Compositor frame open and must not wait for UIKit inside one. */
+static void scenes_close(BOOL (*which)(UIScene *), const char *what);
+
+static BOOL scene_is_window(UIScene *scene)
+{
+	return [scene isKindOfClass:UIWindowScene.class] && !scene_is_space(scene);
+}
+
+/* a scene for the window that is put away, as window_unpark asks for. The controller's chord can open VR again before
+it connects: the window then stays put away and the scene closes, or the game's window would sit in the space for as
+long as VR is open. A later turn closes it (it is still connecting), and VR may have closed again by then */
+static void window_scene_arrived(UIWindowScene *scene)
+{
+	if (!atomic_load(&renderer_open))
+	{
+		window_adopt(scene);
+		return;
+	}
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!atomic_load(&renderer_open))
+		{
+			window_adopt(scene);
+			return;
+		}
+		window_restoring = NO;
+		scenes_close(scene_is_window, "the game's window scene, which came after VR opened again");
+		host_extra_scene_restore_watch();
+	});
+}
+
+/* While the window is put away, every window scene that connects is dealt with here, whether or not one is awaited:
+the system can grant a request it refused or left unanswered before, and nobody else would close that scene over VR */
+static void window_scene_watch(void)
+{
+	if (scene_connect_observer)
+		return;
+	scene_connect_observer = [NSNotificationCenter.defaultCenter addObserverForName:UISceneWillConnectNotification
+		object:nil queue:nil usingBlock:^(NSNotification *notification) {
+			UIScene *scene = notification.object;
+
+			if (parked_window && scene_is_window(scene))
+				window_scene_arrived((UIWindowScene *)scene);
+		}];
+}
+
 static void window_park(void)
 {
 	host_main_async(^{
@@ -587,6 +658,9 @@ static void window_park(void)
 		UIWindow *window = sdl_window();
 		UIWindowScene *scene = window.windowScene;
 
+		/* its scene closes next, or is closed already, and is never active again: that is not the player leaving
+		(host_auto_pause.h) */
+		host_lifecycle_scene_inactive(1);
 		if (parked_window || !window || !scene)
 			return;
 		parked_window = window;
@@ -597,35 +671,111 @@ static void window_park(void)
 			errorHandler:^(NSError *error) {
 				host_logf(HOST_LOG_WARN, "theater: the game's window didn't close: " HOST_LOG_FAILURE,
 					HOST_LOG_FAILURE_OF(error));
-			}];	host_extra_scene_restore_watch();
+			}];
+		window_scene_watch();
+		host_extra_scene_restore_watch();
 	});
+}
+
+/* the system may never answer a request for a scene: `over` runs once `ticks` have passed with the app active, unless
+`counter` has moved on, which each new wait on it does. Only active time counts: with the app suspended, behind a
+system prompt or with the headset off nothing is answered. Main thread only */
+static void answer_wait_tick(const unsigned *counter, unsigned wait, int left, void (^over)(void))
+{
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(ANSWER_TICK_SECONDS * NSEC_PER_SEC)),
+		dispatch_get_main_queue(), ^{
+			int remaining = left - (UIApplication.sharedApplication.applicationState == UIApplicationStateActive);
+
+			if (wait != *counter)
+				return;
+			if (remaining > 0)
+				answer_wait_tick(counter, wait, remaining, over);
+			else
+				over();
+		});
+}
+static void answer_wait(unsigned *counter, int ticks, void (^over)(void))
+{
+	answer_wait_tick(counter, ++*counter, ticks, over);
+}
+
+/* the player has VR, or is about to: the window isn't needed until it closes or fails to open, and both call
+window_unpark again */
+static BOOL vr_open_or_opening(void)
+{
+	return atomic_load(&renderer_open) || atomic_load(&space_opening);
+}
+
+static void window_request(BOOL last);
+
+/* The system may refuse a request for the window's scene or never answer it, which would leave the player with neither
+VR nor a window: it is asked once more, and only then does the game end, the way it does when the player closes its
+window (host_main.m). A refusal doesn't cut the wait short, so both tries get their full time with the app active. While
+VR is open nothing is asked (a scene still to come is closed, window_scene_arrived) and window_unpark starts a new wait */
+static void window_wait_start(BOOL last)
+{
+	answer_wait(&window_wait, WINDOW_ANSWER_TICKS, ^{
+		if (!parked_window || vr_open_or_opening())
+			return;
+		if (last)
+			host_game_quit("no window scene for the game's window");
+		else
+			window_request(YES);
+	});
+}
+
+static void window_request(BOOL last)
+{
+	unsigned wait;
+
+	host_logf(HOST_LOG_INFO, "theater: asking for a window scene for the game's window%s", last ? " once more" : "");
+	window_restoring = YES;
+	window_wait_start(last);
+	wait = window_wait;
+	[UIApplication.sharedApplication requestSceneSessionActivation:nil userActivity:nil options:nil
+		errorHandler:^(NSError *error) {
+			host_main_async(^{
+				/* (an answer to an earlier request, or one that comes after the window is back, says nothing) */
+				if (wait != window_wait || !window_restoring)
+					return;
+				window_restoring = NO;
+				host_logf(HOST_LOG_WARN, "theater: no window scene for the game's window: " HOST_LOG_FAILURE,
+					HOST_LOG_FAILURE_OF(error));
+			});
+		}];
 }
 
 static void window_unpark(void)
 {
 	host_main_async(^{
-		if (!parked_window || window_restoring)
+		if (!parked_window)
 			return;
-		window_restoring = YES;
-		if (!scene_connect_observer)
-			scene_connect_observer = [NSNotificationCenter.defaultCenter addObserverForName:UISceneWillConnectNotification
-				object:nil queue:nil usingBlock:^(NSNotification *notification) {
-					UIScene *scene = notification.object;
-
-					if (window_restoring && [scene isKindOfClass:UIWindowScene.class] &&
-						!scene_is_space(scene))
-						window_adopt((UIWindowScene *)scene);
-				}];
-		host_logf(HOST_LOG_INFO, "theater: asking for a window scene for the game's window");
-		[UIApplication.sharedApplication requestSceneSessionActivation:nil userActivity:nil options:nil
-			errorHandler:^(NSError *error) {
-				/* no window to come back to: as when the player closes the game's
-				window (host_main.m), the game ends; it saves at checkpoints */
-				host_logf(HOST_LOG_WARN, "theater: no window scene for the game's window, quitting: " HOST_LOG_FAILURE,
-					HOST_LOG_FAILURE_OF(error));
-				host_exit(0);
-			}];
+		if (window_restoring)
+			window_wait_start(NO);
+		else
+			window_request(NO);
 	});
+}
+
+/* the space did not open, by the system's answer or for want of one */
+static void space_open_over(void)
+{
+	atomic_store(&space_opening, 0);
+	host_stereo_set_entered(0);
+	enter_ornament_shown(YES);
+	/* (the window is still away when VR was opened again before it came back) */
+	window_unpark();
+}
+/* the space attached, on whichever thread CompositorServices tells it */
+static void space_attached(void)
+{
+	atomic_store(&space_opening, 0);
+	/* (an opening that was given up took the stereo mode back, and has attached after all) */
+	if (atomic_load(&renderer_open) && atomic_exchange(&opening_enters, 0))
+		host_main_async(^{
+			if (atomic_load(&renderer_open))
+				host_stereo_set_entered(1);
+		});
 }
 
 /* entering: Enter VR, which marks the stereo mode entered once the opening
@@ -641,10 +791,21 @@ static void space_open(BOOL entering)
 			return;
 		}
 		if (entering)
+		{
 			host_stereo_set_entered(1);
+			if (!atomic_load(&renderer_open))
+				atomic_store(&opening_enters, 1);
+		}
 		if (atomic_load(&space_opening) || atomic_load(&renderer_open))
 			return;
 		atomic_store(&space_opening, 1);
+		/* (an opening nobody answers would leave the player with neither VR nor the window, and Enter VR dead) */
+		answer_wait(&opening_wait, SPACE_ANSWER_TICKS, ^{
+			if (!atomic_load(&space_opening) || atomic_load(&renderer_open))
+				return;
+			host_logf(HOST_LOG_WARN, "theater: no answer to opening the immersive space; back to the window");
+			space_open_over();
+		});
 		host_theater_open();
 	});
 }
@@ -659,9 +820,8 @@ void host_theater_enter(void)
 
 void host_theater_open_failed(void)
 {
-	atomic_store(&space_opening, 0);
-	host_stereo_set_entered(0);
-	enter_ornament_shown(YES);
+	atomic_store(&opening_enters, 0);
+	space_open_over();
 }
 
 static void scenes_close(BOOL (*which)(UIScene *), const char *what)
@@ -832,7 +992,7 @@ static void host_theater_adopt(void *renderer)
 	atomic_store(&renderer_open, renderer != NULL);
 	runtime_quality = -1.0f;
 	screen_placed = NO;
-	atomic_store(&space_opening, 0);
+	space_attached();
 	enter_ornament_shown(NO);
 	/* (hides the window too, once it goes ahead) */
 	window_park();
@@ -861,7 +1021,7 @@ static void host_theater_adopt(void *renderer)
 			float quality = host_foveation_scaled_quality(foveation_quality, (float)scale);
 
 			/* Session-only override; ordinary launches retain display.render_scale's mapping. */
-			const char *ab_quality = getenv("HALO_AB_RENDER_QUALITY");
+			const char *ab_quality = host_development_getenv("HALO_AB_RENDER_QUALITY");
 			if (ab_quality && *ab_quality)
 				quality = fminf(foveation_quality, fmaxf(0.0f, strtof(ab_quality, NULL)));
 			runtime_quality = quality;
@@ -931,6 +1091,8 @@ int host_theater_active(void)
 		}
 		host_logf(HOST_LOG_INFO, "theater: the immersive space closed; back to the window");
 		frame_finish();
+		/* a layer that paused and then went away never runs the frame that says the player is back */
+		layer_pause_over();
 		/* Ordering the presenters depend on: with no layer here, no present is in flight when the space opens
 		again, and host_theater_attach starts a worker that rewrites the pipelines' globals. presenter_prepare_ready
 		and presenter_prepare_warm read `built` after loading the building mark without a lock
@@ -1161,6 +1323,7 @@ int host_theater_frame_begin(int fresh)
 			layer_pause_tell();
 			return 0;
 		}
+		layer_pause_over();
 		/* waits for the Compositor's next frame, which paces the game to it */
 		frame_repeat_apply();
 		CFTimeInterval wait_began = CACurrentMediaTime();

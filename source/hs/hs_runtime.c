@@ -279,6 +279,7 @@ symbols in this file:
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "saved games/game_state.h"
+#include "tag_files/tag_groups.h"
 #include "text/draw_string.h"
 #include "cseries/errors.h"
 #include "main/console.h"
@@ -841,20 +842,52 @@ void hs_runtime_initialize_for_new_map(
 			}
 			else
 			{
+				/* port: an initializer that is stopped (hs_thread_stop: its
+				calls nest past the stack, or it reaches a damaged node)
+				never gives its value either. A list of objects would be
+				left as the handle 0, which is no list: the reference added
+				below, and every later use of the global, halted the game
+				on it. It starts as no list (NONE) instead */
+				if (global->type==_hs_type_object_list)
+				{
+					global_datum->value = hs_type_default_value(global->type);
+				}
 				hs_evaluate(
 					internal_thread_index,
 					global->initialization_expression_index,
 					&global_datum->value);
+				/* port: one stopped before it made a call (hs_thread_main,
+				which ends a stopped thread, isn't run for it) doesn't leave
+				the next global's initializer stopped too */
+				if (!TEST_FLAG(internal_thread->flags, _hs_thread_in_function_call_bit))
+				{
+					SET_FLAG(internal_thread->flags, _hs_thread_stack_overflow_bit, FALSE);
+				}
 			}
 
 			if (TEST_FLAG(internal_thread->flags, _hs_thread_in_function_call_bit))
 			{
 				hs_thread_main(internal_thread_index);
-				if (global->type==_hs_type_object_list)
+				/* port: an initializer that sleeps never gives its value
+				(the original halted here: "a global initialization
+				attempted to sleep."). Its frames are let go, so the next
+				global starts on an empty stack, and the global starts at
+				its type's default, as one whose initializer isn't
+				evaluated does */
+				if (internal_thread->sleep_until!=0)
+				{
+					error(_error_silent, "the initializer of script global #%d attempted to sleep. (the global was given its default value)",
+						(int)global_index);
+					internal_thread->stack = (struct hs_stack_frame *)internal_thread->stack_data;
+					internal_thread->stack->size = 0;
+					internal_thread->flags = 0;
+					internal_thread->sleep_until = 0;
+					global_datum->value = hs_type_default_value(global->type);
+				}
+				else if (global->type==_hs_type_object_list)
+				{
 					object_list_add_reference(hs_global_evaluate(global_index));
-				match_hs_assert("c:\\halo\\SOURCE\\hs\\hs_runtime.c", 0xe7, internal_thread_index,
-					internal_thread->sleep_until==0,
-					"a global initialization attempted to sleep.");
+				}
 			}
 			hs_global_reconcile_write(global_index);
 		}
@@ -1523,12 +1556,10 @@ static boolean hs_stack_push(
 	struct hs_stack_frame *new_frame = (struct hs_stack_frame *)
 		((byte *)thread->stack+thread->stack->size+sizeof(struct hs_stack_frame));
 
-	match_hs_assert("c:\\halo\\SOURCE\\hs\\hs_runtime.c", 0x35e, thread_index,
-		(byte *) (new_frame+1)<thread->stack_data+HS_THREAD_STACK_SIZE,
-		"stack overflow.");
-
 	/* port: a frame past the thread's stack isn't pushed (it would be
-	written over the next thread's datum): the thread is ended instead */
+	written over the next thread's datum): the thread is ended instead.
+	The original halted here ("stack overflow."), which a map's scripts
+	reach by nesting or by a script that calls itself */
 	if ((byte *)(new_frame+1)>=thread->stack_data+HS_THREAD_STACK_SIZE ||
 		TEST_FLAG(thread->flags, _hs_thread_stack_overflow_bit))
 	{
@@ -2102,18 +2133,81 @@ void hs_return(
 	return;
 }
 
+/* port: whether a script value of this type names an element its scenario
+has, or a tag of its kind. Every other type is always valid here: a team, a
+state, an actor type or a HUD corner past its enumeration has a meaning to its
+function (a corner is pinned, a team is stored and only compared). */
+static boolean hs_scenario_index_argument_valid(
+	short type,
+	long value)
+{
+	struct scenario const *scenario;
+	struct tag_block const *block;
+	size_t block_offset;
+	short index = (short)value;
+
+	/* a sound, an effect or another tag: tag_get halts on one the map does not
+	have, or has as another kind of tag. The functions that start an animation
+	check its graph themselves: over an empty object list the answer is TRUE,
+	whatever the graph */
+	if (HS_TYPE_IS_TAG_REFERENCE(type) && type!=_hs_type_animation_graph)
+		return tag_index_is_group(value, hs_tag_reference_type_group_tags[type-_hs_type_sound]);
+
+	switch (type)
+	{
+	/* only the types whose functions halt on an index they do not have. A
+	trigger volume, a camera point, a recorded animation, a device group, a
+	command list, a conversation and an AI are not here: their functions answer an
+	index outside the block themselves, some of them with another value than
+	the type's default (the line of no conversation is 999), and no camera
+	point is how a script gives the visible area back to the camera. */
+	case _hs_type_cutscene_flag: block_offset = offsetof(struct scenario, cutscene_flags); break;
+	case _hs_type_cutscene_title: block_offset = offsetof(struct scenario, cutscene_chapter_titles); break;
+	case _hs_type_starting_profile: block_offset = offsetof(struct scenario, starting_profiles); break;
+	default: return TRUE;
+	}
+
+	/* only a type that indexes a scenario block asks for the scenario */
+	scenario = global_scenario_try_and_get();
+	if (!scenario) return FALSE;
+	block = (struct tag_block const *)((byte const *)scenario + block_offset);
+
+	return index>=0 && index<block->count;
+}
+
 long *hs_macro_function_evaluate(
 	short function_index,
 	long thread_index,
 	boolean initialize)
 {
 	struct hs_function_definition *function = hs_function_get(function_index);
-
-	return hs_arguments_evaluate(
+	long *arguments = hs_arguments_evaluate(
 		thread_index,
 		function->parameter_count,
 		function->parameter_types,
 		initialize);
+
+	/* port: a map's compiled scripts are data it supplies, and an argument
+	that names a scenario element is an index nothing has checked. The
+	compiler only writes the index of a name it found, so a call whose index
+	is outside its block comes from a damaged map: it is skipped, and gives
+	its type's default, instead of every function reading past the block. */
+	if (arguments)
+	{
+		short parameter_index;
+
+		for (parameter_index = 0; parameter_index<function->parameter_count; parameter_index++)
+		{
+			if (!hs_scenario_index_argument_valid(
+				function->parameter_types[parameter_index], arguments[parameter_index]))
+			{
+				hs_return(thread_index, hs_type_default_value(function->return_type));
+				return NULL;
+			}
+		}
+	}
+
+	return arguments;
 }
 
 void hs_evaluate_begin(
@@ -3064,12 +3158,8 @@ static void *hs_stack_allocate(
 		valid_thread(thread), "corrupted stack.");
 	match_hs_assert("c:\\halo\\SOURCE\\hs\\hs_runtime.c", 0x37e, thread_index,
 		size, "attempt to allocate zero space from the stack.");
-	match_hs_assert("c:\\halo\\SOURCE\\hs\\hs_runtime.c", 0x37f, thread_index,
-		frame->data+frame->size+size<=thread->stack_data+HS_THREAD_STACK_SIZE,
-		"stack overflow.");
-
 	/* port: none past the thread's stack (hs_stack_overflow); the caller
-	returns on NULL */
+	returns on NULL. The original halted here ("stack overflow.") */
 	if (size<0 ||
 		size>thread->stack_data+HS_THREAD_STACK_SIZE-(frame->data+frame->size) ||
 		TEST_FLAG(thread->flags, _hs_thread_stack_overflow_bit))

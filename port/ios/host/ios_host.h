@@ -104,7 +104,8 @@ void host_menu_gaze_note_surface(const float frame_to_origin[16], const float ce
 void host_menu_gaze_spatial_event(intptr_t id, int phase, int has_ray, const float *ray, int has_hand,
     const float *hand);
 void host_touch_replay_active(int active);
-void host_ios_touch_pause(void);
+/* Presses Start for the host; 1 if it pressed (0 under a replay, and where there is no such press). */
+int host_ios_touch_pause(void);
 /* whether this iOS binary runs on a Mac ("Designed for iPad"), where there is a mouse to hold */
 int host_ios_app_on_mac(void);
 /* debug.frame_counter (host_frame_counter.m): a label in the window's corner
@@ -115,6 +116,14 @@ the game holds at its next Present until the app is back, since iOS ends an
 app that submits GPU work in the background and a closed visionOS window only
 backgrounds the app */
 void host_lifecycle_install(void);
+/* The pause for a player taken away from a game (host_auto_pause.h): the game reports each
+   frame what Start would do (0, HOST_AUTO_PAUSE_MENU or HOST_AUTO_PAUSE_STOPS), and a request for at least
+   one of those presses Start at most once per pause; 1 if Start was pressed. A player who is away
+   (who: a HOST_AUTO_PAUSE_AWAY_ bit) keeps a refused request until a frame grants it or they are back. */
+void host_lifecycle_pause_frame(int allow_pause);
+int host_lifecycle_pause_request(int at_least);
+int host_lifecycle_pause_away(int who);
+void host_lifecycle_pause_back(int who);
 /* before_waiting (may be NULL): runs once when the hold is about to wait (with the encode thread, the queue's drain,
 so the frame's records reach the GPU before the wait and not during it) */
 void host_lifecycle_hold(void (*before_waiting)(void));
@@ -226,6 +235,8 @@ int host_sdl_controller_aim_owns(uint32_t id);
 int host_ios_gamepad_type(struct SDL_Gamepad *pad);
 /* The physical pad merged behind touch/remote, or NULL for touch alone. */
 struct SDL_Gamepad *host_ios_gamepad_physical(struct SDL_Gamepad *pad);
+/* The same pad's SDL id whether or not touch glyphs are up, or 0 for touch/remote alone. */
+uint32_t host_ios_gamepad_id(struct SDL_Gamepad *pad);
 int host_ios_gamepad_axis(struct SDL_Gamepad *pad, int axis);
 int host_ios_gamepad_button(struct SDL_Gamepad *pad, int button);
 void host_ios_touch_frame(void);
@@ -236,10 +247,10 @@ void host_install_signal_handlers(void);
 uint32_t host_guest_invoke(uintptr_t function, uint32_t a, uint32_t b, uint32_t c, uint32_t d, uintptr_t arena);
 uint32_t host_guest_on_stack(uintptr_t function, uint32_t argument, uintptr_t arena, void *stack_top);
 /* host_tv.m: a menu's text field asked for with tvOS's dialog (on: shown,
-with its title, text and whether it is a password's; off: dismissed; 0 if
+with its title, text and kind, halo_text_field.h; off: dismissed; 0 if
 it cannot be shown yet, to be asked again), and its text once it is done: 1
 and the text, 2 if canceled, 0 while neither (each result is given once) */
-int host_tv_text_prompt(int on, const char *title, const char *text, int masked);
+int host_tv_text_prompt(int on, const char *title, const char *text, int kind);
 int host_tv_text_result(char *buffer, uint32_t size);
 void host_tv_text_prompt_tick(void);
 #endif

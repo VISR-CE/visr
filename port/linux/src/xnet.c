@@ -609,9 +609,9 @@ int WSAAPI halo_ws_connect(SOCKET socket, const struct sockaddr *address, int ad
 }
 
 /* benchmark_suite.c */
-int benchmark_suite_running(void);
+int benchmark_game_is_private(void);
 
-/* (a benchmark's game is this machine's own: the network is not told of it) */
+/* (a benchmark's or a replay's game is this machine's own: the network is not told of it) */
 static int lan_hosting(void)
 {
 	int hosting;
@@ -619,7 +619,7 @@ static int lan_hosting(void)
 	pthread_mutex_lock(&lan_listeners_lock);
 	hosting = lan_listeners.count > 0;
 	pthread_mutex_unlock(&lan_listeners_lock);
-	return hosting && !benchmark_suite_running();
+	return hosting && !benchmark_game_is_private();
 }
 
 int WSAAPI halo_ws_listen(SOCKET socket, int backlog)

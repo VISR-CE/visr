@@ -226,7 +226,8 @@ static void scenery_animation_start_private(
 	struct animation_graph *animation_graph;
 	struct scenery_datum *scenery;
 
-	if (object_index != NONE && animation_graph_index != NONE)
+	/* port: a map's script may name a tag it does not have */
+	if (object_index != NONE && tag_index_is_group(animation_graph_index, ANIMATION_GRAPH_TAG))
 	{
 		scenery = scenery_get(object_index);
 		animation_graph = animation_graph_definition_get(animation_graph_index);

@@ -692,6 +692,46 @@ void ai_script_dispose_from_old_map(
 	return;
 }
 
+/* port: whether an AI reference is one its scenario can name: none, an
+encounter, or a platoon or squad of one. A map's compiled scripts can hold any
+number, and the definition lookups halt on one they lack */
+static boolean ai_index_valid(
+	long ai_reference,
+	struct scenario const *scenario)
+{
+	struct encounter_definition const *encounter_definition;
+	long encounter_index = ai_reference & UNSIGNED_SHORT_MAX;
+	long element_index = (ai_reference >> 16) & UNSIGNED_CHAR_MAX;
+
+	if (ai_reference == NONE)
+		return TRUE;
+	if (encounter_index >= scenario->ai_encounters.count)
+		return FALSE;
+
+	encounter_definition = TAG_BLOCK_GET_ELEMENT(
+		&scenario->ai_encounters,
+		encounter_index,
+		struct encounter_definition);
+
+	switch ((unsigned long)ai_reference >> 30)
+	{
+	case _ai_reference_type_encounter: return TRUE;
+	case _ai_reference_type_platoon: return element_index < encounter_definition->platoons.count;
+	case _ai_reference_type_squad: return element_index < encounter_definition->squads.count;
+	default: return FALSE;
+	}
+}
+
+/* whether a script's AI reference names an encounter of the scenario. The
+functions that act on a whole encounter ignore the squad or platoon beside it,
+and a reference to an encounter the map lacks does nothing, like NONE */
+static boolean ai_reference_has_encounter(
+	long ai_reference)
+{
+	return ai_reference != NONE &&
+		(ai_reference & UNSIGNED_SHORT_MAX) < global_scenario_get()->ai_encounters.count;
+}
+
 void ai_index_to_string(
 	long ai_reference,
 	struct scenario *scenario,
@@ -701,6 +741,10 @@ void ai_index_to_string(
 	if (ai_reference == NONE)
 	{
 		csstrncpy(buffer, "none", buffer_size);
+	}
+	else if (!ai_index_valid(ai_reference, scenario))
+	{
+		csstrncpy(buffer, "<error>", buffer_size);
 	}
 	else
 	{
@@ -1299,7 +1343,7 @@ void ai_scripting_playfight(
 		error(_error_silent, "%s: ai_playfight %s %s", hs_runtime_get_executing_thread_name(), ai_name, playfight ? "on" : "off");
 	}
 
-	if (ai_reference != NONE)
+	if (ai_reference_has_encounter(ai_reference))
 		encounter_get(ai_reference & UNSIGNED_SHORT_MAX)->playfighting = playfight;
 
 	return;
@@ -1453,7 +1497,7 @@ void ai_scripting_follow_target_disable(
 		error(_error_silent, "%s: ai_follow_target_disable %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
-	if (ai_reference != NONE)
+	if (ai_reference_has_encounter(ai_reference))
 		encounter_get(ai_reference & UNSIGNED_SHORT_MAX)->follow_target_type = _follow_target_none;
 
 	return;
@@ -1499,7 +1543,7 @@ void ai_scripting_follow_target_players(
 		error(_error_silent, "%s: ai_follow_target_players %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
-	if (ai_reference != NONE)
+	if (ai_reference_has_encounter(ai_reference))
 		encounter_get(ai_reference & UNSIGNED_SHORT_MAX)->follow_target_type = _follow_target_players;
 
 	return;
@@ -1517,7 +1561,7 @@ void ai_scripting_follow_distance(
 		error(_error_silent, "%s: ai_follow_distance %s %.1f", hs_runtime_get_executing_thread_name(), ai_name, distance);
 	}
 
-	if (ai_reference != NONE)
+	if (ai_reference_has_encounter(ai_reference))
 		encounter_get(ai_reference & UNSIGNED_SHORT_MAX)->follow_target_distance = distance;
 
 	return;
@@ -1535,7 +1579,7 @@ void ai_scripting_follow_target_unit(
 		error(_error_silent, "%s: ai_follow_target_unit %s <some unit>", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
-	if (ai_reference != NONE)
+	if (ai_reference_has_encounter(ai_reference))
 	{
 		struct encounter_datum *encounter = encounter_get(ai_reference & UNSIGNED_SHORT_MAX);
 
@@ -1571,7 +1615,7 @@ void ai_scripting_follow_target_ai(
 		error(_error_silent, "%s: ai_follow_target_ai %s %s", hs_runtime_get_executing_thread_name(), ai_name, target_ai_name);
 	}
 
-	if (ai_reference != NONE)
+	if (ai_reference_has_encounter(ai_reference))
 	{
 		struct encounter_datum *encounter = encounter_get(ai_reference & UNSIGNED_SHORT_MAX);
 
@@ -1676,7 +1720,7 @@ void ai_scripting_set_respawn(
 			respawn ? "on" : "off");
 	}
 
-	if (ai_reference != NONE)
+	if (ai_reference_has_encounter(ai_reference))
 		encounter_set_respawn(ai_reference & UNSIGNED_SHORT_MAX, respawn);
 
 	return;
@@ -1702,7 +1746,7 @@ void ai_scripting_set_deaf(
 			deaf ? "on" : "off");
 	}
 
-	if (ai_reference != NONE)
+	if (ai_reference_has_encounter(ai_reference))
 		encounter_set_deaf(ai_reference & UNSIGNED_SHORT_MAX, deaf);
 
 	return;
@@ -1728,7 +1772,7 @@ void ai_scripting_set_blind(
 			blind ? "on" : "off");
 	}
 
-	if (ai_reference != NONE)
+	if (ai_reference_has_encounter(ai_reference))
 		encounter_set_blind(ai_reference & UNSIGNED_SHORT_MAX, blind);
 
 	return;
@@ -2341,7 +2385,8 @@ static void ai_scripting_migrate_internal(
 	boolean generate_stimulus,
 	boolean advancing_stimulus)
 {
-	if (source_ai_reference != NONE && target_ai_reference != NONE)
+	if (ai_reference_has_encounter(source_ai_reference) &&
+		ai_reference_has_encounter(target_ai_reference))
 	{
 		long source_encounter_index = source_ai_reference & UNSIGNED_SHORT_MAX;
 		long target_encounter_index = target_ai_reference & UNSIGNED_SHORT_MAX;
@@ -2606,7 +2651,7 @@ static void ai_scripting_migrate_by_unit_internal(
 		unit->unit.actor_index :
 		unit->unit.swarm_actor_index;
 
-	if (actor_index != NONE && target_ai_reference != NONE)
+	if (actor_index != NONE && ai_reference_has_encounter(target_ai_reference))
 	{
 		struct actor_datum *actor = actor_get(actor_index);
 		struct actor_definition *actor_definition = actor_definition_get(actor->meta.definition_index);
@@ -2993,10 +3038,10 @@ void ai_scripting_select(
 	{
 		long encounter_index;
 
-		if (ai_reference == NONE)
-			encounter_index = NONE;
-		else
+		if (ai_reference_has_encounter(ai_reference))
 			encounter_index = ai_reference & UNSIGNED_SHORT_MAX;
+		else
+			encounter_index = NONE;
 
 		ai_debug_select_encounter(encounter_index);
 	}
@@ -3040,19 +3085,19 @@ void ai_scripting_spawn_actor(
 		error(_error_silent, "%s: ai_spawn_actor %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
-	if (ai_globals->ai_initialized_for_map && ai_reference != NONE)
+	if (ai_globals->ai_initialized_for_map && ai_reference_has_encounter(ai_reference))
 	{
 		long encounter_index = ai_reference & UNSIGNED_SHORT_MAX;
+		struct encounter_definition *encounter_definition = TAG_BLOCK_GET_ELEMENT(
+			&global_scenario_get()->ai_encounters,
+			DATUM_INDEX_TO_ABSOLUTE_INDEX(encounter_index),
+			struct encounter_definition);
 		short squad_index = ((unsigned long)ai_reference >> 30) == _ai_reference_type_squad ?
 			((unsigned long)ai_reference >> 16) & UNSIGNED_CHAR_MAX : NONE;
 
 		if (squad_index == NONE &&
 			((unsigned long)ai_reference >> 30) == _ai_reference_type_platoon)
 		{
-			struct encounter_definition *encounter_definition = TAG_BLOCK_GET_ELEMENT(
-				&global_scenario_get()->ai_encounters,
-				DATUM_INDEX_TO_ABSOLUTE_INDEX(encounter_index),
-				struct encounter_definition);
 			short search_index;
 
 			for (search_index = 0;
@@ -3072,7 +3117,8 @@ void ai_scripting_spawn_actor(
 			}
 		}
 
-		if (squad_index != NONE)
+		/* encounter_spawn_actor halts on a squad the encounter does not have */
+		if (VALID_INDEX(squad_index, encounter_definition->squads.count))
 			encounter_spawn_actor(encounter_index, squad_index);
 	}
 
@@ -3147,7 +3193,9 @@ void ai_scripting_vehicle_encounter(
 					squad_index = (ai_reference >> 16) & UNSIGNED_CHAR_MAX;
 					break;
 				default:
-					match_assert("c:\\halo\\SOURCE\\ai\\ai_script.c", 3154, !"unreachable");
+					/* a fourth kind of reference exists only in damaged data: like a
+					squad the encounter lacks, it takes the vehicle's encounter away */
+					squad_index = NONE;
 					break;
 				}
 
@@ -3767,7 +3815,7 @@ void ai_scripting_link_activation(
 			link_ai_name);
 	}
 
-	if (ai_reference != NONE && link_ai_reference != NONE)
+	if (ai_reference_has_encounter(ai_reference) && ai_reference_has_encounter(link_ai_reference))
 	{
 		if (!encounter_link_activation(ai_reference & UNSIGNED_SHORT_MAX, link_ai_reference))
 		{
@@ -4245,7 +4293,7 @@ void ai_scripting_erase(
 		error(_error_silent, "%s: ai_erase %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
-	if (ai_reference != NONE)
+	if (ai_reference_has_encounter(ai_reference))
 	{
 		long squad_index = ((unsigned long)ai_reference >> 30) == _ai_reference_type_squad ?
 			(ai_reference >> 16) & UNSIGNED_CHAR_MAX : NONE;
@@ -4269,7 +4317,7 @@ void ai_scripting_place(
 		error(_error_silent, "%s: ai_place %s", hs_runtime_get_executing_thread_name(), ai_name);
 	}
 
-	if (ai_reference != NONE)
+	if (ai_reference_has_encounter(ai_reference))
 	{
 		long squad_index = ((unsigned long)ai_reference >> 30) == _ai_reference_type_squad ?
 			(ai_reference >> 16) & UNSIGNED_CHAR_MAX : NONE;
@@ -4323,6 +4371,9 @@ void ai_scripting_set_team(
 	long encounter_index = ai_reference & UNSIGNED_SHORT_MAX;
 	struct encounter_actor_iterator iterator;
 	struct actor_datum *actor;
+
+	if (!ai_reference_has_encounter(ai_reference))
+		return;
 
 	encounter_get(encounter_index)->team_index = team_index;
 
@@ -4754,7 +4805,8 @@ static long ai_scripting_count_internal(
 			break;
 		}
 		default:
-			match_assert("c:\\halo\\SOURCE\\ai\\ai_script.c", 1143, !"unreachable");
+			/* a fourth kind of reference exists only in damaged data, and counts
+			nobody, like a squad or a platoon the encounter lacks */
 			break;
 		}
 	}

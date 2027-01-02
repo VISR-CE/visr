@@ -3,6 +3,7 @@ here: port/ios/tests/natpmp_probe.c checks these as they are. */
 
 #include "host_natpmp.h"
 
+#include <arpa/inet.h>
 #include <string.h>
 
 static void put16(unsigned char *bytes, uint16_t value)
@@ -135,6 +136,37 @@ int pcp_map_response(const unsigned char *packet, int size, const unsigned char 
 	*external_port = get16(packet + 42);
 	memcpy(external_address, packet + 56, 4);
 	return 1;
+}
+
+int natpmp_address_is_private(uint32_t address)
+{
+	static const struct
+	{
+		unsigned char first[4];
+		int bits;
+	} ranges[] = {
+		{ { 0 }, 8 }, { { 10 }, 8 }, { { 100, 64 }, 10 }, { { 127 }, 8 }, { { 169, 254 }, 16 }, { { 172, 16 }, 12 },
+		{ { 192, 0, 0 }, 24 }, { { 192, 168 }, 16 }, { { 198, 18 }, 15 }, { { 224 }, 3 },
+	};
+	uint32_t host = ntohl(address);
+	unsigned int index;
+
+	for (index = 0; index < sizeof(ranges) / sizeof(*ranges); index++)
+	{
+		uint32_t first;
+
+		memcpy(&first, ranges[index].first, sizeof(first));
+		if (((host ^ ntohl(first)) >> (32 - ranges[index].bits)) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+int natpmp_renew_seconds(uint32_t lifetime)
+{
+	if (!lifetime || lifetime >= NATPMP_LIFETIME)
+		return 0;
+	return lifetime / 2 < NATPMP_RENEW_FLOOR ? NATPMP_RENEW_FLOOR : (int)(lifetime / 2);
 }
 
 const char *natpmp_result_text(int result)

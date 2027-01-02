@@ -7,9 +7,12 @@ Every size and color here is read from tools/menu_geometry.py, as tools/xbox_men
 """
 
 import argparse
+import contextlib
 import math
+import shutil
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -46,6 +49,22 @@ def render(output, name, width, height, document, scale=SCALE):
     subprocess.run(["rsvg-convert", "--width", str(width * scale),
                     "--height", str(height * scale), "--output",
                     str(output / f"{name}.png")], input=document.encode(), check=True)
+
+
+@contextlib.contextmanager
+def replaced_together(output, pattern):
+    """A temporary folder to draw a set of pictures into. Only once the whole set is drawn does it replace the pictures
+    in output that match pattern, so a drawing that fails leaves the committed ones as they were."""
+    with tempfile.TemporaryDirectory() as folder:
+        drawn = Path(folder)
+        yield drawn
+        output.mkdir(parents=True, exist_ok=True)
+        names = {picture.name for picture in drawn.iterdir()}
+        for stale in output.glob(pattern):
+            if stale.name not in names:
+                stale.unlink()
+        for name in sorted(names):
+            shutil.copyfile(drawn / name, output / name)
 
 
 def joined_outline_path(chosen):
@@ -150,9 +169,11 @@ def chip_art(width, position):
 
 
 def generate_chips(output=CHIP_ART):
-    output.mkdir(parents=True, exist_ok=True)
-    for stale in output.glob("chip_*.png"):
-        stale.unlink()
+    with replaced_together(output, "chip_*.png") as drawn:
+        draw_chips(drawn)
+
+
+def draw_chips(output):
     for width, position in menu_geometry.chip_arts():
         for index, document in enumerate(chip_art(width, position)):
             render(output, f"chip_{width}_{position}__{index}", width, menu_geometry.CHIP_HEIGHT, document)
@@ -161,14 +182,14 @@ def generate_chips(output=CHIP_ART):
 def lobby_panel(width, height, header):
     # A roster panel (or, with no header, the game strip): the browser's panel, with a rule under its header.
     g = menu_geometry
-    stroke, half = g.BROWSER_BORDER, g.BROWSER_BORDER / 2
+    stroke, half = g.LIST_DETAIL_BORDER, g.LIST_DETAIL_BORDER / 2
     rule = ''
     if header:
         rule = (f'<line x1="{g.K12_RULE_INSET}" y1="{header}" x2="{width - g.K12_RULE_INSET}" y2="{header}" '
                 f'stroke="{g.STANDARD_OUTLINE}" stroke-width="1"/>')
     return svg(width, height,
                f'<rect x="{half}" y="{half}" width="{width - stroke}" height="{height - stroke}" '
-               f'rx="{g.BROWSER_PANEL_RADIUS}" fill="{g.BROWSER_PANEL_FILL}" stroke="{g.STANDARD_OUTLINE}" '
+               f'rx="{g.LIST_DETAIL_PANEL_RADIUS}" fill="{g.LIST_DETAIL_PANEL_FILL}" stroke="{g.STANDARD_OUTLINE}" '
                f'stroke-width="{stroke}"/>{rule}')
 
 
@@ -192,10 +213,12 @@ def lobby_pointer(direction):
 
 
 def generate_lobby(output=LOBBY_ART):
+    with replaced_together(output, "*.png") as drawn:
+        draw_lobby(drawn)
+
+
+def draw_lobby(output):
     g = menu_geometry
-    output.mkdir(parents=True, exist_ok=True)
-    for stale in output.glob("*.png"):
-        stale.unlink()
     render(output, "strip", g.K12_WIDTH, g.K12_STRIP_HEIGHT, lobby_panel(g.K12_WIDTH, g.K12_STRIP_HEIGHT, 0))
     height = g.K12_PANEL_HEIGHT
     render(output, "team_panel", g.K12_TEAM_WIDTH, height, lobby_panel(g.K12_TEAM_WIDTH, height, g.K12_HEADER_HEIGHT))
@@ -216,8 +239,11 @@ def generate_lobby(output=LOBBY_ART):
 
 
 def generate(output, icons):
-    output.mkdir(parents=True, exist_ok=True)
+    with replaced_together(output, "*.png") as drawn:
+        draw_browser(drawn, icons)
 
+
+def draw_browser(output, icons):
     def draw(name, width, height, document, scale=SCALE):
         render(output, name, width, height, document, scale)
 
@@ -275,11 +301,11 @@ def generate(output, icons):
          f'<rect width="{scrim_width}" height="{scrim_height}" fill="url(#s)"/>'))
 
     size = g.BROWSER_GAUGE_SIZE
-    centre, ring_width = size / 2, 3.5
-    radius = centre - ring_width
+    center, ring_width = size / 2, 3.5
+    radius = center - ring_width
     circumference = 2 * math.pi * radius
     for index in range(33):
-        track = (f'<circle cx="{centre:g}" cy="{centre:g}" r="{radius:g}" fill="none" stroke="{g.GAUGE_TRACK}" '
+        track = (f'<circle cx="{center:g}" cy="{center:g}" r="{radius:g}" fill="none" stroke="{g.GAUGE_TRACK}" '
                  f'stroke-width="{ring_width}"/>')
         fill = ""
         if index:
@@ -287,9 +313,9 @@ def generate(output, icons):
             # A whole circle avoids a round-cap seam on the fully occupied ring.
             dash = (f' stroke-dasharray="{arc:.6f} {circumference:.6f}"'
                     if index < 32 else "")
-            fill = (f'<circle cx="{centre:g}" cy="{centre:g}" r="{radius:g}" fill="none" '
+            fill = (f'<circle cx="{center:g}" cy="{center:g}" r="{radius:g}" fill="none" '
                     f'stroke="{g.GAUGE_FILL}" stroke-width="{ring_width}" stroke-linecap="round"'
-                    f'{dash} transform="rotate(-90 {centre:g} {centre:g})"/>')
+                    f'{dash} transform="rotate(-90 {center:g} {center:g})"/>')
         draw(f"gauge__{index:02d}", size, size, svg(size, size, track + fill))
 
 

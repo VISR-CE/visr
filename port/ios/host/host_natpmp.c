@@ -215,20 +215,42 @@ static int pcp_map(int fd, uint32_t client_address, uint16_t port, uint16_t exte
 /* which the router answered last: 1 NAT-PMP, 2 PCP (a removal asks it) */
 static int router_speaks;
 
-int natpmp_map_udp(uint16_t port, uint16_t external_port, uint32_t *external_address, uint16_t *mapped_port,
-	uint32_t *lifetime, int *method, char *error, int error_size)
+/* a router whose own internet address is a private one is behind another NAT
+(the provider's, or a second router), which its mapping does not pass: nobody
+could reach the address it gives, so it is no forwarding (as UPnP's is not:
+posix_upnp.c) */
+static int refuse_private_address(uint32_t address, char *error, int error_size)
+{
+	char text[INET_ADDRSTRLEN] = "";
+	struct in_addr in = { address };
+
+	if (!natpmp_address_is_private(address))
+		return 0;
+	inet_ntop(AF_INET, &in, text, sizeof(text));
+	snprintf(error, (size_t)error_size,
+		"the router's internet address (%s) is a private one: another NAT is beyond it", text);
+	return 1;
+}
+
+/* a mapping answered as made but with external port 0 names no port anybody
+could send to, so it is no forwarding either */
+static int refuse_no_port(uint16_t external_port, char *error, int error_size)
+{
+	if (external_port)
+		return 0;
+	snprintf(error, (size_t)error_size, "the router gave no external port for the mapping");
+	return 1;
+}
+
+/* the mapping asked over fd, a socket connected to the router, which stays the
+caller's */
+static int map_udp_over(int fd, uint32_t client_address, uint16_t port, uint16_t external_port,
+	uint32_t *external_address, uint16_t *mapped_port, uint32_t *lifetime, int *method, char *error, int error_size)
 {
 	unsigned char request[NATPMP_MAP_REQUEST_SIZE];
 	struct natpmp_answer answer = { 0 };
-	uint32_t client_address;
-	int fd = router_socket(&client_address);
 
 	*method = 1;
-	if (fd < 0)
-	{
-		snprintf(error, (size_t)error_size, "no router in the routing table");
-		return 0;
-	}
 	/* NAT-PMP: the router's address, then the mapping */
 	natpmp_address_request(request);
 	if (ask(fd, request, NATPMP_ADDRESS_REQUEST_SIZE, 3, read_natpmp_address, &answer) &&
@@ -236,16 +258,16 @@ int natpmp_map_udp(uint16_t port, uint16_t external_port, uint32_t *external_add
 	{
 		uint32_t address = answer.address;
 
+		if (refuse_private_address(address, error, error_size))
+			return 0;
 		memset(&answer, 0, sizeof(answer));
 		answer.internal_port = port;
 		natpmp_map_request(request, port, external_port, NATPMP_LIFETIME);
 		if (!ask(fd, request, NATPMP_MAP_REQUEST_SIZE, 3, read_natpmp_map, &answer))
 		{
-			close(fd);
 			snprintf(error, (size_t)error_size, "the router did not answer the request for a mapping");
 			return 0;
 		}
-		close(fd);
 		if (answer.result != NATPMP_SUCCESS)
 		{
 			snprintf(error, (size_t)error_size, "the router refused the mapping (result %d: %s)",
@@ -253,6 +275,8 @@ int natpmp_map_udp(uint16_t port, uint16_t external_port, uint32_t *external_add
 			return 0;
 		}
 		router_speaks = 1;
+		if (refuse_no_port(answer.external_port, error, error_size))
+			return 0;
 		*external_address = address;
 		*mapped_port = answer.external_port;
 		*lifetime = answer.lifetime;
@@ -262,7 +286,6 @@ int natpmp_map_udp(uint16_t port, uint16_t external_port, uint32_t *external_add
 	(it speaks PCP) said no */
 	if (answer.result != NATPMP_SUCCESS && answer.result != NATPMP_UNSUPPORTED_VERSION)
 	{
-		close(fd);
 		snprintf(error, (size_t)error_size, "the router refused (result %d: %s)", answer.result,
 			natpmp_result_text(answer.result));
 		return 0;
@@ -271,12 +294,10 @@ int natpmp_map_udp(uint16_t port, uint16_t external_port, uint32_t *external_add
 	*method = 2;
 	if (!pcp_map(fd, client_address, port, external_port, NATPMP_LIFETIME, &answer, 2))
 	{
-		close(fd);
 		*method = 3;
 		snprintf(error, (size_t)error_size, "the router answers neither");
 		return 0;
 	}
-	close(fd);
 	if (answer.result != PCP_SUCCESS)
 	{
 		snprintf(error, (size_t)error_size, "the router refused the mapping (result %d: %s)", answer.result,
@@ -284,21 +305,35 @@ int natpmp_map_udp(uint16_t port, uint16_t external_port, uint32_t *external_add
 		return 0;
 	}
 	router_speaks = 2;
+	/* (PCP gives the address with the mapping, which is made by now) */
+	if (refuse_private_address(answer.address, error, error_size) ||
+		refuse_no_port(answer.external_port, error, error_size))
+	{
+		pcp_map(fd, client_address, port, 0, 0, &answer, 2);
+		return 0;
+	}
 	*external_address = answer.address;
 	*mapped_port = answer.external_port;
 	*lifetime = answer.lifetime;
 	return 1;
 }
 
-void natpmp_unmap_udp(uint16_t port, uint16_t external_port)
+/* ---------- the one forwarding held
+
+Both protocols key a mapping by the internal port (RFC 6886 3.3, RFC 6887
+11.1): a renewal the router answers with another external port has replaced
+the mapping, the old external port is no longer forwarded, and it has no
+removal of its own. So a stop that names an external port other than the one
+held now is about a mapping the router already dropped, and removing the
+internal port's mapping for it would take away the one just made. */
+
+/* (host byte order; 0 when no forwarding is held) */
+static uint16_t held_port, held_external_port;
+
+static void unmap_udp_over(int fd, uint32_t client_address, uint16_t port)
 {
 	struct natpmp_answer answer;
-	uint32_t client_address;
-	int fd = router_socket(&client_address);
 
-	(void)external_port;
-	if (fd < 0)
-		return;
 	if (router_speaks == 1)
 	{
 		unsigned char request[NATPMP_MAP_REQUEST_SIZE];
@@ -314,5 +349,72 @@ void natpmp_unmap_udp(uint16_t port, uint16_t external_port)
 	{
 		pcp_map(fd, client_address, port, 0, 0, &answer, 2);
 	}
+}
+
+static int forward_udp_over(int fd, uint32_t client_address, uint16_t port, uint16_t external_port,
+	uint32_t *external_address, uint16_t *mapped_port, uint32_t *lifetime, int *method, char *error, int error_size)
+{
+	/* (the tunnel's socket on another port since: its old forwarding goes) */
+	if (held_port && held_port != port)
+	{
+		unmap_udp_over(fd, client_address, held_port);
+		held_port = held_external_port = 0;
+	}
+	if (!map_udp_over(fd, client_address, port, external_port, external_address, mapped_port, lifetime, method,
+		error, error_size))
+		return 0;
+	held_port = port;
+	held_external_port = *mapped_port;
+	return 1;
+}
+
+static int forwarding_held_at(uint16_t external_port)
+{
+	return held_port && held_external_port == external_port;
+}
+
+static void stop_forwarding_udp_over(int fd, uint32_t client_address, uint16_t external_port)
+{
+	if (!forwarding_held_at(external_port))
+		return;
+	unmap_udp_over(fd, client_address, held_port);
+	held_port = held_external_port = 0;
+}
+
+int natpmp_forward_udp(uint16_t port, uint16_t external_port, uint32_t *external_address, uint16_t *mapped_port,
+	uint32_t *lifetime, int *method, char *error, int error_size)
+{
+	uint32_t client_address;
+	int fd = router_socket(&client_address);
+	int mapped;
+
+	*method = 1;
+	if (fd < 0)
+	{
+		if (held_port != port)
+			held_port = held_external_port = 0;
+		snprintf(error, (size_t)error_size, "no router in the routing table");
+		return 0;
+	}
+	mapped = forward_udp_over(fd, client_address, port, external_port, external_address, mapped_port, lifetime,
+		method, error, error_size);
+	close(fd);
+	return mapped;
+}
+
+void natpmp_stop_forwarding_udp(uint16_t external_port)
+{
+	uint32_t client_address;
+	int fd;
+
+	if (!forwarding_held_at(external_port))
+		return;
+	fd = router_socket(&client_address);
+	if (fd < 0)
+	{
+		held_port = held_external_port = 0;
+		return;
+	}
+	stop_forwarding_udp_over(fd, client_address, external_port);
 	close(fd);
 }

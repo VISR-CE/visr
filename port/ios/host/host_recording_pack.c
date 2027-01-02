@@ -2,6 +2,7 @@
    tools/data_pack.py so publishing and staging use the same bounded grammar. */
 #include "host_recording_pack.h"
 #include "../../runtime/benchmark_plan.h"
+#include "../../linux/src/config_number_text.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -98,7 +99,7 @@ static int real_number(const char *text, double low, double high, double *value)
     char *end;
     double n;
     if (!*text || strspn(text, "+-0123456789.eE") != strlen(text)) return 0;
-    errno = 0; n = strtod(text, &end);
+    errno = 0; n = config_number_parse(text, &end);
     if (errno || *end || !isfinite(n) || n < low || n > high) return 0;
     *value = n; return 1;
 }

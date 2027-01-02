@@ -1464,7 +1464,7 @@ static void cache_copy_initialize_read_data(
 	if (self->flags & ALL_COPY_FAILURE_FLAGS)
 		return;
 
-	cache_file_header_verify(&self->header, "blah", TRUE);
+	/* port: the caller checks the header, and fails the copy of a bad one */
 
 	self->read_bytes_left -= sizeof(self->header);
 	self->current_read_offset = sizeof(self->header);

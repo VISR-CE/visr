@@ -68,6 +68,7 @@ what it says it has grows.
 #include "custom_edition_cache.h"
 #include "custom_edition_maps.h"
 #include "map_share.h"
+#include "halo_player_text.h"
 #include "../src/p2p.h"
 
 #include <stdio.h>
@@ -107,6 +108,8 @@ enum
 	the download's own), and of those, ones that have not said hello yet */
 	MAXIMUM_CONNECTIONS = 24,
 	MAXIMUM_CONNECTIONS_PER_ADDRESS = 4,
+	/* the addresses a download remembers as not to be heard again */
+	MAXIMUM_REFUSED_ADDRESSES = 16,
 	MAXIMUM_INCOMING = MAXIMUM_CONNECTIONS - MAXIMUM_OUTGOING - 1,
 	MAXIMUM_INCOMING_WITHOUT_HELLO = 8,
 	/* a connection's buffers: a whole frame in (the largest a block), and
@@ -117,7 +120,15 @@ enum
 	/* pieces asked of one connection at once, and of all of them; pieces
 	another machine may ask of this one at once */
 	REQUESTS_PER_CONNECTION = 2,
+	/* the frames of one connection handled in one update, the rest left
+	for the next: twice the blocks of the pieces asked of it at once, more
+	than a machine has to say between two updates */
+	MAXIMUM_FRAMES_PER_READ = 2 * REQUESTS_PER_CONNECTION * (MAP_SHARE_PIECE_BYTES / MAP_SHARE_BLOCK_BYTES),
 	MAXIMUM_PIECES_IN_FLIGHT = 16,
+	/* (of those, the pieces asked at once of the machines that connected
+	to this one, which the host did not name: the rest are kept for the
+	machines it did name) */
+	MAXIMUM_PIECES_IN_FLIGHT_INCOMING = MAXIMUM_PIECES_IN_FLIGHT / 2,
 	SERVING_PER_CONNECTION = 8,
 	/* the pieces' hashes sent at once */
 	HASHES_PER_FRAME = 256,
@@ -413,6 +424,10 @@ struct download
 	struct download_file files[MAXIMUM_FILES];
 	short source_count;
 	struct source sources[MAXIMUM_SOURCES + 1];
+	/* the addresses that sent what was not the map's, the newest kept: no
+	connection from them is taken while this download lasts */
+	unsigned long refused_addresses[MAXIMUM_REFUSED_ADDRESSES];
+	long refused_address_count;
 	unsigned long asked_at;
 	unsigned long offered_at;
 	unsigned long progress_at;
@@ -1041,7 +1056,20 @@ static void connection_match_files(
 	for (index = 0; index < connection->file_count; index++)
 	{
 		short catalog_file = current_file_with_hash(connection->file_hashes[index]);
+		short earlier;
 
+		/* (a file the hello lists again is the first of them alone: one file
+		is not told, asked for or sent as two) */
+		for (earlier = 0; earlier < index; earlier++)
+		{
+			if (!csmemcmp(connection->file_hashes[earlier], connection->file_hashes[index], MAP_SHARE_HASH_BYTES))
+				break;
+		}
+		if (earlier < index)
+		{
+			connection->download_file[index] = connection->catalog_file[index] = NONE;
+			continue;
+		}
 		connection->download_file[index] = download_file_with_hash(connection->file_hashes[index]);
 		if (catalog_file != connection->catalog_file[index] && map_share_sending())
 		{
@@ -1273,6 +1301,24 @@ static boolean host_machine_address(
 	return FALSE;
 }
 
+/* whether `address` sent this download what was not the map's */
+static boolean download_address_refused(
+	unsigned long address)
+{
+	struct download *download = &map_share_globals.download;
+	long count = MIN(download->refused_address_count, MAXIMUM_REFUSED_ADDRESSES);
+	long index;
+
+	if (download->state != _download_transferring)
+		return FALSE;
+	for (index = 0; index < count; index++)
+	{
+		if (download->refused_addresses[index] == address)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 static void connection_accept(
 	void)
 {
@@ -1299,7 +1345,8 @@ static void connection_accept(
 		if (set_endpoint_blocking(endpoint, FALSE) != _transport_error_none ||
 			get_endpoint_address(endpoint, &address) != _transport_error_none ||
 			(!map_share_sending() && map_share_globals.download.state != _download_transferring) ||
-			(map_share_host() && !host_machine_address(address.address.long_words[0])))
+			(map_share_host() && !host_machine_address(address.address.long_words[0])) ||
+			download_address_refused(address.address.long_words[0]))
 		{
 			delete_transport_endpoint(endpoint);
 			continue;
@@ -1758,6 +1805,8 @@ static void download_offered(
 	struct distributed_map_share_offer const *offer,
 	struct distributed_map_share_offer_file const *files)
 {
+	/* (an offer of another map, and one without the map asked for) */
+	static char const offer_not_of_map[] = "The host's offer was not of this map.";
 	struct download *download = &map_share_globals.download;
 	char const *name = tag_name_strip_path(download->level_name);
 	byte offered = 0;
@@ -1798,7 +1847,7 @@ static void download_offered(
 			(file->kind == _map_share_file_map && map_share_hash_version(file->hash) != download->version))
 		{
 			download->file_count = index;
-			download_fail("The host's offer was not of this map.");
+			download_fail(offer_not_of_map);
 			return;
 		}
 		offered |= (byte)FLAG(file->kind);
@@ -1830,6 +1879,13 @@ static void download_offered(
 		}
 		download->total_bytes += file->size;
 	}
+	/* (the map asked for and not in the offer: its resource maps alone would
+	be downloaded, and the game still not joined) */
+	if (TEST_FLAG(download->wanted, _map_share_file_map) && !TEST_FLAG(offered, _map_share_file_map))
+	{
+		download_fail(offer_not_of_map);
+		return;
+	}
 	/* port (this port's, not upstream's): not without room for it. The files'
 	sizes and a margin must be free where custom_maps is; a part file already
 	there is not counted for, so a download taken up again asks for the whole
@@ -1844,11 +1900,11 @@ static void download_offered(
 
 			if (free_bytes < needed)
 			{
-				static char reason[160];
+				static char reason[320];
 
-				snprintf(reason, sizeof(reason),
-					"There is not enough free space for it: it needs %lu MB and %lu MB are free.",
-					(unsigned long)((needed + 0xFFFFF) >> 20), (unsigned long)(free_bytes >> 20));
+				player_text_fill(reason, sizeof(reason), _text_map_share_no_space,
+					PLAYER_TEXT_NUMBER("needed", (needed + 0xFFFFF) >> 20),
+					PLAYER_TEXT_NUMBER("free", free_bytes >> 20));
 				download_fail(reason);
 				return;
 			}
@@ -2332,13 +2388,23 @@ static void connection_ask(
 {
 	struct download *download = &map_share_globals.download;
 	long in_flight = 0;
+	long in_flight_incoming = 0;
 	short index;
 
 	if (download->state != _download_transferring || !connection->hello_heard)
 		return;
 	for (index = 0; index < MAXIMUM_CONNECTIONS; index++)
-		in_flight += map_share_globals.connections[index].used ? map_share_globals.connections[index].request_count : 0;
+	{
+		struct connection const *other = &map_share_globals.connections[index];
+
+		if (!other->used)
+			continue;
+		in_flight += other->request_count;
+		if (!other->outgoing)
+			in_flight_incoming += other->request_count;
+	}
 	while (connection->request_count < REQUESTS_PER_CONNECTION && in_flight < MAXIMUM_PIECES_IN_FLIGHT &&
+		(connection->outgoing || in_flight_incoming < MAXIMUM_PIECES_IN_FLIGHT_INCOMING) &&
 		frame_room(connection, 5))
 	{
 		struct request *request;
@@ -2376,8 +2442,29 @@ static void connection_ask(
 		download->files[request->file].asked[piece]++;
 		connection->request_count++;
 		in_flight++;
+		if (!connection->outgoing)
+			in_flight_incoming++;
 		frame_piece(connection, _frame_request, connection_file, piece);
 	}
+}
+
+/* a connection that sent what was not the map's is closed, and neither it
+nor its address is heard again while this download lasts: not asked, if the
+host named it, and not let in, if it connects by itself */
+static void connection_distrust(
+	struct connection *connection,
+	char const *reason)
+{
+	struct download *download = &map_share_globals.download;
+
+	if (connection->source != NONE)
+		download->sources[connection->source].banned = TRUE;
+	if (!download_address_refused(connection->address))
+	{
+		download->refused_addresses[download->refused_address_count % MAXIMUM_REFUSED_ADDRESSES] = connection->address;
+		download->refused_address_count++;
+	}
+	connection_close(connection, reason);
 }
 
 /* the request of the connection's at `index` done with (had, refused or
@@ -2598,9 +2685,7 @@ static void frame_block(
 	p2p_blake2b_256(request->buffer, piece_bytes, hash);
 	if (!file->piece_hashes || csmemcmp(hash, file->piece_hashes + piece * MAP_SHARE_HASH_BYTES, MAP_SHARE_HASH_BYTES))
 	{
-		if (connection->source != NONE)
-			download->sources[connection->source].banned = TRUE;
-		connection_close(connection, "a piece that is not the map's");
+		connection_distrust(connection, "a piece that is not the map's");
 		return;
 	}
 	download_piece_had(request->file, piece, request->buffer);
@@ -2682,9 +2767,7 @@ static void frame_hashes(
 	if (csmemcmp(hash, file->hash, MAP_SHARE_HASH_BYTES))
 	{
 		file->hashes_received = 0;
-		if (connection->source != NONE)
-			download->sources[connection->source].banned = TRUE;
-		connection_close(connection, "pieces' hashes that are not the map's");
+		connection_distrust(connection, "pieces' hashes that are not the map's");
 		return;
 	}
 	file->piece_hashes = file->hashes_coming;
@@ -2697,6 +2780,8 @@ static void frame_hashes(
 static void connection_read(
 	struct connection *connection)
 {
+	long frames = 0;
+
 	for (;;)
 	{
 		long result;
@@ -2717,7 +2802,7 @@ static void connection_read(
 			if (!result && connection->input_size < 5)
 				return;
 		}
-		while (connection->used && connection->input_size - offset >= 5)
+		while (connection->used && frames < MAXIMUM_FRAMES_PER_READ && connection->input_size - offset >= 5)
 		{
 			unsigned long length = get_long(connection->input + offset);
 			byte type;
@@ -2735,6 +2820,7 @@ static void connection_read(
 			body = connection->input + offset + 5;
 			size = (long)length - 1;
 			offset += 4 + (long)length;
+			frames++;
 			/* (heard from: a whole frame, not a byte at a time) */
 			connection->heard_at = system_milliseconds();
 			if (type != _frame_hello && !connection->hello_heard)
@@ -2761,8 +2847,9 @@ static void connection_read(
 			csmemmove(connection->input, connection->input + offset, connection->input_size - offset);
 			connection->input_size -= offset;
 		}
-		/* (nothing more to read, or a frame not whole yet) */
-		if (connection->input_size < INPUT_BYTES)
+		/* (nothing more to read, a frame not whole yet, or enough of them
+		for one update) */
+		if (connection->input_size < INPUT_BYTES || frames >= MAXIMUM_FRAMES_PER_READ)
 			return;
 	}
 }

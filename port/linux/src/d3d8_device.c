@@ -26,6 +26,7 @@ Conventions carried over from the Xbox:
 */
 
 #include "xgpu.h"
+#include "anti_aliasing_choice.h"
 #include "../../runtime/generic_key_mark.h"
 #include "hdr_light.h"
 #include "../game/light_visibility.h" /* the key's light_visibility paths */
@@ -3209,23 +3210,14 @@ same target. Off by default; read again between frames
 (halo_screen_commit). In a stereo frame each eye's scene is filtered as its
 pass ends (after the eye's screen effects and flash); the HUD pass is not. */
 
-enum
-{
-	_anti_aliasing_off,
-	_anti_aliasing_fxaa,
-	_anti_aliasing_smaa,
-	/* "msaa2x", "msaa4x" or "msaa8x": the mono back buffer, its depth buffer
-	and whatever is drawn with them multisampled (draw_targets) */
-	_anti_aliasing_msaa,
-};
-
 /* the method in effect, -1 until the setting is first read; and the
 method the chord chose while the game runs (halo_anti_aliasing_toggle), in
 place of the setting's until the app quits, empty for none */
 static int anti_aliasing_method = -1;
 static char anti_aliasing_live_text[32];
-/* multisampling's samples as the setting asks for them, 0 for none */
-static int anti_aliasing_requested_samples;
+/* the text asked for, which anti_aliasing_choice.h makes the method above of
+(the two differ where the GPU cannot run what was asked for) */
+static char anti_aliasing_asked[32];
 /* its passes' programs could be made (anti_aliasing_prepare) */
 static BOOL anti_aliasing_ready;
 
@@ -3238,26 +3230,23 @@ static const char *anti_aliasing_label_of(void)
 	return anti_aliasing_method == _anti_aliasing_smaa ? "SMAA" : "FXAA";
 }
 
-/* display.anti_aliasing's method; a value this build does not draw is off */
+static BOOL anti_aliasing_fallback_changed(void);
+
+/* display.anti_aliasing, or the chord's choice in its place */
 static void anti_aliasing_read(void)
 {
-	static char previous_setting[32];
-    char contextual_setting[32];
-    config_scene_string("display.anti_aliasing",halo_scene_class(),contextual_setting,sizeof(contextual_setting));
-	const char *setting = anti_aliasing_live_text[0] ? anti_aliasing_live_text : contextual_setting;
-	int method = !strcmp(setting, "fxaa") ? _anti_aliasing_fxaa : !strcmp(setting, "smaa") ? _anti_aliasing_smaa :
-		_anti_aliasing_off;
-	int samples = !strcmp(setting, "msaa2x") ? 2 : !strcmp(setting, "msaa4x") ? 4 : !strcmp(setting, "msaa8x") ? 8 : 0;
+	char setting[32];
 
-	if (samples)
-		method = _anti_aliasing_msaa;
-	if (method == anti_aliasing_method && samples == anti_aliasing_requested_samples && !strcmp(setting, previous_setting))
+	if (anti_aliasing_live_text[0])
+		snprintf(setting, sizeof(setting), "%s", anti_aliasing_live_text);
+	else
+		config_scene_string("display.anti_aliasing", halo_scene_class(), setting, sizeof(setting));
+	if (anti_aliasing_method >= 0 && !strcmp(setting, anti_aliasing_asked) && !anti_aliasing_fallback_changed())
 		return;
-	snprintf(previous_setting, sizeof(previous_setting), "%s", setting);
-	anti_aliasing_method = method;
-	anti_aliasing_requested_samples = samples;
+	snprintf(anti_aliasing_asked, sizeof(anti_aliasing_asked), "%s", setting);
+	anti_aliasing_method = anti_aliasing_named(setting).method;
 	anti_aliasing_pass_count = 0;
-	if (method == _anti_aliasing_off && strcmp(setting, "off"))
+	if (anti_aliasing_method == _anti_aliasing_off && strcmp(setting, "off"))
 		platform_log("anti-aliasing: \"%s\" is not one of this build's (\"off\", \"fxaa\", \"smaa\", \"msaa2x\", "
 			"\"msaa4x\", \"msaa8x\"), so off", setting);
 	else
@@ -3294,47 +3283,98 @@ static void *smaa_lookup_texels(const unsigned int *stream, unsigned long stream
 	return texels;
 }
 
-/* the method's programs and textures, made as the setting is chosen rather
-than in the middle of a frame (SMAA's are large), once the backend is up */
-static void anti_aliasing_prepare(void)
+/* a pass's programs and textures: whether they could be made */
+static BOOL anti_aliasing_make(int method)
 {
 	static void *area, *search;
 
+	if (method == _anti_aliasing_fxaa)
+		return gpu_anti_alias_prepare(GPU_ANTI_ALIAS_FXAA, NULL, NULL, NULL) != 0;
+	if (!xgpu_smaa_shader_size)
+	{
+		platform_log("anti-aliasing: the build has no SMAA");
+		return FALSE;
+	}
+	if (!area)
+		area = smaa_lookup_texels(xgpu_smaa_area_texture, xgpu_smaa_area_texture_size, 160 * 560 * 2);
+	if (!search)
+		search = smaa_lookup_texels(xgpu_smaa_search_texture, xgpu_smaa_search_texture_size, 64 * 16);
+	if (!area || !search)
+	{
+		platform_log("anti-aliasing: cannot inflate SMAA's lookup textures");
+		return FALSE;
+	}
+	return gpu_anti_alias_prepare(GPU_ANTI_ALIAS_SMAA, (const char *)xgpu_smaa_shader, area, search) != 0;
+}
+
+/* the passes (1 << method) whose programs could not be made */
+static unsigned int anti_aliasing_failed;
+
+/* what this GPU runs for the text asked for. The profile's value is its
+[display] one: a [variable.display] or [external.display] value would not be
+seen here, and no profile gives one for this setting */
+static struct anti_aliasing_choice anti_aliasing_chosen(const char *asked)
+{
+	char device_choice[32];
+	int profile_says = config_profile_sets("display.anti_aliasing") &&
+		config_default("display.anti_aliasing", device_choice, sizeof(device_choice));
+
+	return anti_aliasing_choose(asked, profile_says ? device_choice : NULL, device_capabilities.max_samples,
+		anti_aliasing_failed);
+}
+
+/* whether something else now stands in for what was asked: a profile that
+arrives while the game runs (port_profile_apply.h) can name another choice.
+What runs as asked does not depend on the profile, so it is not read then */
+static BOOL anti_aliasing_fallback_changed(void)
+{
+	struct anti_aliasing_choice choice = anti_aliasing_named(anti_aliasing_asked);
+
+	if (!device.gl_ready || (choice.method == anti_aliasing_method && choice.samples == anti_aliasing_samples))
+		return FALSE;
+	choice = anti_aliasing_chosen(anti_aliasing_asked);
+	return choice.method != anti_aliasing_method || choice.samples != anti_aliasing_samples;
+}
+
+/* what the GPU runs for the text asked for (anti_aliasing_chosen), and its
+programs and textures, made as the setting is chosen rather than in the
+middle of a frame (SMAA's are large), once the backend is up */
+static void anti_aliasing_prepare(void)
+{
+	struct anti_aliasing_choice choice;
+
+	anti_aliasing_failed = 0;
 	anti_aliasing_ready = FALSE;
 	anti_aliasing_samples = 0;
-	if (!device.gl_ready || anti_aliasing_method <= _anti_aliasing_off)
+	if (!device.gl_ready)
 		return;
-	if (anti_aliasing_method == _anti_aliasing_msaa)
+	for (;;)
 	{
-		uint32_t most = device_capabilities.max_samples;
+		choice = anti_aliasing_chosen(anti_aliasing_asked);
+		if (choice.method != _anti_aliasing_fxaa && choice.method != _anti_aliasing_smaa)
+			break;
+		if ((anti_aliasing_ready = anti_aliasing_make(choice.method)))
+			break;
+		platform_log("anti-aliasing: %s's programs cannot be made", anti_aliasing_name(choice));
+		anti_aliasing_failed |= 1u << choice.method;
+	}
+	anti_aliasing_method = choice.method;
+	anti_aliasing_samples = choice.samples;
+	if (anti_aliasing_named(anti_aliasing_asked).method != _anti_aliasing_off &&
+		strcmp(anti_aliasing_asked, anti_aliasing_name(choice)))
+		platform_log("anti-aliasing: this GPU cannot run %s (at most %u samples a pixel), so %s", anti_aliasing_asked,
+			(unsigned)device_capabilities.max_samples, anti_aliasing_name(choice));
+	else if (choice.samples)
+		platform_log("anti-aliasing: multisampling with %u samples a pixel", (unsigned)choice.samples);
+}
 
-		anti_aliasing_samples = (uint32_t)anti_aliasing_requested_samples;
-		if (anti_aliasing_samples > most)
-		{
-			platform_log("anti-aliasing: the GPU has at most %u samples a pixel", (unsigned)most);
-			anti_aliasing_samples = most < 2 ? 0 : most;
-		}
-		platform_log("anti-aliasing: multisampling with %u samples a pixel", (unsigned)anti_aliasing_samples);
-		return;
-	}
-	if (anti_aliasing_method == _anti_aliasing_fxaa)
-		anti_aliasing_ready = gpu_anti_alias_prepare(GPU_ANTI_ALIAS_FXAA, NULL, NULL, NULL) != 0;
-	else if (!xgpu_smaa_shader_size)
-		platform_log("anti-aliasing: the build has no SMAA");
-	else
-	{
-		if (!area)
-			area = smaa_lookup_texels(xgpu_smaa_area_texture, xgpu_smaa_area_texture_size, 160 * 560 * 2);
-		if (!search)
-			search = smaa_lookup_texels(xgpu_smaa_search_texture, xgpu_smaa_search_texture_size, 64 * 16);
-		if (!area || !search)
-			platform_log("anti-aliasing: cannot inflate SMAA's lookup textures");
-		else
-			anti_aliasing_ready = gpu_anti_alias_prepare(GPU_ANTI_ALIAS_SMAA, (const char *)xgpu_smaa_shader, area,
-				search) != 0;
-	}
-	if (!anti_aliasing_ready)
-		platform_log("anti-aliasing: its programs cannot be made, so the 3D view is not antialiased");
+/* the antialiasing being drawn, by display.anti_aliasing's names, as the reports and the headset's comparison record it:
+the setting's where the GPU runs that, what stands in for it where it does not */
+const char *halo_anti_aliasing_effective(void)
+{
+	struct anti_aliasing_choice choice = { anti_aliasing_method, anti_aliasing_samples };
+
+	return anti_aliasing_name(anti_aliasing_ready || anti_aliasing_samples ? choice : anti_aliasing_named("off"));
 }
 
 /* FXAA, ready, and run inside the stretch to the display-sized back buffer
@@ -3453,9 +3493,12 @@ static void knob_ab_changed(void)
 #ifdef HALO_ILP32
 	if (halo_stereo_frame()->mode != HALO_STEREO_OFF)
 	{
-		char method[32];
-		config_scene_string("display.anti_aliasing", halo_scene_class(), method, sizeof(method));
-		host_stereo_ab_change(anti_aliasing_live_text[0] ? anti_aliasing_live_text : method,
+		char setting[32];
+
+		/* (named without being applied: the method changes at the next frame's start) */
+		config_scene_string("display.anti_aliasing", halo_scene_class(), setting, sizeof(setting));
+		host_stereo_ab_change(
+			anti_aliasing_name(anti_aliasing_chosen(anti_aliasing_live_text[0] ? anti_aliasing_live_text : setting)),
 			host_stereo_render_quality(-1.0f), config_scene_integer("display.shadow_map_size", CONFIG_SCENE_GAMEPLAY));
 	}
 #endif
@@ -4783,9 +4826,23 @@ without playing to the scenes that first produced them. */
 
 /* the stage gpu_shader_create gets for a pixel key's shader: the key's own flags ride with it, so the backend
 need not read them back out of the translated source */
-static uint32_t pixel_shader_stage(const struct nv2a_pixel_shader_key *key)
+static uint32_t pixel_shader_stage(const struct nv2a_dialect *dialect, const struct nv2a_pixel_shader_key *key)
 {
-	return GPU_SHADER_PIXEL | (key->light_visibility == LIGHT_VISIBILITY_MAP ? GPU_SHADER_READS_LIGHT_MAP : 0);
+	uint32_t stage = GPU_SHADER_PIXEL;
+	const DWORD *instructions;
+	unsigned long instruction_count;
+	struct nv2a_lighting_slice slice;
+
+	if (key->light_visibility == LIGHT_VISIBILITY_MAP)
+		stage |= GPU_SHADER_READS_LIGHT_MAP;
+	if (key->light_visibility == LIGHT_VISIBILITY_TRACED)
+		stage |= GPU_SHADER_TRACES_LIGHT;
+	if (key->traced_shadow)
+		stage |= GPU_SHADER_TRACES_SHADOW;
+	/* (not told by the key alone: a program it names may be unknown here, and then the shader is translated unlit) */
+	if (nv2a_pixel_shader_lighting(dialect, key, &instructions, &instruction_count, &slice))
+		stage |= GPU_SHADER_READS_CONSTANTS;
+	return stage;
 }
 
 static char *read_whole_file(const char *path, unsigned long *size)
@@ -4871,7 +4928,7 @@ static void shader_replay(const char *directory)
 			memset(&key, 0, sizeof(key));
 			memcpy(&key, data, size);
 			source = nv2a_pixel_shader_translate(&dialect, &key);
-			stage = pixel_shader_stage(&key);
+			stage = pixel_shader_stage(&dialect, &key);
 		}
 		free(data);
 		if (!source)
@@ -5184,14 +5241,14 @@ int halo_touch_overlay_covered(void)
 /* the last VISR_TOUCH_GAMEPLAY sent to the host; -1 before the first */
 static int touch_gameplay = -1;
 
-/* A map load is starting: gameplay ends before the game thread blocks in the load (no update runs
-then), so the host does not take the load for gameplay (its touch controls, its present-stall
-watchdog), and the next update sends gameplay again. */
 /* frames present steadily (gameplay, menus and pause alike) except during map loads and movies; the host's
 present-stall watchdog arms only then */
 static int present_steady = -1;
 
-void halo_ui_pointer_gameplay_end(void)
+/* A map load is starting: gameplay and steady frames end before the game thread blocks in the load (no
+update runs then), so the host hides its touch controls and disarms its present-stall watchdog; the next
+update sends both again. */
+void halo_ui_pointer_load_begins(void)
 {
 	if (touch_gameplay != 0)
 	{
@@ -5386,8 +5443,8 @@ int halo_ui_pointer_wait_presses(void)
 	return 0;
 }
 
-/* no host here to tell that gameplay ended */
-void halo_ui_pointer_gameplay_end(void)
+/* no host here to tell that a load began */
+void halo_ui_pointer_load_begins(void)
 {
 }
 #endif
@@ -6569,7 +6626,7 @@ static struct fragment_entry *fragment_entry_get(const struct nv2a_pixel_shader_
 	entry->key = *key;
 	source = nv2a_pixel_shader_translate(&shader_dialect, key);
 	marked = source && shader_library_wanted(key) ? shader_library_mark(source, key) : 0;
-	entry->shader = source ? gpu_shader_create(pixel_shader_stage(key), marked ? marked : source) : 0;
+	entry->shader = source ? gpu_shader_create(pixel_shader_stage(&shader_dialect, key), marked ? marked : source) : 0;
 	free(marked);
 	/* once per key (the entry keeps the failure): its draws are skipped from now on, so say which key */
 	if (!entry->shader)
@@ -7917,7 +7974,8 @@ static long anisotropy_in_force(void)
 /* hires: a high-res HUD texture (hud_hires.h), drawn smaller than it is, so
 filtered and from its mip levels whatever the game asks: the HUD's meters are
 point sampled for one player, to keep the Xbox bitmaps' texels sharp */
-static void sampler_state_fill(int stage, BOOL mipmapped, BOOL hires, struct gpu_sampler_state *sampler)
+/* flat: a 2D texture, the only kind that lies on a surface */
+static void sampler_state_fill(int stage, BOOL mipmapped, BOOL hires, BOOL flat, struct gpu_sampler_state *sampler)
 {
 	DWORD *state = D3D__TextureState[stage];
 
@@ -7933,13 +7991,14 @@ static void sampler_state_fill(int stage, BOOL mipmapped, BOOL hires, struct gpu
 	sampler->lod_bias = hires ? 0.0f : dword_to_float(state[D3DTSS_MIPMAPLODBIAS]);
 	sampler->border_color = (uint32_t)state[D3DTSS_BORDERCOLOR];
 	/* display.anisotropic_filtering: the game never asks for anisotropic
-	filtering (the Xbox ran 1x), so every linear, mipmapped stage gets it.
+	filtering (the Xbox ran 1x), so every linear, mipmapped 2D stage gets it.
 	Point-sampled and unmipmapped stages (the HUD, text, render targets)
-	stay as they are. */
+	stay as they are, and so do cube and volume textures: reflections and
+	normalization cubes are looked up by direction, not seen at a slant. */
 	{
 		long used = anisotropy_in_force();
 
-		if (used > 1 && sampler->min_filter == GPU_FILTER_LINEAR && sampler->mip_filter != GPU_FILTER_NONE)
+		if (used > 1 && flat && sampler->min_filter == GPU_FILTER_LINEAR && sampler->mip_filter != GPU_FILTER_NONE)
 		{
 			sampler->min_filter = GPU_FILTER_ANISOTROPIC;
 			sampler->max_anisotropy = (uint32_t)used;
@@ -8112,7 +8171,8 @@ static void stages_fill(struct nv2a_pixel_shader_key *key, float texture_scale[4
 			}
 			packet_stage->texture = handle;
 			packet_stage->type = (uint8_t)type;
-			sampler_state_fill(stage, description.levels > 1, description.hires, &packet_stage->sampler);
+			sampler_state_fill(stage, description.levels > 1, description.hires, type == GPU_TEXTURE_2D,
+				&packet_stage->sampler);
 			if (stage == 0)
 				key->coverage_alpha = (description.hires_coverage ? XGPU_COVERAGE_ALPHA : 0) |
 					(description.hires_point_threshold ? XGPU_COVERAGE_POINT_THRESHOLD : 0);
@@ -11198,9 +11258,13 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		static unsigned long perf_revision = (unsigned long)-1;
 		static int perf_scene = -1, perf_external = -1;
 		static struct game_perf_graphics_snapshot perf_graphics;
+		/* (the chord changes it without the settings changing; a literal of anti_aliasing_choice.h's) */
+		static const char *perf_anti_aliasing;
+		const char *anti_aliasing = halo_anti_aliasing_effective();
 		int scene = halo_scene_class(), external = host_external_active();
 		unsigned long revision = config_changes();
-		if (revision != perf_revision || scene != perf_scene || external != perf_external)
+		if (revision != perf_revision || scene != perf_scene || external != perf_external ||
+			anti_aliasing != perf_anti_aliasing)
 		{
 			if (config_graphics_settings_snapshot(scene, &perf_graphics))
 			{
@@ -11216,8 +11280,18 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 						GRAPHICS_CAPTURE_DRAWN_FLAGS(GRAPHICS_DRAWN_FLAG)
 #undef GRAPHICS_DRAWN_FLAG
 					}
+					else if (perf_graphics.entries[entry].type == GAME_PERF_GRAPHICS_STRING)
+					{
+#define GRAPHICS_DRAWN_CHOICE(key,getter) \
+						if (!strcmp(perf_graphics.entries[entry].name, "display." key)) \
+							snprintf(perf_graphics.entries[entry].value.string, \
+								sizeof(perf_graphics.entries[entry].value.string), "%s", getter());
+						GRAPHICS_CAPTURE_DRAWN_CHOICES(GRAPHICS_DRAWN_CHOICE)
+#undef GRAPHICS_DRAWN_CHOICE
+					}
 				host_perf_reports_graphics_snapshot(&perf_graphics);
 				perf_revision = revision; perf_scene = scene; perf_external = external;
+				perf_anti_aliasing = anti_aliasing;
 			}
 		}
 	}

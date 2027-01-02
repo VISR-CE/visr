@@ -797,10 +797,6 @@ void encounter_compute_activation_cluster_bit_vector(
 			if (firing_position->cluster_index != NONE &&
 				TEST_FLAG(firing_position_group_mask, firing_position->group_index))
 			{
-				match_assert(
-					"c:\\halo\\SOURCE\\ai\\encounters.c",
-					487,
-					(firing_position->cluster_index >= 0) && (firing_position->cluster_index < bit_vector_size));
 				/* port: only a cluster the bit vector holds (a map's index) */
 				if (encounter_definition_cluster_index_valid(firing_position->cluster_index, bit_vector_size))
 					BIT_VECTOR_SET_FLAG(bit_vector, firing_position->cluster_index, TRUE);
@@ -835,10 +831,6 @@ void encounter_compute_activation_cluster_bit_vector(
 
 					if (move_position->cluster_index != NONE)
 					{
-						match_assert(
-							"c:\\halo\\SOURCE\\ai\\encounters.c",
-							511,
-							(move_position->cluster_index >= 0) && (move_position->cluster_index < bit_vector_size));
 						/* port: only a cluster the bit vector holds (a map's index) */
 						if (encounter_definition_cluster_index_valid(move_position->cluster_index, bit_vector_size))
 							BIT_VECTOR_SET_FLAG(bit_vector, move_position->cluster_index, TRUE);

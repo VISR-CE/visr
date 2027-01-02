@@ -488,6 +488,8 @@ struct controller
 	DWORD packet_number;
 	XINPUT_GAMEPAD previous;
 	struct pad_neutral neutral;
+	/* the pad this port was last read from, or 0 */
+	SDL_JoystickID pad;
 };
 
 static struct controller controllers[PORT_COUNT];
@@ -603,6 +605,13 @@ void halo_linux_mouse_scale(float *yaw_per_pixel, float *pitch_per_pixel)
 }
 #endif
 
+/* the pad that the last XInputGetState of a port read, or 0: ports close up
+when a pad leaves, so a pad can move between ports (input_xbox.c) */
+unsigned long halo_linux_port_pad(short port)
+{
+	return port >= 0 && port < PORT_COUNT ? (unsigned long)controllers[port].pad : 0;
+}
+
 /* whether the player on the gamepad aims with the mouse (it moved after the
 right stick last did) and the profile's mouse aim assist is off: then the view's
 magnetism leaves them be (player_control.c); the bullets' autoaim stays */
@@ -674,7 +683,7 @@ static void text_typing_update(void)
 
 #ifdef HALO_IOS
 /* (guest_sdl.c: the host's system keyboard, and whether the menus' input is a finger) */
-void halo_host_text_input(int on, const char *title, const char *text, int masked, int touch);
+void halo_host_text_input(int on, const char *title, const char *text, int kind, int touch);
 int platform_text_touch(void);
 int halo_host_text_result(char *buffer, unsigned int size);
 #endif
@@ -693,7 +702,8 @@ int platform_text_system(void) { return 1; }
 int platform_text_touch(void) { return 0; }
 #endif
 
-void platform_text_field(int typing, const char *title, const char *text, int masked)
+/* (kind: what the field takes, halo_text_field.h) */
+void platform_text_field(int typing, const char *title, const char *text, int kind)
 {
 #ifdef HALO_IOS
 	/* (an Apple device's keyboard is the system's: on screen, up while the
@@ -702,11 +712,11 @@ void platform_text_field(int typing, const char *title, const char *text, int ma
 	host_sdl.c; the host asks with its own prompt when the menus' input is a
 	finger, and takes that answer from here instead of reading the devices) */
 	if ((typing != 0) != text_typing_field)
-		halo_host_text_input(typing != 0, title, text, masked, typing && platform_text_touch());
+		halo_host_text_input(typing != 0, title, text, kind, typing && platform_text_touch());
 #else
 	(void)title;
 	(void)text;
-	(void)masked;
+	(void)kind;
 #endif
 	text_typing_field = typing != 0;
 	text_typing_submit = FALSE;
@@ -1586,8 +1596,8 @@ static void controllers_update(void)
 #endif
 }
 
-/* The SDL gamepads by port, at most one per port. The Apple hosts order them (recognized controllers first) and list a
-0 for the port of a controller that went away while its player plays on (host_gamepad_seats.h): NULL here. */
+/* The SDL gamepads by port, at most one per port. The Apple hosts order them (the ones being used first) and list a 0
+for the port of a controller that went away while its player plays on (host_gamepad_seats.h): NULL here. */
 static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 {
 	SDL_JoystickID *ids;
@@ -1654,25 +1664,6 @@ static SDL_Gamepad *port_gamepad(SDL_Gamepad *gamepads[PORT_COUNT], int count, i
 	if (lone_gamepad_split && port < 2)
 		port ^= 1;
 	return port < count ? gamepads[port] : NULL;
-}
-
-/* True when a real game controller is attached. Port 0 always has a handle
-for the keyboard and touch, so the menus cannot use input_has_gamepad(0). */
-int xinput_sdl_has_physical_gamepad(void)
-{
-	SDL_Gamepad *gamepads[PORT_COUNT];
-	int count = sdl_gamepads(gamepads), index;
-
-	/* iOS lists the simulator's keyboard and some phones' key devices as generic gamepads (sdl_gamepads
-	orders them last); only a recognized controller type counts as a real one */
-	for (index = 0; index < count; index++)
-	{
-		SDL_GamepadType type = gamepads[index] ? SDL_GetGamepadType(gamepads[index]) : SDL_GAMEPAD_TYPE_UNKNOWN;
-
-		if (type != SDL_GAMEPAD_TYPE_UNKNOWN && type != SDL_GAMEPAD_TYPE_STANDARD)
-			return 1;
-	}
-	return 0;
 }
 
 #ifdef HALO_IOS
@@ -2318,6 +2309,31 @@ int halo_look_stick_latest(float *read_x, float *read_y, float *now_x, float *no
 	return 1;
 }
 
+#ifdef HALO_IOS
+/* the host's Start for a player taken away from the game (host_auto_pause.h): not a controller's, so it changes no
+glyphs. It goes to the first port with a local player on it, since the game takes Start as PAUSE only from such a
+port; with no such port the first one reads it, and the gate's 0 drops it */
+static void host_pause_start(int port, XINPUT_GAMEPAD *pad)
+{
+	short halo_external_pause_port(void);
+	int host_auto_pause_start(void);
+	short pause_port = halo_external_pause_port();
+
+	if (port == (pause_port < 0 ? 0 : pause_port) && host_auto_pause_start())
+		pad->wButtons |= XINPUT_GAMEPAD_START;
+}
+
+/* what Start would do now, told to the host before any pad is read: a host's pad drops a pause the host pressed
+itself once the game has gone online or into a menu (host_auto_pause.h) */
+static void host_pause_start_does(void)
+{
+	int halo_external_pause_allowed(void);
+	void host_auto_pause_start_does(int allow_pause);
+
+	host_auto_pause_start_does(halo_external_pause_allowed());
+}
+#endif
+
 DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 {
 	int port = controller_port(device);
@@ -2332,7 +2348,15 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		return ERROR_DEVICE_NOT_CONNECTED;
 	platform_pump_events();
 	controllers_update();
+#ifdef HALO_IOS
+	host_pause_start_does();
+#endif
 	count = sdl_gamepads(gamepads);
+	{
+		SDL_Gamepad *pad = port_is_scripted(port) ? NULL : port_gamepad(gamepads, count, port);
+
+		controllers[port].pad = pad ? SDL_GetGamepadID(pad) : 0;
+	}
 	if (port == 0)
 	{
 		struct platform_input_state input;
@@ -2421,6 +2445,10 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 	{
 		sdl_gamepad_state(port_gamepad(gamepads, count, port), &state->Gamepad);
 	}
+
+#ifdef HALO_IOS
+	host_pause_start(port, &state->Gamepad);
+#endif
 
 	/* (a closed Duo's second player: ui_surface.c. After scripted and replayed input too, on purpose: a test hears what a
 	player would) */

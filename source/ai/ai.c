@@ -1039,8 +1039,8 @@ void ai_handle_allegiance_status_changed(
 		console_printf(
 			FALSE,
 			"allegiance between teams %s and %s %s%s",
-			global_game_team_names[team1_index],
-			global_game_team_names[team2_index],
+			game_team_get_name(team1_index),
+			game_team_get_name(team2_index),
 			currently_broken ? "broken" : "reformed",
 			permanently_broken ? " permanently" : "");
 	}
@@ -1110,8 +1110,8 @@ void ai_handle_allegiance_broken_notification(
 		console_printf(
 			FALSE,
 			"allegiance between teams %s and %s communicated as %s",
-			global_game_team_names[team1_index],
-			global_game_team_names[team2_index],
+			game_team_get_name(team1_index),
+			game_team_get_name(team2_index),
 			broken ? "broken" : "reformed");
 	}
 
@@ -2311,7 +2311,11 @@ short ai_test_line_of_sight(
 		_collision_user_ai_lineofsight;
 	ai_profile.meters[_ai_meter_line_of_sight].accumulator++;
 
-	if (p0_cluster_index != NONE && p1_cluster_index != NONE && !scenario_test_pvs(p0_cluster_index, p1_cluster_index))
+	/* port: a firing position's cluster comes from the map; one the structure
+	   does not have is treated like no cluster, so the line itself is tested. */
+	if (scenario_cluster_index_valid(p0_cluster_index) &&
+		scenario_cluster_index_valid(p1_cluster_index) &&
+		!scenario_test_pvs(p0_cluster_index, p1_cluster_index))
 		goto obstructed;
 
 	collision_flags =

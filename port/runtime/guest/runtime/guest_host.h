@@ -33,6 +33,8 @@ int host_external_active(void);
 int host_display_supports_portrait(void);
 /* Fractions of the window: left, right, top, bottom; zero on an external display. */
 void host_external_safe_insets(float *insets);
+/* allow_pause: what a Start press would do now (0 nothing wanted, 1 open the pause menu over a game that goes on,
+2 open it and stop the game; port/ios/host/host_auto_pause.h) */
 void host_external_commit(int allow_pause);
 /* dynamic resolution (port/ios/host/host_perf_hooks.c): asked between frames
 (d3d8_device.c's screen_mode_choose) with the lines the scene would render at
@@ -94,6 +96,8 @@ void host_exit(int code) __attribute__((noreturn));
 void host_data_updates_frame_ready(int ready);
 /* display.turn_warp, the turn-warp presenter (port/ios/host/host_turn_warp.h) */
 int host_turn_warp_active(void);
+int host_auto_pause_start(void);
+void host_auto_pause_start_does(int allow_pause);
 int host_turn_warp_presenting(void);
 void host_turn_warp_guard(float free_ticks, int cut, int carried);
 void host_turn_warp_bars(float fraction);
@@ -226,7 +230,7 @@ int host_sdl_poll_event(void *event);
 int host_sdl_set_clipboard_text(const char *text);
 void host_sdl_get_clipboard_text(char *buffer, unsigned int size);
 /* the system's keyboard up for a menu's text field (its title, its text,
-and whether it is a password's), or put away (xinput_sdl.c's
+and the kind of text it takes, halo_text_field.h), or put away (xinput_sdl.c's
 platform_text_field). On a phone, a tablet or a headset its keys come as key
 events; an Apple TV asks with a dialog of its own (host_tv.m), whose text
 host_sdl_text_result gives once it is done: 1 and the text, 2 if it was
@@ -236,7 +240,7 @@ touch is the guest's answer to whether the menus' input is a finger
 whose text host_sdl_text_result gives too. The host takes that answer and
 never works it out again from the attached devices, which can disagree with
 the input the menus show */
-void host_sdl_text_input(int on, const char *title, const char *text, int masked, int touch);
+void host_sdl_text_input(int on, const char *title, const char *text, int kind, int touch);
 int host_sdl_text_result(char *buffer, unsigned int size);
 
 /* ---------- fingers and pointer devices in the menus (d3d8_device.c's halo_ui_pointer_update)
@@ -268,6 +272,7 @@ unsigned int host_sdl_gamepad_from_id(unsigned int id);
 int host_sdl_gamepad_axis(unsigned int gamepad, int axis);
 int host_sdl_gamepad_button(unsigned int gamepad, int button);
 int host_sdl_gamepad_type(unsigned int gamepad);
+unsigned int host_sdl_gamepad_id(unsigned int gamepad);
 int host_sdl_gamepad_glyph(unsigned int gamepad, int physical, const char *family, char *label, unsigned int size, int player, int menus);
 int host_controller_glyph_raster(int kind, const char *label, int width, int height, unsigned char *pixels);
 int host_sdl_rumble_gamepad(unsigned int gamepad, unsigned int low, unsigned int high, unsigned int milliseconds);
@@ -277,6 +282,8 @@ unsigned int host_sdl_open_audio_stream(unsigned int device, const void *spec, u
 int host_sdl_put_audio_stream_data(unsigned int stream, const void *data, int length);
 int host_sdl_resume_audio_stream_device(unsigned int stream);
 void host_sdl_destroy_audio_stream(unsigned int stream);
+/* a count that moves each time a sound device that would not open is worth another try */
+int host_sdl_audio_open_chances(void);
 
 /* ---------- the GPU backend (gpu.h), which runs in the host from step 4: each
 gpu_* function is the host_gpu_* import of the same signature (guest_gpu.c;
@@ -437,6 +444,10 @@ int host_save_write_now(const char *session_path, const char *target_path, const
 /* A profile is about to be deleted (XDeleteSaveGame), before its folder's files are listed: a checkpoint
    still being written to its saved game is withdrawn and waited for, so the folder can be emptied and go. */
 void host_save_withdraw_folder(const char *folder_path);
+/* The folder's files are about to go, one by one: the Apple TV's backup of the small files notes it, so the next
+   launch does not put them back if the app ends before the backup is brought up to date. Nothing on the other
+   platforms. */
+void host_save_folder_removing(const char *folder_path);
 /* That folder is gone (a delete, or a rename's old name): the Apple TV's backup of the small files is brought up to
    date at once, on a host thread, so the next launch does not put the folder back. Nothing on the other platforms. */
 void host_save_folder_removed(void);

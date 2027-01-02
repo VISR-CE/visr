@@ -46,11 +46,7 @@ unsigned long *structure_bsp_get_cluster_pvs(
 	struct structure_bsp *structure_bsp,
 	short cluster_index)
 {
-	match_assert("c:\\halo\\SOURCE\\structures\\structure_bsp_definitions.c", 36, cluster_index>=0 && cluster_index<structure_bsp->clusters.count);
-	match_assert("c:\\halo\\SOURCE\\structures\\structure_bsp_definitions.c",
-		37,
-		(cluster_index+1)*BIT_VECTOR_SIZE_IN_LONGS(structure_bsp->clusters.count)<=structure_bsp->cluster_data.size);
-
+	/* port: the game halted here (asserts 36 and 37) */
 	if (cluster_index < 0 ||
 		cluster_index >= structure_bsp->clusters.count ||
 		structure_bsp->clusters.count > MAXIMUM_CLUSTERS_PER_STRUCTURE ||
@@ -177,8 +173,9 @@ boolean structure_bsp_find_material_for_surface(
 
 	material = TAG_BLOCK_GET_ELEMENT(&lightmap->materials, *material_index, struct structure_material);
 
-	match_assert("c:\\halo\\SOURCE\\structures\\structure_bsp_definitions.c", 102, surface_index>=material->first_surface_index);
-	match_assert("c:\\halo\\SOURCE\\structures\\structure_bsp_definitions.c", 103, surface_index<material->first_surface_index+material->surface_count);
+	/* port: (the original asserted the material found has the surface, at
+	lines 102 and 103: a map's materials out of order, or with surfaces
+	between them that none has, end the search on one that does not) */
 
 	return surface_index >= material->first_surface_index &&
 		surface_index < material->first_surface_index + material->surface_count;

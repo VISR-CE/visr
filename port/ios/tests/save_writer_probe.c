@@ -24,6 +24,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#endif
 #include "test_tmpdir.h"
 
 #define CHECK(condition) do { if (!(condition)) { \
@@ -122,6 +125,9 @@ static int call_count;
 static int fail_at = -1, dead_at = -1, dead, short_source, gone_source;
 static int slot_checked, renamed;
 static atomic_int gate_closed, gate_reached;
+#ifdef __APPLE__
+static _Atomic(mach_port_t) worker_port;   /* the thread the gate holds */
+#endif
 /* the call the gate holds (the worker's first write of a piece, unless a test names another) */
 static const char *gate_at = "write";
 /* the image a piece reader reads (replace(1, ...)) */
@@ -154,6 +160,9 @@ static int step(const char *name)
 	slot_holds_only_the_saved_game();
 	if (atomic_load(&gate_closed) && !strcmp(name, gate_at))
 	{
+#ifdef __APPLE__
+		atomic_store(&worker_port, pthread_mach_thread_np(pthread_self()));
+#endif
 		atomic_store(&gate_reached, 1);
 		while (atomic_load(&gate_closed))
 			usleep(1000);
@@ -520,6 +529,64 @@ static void test_clean(void)
 
 /* ---- the worker */
 
+#ifdef __APPLE__
+static int worker_priority(void)
+{
+	thread_extended_info_data_t info;
+	mach_msg_type_number_t count = THREAD_EXTENDED_INFO_COUNT;
+
+	CHECK(thread_info(atomic_load(&worker_port), THREAD_EXTENDED_INFO, (thread_info_t)&info, &count) == KERN_SUCCESS);
+	return info.pth_priority;   /* (pth_curpri also moves with the machine's load) */
+}
+
+static int thread_priority(pthread_t thread)
+{
+	struct thread_extended_info info;
+	mach_msg_type_number_t count = THREAD_EXTENDED_INFO_COUNT;
+
+	CHECK(thread_info(pthread_mach_thread_np(thread), THREAD_EXTENDED_INFO, (thread_info_t)&info, &count) == KERN_SUCCESS);
+	return info.pth_priority;
+}
+
+static _Atomic int plain_ready, plain_done;
+
+static void *plain_utility_thread(void *unused)
+{
+	(void)unused;
+	pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+	atomic_store(&plain_ready, 1);
+	CHECK(TEST_WAIT_UNTIL(atomic_load(&plain_done)));
+	return NULL;
+}
+
+/* whether the system lets this process raise a thread at all: a process started under a priority cap (`taskpolicy
+   -c utility`, some CI runners) stays at the cap, and no raise shows. A thread of the probe's own, not the worker */
+static int raises_show(void)
+{
+	pthread_t thread;
+	pthread_override_t raised;
+	int before, shows;
+
+	CHECK(pthread_create(&thread, NULL, plain_utility_thread, NULL) == 0);
+	CHECK(TEST_WAIT_UNTIL(atomic_load(&plain_ready)));
+	before = thread_priority(thread);
+	raised = pthread_override_qos_class_start_np(thread, QOS_CLASS_USER_INITIATED, 0);
+	CHECK(raised);
+	shows = thread_priority(thread) > before;   /* (the raise is made before the call returns) */
+	pthread_override_qos_class_end_np(raised);
+	atomic_store(&plain_done, 1);
+	CHECK(pthread_join(thread, NULL) == 0);
+	return shows;
+}
+
+static void *wait_for_the_save(void *unused)
+{
+	(void)unused;
+	CHECK(save_writer_wait(TEST_WAIT_CAP_SECONDS));
+	return NULL;
+}
+#endif
+
 static void *open_gate_soon(void *unused)
 {
 	(void)unused;
@@ -647,8 +714,40 @@ static void test_worker(void)
 	CHECK(file_is_image(target_path, second) && !exists(temporary_path));
 	CHECK(save_writer_replaced_count() == count + 3);
 
+#ifdef __APPLE__
+	/* The class of bug this guards: a thread that waits for the worker waiting behind everything the device puts
+	   before the worker's own low priority. The worker is raised while it is waited for, and only then. */
+	if (!raises_show())
+		printf("save writer probe: NOT CHECKED: the worker is raised while it is waited for (this process has a priority cap)\n");
+	else
+	{
+		pthread_t waiter;
+		int alone;
+
+		begin("the worker is raised while it is waited for", old);
+		gate_at = "full_sync";
+		close_gate();
+		checkpoint(first, 1);
+		wait_for_gate();
+		alone = worker_priority();
+		CHECK(!save_writer_wait(0) && worker_priority() == alone);
+		CHECK(pthread_create(&waiter, NULL, wait_for_the_save, NULL) == 0);
+		CHECK(TEST_WAIT_UNTIL(worker_priority() > alone));
+		atomic_store(&gate_closed, 0);
+		CHECK(pthread_join(waiter, NULL) == 0);
+		close_gate();
+		checkpoint(second, 1);
+		wait_for_gate();
+		CHECK(TEST_WAIT_UNTIL(worker_priority() == alone));
+		atomic_store(&gate_closed, 0);
+		gate_at = "write";
+		CHECK(wait_idle() && file_is_image(target_path, second));
+	}
+#endif
+
 	/* checkpoints that arrive while one is written: only the newest is written after it */
 	begin("checkpoints queue as one", old);
+	count = save_writer_replaced_count();
 	close_gate();
 	checkpoint(first, 1);
 	wait_for_gate();
@@ -657,7 +756,7 @@ static void test_worker(void)
 	atomic_store(&gate_closed, 0);
 	CHECK(wait_idle());
 	CHECK(file_is_image(target_path, third));
-	CHECK(save_writer_replaced_count() == count + 4);
+	CHECK(save_writer_replaced_count() == count + 1);
 
 	/* Save and Quit while a checkpoint is being written: the game's buffer is what is saved, and the
 	   worker's copy never lands after it */

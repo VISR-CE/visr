@@ -373,7 +373,6 @@ Apple Vision Pro's file.
 | `display.high_res_hud` | boolean | `true` | apple, desktop | `HALO_HIGH_RES_HUD` | Draw the HUD (meters, counters, panels, motion sensor, reticles, waypoints, scopes) from the high-res assets (8x the maps' bitmaps); false draws the maps' own bitmaps. |
 | `display.high_res_text` | boolean | `true` | apple, desktop | `HALO_HIGH_RES_TEXT` | Draw the menus' and HUD's text with the fonts in port/assets/fonts (Overpass) at the resolution the game draws at, and the menus' titles from port/assets/titles; false draws the maps' bitmap fonts and titles. |
 | `display.ui_redraw` | boolean | `true` | apple, desktop | `HALO_UI_REDRAW` | Draw the menus' frames, rows and dialogs at the display's resolution, rebuilt on this device from your copy of the game's menus, and their text with Overpass. |
-| `display.ui_redraw_pictures` | string | `"original"` | apple, desktop | `HALO_UI_REDRAW_PICTURES` | With display.ui_redraw, the console and controller pictures: "original" (default) the game's own. |
 | `display.upscaled_textures` | boolean | `true` | apple, desktop | `HALO_UPSCALED_TEXTURES` | Draw upscaled textures (made on this device from your copy of the game) where they exist; false draws the maps' own. |
 | `display.upscaled_textures_memory` | integer | `0` | apple, desktop | `HALO_UPSCALED_TEXTURES_MEMORY` | The most memory the upscaled textures may take, in MB; 0 (default) picks it from the device's memory. |
 | `display.player_names` | string | `"none"` | apple, desktop | `HALO_PLAYER_NAMES` | In multiplayer, whose names are drawn above their heads: "none" (the Xbox's: the name of the player under the reticle shows, and teammates have the game's marker), "all", "allies" or "enemies". |
@@ -1307,6 +1306,12 @@ files without the game, and `tools/test_linux_port.py` runs it on the maps
 in `assets/maps`. `map_validate --fuzz <runs> map.map` changes a few words
 of the tags at random in each run. The checks must not crash or hang, and a
 map that they let through must need no more corrections.
+
+`python3 tools/path_open_edges.py map.map...` counts each BSP's collision
+edges with a surface on one side only, the one place where the AI path code
+answers differently from the original game. The game's own maps have none in
+2,066,607 edges; `HALO_MAPS=<folder> python3 -m pytest
+tools/test_path_open_edges.py` checks that.
 
 A map's scripts can call only the script functions that a map needs (the
 allowlist in `hs/hs.c`). They cannot call the functions for files, the

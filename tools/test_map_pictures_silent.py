@@ -9,14 +9,15 @@ RENDER = (ROOT / "port/linux/src/map_pictures_render.c").read_text()
 
 def test_the_hold_is_applied_to_the_finished_output():
     # mix() scales the finished output by the hold, after every source (voices, buses, tone buffers) and before the limiter:
-    # a source that never reads the hold cannot bypass it. No source reads capture_mute itself.
+    # a source that never reads the hold cannot bypass it. No source reads capture_mute itself;
+    # only the device's switches do (DirectSoundDoWork and audio_start, tested by dsound_mixer_probe.c's hold case).
     mix = MIXER[MIXER.index("static void mix(float *output"):]
     mix = mix[:mix.index("\n}\n")]
     assert mix.index("mix_buffers(output, frames)") < mix.index("capture_mute") < mix.index("limit(output, frames)")
     outside = re.sub(r"/\*.*?\*/", "", MIXER.replace(mix, ""), flags=re.S)
     for match in re.finditer(r"\bcapture_mute\b", outside):
         line = outside[outside.rfind("\n", 0, match.start()) + 1:outside.index("\n", match.end())]
-        assert re.search(r"static volatile int capture_mute|capture_mute = on", line), line
+        assert re.search(r"static volatile int capture_mute|capture_mute = on|int hold = capture_mute|if \(!capture_mute && config_boolean", line), line
 
 
 def test_every_render_run_holds_the_mixer_silent():

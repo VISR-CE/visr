@@ -556,6 +556,16 @@ def static_variables_in(text: str) -> list[tuple[str, str, str, str]]:
     return found
 
 
+def file_scope_pointers_in(text: str, tag: str) -> list[tuple[str, str]]:
+    """(name, dimensions) of every file-scope variable, `static` or not, that is a pointer to `struct tag`."""
+    masked = mask(text)
+    depths = _depths(masked)
+    declared = re.compile(rf"^[ \t]*(?:static\s+)?struct\s+{re.escape(tag)}\s*(\*[^;(){{}}]*)[;{{]", re.MULTILINE)
+    names = [re.match(r"\s*\*\s*(\w+)\s*((?:\[[^\]]*\]\s*)*)", name) for match in declared.finditer(masked)
+             if not depths[match.start()] for name in match[1].split(",")]
+    return [(name[1], name[2].strip()) for name in names if name]
+
+
 _ENUM = re.compile(r"\benum\b(?:\s+\w+)?\s*\{")
 
 

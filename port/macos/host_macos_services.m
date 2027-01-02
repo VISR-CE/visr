@@ -10,6 +10,8 @@
 #include "host_macos.h"
 #include "../linux/src/photo_overlay.h"
 #include "ios_host.h"
+#include "host_auto_pause.h"
+#include "host_macos_pause.h"
 #include "host_external.h"
 #include "host_duo_dual.h"
 #include "host_config.h"
@@ -58,10 +60,13 @@ const char *host_macos_data_root(void) {
     NSError *error = nil;
     if (![path isAbsolutePath] || ![NSFileManager.defaultManager createDirectoryAtPath:path
         withIntermediateDirectories:YES attributes:nil error:&error])
-        host_fatal("Could not create the native app's data folder: " HOST_LOG_PRIVATE,
+        host_fatal_text(error ? host_player_text_filled(_text_fatal_data_folder,
+            PLAYER_TEXT_STRING("error", error.localizedDescription.UTF8String)).UTF8String
+            : player_text(_text_fatal_data_folder_path),
+            "Could not create the native app's data folder: " HOST_LOG_PRIVATE,
             error.localizedDescription.UTF8String ?: "expected an absolute path");
     if (!path.fileSystemRepresentation || strlen(path.fileSystemRepresentation) >= sizeof(root))
-        host_fatal("The native app's data folder path is too long");
+        host_fatal_text(player_text(_text_fatal_data_folder_long), "The native app's data folder path is too long");
     snprintf(root, sizeof(root), "%s", path.fileSystemRepresentation);
     return root;
 }
@@ -95,7 +100,8 @@ void host_macos_install(void) {
         /* SDL must create its Cocoa application/delegate before an open panel creates NSApp. */
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"0");
         if (!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD))
-            host_fatal("SDL initialization: %s",SDL_GetError());
+            host_fatal_text(host_player_text_filled(_text_fatal_sdl,
+                PLAYER_TEXT_STRING("error", SDL_GetError())).UTF8String, "SDL initialization: %s",SDL_GetError());
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     });
 }
@@ -131,11 +137,23 @@ void host_macos_metal_view_ready(void *sdl_window, void *view) {
     if (!watching) watching = SDL_AddEventWatch(metal_view_resized, NULL);
     if (!watching) host_logf(HOST_LOG_ERROR, "The Metal layer will not follow the window's size: %s", SDL_GetError());
 }
+/* What host_macos_pause.m asks at each event (main thread): the game window and what could keep a player in it. */
+static void pause_state_read(struct host_macos_pause_state *state) {
+    NSWindow *window = game_window();
+    state->window = (__bridge void *)window;
+    state->active = NSApp.active;
+    state->hidden = NSApp.hidden;
+    state->miniaturized = window.miniaturized;
+    state->occlusion = window.occlusionState;
+    SDL_free(SDL_GetGamepads(&state->pads));
+    state->background_input = SDL_GetHintBoolean(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, false);
+}
 void host_macos_window_ready(void *sdl_window) {
     host_main_sync(^{
         require_main();
         (void)sdl_window;
         host_macos_refresh_rate();
+        host_macos_pause_watch(pause_state_read);
         static id screen_observer, rate_observer;
         if (!screen_observer) {
             NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
@@ -199,7 +217,7 @@ CADisplayLink *host_macos_display_link(id target, SEL selector) {
     host_main_sync(^{
         require_main();
         NSWindow *window = game_window();
-        if (!window) host_fatal("The native display clock has no SDL window");
+        if (!window) host_fatal_text(player_text(_text_fatal_display_clock), "The native display clock has no SDL window");
         /* NSWindow's display link follows the window across screens. It does not take over its delegate. */
         link = [window displayLinkWithTarget:target selector:selector];
     });
@@ -247,8 +265,9 @@ int posix_share_link(const char *link) {
 void host_ios_touch_initialize(void) {}
 void host_ios_touch_attach(SDL_Window *window) { host_macos_window_ready(window); }
 void host_ios_touch_reset(void) { host_pad_latch_reset(); }
-void host_touch_replay_active(int active) { host_menu_pointer_block(active); }
-void host_ios_touch_pause(void) {}
+void host_touch_replay_active(int active) { host_auto_pause_replay(active); host_menu_pointer_block(active); }
+/* the host's own Start for player one: the shared press (host_auto_pause.h), read by XInputGetState */
+int host_ios_touch_pause(void) { return host_auto_pause_press(); }
 /* (no touch controls on the Mac; host_sdl.c forwards VISR_TOUCH_GAMEPLAY on every platform) */
 void host_ios_touch_gameplay_changed(int gameplay) { (void)gameplay; }
 /* (no virtual pad: every controller has a port of its own) */
@@ -258,6 +277,7 @@ int host_ios_gamepads(uint32_t *out, int capacity) {
     return host_gamepad_merge_enumerate(&merge, out, capacity, NULL, NULL, NULL);
 }
 SDL_Gamepad *host_ios_gamepad_physical(SDL_Gamepad *pad) { return pad; }
+uint32_t host_ios_gamepad_id(SDL_Gamepad *pad) { return SDL_GetGamepadID(pad); }
 int host_ios_gamepad_type(SDL_Gamepad *pad) { return SDL_GetGamepadType(pad); }
 int host_ios_gamepad_axis(SDL_Gamepad *pad, int axis) { return host_pad_axis(pad, axis); }
 int host_ios_gamepad_button(SDL_Gamepad *pad, int button) { return host_pad_button(pad, button); }
@@ -281,8 +301,10 @@ void host_external_poll(void) {
     /* SDL pumps AppKit on this thread; refresh the worker cache even without a mode notification. */
     host_macos_refresh_rate();
 }
-void host_external_commit(int allow_pause) { (void)allow_pause; }
+/* (no second display; the frame still tells the pause gate what Start would do) */
+void host_external_commit(int allow_pause) { host_lifecycle_pause_frame(allow_pause); }
 int host_external_active(void) { return 0; }
+int host_external_audio_interrupted(void) { return 0; }   /* (macOS does not interrupt an app's sound) */
 void host_duo_dual_viewports(uint32_t count, const float *rects) { (void)count; (void)rects; }
 void host_duo_dual_local_players(uint32_t count) { (void)count; }
 /* (debug.duo_dual_simulate shows the question here too, to check the campaign maps' share of the menus; the Mac has no

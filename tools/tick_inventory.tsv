@@ -1,0 +1,112 @@
+# Every use of the tick rate in source/, port/ and tools/, by file and class: TICKS_PER_SECOND (any name
+# containing it) and the names derived from it, TICKS_PER_MINUTE and seconds_per_tick.
+# tools/test_tick_inventory.py fails when a file's uses are not all listed here. Columns: path, class, uses, note.
+# Classes: clock (the definition and the code that turns time into ticks), world (a timer or rate of the
+# 30 Hz world tick; stays), fast (the own player's movement, aim, shots and projectiles; must use the
+# fast-step length before a session runs above 30), net (network timers in world ticks; stays), present
+# (drawing, sound and view timing; stays), input (input sampling; stays), tooling (seconds from ticks in
+# tools and test probes).
+# A fast row starts its note with the functions that hold its uses: "first_function, second_function: what
+# they do". The test checks that each one exists in the file.
+# Velocities stay per world tick at every rate (a fast step moves 1/N of one), so code that only turns such a
+# velocity into units per second is not fast.
+port/ios/tests/distributed_wire_probe.c	tooling	1	test probe
+port/ios/tests/look_hold_probe.c	tooling	2	test probe
+port/ios/tests/pad_port_hold_probe.c	tooling	1	test probe
+port/ios/tests/replay_control_probe.c	tooling	1	test probe
+port/ios/tests/tick_rate_probe.c	tooling	1	test probe
+port/linux/game/controller_aim_game.c	present	6	aim logging in seconds
+port/linux/game/coop_census.c	net	1	co-op census interval
+port/linux/game/network_actors.c	net	1	network timers and rates in world ticks
+port/linux/game/network_coop.c	net	6	network timers and rates in world ticks
+port/linux/game/network_damage.c	net	9	network timers and rates in world ticks
+port/linux/game/network_distributed.c	net	11	network timers and rates in world ticks
+port/linux/game/network_objects.c	net	12	network timers and rates in world ticks
+port/linux/game/network_test.c	net	31	network timers and rates in world ticks
+port/linux/game/projectile_offset.c	present	4	its own PROJECTILE_TICKS_PER_SECOND for the drawn offset: a projectile's age in world ticks, and its per-world-tick velocity as a speed
+port/linux/game/render_interpolation.c	present	3	blending between two world ticks, and shader animation time counted from world ticks
+port/linux/game/tick_rate.c	clock	6	the session rate and the fast-step length
+port/linux/include/halo_tick_rate.h	clock	2	the world rate for port code that cannot include cseries.h
+port/linux/src/halo_stereo_window.h	present	1	view timing
+source/ai/action_alert.c	world	1	AI timers and rates
+source/ai/action_charge.c	world	1	AI timers and rates
+source/ai/action_flee.c	world	4	AI timers and rates
+source/ai/action_obey.c	world	6	AI timers and rates
+source/ai/action_search.c	world	5	AI timers and rates
+source/ai/action_uncover.c	world	4	AI timers and rates
+source/ai/actions.c	world	9	AI timers and rates
+source/ai/actor_combat.c	world	7	AI timers and rates
+source/ai/actor_firing_position.c	world	2	AI timers and rates
+source/ai/actor_looking.c	world	4	AI timers and rates
+source/ai/actor_moving.c	world	3	AI timers and rates
+source/ai/actor_perception.c	world	10	AI timers and rates
+source/ai/actor_stimulus.c	world	1	AI timers and rates
+source/ai/actor_type_infection.c	world	1	AI timers and rates
+source/ai/actors.c	world	2	AI timers and rates
+source/ai/ai_communication.c	world	13	AI timers and rates
+source/ai/ai_debug.c	world	5	AI timers and rates
+source/ai/encounters.c	world	11	AI timers and rates
+source/ai/props.c	world	3	AI timers and rates
+source/camera/camera_scripting.c	world	6	scripted camera timings
+source/camera/director.c	present	1	camera timing for the view
+source/cseries/cseries.h	clock	5	the definition, with TICKS_PER_MINUTE and TICKS_PER_HOUR built on it
+source/cutscene/cinematics.c	world	3	cinematic timings
+source/effects/decals.c	present	1	effect lifetimes and drawing
+source/effects/particle_systems.c	present	10	effect lifetimes and drawing, through its own seconds_per_tick constant
+source/effects/particles.c	present	6	effect lifetimes and drawing
+source/effects/player_effects.c	present	5	effect lifetimes and drawing
+source/effects/weather_particle_systems.c	present	2	effect lifetimes and drawing
+source/game/game.c	world	7	the length of a world tick, handed to the effects, antennas and flags updates
+source/game/game_engine.c	world	14	game rules and player timers
+source/game/game_engine_ctf.c	world	5	game rules and player timers
+source/game/game_engine_king.c	world	8	game rules and player timers, the hill timers in TICKS_PER_MINUTE
+source/game/game_engine_multiplayer_sounds.c	world	2	game rules and player timers
+source/game/game_engine_oddball.c	world	11	game rules and player timers
+source/game/game_engine_race.c	world	2	game rules and player timers
+source/game/game_time.c	clock	6	elapsed time to ticks; the check that the port header agrees
+source/game/player_control.c	fast	9	handle_one_player_input, get_local_player_input_blob: the own player's turn rates and control timers
+source/game/player_queues_new.c	net	1	how late a player's input message can come
+source/game/players.c	world	9	game rules and player timers
+source/input/input_abstraction.c	input	2	input sampling; held milliseconds become a count of world ticks, compared with world-tick counts
+source/input/input_xbox.c	input	2	input sampling and hold times
+source/interface/first_person_weapons.c	present	2	first-person animation for the view
+source/interface/hud_draw.c	present	2	HUD and menu timing
+source/interface/hud_messaging.c	present	7	HUD and menu timing
+source/interface/hud_unit.c	present	4	HUD and menu timing
+source/interface/hud_weapon.c	present	1	HUD and menu timing
+source/interface/terminal.c	present	1	HUD and menu timing
+source/interface/ui_widget.c	present	1	HUD and menu timing
+source/items/garbage.c	world	2	item timers
+source/items/items.c	world	1	item timers
+source/items/projectiles.c	fast	5	projectile_update, projectile_detonate: the guided turn, and the part of a step left for the tracer effect through the seconds_per_tick constant
+source/items/projectiles.c	world	3	arming and detonation timers
+source/items/weapons.c	fast	1	weapon_trigger_can_fire_again: the refire interval
+source/items/weapons.c	world	13	heat, charge, reload and age timers
+source/main/main.c	clock	2	frame time to ticks
+source/networking/network_client_manager.c	net	2	network timers
+source/networking/network_server_manager.c	net	3	network timers
+source/objects/damage.c	world	3	object and damage timers
+source/objects/objects.c	world	1	object and damage timers
+source/objects/widgets/antenna.c	present	1	drawn widget
+source/physics/point_physics.c	fast	2	point_physics_update: gravity on a moving point
+source/rasterizer/rasterizer_cinematics.c	present	1	drawing
+source/rasterizer/rasterizer_lights.c	present	1	drawing
+source/rasterizer/xbox/rasterizer_xbox_environment_fog.c	present	1	drawing
+source/rasterizer/xbox/rasterizer_xbox_screen_effect.c	present	1	drawing
+source/shaders/shaders.c	present	1	shader animation
+source/sound/game_sound.c	present	1	sound timing
+source/sound/sound_manager.c	present	3	sound timing
+source/units/bipeds.c	fast	21	biped_start_landing, biped_export_function_values, biped_update_physics, biped_update_turning, biped_update_moving: biped movement, gravity, jumping and crouching
+source/units/unit_dialogue.c	world	3	unit timers
+source/units/units.c	fast	6	unit_update, unit_throw_grenade_release: aiming and looking limits, and the grenade throw speed
+source/units/units.c	world	10	timers and rates of every unit, the flashlight battery in TICKS_PER_MINUTE; unit_grenade_throw_keep_legs_moving reads a per-world-tick velocity as a speed
+source/units/vehicles.c	world	1	unit timers
+tools/frame_series.py	tooling	2	seconds from ticks
+tools/harness/tests/cinematic_titles.c	tooling	1	seconds from ticks
+tools/harness/tests/particle_draw_gate.c	tooling	5	seconds from ticks
+tools/netpair/peer.c	tooling	1	seconds from ticks
+tools/perf_compare/consolewin.py	tooling	5	seconds from ticks
+tools/perf_compare/device_plan.py	tooling	4	seconds from ticks
+tools/perf_compare/rejects.py	tooling	4	seconds from ticks
+tools/soak.py	tooling	1	seconds from ticks
+tools/trim_recordings.py	tooling	4	seconds from ticks

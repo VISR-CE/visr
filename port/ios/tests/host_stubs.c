@@ -128,6 +128,8 @@ __attribute__((weak)) void host_tv_upload_stop(void)
 { }
 __attribute__((weak)) NSString * host_tv_upload_url(void)
 { fprintf(stderr, "host_stubs: probe called host_tv_upload_url without defining it\n"); abort(); }
+__attribute__((weak)) NSArray<NSString *> * host_typed_outbox_damaged(NSString *folder, NSString *prefix)
+{ fprintf(stderr, "host_stubs: probe called host_typed_outbox_damaged without defining it\n"); abort(); }
 __attribute__((weak)) NSArray<NSString *> * host_typed_outbox_pending(NSString *folder, NSString *prefix)
 { fprintf(stderr, "host_stubs: probe called host_typed_outbox_pending without defining it\n"); abort(); }
 __attribute__((weak)) NSString * host_typed_outbox_store(NSString *folder, NSData *payload, NSString *prefix, HostOutboxValidator validate, NSError **error)
@@ -413,6 +415,7 @@ __attribute__((weak)) void host_turn_warp_wait(void)
 #include "host_astc_store.h"
 #include "host_audio_output.h"
 #include "host_audio_session.h"
+#include "host_auto_pause.h"
 #include "host_benchmark.h"
 #include "host_cloud_saves.h"
 #include "host_config.h"
@@ -610,6 +613,18 @@ __attribute__((weak)) void host_audio_session_describe(char *out, size_t size)
 __attribute__((weak)) void host_audio_session_release(void)
 { }
 __attribute__((weak)) void host_audio_session_set_mix_only(int enabled)
+{ }
+__attribute__((weak)) void host_auto_pause_input_frame(void)
+{ }
+__attribute__((weak)) int host_auto_pause_press(void)
+{ fprintf(stderr, "host_stubs: probe called host_auto_pause_press without defining it\n"); abort(); }
+__attribute__((weak)) int host_auto_pause_read(struct host_touch_latch *latch)
+{ fprintf(stderr, "host_stubs: probe called host_auto_pause_read without defining it\n"); abort(); }
+__attribute__((weak)) void host_auto_pause_replay(int active)
+{ }
+__attribute__((weak)) int host_auto_pause_start(void)
+{ int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
+__attribute__((weak)) void host_auto_pause_start_does(int allow_pause)
 { }
 __attribute__((weak)) void host_benchmark_compile(double seconds)
 { }
@@ -905,10 +920,14 @@ __attribute__((weak)) void host_event_pump(void)
 { }
 __attribute__((weak)) void host_exit(int code)
 { abort(); }
+__attribute__((weak)) void host_exit_once(int code)
+{ }
 __attribute__((weak)) int host_external_active(void)
 { int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
 __attribute__((weak)) void host_external_attach(void *sdl_window, int metal)
 { }
+__attribute__((weak)) int host_external_audio_interrupted(void)
+{ int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
 __attribute__((weak)) void host_external_commit(int allow_pause)
 { }
 __attribute__((weak)) double host_external_companion_dim(void)
@@ -1025,6 +1044,8 @@ __attribute__((weak)) void host_frame_timeline_waits(double display_wait, double
 __attribute__((weak)) BOOL host_framings_validate_file(NSString *path)
 { fprintf(stderr, "host_stubs: probe called host_framings_validate_file without defining it\n"); abort(); }
 #endif
+__attribute__((weak)) void host_game_quit(const char *why)
+{ }
 __attribute__((weak)) int host_game_thread_enabled(void)
 { int _stub_v; memset(&_stub_v, 0, sizeof _stub_v); return _stub_v; }
 __attribute__((weak)) int host_geometry_poll(int between_frames)
@@ -1103,6 +1124,8 @@ __attribute__((weak)) int host_ios_gamepad_axis(struct SDL_Gamepad *pad, int axi
 { fprintf(stderr, "host_stubs: probe called host_ios_gamepad_axis without defining it\n"); abort(); }
 __attribute__((weak)) int host_ios_gamepad_button(struct SDL_Gamepad *pad, int button)
 { fprintf(stderr, "host_stubs: probe called host_ios_gamepad_button without defining it\n"); abort(); }
+__attribute__((weak)) uint32_t host_ios_gamepad_id(struct SDL_Gamepad *pad)
+{ fprintf(stderr, "host_stubs: probe called host_ios_gamepad_id without defining it\n"); abort(); }
 __attribute__((weak)) struct SDL_Gamepad * host_ios_gamepad_physical(struct SDL_Gamepad *pad)
 { fprintf(stderr, "host_stubs: probe called host_ios_gamepad_physical without defining it\n"); abort(); }
 __attribute__((weak)) int host_ios_gamepad_type(struct SDL_Gamepad *pad)
@@ -1123,8 +1146,8 @@ __attribute__((weak)) void host_ios_touch_initialize(void)
 { }
 __attribute__((weak)) void host_ios_touch_menu_changed(int menus)
 { }
-__attribute__((weak)) void host_ios_touch_pause(void)
-{ }
+__attribute__((weak)) int host_ios_touch_pause(void)
+{ fprintf(stderr, "host_stubs: probe called host_ios_touch_pause without defining it\n"); abort(); }
 __attribute__((weak)) void host_ios_touch_posture_changed(void)
 { }
 __attribute__((weak)) void host_ios_touch_reset(void)
@@ -1177,6 +1200,16 @@ __attribute__((weak)) void host_lifecycle_install(void)
 { }
 __attribute__((weak)) void host_lifecycle_layer_paused(void)
 { }
+__attribute__((weak)) int host_lifecycle_pause_away(int who)
+{ fprintf(stderr, "host_stubs: probe called host_lifecycle_pause_away without defining it\n"); abort(); }
+__attribute__((weak)) void host_lifecycle_pause_back(int who)
+{ }
+__attribute__((weak)) void host_lifecycle_pause_frame(int allow_pause)
+{ }
+__attribute__((weak)) int host_lifecycle_pause_request(int at_least)
+{ fprintf(stderr, "host_stubs: probe called host_lifecycle_pause_request without defining it\n"); abort(); }
+__attribute__((weak)) int host_lifecycle_scene_inactive(int put_away)
+{ fprintf(stderr, "host_stubs: probe called host_lifecycle_scene_inactive without defining it\n"); abort(); }
 __attribute__((weak)) int host_linux_errno(int native_errno)
 { fprintf(stderr, "host_stubs: probe called host_linux_errno without defining it\n"); abort(); }
 __attribute__((weak)) int host_load_image(const void *elf, size_t size)
@@ -1261,6 +1294,8 @@ __attribute__((weak)) void host_pad_latch_frame(int blocked)
 { }
 __attribute__((weak)) void host_pad_latch_reset(void)
 { }
+__attribute__((weak)) int host_pad_used(uint32_t id)
+{ fprintf(stderr, "host_stubs: probe called host_pad_used without defining it\n"); abort(); }
 __attribute__((weak)) void host_perf_hooks_budget(uint64_t budget_us)
 { }
 __attribute__((weak)) void host_perf_hooks_context(unsigned field, uint64_t value)
@@ -1471,6 +1506,8 @@ __attribute__((weak)) void host_save_file_pending(int change)
 { }
 __attribute__((weak)) void host_save_folder_removed(void)
 { }
+__attribute__((weak)) void host_save_folder_removing(const char *folder_path)
+{ }
 __attribute__((weak)) int host_save_replace_file(const char *session_path, const char *target_path, const void *data, unsigned int size)
 { fprintf(stderr, "host_stubs: probe called host_save_replace_file without defining it\n"); abort(); }
 __attribute__((weak)) void host_save_withdraw_folder(const char *folder_path)
@@ -1481,22 +1518,28 @@ __attribute__((weak)) void host_save_writer_start(const char *save_root)
 { }
 __attribute__((weak)) void host_save_writer_unlinking(const char *path)
 { }
-__attribute__((weak)) void host_save_writer_wait(double seconds)
-{ }
+__attribute__((weak)) int host_save_writer_wait(double seconds)
+{ return 1; }
 __attribute__((weak)) void host_save_writer_wait_in_background(double seconds)
 { }
 __attribute__((weak)) int host_save_writes_pending(void)
 { fprintf(stderr, "host_stubs: probe called host_save_writes_pending without defining it\n"); abort(); }
 __attribute__((weak)) int host_sdl_audio_any_open(void)
 { fprintf(stderr, "host_stubs: probe called host_sdl_audio_any_open without defining it\n"); abort(); }
+__attribute__((weak)) void host_sdl_audio_open_chance(void)
+{ }
 __attribute__((weak)) int host_sdl_audio_open_count(void)
 { fprintf(stderr, "host_stubs: probe called host_sdl_audio_open_count without defining it\n"); abort(); }
+__attribute__((weak)) int host_sdl_audio_open_refused(void)
+{ fprintf(stderr, "host_stubs: probe called host_sdl_audio_open_refused without defining it\n"); abort(); }
 __attribute__((weak)) void host_sdl_audio_pause(int paused)
 { }
-__attribute__((weak)) void host_sdl_audio_reopen(const char *why, void (*activate)(const char *why), void (*done)(void))
-{ }
+__attribute__((weak)) int host_sdl_audio_reopen(const char *why, int (*activate)(const char *why), void (*done)(void))
+{ fprintf(stderr, "host_stubs: probe called host_sdl_audio_reopen without defining it\n"); abort(); }
 __attribute__((weak)) int host_sdl_audio_reopening(void)
 { fprintf(stderr, "host_stubs: probe called host_sdl_audio_reopening without defining it\n"); abort(); }
+__attribute__((weak)) int host_sdl_audio_returns(void)
+{ fprintf(stderr, "host_stubs: probe called host_sdl_audio_returns without defining it\n"); abort(); }
 __attribute__((weak)) void host_sdl_audio_route_changed(void)
 { }
 __attribute__((weak)) int host_sdl_audio_stalled(unsigned long long now)
@@ -2023,7 +2066,7 @@ __attribute__((weak)) void host_touch_replay_active(int active)
 { }
 __attribute__((weak)) void host_tv_import(const char *documents)
 { }
-__attribute__((weak)) int host_tv_text_prompt(int on, const char *title, const char *text, int masked)
+__attribute__((weak)) int host_tv_text_prompt(int on, const char *title, const char *text, int kind)
 { fprintf(stderr, "host_stubs: probe called host_tv_text_prompt without defining it\n"); abort(); }
 __attribute__((weak)) void host_tv_text_prompt_tick(void)
 { }
@@ -2067,19 +2110,23 @@ __attribute__((weak)) const struct metal_gate * metal_gate(void)
 { fprintf(stderr, "host_stubs: probe called metal_gate without defining it\n"); abort(); }
 __attribute__((weak)) void metal_gate_adopt_facts(const struct metal_gate_facts *facts)
 { }
+__attribute__((weak)) int natpmp_address_is_private(uint32_t address)
+{ fprintf(stderr, "host_stubs: probe called natpmp_address_is_private without defining it\n"); abort(); }
 __attribute__((weak)) int natpmp_address_request(unsigned char *packet)
 { fprintf(stderr, "host_stubs: probe called natpmp_address_request without defining it\n"); abort(); }
 __attribute__((weak)) int natpmp_address_response(const unsigned char *packet, int size, int *result, uint32_t *external_address)
 { fprintf(stderr, "host_stubs: probe called natpmp_address_response without defining it\n"); abort(); }
+__attribute__((weak)) int natpmp_forward_udp(uint16_t port, uint16_t external_port, uint32_t *external_address, uint16_t *mapped_port, uint32_t *lifetime, int *method, char *error, int error_size)
+{ fprintf(stderr, "host_stubs: probe called natpmp_forward_udp without defining it\n"); abort(); }
 __attribute__((weak)) int natpmp_map_request(unsigned char *packet, uint16_t internal_port, uint16_t external_port, uint32_t lifetime)
 { fprintf(stderr, "host_stubs: probe called natpmp_map_request without defining it\n"); abort(); }
 __attribute__((weak)) int natpmp_map_response(const unsigned char *packet, int size, uint16_t internal_port, int *result, uint16_t *external_port, uint32_t *lifetime)
 { fprintf(stderr, "host_stubs: probe called natpmp_map_response without defining it\n"); abort(); }
-__attribute__((weak)) int natpmp_map_udp(uint16_t port, uint16_t external_port, uint32_t *external_address, uint16_t *mapped_port, uint32_t *lifetime, int *method, char *error, int error_size)
-{ fprintf(stderr, "host_stubs: probe called natpmp_map_udp without defining it\n"); abort(); }
+__attribute__((weak)) int natpmp_renew_seconds(uint32_t lifetime)
+{ fprintf(stderr, "host_stubs: probe called natpmp_renew_seconds without defining it\n"); abort(); }
 __attribute__((weak)) const char * natpmp_result_text(int result)
 { fprintf(stderr, "host_stubs: probe called natpmp_result_text without defining it\n"); abort(); }
-__attribute__((weak)) void natpmp_unmap_udp(uint16_t port, uint16_t external_port)
+__attribute__((weak)) void natpmp_stop_forwarding_udp(uint16_t external_port)
 { }
 __attribute__((weak)) int pcp_map_request(unsigned char *packet, uint32_t client_address, const unsigned char *nonce, uint16_t internal_port, uint16_t external_port, uint32_t external_address, uint32_t lifetime)
 { fprintf(stderr, "host_stubs: probe called pcp_map_request without defining it\n"); abort(); }

@@ -222,7 +222,7 @@ def test_host_retries_presentation_and_restarts_between_fields(tmp_path):
 /* host.h needs SDL; port_stubs.c defines host_logf (a no-op) from its declaration there */
 void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
 typedef int SDL_Window;
-static int text_input_wanted, text_input_on, text_input_masked, text_input_touch, text_input_touch_wanted;
+static int text_input_wanted, text_input_on, text_input_kind, text_input_touch, text_input_touch_wanted;
 static unsigned int text_input_revision, text_input_applied;
 static char text_input_title[64], text_input_text[512];
 static int starts, stops, prompts, dismissals, ready;
@@ -275,7 +275,7 @@ def test_host_starts_and_stops_text_input_only_on_the_main_thread(tmp_path):
 #define HOST_LOG_INFO 0
 void host_logf(int priority, const char *format, ...) __attribute__((format(printf, 2, 3)));
 typedef int SDL_Window;
-static int text_input_wanted, text_input_on, text_input_masked, text_input_touch, text_input_touch_wanted;
+static int text_input_wanted, text_input_on, text_input_kind, text_input_touch, text_input_touch_wanted;
 static unsigned int text_input_revision, text_input_applied;
 static char text_input_title[64], text_input_text[512];
 static int on_main, starts, stops;
@@ -344,10 +344,10 @@ static size_t fake_strlcpy(char *dst, const char *src, size_t size) {
     return n;
 }
 #define SDL_strlcpy fake_strlcpy
-static int text_input_wanted, text_input_on, text_input_masked, text_input_touch, text_input_touch_wanted;
+static int text_input_wanted, text_input_on, text_input_kind, text_input_touch, text_input_touch_wanted;
 static unsigned int text_input_revision, text_input_applied;
 static char text_input_title[64], text_input_text[512];
-static int keyboard, starts, prompts;
+static int keyboard, starts, prompts, prompt_kind;
 static SDL_Window window;
 /* fake: returns the probe's window */
 static SDL_Window *host_sdl_window(void) { return &window; }
@@ -360,8 +360,8 @@ static void host_main_sync_f(void *context, void (*fn)(void *)) { fn(context); }
 /* fakes: the attached devices, as host_menu_pointer.h reads them (a keyboard attached hides the finger) */
 __attribute__((unused)) static int host_menu_keyboard(void) { return keyboard; }
 __attribute__((unused)) static int host_menu_touch(void) { return !keyboard; }
-static int host_menu_text_prompt(int on, const char *title, const char *text, int masked) {
-    (void)title; (void)text; (void)masked; if (on) prompts++; return 1;
+static int host_menu_text_prompt(int on, const char *title, const char *text, int kind) {
+    (void)title; (void)text; if (on) { prompts++; prompt_kind = kind; } return 1;
 }
 static int host_menu_text_result(char *buffer, uint32_t size) { fake_strlcpy(buffer, "chief", size); return 1; }
 ''' + bodies + r'''
@@ -370,9 +370,9 @@ int main(void) {
     for (keyboard = 0; keyboard <= 1; keyboard++) {
         int had_starts = starts, had_prompts = prompts;
         /* the menus' input is a finger: the guest says touch, so the prompt, and its text comes back */
-        host_sdl_text_input(1, "NAME", "", 0, 1);
+        host_sdl_text_input(1, "NAME", "", 2, 1);
         text_input_update();
-        assert(prompts == had_prompts + 1 && starts == had_starts && text_input_on);
+        assert(prompts == had_prompts + 1 && starts == had_starts && text_input_on && prompt_kind == 2);
         assert(host_sdl_text_result(name, sizeof(name)) == 1 && !strcmp(name, "chief"));
         host_sdl_text_input(0, NULL, NULL, 0, 0); text_input_update();
         /* the menus' input is a keyboard: the guest says not touch, so SDL text input and no prompt */
@@ -512,6 +512,7 @@ int main(void) {
 MENU = "port/linux/game/menu_functions.c"
 KEYBOARD = "source/interface/virtual_keyboard.c"
 HEADER = "source/interface/virtual_keyboard.h"
+FIELD_KIND = "port/runtime/include/halo_text_field.h"
 
 
 def _text_field_probe(menu_text):
@@ -520,8 +521,9 @@ def _text_field_probe(menu_text):
     state = probe_source.region(MENU, "text_field_state")
     grid = probe_source.region(MENU, "text_field_grid_state")
     names = ["text_field_grid_saved", "text_field_grid_canceled", "text_field_start", "text_field_begin",
-             "text_field_begin_masked", "text_field_end", "text_field_insert",
-             "text_field_editing", "ui_widget_port_text_editing", "ui_widget_port_widget_deleted"]
+             "text_field_begin_masked", "text_field_begin_number", "text_field_end", "text_field_insert",
+             "text_field_editing", "ui_widget_port_text_editing", "chip_binding_let_go", "text_field_let_go",
+             "ui_widget_port_widget_deleted"]
     return r'''
 #include <assert.h>
 #include <stddef.h>
@@ -537,6 +539,7 @@ typedef unsigned short word;
 #define TEXT_FIELD_LENGTH 256
 ''' + probe_source.macro_in(probe_source.read(HEADER), "VIRTUAL_KEYBOARD_FIELD_LENGTH", HEADER) + r'''
 struct widget_instance { const char *name; };
+''' + probe_source.read(FIELD_KIND) + probe_source.read("port/linux/include/ui_widget_kept.h") + r'''
 struct key_stroke { int key; };
 static int touch, keyboard, tv;
 static const char *fake_env(const char *name) { (void)name; return tv ? "1" : NULL; }
@@ -546,7 +549,7 @@ int halo_menu_text_system(void) { return touch || keyboard; }
 ''' + probe_source.function("port/runtime/guest/runtime/guest_sdl.c", "platform_text_system") + r'''
 static struct { struct widget_instance *row; } chip_bindings[2];
 static struct { struct widget_instance *grid_list; } map_list;
-static int system_opened, system_shown, grid_launches, grid_active, grid_gone, finished;
+static int system_opened, system_kind, system_shown, grid_launches, grid_active, grid_gone, finished;
 static wchar_t *grid_buffer; static word grid_size; static wchar_t const *grid_caption;
 static void (*grid_saved)(wchar_t const *); static void (*grid_canceled)(void);
 static char done_text[TEXT_FIELD_LENGTH]; static int done_calls;
@@ -554,8 +557,8 @@ static const wchar_t caption[] = L"PASSWORD";
 static void focus_chain(struct widget_instance *row) { (void)row; }
 static unsigned long system_milliseconds(void) { return 0; }
 static boolean input_get_key(struct key_stroke *key) { (void)key; return FALSE; }
-static void platform_text_field(int on, const char *title, const char *text, int masked)
-{ (void)title; (void)text; (void)masked; system_shown = on; if (on) system_opened++; }
+static void platform_text_field(int on, const char *title, const char *text, int kind)
+{ (void)title; (void)text; system_kind = kind; system_shown = on; if (on) system_opened++; }
 static const char *text_field_title(struct widget_instance const *row) { (void)row; return "PASSWORD"; }
 static wchar_t const *text_field_caption(struct widget_instance const *row) { (void)row; return caption; }
 static boolean virtual_keyboard_active(void) { return grid_active; }
@@ -634,6 +637,13 @@ int main(void) {
             }
         }
     }
+    /* the system's keyboard is told which kind of field it is for, never left to read the caption */
+    reset(); touch = 1; keyboard = tv = 0;
+    text_field_begin(&row, "abc", 8, done); assert(system_kind == HALO_TEXT_FIELD_PLAIN); text_field_end(FALSE);
+    text_field_begin_masked(&row, "abc", 8, done); assert(system_kind == HALO_TEXT_FIELD_PASSWORD && text_field.masked);
+    text_field_end(FALSE);
+    text_field_begin_number(&row, "2302", 8, done); assert(system_kind == HALO_TEXT_FIELD_NUMBER && !text_field.masked);
+    text_field_end(FALSE);
     /* the field's widget deleted while it is typed in (an invite or the host's start closes the screen): the field
     goes with it, unsaved, before its address can be another widget's; any other widget's deletion leaves it */
     for (int system = 0; system < 2; system++) {
@@ -669,9 +679,9 @@ def test_every_text_field_route_opens_the_letter_grid_on_controller_and_mouse(tm
               if "text_field_start" in probe_source.called_names(probe_source.function_in(menu_text, name, MENU))]
     # every route reaches text_field_start (directly, or through the begin wrappers), so the probe of it covers them all
     starts = set(starts) - {"text_field_start"}
-    assert {"text_field_begin", "text_field_begin_masked"} <= starts, starts
+    assert {"text_field_begin", "text_field_begin_masked", "text_field_begin_number"} <= starts, starts
     begins = [name for name, *_ in probe_source.definitions(menu_text, MENU)
-              if {"text_field_begin", "text_field_begin_masked"} & set(
+              if {"text_field_begin", "text_field_begin_masked", "text_field_begin_number"} & set(
                   probe_source.called_names(probe_source.function_in(menu_text, name, MENU)))]
     assert len(begins) >= 4, begins
     run_probe(tmp_path, _text_field_probe(menu_text))
@@ -763,7 +773,8 @@ GRID_CAPACITY_ALLOWLIST = {
     "code_screen.text": "DIRECT LINK: join codes are short; a full invite link comes from the clipboard",
     "direct_address": "DIRECT IP: addresses are short; a long host name comes from the clipboard or a keyboard",
 }
-TEXT_FIELD_CALLS = ("text_field_start", "text_field_begin", "text_field_begin_masked")
+TEXT_FIELD_CALLS = ("text_field_start", "text_field_begin", "text_field_begin_masked",
+                    "text_field_begin_number")
 
 
 def _arguments(text, opening):
@@ -856,20 +867,3 @@ def test_grid_capacity_check_finds_a_field_past_the_grid():
     _, _, over = _grid_capacity_findings(menu_text, probe_source.read(HEADER))
     assert ("multiplayer.game_password", "PASSWORD_LENGTH") in over, over
     assert ('""', "PASSWORD_LENGTH") in over, over
-
-
-def test_every_kept_widget_is_let_go_when_it_is_deleted():
-    """Bug class: a pointer kept to a deleted widget, whose memory the next screen's widgets reuse. Every widget the
-    menu code keeps in file-scope state is named, by its state and member, in the engine's deletion hook."""
-    text = probe_source.read(MENU)
-    kept = {(name, member) for name, _, _, body in probe_source.static_variables_in(text)
-            for member in probe_source.members_in(body, "struct widget_instance")}
-    kept |= {(name.split("=")[0].strip(), "")
-             for name in probe_source.members_in(text, "static struct widget_instance")}
-    kept.discard(("last_screen", ""))  # only compared with the current screen's address, never read through
-    assert {("text_field", "row"), ("map_list", "grid_list"), ("chip_bindings", "row")} <= kept
-    hook = probe_source.function(ROOT / MENU, "ui_widget_port_widget_deleted")
-    hook += probe_source.function(ROOT / MENU, "text_field_editing")
-    missed = [f"{name}.{member}" for name, member in sorted(kept)
-              if not re.search(rf"\b{name}(?:\[\w+\])?" + (rf"\.{member}\b" if member else r"\b"), hook)]
-    assert not missed, missed

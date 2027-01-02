@@ -1693,7 +1693,7 @@ static void network_game_server_queue_client_player(
 }
 
 /* port: benchmark_suite.c */
-int benchmark_suite_running(void);
+int benchmark_game_is_private(void);
 
 static boolean network_game_server_handle_message_client_broadcast_game_search(
 	struct network_game_server *server,
@@ -1711,8 +1711,8 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 		"c:\\halo\\SOURCE\\networking\\network_server_message_handler.c",
 		0x21F,
 		server && source_address && client_message);
-	/* port: a benchmark's game is this machine's own; no search finds it */
-	if (benchmark_suite_running())
+	/* port: a benchmark's or a replay's game is this machine's own; no search finds it */
+	if (benchmark_game_is_private())
 		return TRUE;
 	if (client_message->version == NETWORK_GAME_MESSAGE_VERSION)
 	{

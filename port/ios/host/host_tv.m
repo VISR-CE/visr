@@ -15,7 +15,9 @@
 #include "host_gamepad_merge.h"
 #include "host_pad_latch.h"
 #include "host_touch_latch.h"
+#include "host_auto_pause.h"
 #include "host_player_text.h"
+#include "halo_text_field.h"
 #include <stdlib.h>
 
 /* The Siri Remote isn't a joystick (host_main.m), so SDL delivers its presses
@@ -25,18 +27,19 @@
    either can work the menus, and Back backs out (B). The remote's keys are
    consumed here: the game's keyboard mapping (xinput_sdl.c) would otherwise
    also read Back, which SDL reports as Escape, as Start. */
-void host_ios_touch_pause(void) {}
+/* the host's own Start for player one: the shared press (host_auto_pause.h), read by XInputGetState */
+int host_ios_touch_pause(void) { return host_auto_pause_press(); }
 /* (no touch controls to show or hide; host_sdl.c forwards VISR_TOUCH_GAMEPLAY on every platform) */
 void host_ios_touch_gameplay_changed(int gameplay) { (void)gameplay; }
 #if TARGET_OS_VISION
 /* the menus' pointer (host_menu_pointer.m on the window, host_menu_gaze.h in the room): a replay holds it */
 static int replay_holds_pointer;
-void host_touch_replay_active(int active) { replay_holds_pointer=active!=0; host_menu_pointer_block(active); }
+void host_touch_replay_active(int active) { replay_holds_pointer=active!=0; host_auto_pause_replay(active); host_menu_pointer_block(active); }
 int host_ios_touch_blocked(void) { return replay_holds_pointer; }
 /* (no touch controls to shrink) */
 void host_ios_touch_menu_changed(int menus) { (void)menus; }
 #else
-void host_touch_replay_active(int active) { (void)active; }
+void host_touch_replay_active(int active) { host_auto_pause_replay(active); }
 #endif
 static SDL_Joystick *remote_joystick;
 #if TARGET_OS_VISION
@@ -117,7 +120,8 @@ void host_ios_touch_initialize(void) {
     desc.name="Halo Remote";
     merge.virtual_id=SDL_AttachVirtualJoystick(&desc);
     remote_joystick=SDL_OpenJoystick(merge.virtual_id);
-    if(!remote_joystick)host_fatal("Could not initialize remote controls: %s",SDL_GetError());
+    if(!remote_joystick)host_fatal_text(host_player_text_filled(_text_fatal_remote_controls,
+        PLAYER_TEXT_STRING("error", SDL_GetError())).UTF8String, "Could not initialize remote controls: %s",SDL_GetError());
     SDL_SetJoystickVirtualAxis(remote_joystick,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,-32768);
     SDL_SetJoystickVirtualAxis(remote_joystick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-32768);
     SDL_SetEventFilter(remote_event,NULL);
@@ -184,6 +188,7 @@ int host_ios_gamepads(uint32_t *out,int capacity) {
 SDL_Gamepad *host_ios_gamepad_physical(SDL_Gamepad *pad) {
     return host_gamepad_merge_is_virtual(&merge,pad) ? host_gamepad_merge_primary(&merge) : pad;
 }
+uint32_t host_ios_gamepad_id(SDL_Gamepad *pad) { return host_gamepad_merge_hardware_id(&merge,pad); }
 int host_ios_gamepad_type(SDL_Gamepad *pad) {
     if(!host_gamepad_merge_is_virtual(&merge,pad))return SDL_GetGamepadType(pad);
     SDL_Gamepad *physical=host_gamepad_merge_primary(&merge);
@@ -368,10 +373,10 @@ static bool SDLCALL text_prompt_watch(void *userdata,SDL_Event *event) {
 }
 @end
 
-int host_tv_text_prompt(int on, const char *title, const char *text, int masked) {
+int host_tv_text_prompt(int on, const char *title, const char *text, int kind) {
     if(host_game_thread_enabled() && !host_on_main_thread()) {
         __block int result;
-        host_main_sync(^{ result=host_tv_text_prompt(on,title,text,masked); });
+        host_main_sync(^{ result=host_tv_text_prompt(on,title,text,kind); });
         return result;
     }
 
@@ -391,10 +396,10 @@ int host_tv_text_prompt(int on, const char *title, const char *text, int masked)
     if(!presenter || presenter.presentedViewController)return 0;
     text_prompt_state=0;
     text_prompt_seen=false;
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@(title&&*title?title:"Text")
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@(title&&*title?title:player_text(_text_text_prompt_text))
         message:nil preferredStyle:UIAlertControllerStyleAlert];
     NSString *initial=@(text?text:"");
-    BOOL secure=masked!=0;
+    BOOL secure=kind==HALO_TEXT_FIELD_PASSWORD;
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field){
         field.text=initial;
         field.secureTextEntry=secure;
@@ -406,12 +411,12 @@ int host_tv_text_prompt(int on, const char *title, const char *text, int masked)
         [field addTarget:target action:@selector(keyboardDone:) forControlEvents:UIControlEventEditingDidEndOnExit];
     }];
     __weak UIAlertController *weak=alert;
-    UIAlertAction *done=[UIAlertAction actionWithTitle:@"Done" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+    UIAlertAction *done=[UIAlertAction actionWithTitle:host_player_text(_text_common_done) style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
         (void)action;
         text_prompt_done(weak.textFields.firstObject.text?:@"");
     }];
     [alert addAction:done];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action){
+    [alert addAction:[UIAlertAction actionWithTitle:host_player_text(_text_common_cancel) style:UIAlertActionStyleCancel handler:^(UIAlertAction *action){
         (void)action;
         text_prompt_state=2;
         text_prompt=nil;

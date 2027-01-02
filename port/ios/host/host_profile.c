@@ -3,6 +3,7 @@
 #include "host_profile.h"
 #include <errno.h>
 #include "tomlc17.h"
+#include "../../linux/src/config_number_text.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -373,7 +374,7 @@ static void profile_add_settings(struct host_profile *profile, toml_datum_t tabl
 				/* (a comparison with a NaN is false) */
 				if ((accepted = (datum.type == TOML_FP64 || datum.type == TOML_INT64) && real >= key->minimum &&
 					real <= key->maximum))
-					snprintf(value.text, sizeof(value.text), "%.15g", real);
+					config_number_print(value.text, sizeof(value.text), 15, real);
 				break;
 			}
 			case _profile_string:
