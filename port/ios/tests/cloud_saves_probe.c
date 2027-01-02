@@ -2976,8 +2976,9 @@ int main(int argc, char **argv)
 		tests[i].run();
 	}
 	cloud_reset();
-	/* (a run of every test: the engine wrote save files, and every one of them was the writer's) */
-	assert(argc > 2 || (ledger_writer_files > 20 && ledger_checked > ledger_writer_files));
+	/* (a run of every test: the engine wrote save files, files were checked, and no device ended unchecked. A file
+	can be written many times before its device ends, so the writes may outnumber the checks) */
+	assert(argc > 2 || (ledger_writer_files > 20 && ledger_checked > 20 && !ledger_count));
 	printf("cloud_saves_probe: ok (%zu tests)\n", sizeof(tests) / sizeof(tests[0]));
 	return 0;
 }
