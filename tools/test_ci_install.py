@@ -105,6 +105,11 @@ def test_a_good_install_runs_once_and_a_failed_one_starts_over_clean():
     assert not ci_install.install("apt", ["cmake"], failed.run, failed.clock)
 
 
+def test_the_cleanup_finishes_half_configured_packages():
+    """dpkg's long name for `-a` is `--pending`; it refuses `--all`, and a cleanup that fails only says so in the log"""
+    assert ci_install.clean_commands("apt", ["cmake"])[0] == ["dpkg", "--configure", "--pending"]
+
+
 # A command that starts a child which ignores the polite signal, writes the child's process id, and waits.
 STALL = """
 import signal, subprocess, sys, time

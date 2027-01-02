@@ -44,7 +44,7 @@ def clean_commands(manager, packages):
     install can leave a formula half installed, which the next one takes for installed; with `--force`, a formula that
     is not there is no error."""
     if manager == "apt":
-        return [["dpkg", "--configure", "--all"], ["find", "/var/lib/apt/lists", "-type", "f", "-delete"], ["apt-get", "clean"]]
+        return [["dpkg", "--configure", "--pending"], ["find", "/var/lib/apt/lists", "-type", "f", "-delete"], ["apt-get", "clean"]]
     return [["brew", "uninstall", "--force", "--ignore-dependencies", *packages], ["brew", "cleanup", "--prune=all"]]
 
 
