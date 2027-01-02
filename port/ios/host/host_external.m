@@ -36,6 +36,9 @@
 
 /* declared before the posture code (iPhone only) that calls it */
 static void snapshot_output(int external,int width,int height,const char *reason);
+#if !TARGET_OS_IOS || TARGET_OS_MACCATALYST
+int host_external_audio_interrupted(void) { return 0; }   /* (only iPhone and iPad follow interruptions, below) */
+#endif
 #if !TARGET_OS_VISION
 static struct host_external_snapshot snapshot;
 static pthread_mutex_t snapshot_lock = PTHREAD_MUTEX_INITIALIZER;
