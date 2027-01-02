@@ -555,8 +555,7 @@ static void *plain_utility_thread(void *unused)
 	(void)unused;
 	pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
 	atomic_store(&plain_ready, 1);
-	while (!atomic_load(&plain_done))
-		usleep(1000);
+	CHECK(TEST_WAIT_UNTIL(atomic_load(&plain_done)));
 	return NULL;
 }
 
@@ -573,7 +572,7 @@ static int raises_show(void)
 	before = thread_priority(thread);
 	raised = pthread_override_qos_class_start_np(thread, QOS_CLASS_USER_INITIATED, 0);
 	CHECK(raised);
-	shows = TEST_WAIT_UNTIL_FOR(thread_priority(thread) > before, 2.0);
+	shows = thread_priority(thread) > before;   /* (the raise is made before the call returns) */
 	pthread_override_qos_class_end_np(raised);
 	atomic_store(&plain_done, 1);
 	CHECK(pthread_join(thread, NULL) == 0);
