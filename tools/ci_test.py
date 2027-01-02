@@ -160,6 +160,7 @@ ALLOWED_SKIPS = {
     "test_linux_port.py::test_tag_validator_survives_damaged_maps": GAME_FILES,
     "test_map_share_send.py::test_real_maps_none_is_sent_under_any_name": GAME_FILES,
     "test_no_private_paths.py::test_tree_has_no_private_terms": "the list of private terms is itself private",
+    "test_path_open_edges.py::test_the_stock_maps_have_no_open_edge": GAME_FILES,
     "test_perf_compare_sheet.py::test_rendered_mermaid_svgs_preserve_wrapped_axis_labels":
         "needs a browser (playwright); build_site.py --check covers the committed pictures",
     "test_profile.py::test_normal_build_preprocesses_as_before": "compares with a revision named in HALO_PROFILE_BASE",

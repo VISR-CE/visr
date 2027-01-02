@@ -48,23 +48,27 @@ class AutoPauseTests(unittest.TestCase):
 #include "host_auto_pause.h"
 enum { CONFIG_SCENE_GAMEPLAY = 7, _game_connection_local = 0, MAXIMUM_NUMBER_OF_LOCAL_PLAYERS = 4, NONE = -1 };
 typedef unsigned char boolean;
-static int in_progress, time_paused, widgets, start_ignored, scene, engine_allows, connection;
+static int clock_exists, in_progress, time_paused, widgets, start_ignored, scene, engine_allows, connection;
 static int pads, players; /* fake: one bit per controller port */
 static boolean input_has_gamepad(short port) { return pads >> port & 1; }
 static boolean local_player_exists(long port) { return players >> port & 1; }
-static int game_in_progress(void) { return in_progress; }
-static int game_time_get_paused(void) { return time_paused; }
+static int game_time_initialized(void) { return clock_exists; }
+/* both halt the game without its clock (game_time.c) */
+static int game_in_progress(void) { assert(clock_exists); return in_progress; }
+static int game_time_get_paused(void) { assert(clock_exists); return time_paused; }
 static int ui_widgets_active(void) { return widgets; }
 static int ui_widget_port_pause_disabled(void) { return start_ignored; }
 static int halo_scene_class(void) { return scene; }
 static int game_engine_allow_pause(void) { return engine_allows; }
 static int game_connection(void) { return connection; }
 static void playing(void) {
-    in_progress = 1, time_paused = 0, widgets = 0, start_ignored = 0, scene = CONFIG_SCENE_GAMEPLAY;
+    clock_exists = 1, in_progress = 1, time_paused = 0, widgets = 0, start_ignored = 0, scene = CONFIG_SCENE_GAMEPLAY;
     engine_allows = 1, connection = 0, pads = 1, players = 1;
 }
 __FUNCTION__
 int main(void) {
+    /* the controllers are read once while the game starts, before its clock exists */
+    assert(halo_external_pause_allowed() == 0 && halo_external_pause_port() == NONE);
     playing(); assert(halo_external_pause_allowed() == HOST_AUTO_PAUSE_STOPS);
     playing(); connection = 2; assert(halo_external_pause_allowed() == HOST_AUTO_PAUSE_MENU);
     /* the scores of a finished game, local or on a network */

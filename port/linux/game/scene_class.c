@@ -330,7 +330,8 @@ short halo_external_pause_port(void)
 {
     short port;
 
-    if (!game_in_progress())
+    /* (the game reads the controllers once while it starts, before its clock exists, which game_in_progress asserts) */
+    if (!game_time_initialized() || !game_in_progress())
         return NONE;
     for (port = 0; port < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; port++)
     {
@@ -348,7 +349,7 @@ menu), 1 open the pause menu over a game that goes on (a network session, where 
 game), 2 open it and stop the game. */
 int halo_external_pause_allowed(void)
 {
-    if (!game_in_progress() || game_time_get_paused() || ui_widgets_active() ||
+    if (!game_time_initialized() || !game_in_progress() || game_time_get_paused() || ui_widgets_active() ||
         ui_widget_port_pause_disabled() || halo_scene_class() != CONFIG_SCENE_GAMEPLAY ||
         !game_engine_allow_pause() || halo_external_pause_port() == NONE)
         return 0;

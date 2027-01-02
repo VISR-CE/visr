@@ -177,7 +177,7 @@ def test_every_setting_is_read_by_the_game():
     for folder in ('source', 'port'):
         for path in sorted((schema.ROOT / folder).rglob('*')):
             if (path.suffix not in ('.c', '.h', '.m', '.mm', '.swift', '.cpp', '.inc') or not path.is_file()
-                    or path.name == 'setting_environment.h' or 'tests' in path.parts):
+                    or path.name == 'setting_environment.h' or 'tests' in path.relative_to(schema.ROOT).parts):
                 continue
             content = path.read_text(errors='replace')
             if path.name == 'port_config.c':

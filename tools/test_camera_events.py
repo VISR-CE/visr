@@ -329,6 +329,7 @@ SETTERS_PROGRAM = r"""
 #define TRUE 1
 #define FALSE 0
 #define TICKS_PER_SECOND 30
+#define VALID_INDEX(index, count) ((index) >= 0 && (index) < (count))
 #define __inline static inline
 #define _pi 3.14159265358979323846f
 #define DEGREES_TO_RADIANS(angle) ((angle) * _pi / 180.f)
@@ -350,11 +351,12 @@ static void director_update(real seconds) { (void)seconds; }
 static void observer_update(real seconds) { (void)seconds; }
 /* fake: the scenario's one camera point */
 struct scenario_cutscene_camera_point { real_point3d position; real_euler_angles3d orientation; real field_of_view; };
-static struct { struct scenario_cutscene_camera_point cutscene_camera_points; } scenario;
+static struct scenario_cutscene_camera_point camera_point;
+static struct { struct { long count; struct scenario_cutscene_camera_point *address; } cutscene_camera_points; } scenario = { { 1, &camera_point } };
 /* fake: as above */
 #define global_scenario_get() (&scenario)
 /* fake: the one element */
-#define TAG_BLOCK_GET_ELEMENT(block, index, type) ((void)(index), (type *)(block))
+#define TAG_BLOCK_GET_ELEMENT(block, index, type) ((type *)(block)->address + (index))
 /* fake: a camera point's facing; the probe reads none of it */
 static void vectors3d_from_euler_angles3d(real_vector3d *forward, real_vector3d *up, real_euler_angles3d const *angles)
 {

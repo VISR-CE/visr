@@ -61,7 +61,7 @@ def main():
     (BUILD / 'game_thread_start.inc').write_text('\n'.join([
         definition(crash, 'int host_crash_thread_install(void)'),
         declaration('exit_begun'),
-        definition(source, 'static void exit_once(int code)'),
+        definition(source, 'void host_exit_once(int code)'),
         definition(source, 'void host_exit(int code)'),
         definition(source, 'static void quit_request(void)'),
         definition(source, 'static void quit_signal(int number)'),
