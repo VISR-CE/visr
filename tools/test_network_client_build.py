@@ -18,7 +18,7 @@ def test_client_build_is_ignored_without_losing_next_frame(tmp_path):
     # Execute the real validation path; reaching game handlers is a test failure.
     in_epoch = in_epoch[:in_epoch.index("\t/* (the votes to kick")] + "\nassert(!\"unknown kind reached game dispatch\");\n}\n"
     dispatch = ("static void distributed_handle_message_in_epoch(long, word const *, word, unsigned int);\n"
-                + wrapper + "\n" + in_epoch)
+                + block(network, "static boolean distributed_batch_next(") + "\n" + wrapper + "\n" + in_epoch)
     structures = block(header, "struct distributed_message_header\n{").replace(
         "long game_time;", "int32_t game_time;") + ";\n"
     object_sizes = block((ROOT / "port/linux/game/network_objects.c").read_text(),
