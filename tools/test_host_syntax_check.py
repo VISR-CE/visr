@@ -198,6 +198,19 @@ class ImportDefinitionCheck(unittest.TestCase):
             self.assertEqual(self.objects(folder, {'bridges': self.BRIDGES,
                                                    'host_x': 'void host_frames_in_flight_scene(void) {}\n'}), [])
 
+    def test_a_host_function_another_host_file_calls_is_looked_for_too(self):
+        caller = 'int host_external_audio_interrupted(void);\nint host_open(void) { return host_external_audio_interrupted(); }\n'
+        phone_only = '#if HALO_PHONE\nint host_external_audio_interrupted(void) { return 0; }\n#endif\n'
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(self.objects(folder, {'host_sdl': caller, 'host_external': phone_only}),
+                             ['host_external_audio_interrupted'])
+
+    def test_what_assembly_swift_and_the_system_define_is_not_missing(self):
+        caller = ('void host_guest_invoke(void);\nvoid host_theater_open(void);\nint posix_memalign(void **, unsigned long, unsigned long);\n'
+                  'int host_use(void **p) { host_guest_invoke(); host_theater_open(); return posix_memalign(p, 16, 16); }\n')
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(self.objects(folder, {'host_x': caller}), [])
+
 
 # Mach-O symbols, as above: runs only where the sweep does.
 @unittest.skipUnless(platform.system() == 'Darwin' and cc.available() and shutil.which('nm'), 'needs a Mac')

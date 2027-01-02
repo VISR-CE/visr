@@ -11,7 +11,7 @@ This tool takes each platform's real compile commands from CMake instead of list
 it configures port/ios (or port/macos) with the Ninja generator for the platform's SDK, reads
 `compile_commands.json`, and re-runs every host translation unit with the strict flags, unoptimized and
 with `-c` (no link). Then `nm` checks that every function in port/runtime/host_imports*.list, and every
-host function the generated bridges call, is defined by some compiled object: an import defined only inside
+host function a compiled object calls, is defined by some compiled object: a function defined only inside
 a conditionally compiled file (`host_frames_in_flight_scene` under `#if HALO_FRAME_PACING`) would otherwise
 pass every compile and fail the app's link. The same CMake
 options that gate code get a second pass with every optional feature turned on (the shipped
@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -229,14 +230,33 @@ def import_names(validation=True):
     return names
 
 
+# What no object of this check defines although the app links: the system's own functions with a prefix of ours, and
+# the import lookup in the generated bridges, which a build without render validation leaves out (definer_entries).
+SYSTEM_FUNCTIONS = {'host_statistics64', 'posix_memalign'}
+GENERATED_FUNCTIONS = {'host_resolve_import'}
+
+
+def uncompiled_definitions():
+    """the functions the host folders define in assembly and Swift, which this check does not compile"""
+    names = set()
+    for folder in HOST_DIRS:
+        for path in folder.iterdir():
+            if path.suffix == '.S':
+                names |= set(re.findall(r'^\s*\.globl\s+_(\w+)', path.read_text(), re.M))
+            elif path.suffix == '.swift':
+                names |= set(re.findall(r'@_cdecl\("(\w+)"\)', path.read_text()))
+    return names
+
+
 def missing_definitions(objects, listed=None, validation=True):
-    """the imported functions no compiled object defines: what would fail the app's link"""
+    """the imported functions, and the host functions any object calls, that no compiled object defines: what would
+    fail the app's link (`host_external_audio_interrupted` was defined for iPhone and iPad only)"""
     defined, needed = set(), set(import_names(validation) if listed is None else listed)
     for object_file in objects:
         defined |= symbols(object_file, 'defined')
-        if object_file.stem.endswith('-bridges'):
-            needed |= {name for name in symbols(object_file, 'undefined') if name.startswith(('host_', 'posix_', 'gpu_'))}
-    return sorted(needed - defined)
+        needed |= {name for name in symbols(object_file, 'undefined') if name.startswith(('host_', 'posix_', 'gpu_'))}
+    needed -= uncompiled_definitions() | SYSTEM_FUNCTIONS
+    return sorted(needed - defined - (set() if validation else GENERATED_FUNCTIONS))
 
 
 def defined_symbols(objects):
@@ -311,7 +331,7 @@ def main():
             continue  # a failed compile leaves objects out, and every import it defines would look missing
         missing = missing_definitions(files, validation=label.endswith('/features'))
         if missing:
-            failures.append((label, 'guest imports', 'imported but defined by no compiled object (the link would fail): '
+            failures.append((label, 'host functions', 'imported or called but defined by no compiled object (the link would fail): '
                              + ', '.join(missing)))
         problem = development_symbol_problems(*label.split('/'), files)
         if problem:
